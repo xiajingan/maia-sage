@@ -350,7 +350,16 @@ try {
     safeReason: null,
   };
   let verified = false;
+  let refuseBinding = false;
   let bindingReads = 0;
+  const refused = {
+    ...binding,
+    operationId: "121",
+    loginQr: {
+      imageDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0yoAAAAASUVORK5CYII=",
+      expiresAt: binding.expiresAt,
+    },
+  };
   await page.route(
     "**/api/mud/v1/terminals/101/binding-operations",
     (route) => {
@@ -359,7 +368,7 @@ try {
         "Bearer browser-fixture",
       );
       assert.deepEqual(route.request().postDataJSON(), { instanceId: "20" });
-      return route.fulfill({ json: binding });
+      return route.fulfill({ json: refuseBinding ? refused : binding });
     },
   );
   await page.route(
@@ -398,6 +407,20 @@ try {
   await expect(bindingDialog).toContainText("synthetic-corporation");
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
   await expect(bindingDialog).toHaveCount(0);
+  await page.route("**/api/mud/v1/terminals/101/binding-operations/121", (route) =>
+    route.fulfill({ json: {
+      ...refused, loginQr: null, phase: "failed", safeReason: "binding_host_unverified",
+    } }),
+  );
+  refuseBinding = true;
+  await card("101").getByRole("button", { name: "绑定企微账号" }).click();
+  await bindingDialog.getByRole("button", { name: "发起绑定" }).click();
+  await expect(bindingDialog.getByRole("img", { name: /本轮企业微信登录二维码/ })).toBeVisible();
+  await page.clock.fastForward(3000);
+  await expect(bindingDialog).toContainText("终端无法确认账号绑定页留在企业微信内");
+  await expect(bindingDialog.getByRole("img", { name: /本轮企业微信登录二维码/ })).toHaveCount(0);
+  await expect(bindingDialog.getByRole("button", { name: "取消绑定" })).toHaveCount(0);
+  await bindingDialog.getByRole("button", { name: "关闭" }).click();
   await expect(card("103")).toContainText("最低 Celt 版本为 0.2.0");
   await expect(card("104").getByText("待确认").first()).toBeVisible();
   assert(

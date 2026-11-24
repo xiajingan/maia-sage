@@ -57,6 +57,10 @@ const bindingReason = {
   account_bound_elsewhere: "当前企微账号已绑定其他终端，请先解除原绑定。",
   authorization_rejected: "企业微信未能完成本轮成员授权。",
   exchange_unknown: "本轮成员授权结果待核实。",
+  workbench_app_unavailable: "终端未找到唯一的智能待办应用，请检查该应用是否对扫码成员可见。",
+  binding_page_unverified: "终端无法核验工作台入口或账号绑定页，请检查终端上的企微应用页面。",
+  binding_host_unverified: "终端无法确认账号绑定页留在企业微信内，请检查应用的打开方式。",
+  device_binding_rejected: "终端已停止本轮绑定，请检查终端上的企业微信和智能待办应用。",
 };
 
 async function loadInstances(cursor?: string) {
@@ -207,21 +211,23 @@ onBeforeUnmount(() => {
         </div>
       </template>
       <template v-else-if="!denied">
-        <p
+        <div
           v-if="operation"
           role="status"
         >
-          {{
-            operation.phase === "expired"
-              ? "本轮绑定已过期。"
-              : operation.phase === "cancelled"
-                ? "本轮绑定已取消。"
-                : "本轮绑定未完成。"
-          }}
-        </p>
-        <p v-if="operation?.safeReason">
-          {{ bindingReason[operation.safeReason] }}
-        </p>
+          <p>
+            {{
+              operation.phase === "expired"
+                ? "本轮绑定已过期。"
+                : operation.phase === "cancelled"
+                  ? "本轮绑定已取消。"
+                  : "本轮绑定未完成。"
+            }}
+          </p>
+          <p v-if="operation.safeReason">
+            {{ bindingReason[operation.safeReason] }}
+          </p>
+        </div>
         <div v-if="pendingInstanceId && !busy">
           <button @click="issue(pendingInstanceId)">
             核对原绑定请求
