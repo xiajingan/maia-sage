@@ -1,6 +1,28 @@
 // US-011 设计评审。浏览器打开静态合成原型，检查发起页与企微应用内表单。
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
+
+const appControls = {
+  open_configuration: "配置",
+  open_account_binding: "账号绑定",
+  focus_binding_code: "绑定码",
+  enter_binding_code: "绑定码",
+  submit_binding_code: "提交",
+};
+if (process.env.CELT_BINDING_CONFIG) {
+  const config = JSON.parse(
+    await readFile(process.env.CELT_BINDING_CONFIG, "utf8"),
+  );
+  assert.equal(config.name, "wecom.bind_workbench_account");
+  for (const [id, label] of Object.entries(appControls)) {
+    assert.deepEqual(
+      config.steps.filter((step) => step.id === id).map((step) => step.label),
+      [label],
+      id,
+    );
+  }
+}
 
 const browser = await chromium.launch({
   channel: "chrome",
@@ -23,13 +45,23 @@ try {
   const status = page
     .getByRole("region", { name: "前台电脑 · 企微账号绑定" })
     .getByRole("status");
-  const code = page.getByRole("textbox", { name: "本轮绑定码" });
+  const code = page.getByRole("textbox", {
+    name: appControls.enter_binding_code,
+    exact: true,
+  });
+  const submit = button(appControls.submit_binding_code);
   const source = page.getByRole("combobox", { name: "演示数据来源" });
 
   async function openForm(entry) {
     await button(entry).click();
-    await page.getByText("配置", { exact: true }).click();
-    await button("账号绑定").click();
+    await page
+      .getByText(appControls.open_configuration, { exact: true })
+      .click();
+    await button(appControls.open_account_binding).click();
+    await expect(code).toHaveCount(1);
+    await expect(code).toHaveAccessibleName(appControls.focus_binding_code);
+    await expect(submit).toHaveCount(1);
+    await expect(submit).toHaveAccessibleName(appControls.submit_binding_code);
     await expect(code).toBeFocused();
   }
 
@@ -44,7 +76,7 @@ try {
     await button("重新扫码").click();
     await openForm(entry);
     await code.fill(oldCode);
-    await button("提交绑定码").click();
+    await submit.click();
     await expect(
       page.getByText("本轮无法绑定，请核对有效绑定码。"),
     ).toBeVisible();
@@ -53,7 +85,7 @@ try {
 
     await button("模拟 Celt 填码").click();
     assert.notEqual(await code.inputValue(), oldCode);
-    await button("提交绑定码").click();
+    await submit.click();
     await expect(page.getByText("已提交，等待服务端核验。")).toBeVisible();
     await expect(status).toHaveText("等待扫码及服务端确认绑定。");
     for (const scenario of ["contact", "other", "previous"]) {
@@ -67,7 +99,7 @@ try {
     await expect(
       page.getByRole("img", { name: /示例登录二维码/ }),
     ).toBeHidden();
-    await button("提交绑定码").click();
+    await submit.click();
     await expect(page.getByText("该码的原操作已绑定。")).toBeVisible();
     assert.equal(page.url(), url);
   }

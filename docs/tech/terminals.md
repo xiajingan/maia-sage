@@ -23,4 +23,4 @@ Sage 在已验证的个人工作空间内提供「终端」入口。签发、登
 
 原型的结果来源和关联均在页面内模拟。正式接入需要 Mud 发布经授权的绑定发起、原操作结果查询和企微应用内提交契约，以及 Stem/Celt 提供当前终端的登录码与定向交付。页面需按当前会话、终端和轮次消费 Mud 已确认的成员与企业；Celt 的提交回执仅表示动作已送达。现有终端列表按设备读取连接状态，无法提供本轮绑定事实。
 
-`pnpm check:prototype` 检查生成结果；`pnpm check:binding-prototype` 用 Chrome 验证两个入口、重扫后的旧码、无关结果及发起页自动更新。测试使用本地 HTML 中的合成数据。真实企微身份与 Windows 操作按[总仓设计评审](../../../docs/iterations/2026-11-terminal-readiness/design-review.md)核验。
+`pnpm check:prototype` 检查生成结果；`pnpm check:binding-prototype` 用 Chrome 验证两个入口、重扫后的旧码、无关结果及发起页自动更新。两个入口均按精确可访问名称检查唯一的「绑定码」输入框和「提交」按钮。跨仓联查可在 Sage 运行 `CELT_BINDING_CONFIG=../maia-celt/maia_celt/wecom/workbench_binding.json node scripts/check-binding-prototype.mjs`，同时核对 Celt 固定配置中的动作名称。测试使用本地 HTML 中的合成数据。真实企微身份与 Windows 操作按[总仓设计评审](../../../docs/iterations/2026-11-terminal-readiness/design-review.md)核验。
