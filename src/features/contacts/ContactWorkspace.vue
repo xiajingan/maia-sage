@@ -19,6 +19,7 @@ import {
   createNameContextController,
   readNameReturn,
   clearNameReturn,
+  type DepartmentNameSelection,
 } from "./name-context";
 import { bindNames, type NameRenderStatus } from "./wecom-sdk";
 const props = defineProps<{
@@ -101,7 +102,22 @@ const memberNameStatus = computed(() => {
     return "此页尚未读取姓名授权结果。若已完成授权，请回到发起授权的页面核对。";
   return undefined;
 });
-const contactTable = ref<globalThis.HTMLElement>();
+const contactSection = ref<globalThis.HTMLElement>();
+const directory = shallowRef<DepartmentNameSelection>();
+const canReadDirectory = computed(
+  () =>
+    state.page?.accessState === "active" &&
+    state.page.sync?.phase === "completed" &&
+    state.page.sync.coverage === "complete",
+);
+const namedDepartments = computed(() => {
+  const config = names?.state.config;
+  return new Set(
+    config?.pageKey === "instance_contacts"
+      ? config.departmentReferences?.map((ref) => ref.departmentId)
+      : undefined,
+  );
+});
 const enterprise = shallowRef<GetChannelAppInstanceResponse>();
 watch(
   () => state.page?.scopeVersion,
@@ -145,16 +161,47 @@ function stopNames() {
   namesMounted.value = false;
 }
 watch(
-  () => [state.page, state.cursor, state.loading, state.departmentId] as const,
-  async ([page, cursor, loading, departmentId]) => {
+  () => [
+    state.page, state.cursor, state.loading, state.departmentId, directory.value,
+  ] as const,
+  async (
+    [page, cursor, loading, departmentId, departmentDirectory],
+    [previousPage, , , previousDepartmentId],
+  ) => {
     stopNames();
     if (!names) return;
-    if (loading) {
+    if (loading || (page === previousPage && departmentId !== previousDepartmentId)) {
       names.suspend();
       return;
     }
-    if (!page || page.accessState !== "active" || departmentId) {
+    if (!page || page.accessState !== "active") {
       names.select();
+      return;
+    }
+    const currentDirectory =
+      departmentDirectory?.instanceId === props.instanceId &&
+      departmentDirectory.scopeVersion === page.scopeVersion &&
+      departmentDirectory.syncId === page.sync?.syncId
+        ? departmentDirectory
+        : undefined;
+    if (
+      !currentDirectory &&
+      props.api.listContactDepartments &&
+      canReadDirectory.value
+    ) {
+      names.suspend();
+      return;
+    }
+    const departmentIds =
+      currentDirectory?.directoryVersion &&
+      (!page.directoryVersion || currentDirectory.directoryVersion === page.directoryVersion)
+        ? currentDirectory.departmentIds
+        : undefined;
+    const directoryVersion = departmentId
+      ? page.directoryVersion
+      : departmentIds?.length ? currentDirectory?.directoryVersion : undefined;
+    if (departmentId && !directoryVersion) {
+      names.suspend();
       return;
     }
     names.select({
@@ -162,6 +209,9 @@ watch(
       instanceId: props.instanceId,
       scopeVersion: page.scopeVersion,
       cursor,
+      departmentId,
+      departmentIds,
+      directoryVersion,
     });
     const saved = readNameReturn();
     if (saved && saved.returnPath === globalThis.location.pathname)
@@ -169,7 +219,7 @@ watch(
     else if (names.state.operation) await names.query();
     else if (
       useBoundNames.value &&
-      page.items.length &&
+      (page.items.length || departmentIds?.length) &&
       !names.state.pendingCreate
     )
       await names.loadBoundConfig();
@@ -197,7 +247,7 @@ watch(
         await nextTick();
         if (current.signal.aborted) return [];
         return Array.from(
-          contactTable.value?.querySelectorAll("ww-open-data") ?? [],
+          contactSection.value?.querySelectorAll("ww-open-data") ?? [],
         );
       },
       onStatus: (status) => {
@@ -304,6 +354,7 @@ onBeforeUnmount(dispose);
     </p>
   </header>
   <section
+    ref="contactSection"
     class="panel"
     aria-labelledby="contacts-title"
     :aria-busy="state.loading"
@@ -332,15 +383,20 @@ onBeforeUnmount(dispose);
       </div>
     </div>
     <ContactDepartments
-      v-if="api.listContactDepartments && (state.page?.accessState === 'active' || state.departmentId)"
+      v-if="api.listContactDepartments && (canReadDirectory || state.departmentId)"
       :api="api"
       :session="session"
       :instance-id="instanceId"
-      :scope-version="state.page?.accessState === 'active' ? state.page.scopeVersion : undefined"
+      :scope-version="canReadDirectory ? state.page?.scopeVersion : undefined"
+      :sync-id="state.page?.sync?.syncId"
       :sync-version="state.page?.sync?.rowVersion"
       :selected="state.departmentId"
       :disabled="state.loading"
+      :names-active="namesMounted"
+      :named-departments="namedDepartments"
+      :corp-id="names?.state.config?.corpId"
       @select="selectDepartment"
+      @directory="directory = $event"
     />
     <div
       v-if="state.loading"
@@ -397,7 +453,7 @@ onBeforeUnmount(dispose);
       v-if="
         names &&
           state.page?.accessState === 'active' &&
-          state.page.items.length &&
+          (state.page.items.length || directory?.departmentIds.length) &&
           !namesMounted
       "
       class="notice"
@@ -514,7 +570,6 @@ onBeforeUnmount(dispose);
     </div>
     <div
       v-if="state.page?.items.length"
-      ref="contactTable"
       class="table-scroll"
       role="region"
       aria-label="联系人资料"

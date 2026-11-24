@@ -110,6 +110,8 @@ try {
     renewalGate,
     contactReadGate;
   const automaticReads = [];
+  const departmentNameRequests = [];
+  const departmentCursor = "synthetic-department-member-cursor";
   const operation = () => ({
     operationId: "50",
     instanceId: "20",
@@ -188,7 +190,8 @@ try {
               ${mode === "member-bind" ? "throw Error('synthetic-provider-detail');" : ""}
               window.__syntheticStages.push('bind');
               const shadow = el.shadowRoot || el.attachShadow({mode: 'open'});
-              shadow.textContent = el.getAttribute('openid') === 'synthetic-userid-b' ? '合成成员乙' : '合成成员甲';
+              const id = el.getAttribute('openid');
+              shadow.textContent = { '16': '合成总部', '17': '合成华东组', 'synthetic-userid-b': '合成成员乙', 'synthetic-userid-c': '合成成员丙' }[id] ?? '合成成员甲';
             },
             on(event,cb){window.__syntheticEvents[event]=cb},
             off(event){delete window.__syntheticEvents[event]}
@@ -281,6 +284,30 @@ try {
         nextCursor: null,
         scopeVersion: mode === "scope" || mode === "bound-shrunk" ? "2" : "1",
       };
+      if (mode === "bound-department" && url.searchParams.has("departmentId")) {
+        assert.equal(url.searchParams.get("departmentId"), "17");
+        const cursor = url.searchParams.get("cursor");
+        assert.ok(cursor === null || cursor === departmentCursor);
+        data = {
+          ...data,
+          directoryVersion: sync.syncId,
+          items: [{ ...contact, id: cursor ? "32" : "31" }],
+          nextCursor: cursor ? null : departmentCursor,
+        };
+      }
+    } else if (url.pathname.endsWith("/contact-departments")) {
+      data = {
+        accessState: "active",
+        safeReason: null,
+        scopeVersion: mode === "scope" || mode === "bound-shrunk" ? "2" : "1",
+        ...(mode === "bound-department"
+          ? {
+              directoryVersion: sync.syncId,
+              items: [{ id: "16", parentId: null }, { id: "17", parentId: "16" }],
+            }
+          : { items: [] }),
+        nextCursor: null,
+      };
     } else if (url.pathname.endsWith("/name-context-operations")) {
       creates++;
       bodies.push(request.postDataJSON());
@@ -330,10 +357,13 @@ try {
               recovery: "请核对当前浏览器的企微企业",
             },
           });
-        assert.deepEqual(request.postDataJSON(), {
-          pageKey: "instance_contacts",
-          limit: 20,
-        });
+        if (mode === "bound-department")
+          departmentNameRequests.push(request.postDataJSON());
+        else
+          assert.deepEqual(request.postDataJSON(), {
+            pageKey: "instance_contacts",
+            limit: 20,
+          });
       } else {
         bodies.push(request.postDataJSON());
         if (mode === "member-config-response")
@@ -377,6 +407,21 @@ try {
         ],
         nextCursor: null,
       };
+      if (mode === "bound-department") {
+        const { departmentId, cursor } = request.postDataJSON();
+        const reference = cursor
+          ? { contactId: "32", userId: "synthetic-userid-c", type: "userName" }
+          : data.references[1];
+        data = {
+          ...data,
+          directoryVersion: sync.syncId,
+          departmentReferences: ["16", "17"].map((id) => ({
+            departmentId: id, type: "departmentName",
+          })),
+          ...(departmentId ? { references: [reference] } : {}),
+          nextCursor: departmentId && !cursor ? departmentCursor : null,
+        };
+      }
     } else throw Error("Unexpected synthetic endpoint");
     await route.fulfill({
       json: data,
@@ -801,6 +846,22 @@ try {
     await expect(member.locator("ww-open-data")).toHaveCount(0);
     await member.close();
   }
+  mode = "bound-department";
+  const directory = await context.newPage();
+  await directory.goto(origin + path);
+  await directory.getByText("按部门筛选", { exact: true }).click();
+  await directory.getByRole("button", { name: /合成总部.*合成华东组/ }).click();
+  await expect(directory.getByRole("cell", { name: "合成成员乙" })).toBeVisible();
+  await expect(directory.getByRole("cell", { name: "合成成员甲" })).toHaveCount(0);
+  await directory.getByRole("button", { name: "下一页联系人" }).click();
+  await expect(directory.getByRole("cell", { name: "合成成员丙" })).toBeVisible();
+  await expect(directory.getByRole("cell", { name: "合成成员乙" })).toHaveCount(0);
+  assert.deepEqual(departmentNameRequests, [
+    { pageKey: "instance_contacts", limit: 20, departmentIds: ["16", "17"], directoryVersion: "40" },
+    { pageKey: "instance_contacts", limit: 20, departmentId: "17", departmentIds: ["16", "17"], directoryVersion: "40" },
+    { pageKey: "instance_contacts", limit: 20, cursor: departmentCursor, departmentId: "17", departmentIds: ["16", "17"], directoryVersion: "40" },
+  ]);
+  await directory.close();
   await page.goto(origin + "/prototype");
   for (const state of [
     "ready",
@@ -826,6 +887,10 @@ try {
       true,
     );
   }
+  await page.getByLabel("预览状态").selectOption("name-bound");
+  await page.getByText("按部门筛选", { exact: true }).click();
+  await page.getByRole("button", { name: "合成总部 → 合成华东组" }).click();
+  await expect(page.getByRole("cell", { name: "合成孙八" })).toBeVisible();
   await page.screenshot({
     path: "/tmp/maia-sage-t8-synthetic/names-prototype.png",
     fullPage: true,
@@ -840,7 +905,7 @@ try {
       cookieRequests,
       boundConfigRequests,
       cases:
-        "popup close/reopen/source replacement, source/origin, no-code result, init-before-mount, error/update, scope/revocation, wrong corporation, expiry, missing loginSuite, empty/mobile, isolated browser, repeated bound renewal, expiry during pending renewal, cancellation, denied renewal, PC session loss, contact reread on a verified scope change and safe member failure-stage text",
+        "popup close/reopen/source replacement, source/origin, no-code result, init-before-mount, error/update, scope/revocation, wrong corporation, expiry, missing loginSuite, empty/mobile, isolated browser, repeated bound renewal, expiry during pending renewal, cancellation, denied renewal, PC session loss, contact reread on a verified scope change, safe member failure-stage text, and official department names with filtered member pagination",
     }),
   );
 } finally {

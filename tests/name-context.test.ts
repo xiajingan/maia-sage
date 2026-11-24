@@ -52,6 +52,48 @@ function pageConfig(scopeVersion: string) {
     nextCursor: null,
   };
 }
+test("按部门筛选时姓名查询跟随当前部门、目录和成员游标", async () => {
+  vi.stubGlobal("window", { location: pageLocation });
+  const response = {
+    ...pageConfig("1"),
+    source: "installation_binding",
+    directoryVersion: "60",
+    departmentReferences: [{ departmentId: "17", type: "departmentName" }],
+  };
+  const h = await harness(() => Response.json(response));
+  const names = createNameContextController(h);
+  names.select({
+    workspaceId: "1",
+    instanceId: "20",
+    scopeVersion: "1",
+    departmentId: "17",
+    departmentIds: ["16", "17"],
+    directoryVersion: "60",
+    cursor: "department-member-cursor",
+  });
+  await names.loadBoundConfig();
+  expect(await h.requests.at(-1)?.json()).toMatchObject({
+    pageKey: "instance_contacts",
+    limit: 20,
+    departmentId: "17",
+    departmentIds: ["16", "17"],
+    directoryVersion: "60",
+    cursor: "department-member-cursor",
+  });
+  expect(names.state.config).toMatchObject(response);
+
+  names.select({
+    workspaceId: "1",
+    instanceId: "20",
+    scopeVersion: "1",
+    departmentId: "19",
+    departmentIds: ["19"],
+    directoryVersion: "61",
+  });
+  await names.loadBoundConfig();
+  expect(names.state.config).toBeUndefined();
+  names.dispose();
+});
 test.each([
   { instanceId: "21" },
   {

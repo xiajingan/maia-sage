@@ -143,6 +143,19 @@ function classifyConfigRejection(response: unknown): ConfigRejection {
     return "permission";
   return "rejected";
 }
+function matchesNameReference(input: NameComponentConfig, element: Element) {
+  if (!element.isConnected || element.getAttribute("corpid") !== input.corpId)
+    return false;
+  const type = element.getAttribute("type");
+  const id = element.getAttribute("openid");
+  if (type === "userName")
+    return input.references.some((ref) => ref.userId === id);
+  return (
+    type === "departmentName" &&
+    input.pageKey === "instance_contacts" &&
+    Boolean(input.departmentReferences?.some((ref) => ref.departmentId === id))
+  );
+}
 // wx has global callbacks without an unregister API. Serialize init; an interrupted
 // config/agentConfig must reload before reusing that global SDK for another scope.
 let initializing = false;
@@ -187,17 +200,7 @@ export async function bindNames(
     input.pageUrl === location.href;
   if (!current())
     return report(input.expiresAt <= Date.now() ? "expired" : "invalid");
-  if (
-    elements.some(
-      (element) =>
-        !element.isConnected ||
-        element.getAttribute("corpid") !== input.corpId ||
-        element.getAttribute("type") !== "userName" ||
-        !input.references.some(
-          (ref) => ref.userId === element.getAttribute("openid"),
-        ),
-    )
-  )
+  if (elements.some((element) => !matchesNameReference(input, element)))
     return report("invalid");
   let openData: OpenData | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -352,17 +355,7 @@ export async function bindNames(
       return { stage, realNameVerified: false };
     }
     if (!current()) throw new Error(signal.aborted ? "cancelled" : "expired");
-    if (
-      elements.some(
-        (element) =>
-          !element.isConnected ||
-          element.getAttribute("corpid") !== input.corpId ||
-          element.getAttribute("type") !== "userName" ||
-          !input.references.some(
-            (ref) => ref.userId === element.getAttribute("openid"),
-          ),
-      )
-    )
+    if (elements.some((element) => !matchesNameReference(input, element)))
       throw new Error("error");
     for (const element of elements) {
       if (!current()) break;

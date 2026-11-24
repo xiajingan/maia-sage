@@ -176,6 +176,43 @@ test("component_expired_or_wrong_corp 过期或不匹配企业不得绑定", asy
   expect(f.calls).toEqual([]);
 });
 
+test("部门组件只绑定本企业获签的 departmentName 引用", async () => {
+  const f = fixture();
+  const node = (openid: string, type: string) => ({
+    isConnected: true,
+    getAttribute: (key: string) => ({
+      openid,
+      type,
+      corpid: config.corpId,
+    })[key],
+    remove: vi.fn(),
+  }) as unknown as Element;
+  const input = {
+    ...config,
+    environment: "web" as const,
+    departmentReferences: [
+      { departmentId: "17", type: "departmentName" as const },
+    ],
+    directoryVersion: "9",
+  };
+  const abort = new AbortController();
+  const options = { signal: abort.signal, sdk: f.sdk };
+  for (const element of [
+    node("18", "departmentName"),
+    node(config.references[0]!.userId, "departmentName"),
+    node("17", "userName"),
+  ])
+    expect((await bindNames(input, { ...options, elements: [element] })).stage)
+      .toBe("invalid");
+  expect(f.calls).toEqual([]);
+  const department = node("17", "departmentName");
+  expect((await bindNames(input, {
+    ...options, elements: [department, f.element],
+  })).stage).toBe("bound");
+  expect(f.calls).toEqual(["agentConfig", "checkSession", "bind", "bind"]);
+  abort.abort();
+});
+
 test("web分支跳过config；error清理且不读取事件载荷，卸载解绑事件", async () => {
   const f = fixture(),
     abort = new AbortController(),

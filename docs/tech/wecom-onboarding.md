@@ -67,7 +67,7 @@ sessionStorage 的 `sage.wecom.install` 既有安装分支保存 workspaceId、o
 
 ## 联系人、同步与清理
 
-每页读取 20 条并沿服务端 cursor 翻页。从实例进入后保留实例抬头和返回入口。常规列表仅显示头像、姓名、职位。当前已获准的同源 HTTPS 头像可显示，外部 URL 或缺少头像使用占位。默认收起的「维护与同步」区提供授权范围、可信时间和同步操作。当前无法访问或需要恢复姓名时，主区域提供相应提示与可用操作。范围待核对的空结果仍和成功同步后的空列表区分。
+每页读取 20 条并沿服务端 cursor 翻页。从实例进入后保留实例抬头和返回入口。常规列表仅显示头像、姓名、职位。当前已获准的同源 HTTPS 头像可显示，外部 URL 或缺少头像使用占位。可信部门目录提供可展开的部门筛选，保留服务端证实的上下级。选择部门后联系人列表展示该部门的直属成员。默认收起的「维护与同步」区提供授权范围、可信时间和同步操作。当前无法访问或需要恢复姓名时，主区域提供相应提示与可用操作。范围待核对的空结果仍和成功同步后的空列表区分。
 
 当前实例可访问且会话为 manager 时允许补同步。范围待核对时，若页面提示 Provider 响应校验失败且最近一次同步因同一原因失败，manager 仍可显式补同步；联系人资料保持隐藏，授权撤销或实例停用时不提供该入口。同步请求未知保留同 clientRequestId，由用户核对原请求；已经有 syncId 时可查询原同步。正常页面不轮询，不自动新建 job。
 
@@ -81,7 +81,7 @@ sessionStorage 的 `sage.wecom.install` 既有安装分支保存 workspaceId、o
 
 ## 姓名组件与页面授权
 
-公开开关 `wecomNamesEnabled` 默认为 false，开启后在原联系人页提供姓名授权/原操作核对。`createNameContextController({api,session})` 管理单页操作、短期配置与清理；沿 `session.withAccess` 使用原内存 Bearer。生成客户端的 createNameContext/getNameContext/completeNameContext/getNameComponentConfig 与生成 Schema 是唯一 HTTP 类型来源。姓名配置请求固定 pageKey=instance_contacts、limit=20 与联系人当前 cursor，不提交成员 ID、sid、任意签名 URL 或浏览器关联值。Cookie 仍由 Mud 的 HttpOnly/Secure/Lax 配置管理，Sage 不读写它。四个name方法均显式使用credentials=same-origin；HTTPS合成Chrome已验证create的Set-Cookie在后续query/complete/config请求中自动携带，实际Mud的设置/拒绝仍由T9验证。
+公开开关 `wecomNamesEnabled` 默认为 false，开启后在原联系人页提供姓名授权和原操作核对。`createNameContextController({api,session})` 管理单页操作、短期配置与清理，沿 `session.withAccess` 使用原内存 Bearer。HTTP 类型来自生成客户端和 Schema。姓名配置请求使用固定 `pageKey=instance_contacts`、`limit=20` 与联系人当前 cursor。按部门查看时附当前 `departmentId`；请求目录中可见的部门名称时附明确的 `departmentIds`。两者都携带服务端目录版本，组件仅使用与当前页面匹配的配置。请求不携带成员 ID、sid、任意签名 URL 或浏览器关联值。Cookie 仍由 Mud 的 HttpOnly/Secure/Lax 配置管理。姓名方法使用同源凭据。
 
 普通 Web 仅接受官方98171的 `https://login.work.weixin.qq.com/wwlogin/sso/login`；member仅接受91120的 `https://open.weixin.qq.com/connect/oauth2/authorize`，不自行构造授权参数。普通 Web 点击动作同步打开空白新窗口，收到原操作授权入口后才导航。被阻止时给「打开姓名授权」，不会自动再次弹窗；授权窗口已关闭时，显式点击只尝试打开一个新窗口，保留原操作并替换接收通知所核对的popup source。原窗口保留 Bearer；`/wecom/name-context-result?operationId=...` 先删除 query/hash，只发送 `{operationId}` 到同源 opener。原窗口核对 origin、确切 popup source、单一字段和原 operationId 后，以自己 Bearer 查询原操作；仅服务端 nextAction=complete 时提交所见 rowVersion，再获取页面配置。GET、complete、config 分别经过 session.withAccess；任何一步等待期间进入到期提前窗，下一次 dispatch 触发恢复并结束原链。已发送 complete 返回到期401时保留原 operationId/rowVersion 和非秘密恢复引用，不能认定副作用未执行；恢复后先查询原操作，禁止自动再次提交旧版本命令。结果页不处理企微 code、换码或登录，不把通知当作授权证据。无 opener 且无有效原关联时仅显示回到原窗口/重新登录提示。
 
@@ -94,6 +94,8 @@ sessionStorage 的 `sage.wecom.install` 既有安装分支保存 workspaceId、o
 Android 企微 3.0.24 及以上的成员上下文按官方 91958 的 npm 方式初始化。保留 `jwxwork-1.0.0.js` 的官方加载登记，动态加载锁定的 `@wecom/jssdk`，由 `ww.register` 和 `ww.initOpenData` 选择原生应用签名链路。签名回调只返回已经通过服务端核验、当前未过期且 URL 完全相同的短期应用签名。SDK 按 URL 缓存旧签名，当前文档只登记一次，重新核验或更换配置时须刷新页面。其他客户端沿用原初始化。新版 SDK 的注册会额外触发同一初始化失败 Promise，只在当前文档识别并屏蔽已被组件流程处理的同一个失败对象，其他异常按浏览器默认规则处理。应用核验失败时不挂载姓名组件。
 
 `WecomName` 只把服务端可信 userId/reference 交给 ww-open-data（type=userName、corpid）；不把open_userid自行兜底，不读取组件内容或事件载荷。姓名元素由Vue卸载，SDK适配器不直接删除Vue管理的节点，以保留重试时的插入锚点。只有这个官方标签被Vue识别为自定义元素。脚本load、config、agentConfig、checkSession、bound、update和失败阶段只产生有限枚举，所有状态的 realNameVerified 恒为false。update/ready/bound不是姓名正确性证明；未知ID可能显示原ID，界面请本人核对。
+
+部门选项将当前目录中获签的部门 ID 交给同一官方组件，使用 `type=departmentName`。组件不可用时仍可按已核实的部门编号筛选，界面显示名称受限。官方组件若回显编号，目录提示该名称受限。Vue 保留名称内容的组件边界，Sage 只核对元素的企业、类型及签发引用。
 
 企微客户端姓名展示按页面可确认的状态提示。尚未读取原授权结果时提示回到发起页面。已读到完成结果且尚未取得组件配置时提示核对原授权。组件启动失败按脚本、企业配置、应用配置、组件会话或列表绑定阶段提示。企业配置区分企微报告的签名、域名、权限拒绝、无法分类的拒绝和等待超时。阶段和有限原因仅供当前页面展示，沿用现有重新核对和刷新入口，SDK 原始错误和授权材料不进入提示、日志或存储。
 
