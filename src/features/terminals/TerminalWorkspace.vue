@@ -8,14 +8,15 @@ import {
   watch,
 } from "vue";
 import type { createSessionController } from "../../auth/session";
-import type { TerminalBindingApi, WecomApi } from "../../api/mud";
+import type { NameApi, TerminalBindingApi, WecomApi } from "../../api/mud";
 import { createTerminalPage } from "./terminal-page";
 import TerminalBindingDialog from "./TerminalBindingDialog.vue";
 import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
-  api?: WecomApi & Partial<TerminalBindingApi>;
+  api?: WecomApi & Partial<TerminalBindingApi & NameApi>;
+  wecomNamesEnabled?: boolean;
 }>();
 const {
   result,
@@ -263,6 +264,7 @@ onBeforeUnmount(dispose);
     :terminal="bindingTerminal"
     :api="bindingApi"
     :controller="controller"
+    :get-bound-name="wecomNamesEnabled ? api?.getTerminalBindingNameConfig : undefined"
     @close="bindingTerminalId = undefined"
   />
 

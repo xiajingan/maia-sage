@@ -15,6 +15,8 @@ import {
   completeNameContext,
   getNameComponentConfig,
   getBoundNameComponentConfig,
+  getTerminalBindingNameConfig,
+  type GetTerminalBindingNameConfigResponse,
   type CreateNameContextData,
   type CreateNameContextResponse,
   type GetNameContextData,
@@ -31,6 +33,8 @@ import {
   listChannelAppInstances,
   getChannelAppInstance,
   listContacts,
+  listContactDepartments,
+  type ListContactDepartmentsResponse,
   requestContactSync,
   getContactSync,
   type CreateWecomInstallOperationData,
@@ -67,12 +71,14 @@ import {
   NameContextViewSchema,
   NameComponentConfigSchema,
   BoundNameComponentConfigSchema,
+  TerminalBindingNameConfigSchema,
   InstallViewSchema,
   InstallRecoveryViewSchema,
   InstallRecoverySourceViewSchema,
   ChannelInstancesViewSchema,
   ChannelInstanceViewSchema,
   ContactPageSchema,
+  ContactDepartmentPageSchema,
   SyncViewSchema,
   SessionViewSchema,
   MembersViewSchema,
@@ -154,7 +160,11 @@ export interface WecomApi {
     id: string,
     cursor: string | undefined,
     signal: AbortSignal,
+    departmentId?: string,
   ): Promise<ListContactsResponse>;
+  listContactDepartments?(
+    token: string, instanceId: string, cursor: string | undefined, signal: AbortSignal,
+  ): Promise<ListContactDepartmentsResponse>;
   requestContactSync(
     token: string,
     id: string,
@@ -169,6 +179,9 @@ export interface WecomApi {
   ): Promise<GetContactSyncResponse>;
 }
 export interface NameApi {
+  getTerminalBindingNameConfig(
+    token: string, terminalId: string, operationId: string, signal: AbortSignal,
+  ): Promise<GetTerminalBindingNameConfigResponse>;
   getBoundNameComponentConfig(
     token: string,
     input: Pick<GetBoundNameComponentConfigData, "path" | "body">,
@@ -358,6 +371,15 @@ export function createMudApi(
         BoundNameComponentConfigSchema,
       );
     },
+    async getTerminalBindingNameConfig(token, terminalId, operationId, signal) {
+      return read<GetTerminalBindingNameConfigResponse>(
+        await getTerminalBindingNameConfig({
+          client, auth: token, path: {id: terminalId, operationId},
+          cache: "no-store", credentials: "same-origin", signal: requestSignal(signal),
+        }),
+        TerminalBindingNameConfigSchema,
+      );
+    },
     async getNameComponentConfig(token, input, signal) {
       return read<GetNameComponentConfigResponse>(
         await getNameComponentConfig({
@@ -439,18 +461,27 @@ export function createMudApi(
         ChannelInstanceViewSchema,
       );
     },
-    async listContacts(token, id, cursor, signal) {
+    async listContacts(token, id, cursor, signal, departmentId) {
       return read<ListContactsResponse>(
         await listContacts({
           client,
           headers: { "X-Maia-Wecom-Binding": "1" },
           auth: token,
           path: { id },
-          query: { cursor, limit: 20 },
+          query: { cursor, limit: 20, departmentId },
           cache: "no-store",
           signal: requestSignal(signal),
         }),
         ContactPageSchema,
+      );
+    },
+    async listContactDepartments(token, id, cursor, signal) {
+      return read<ListContactDepartmentsResponse>(
+        await listContactDepartments({
+          client, auth: token, path: { id }, query: { cursor, limit: 50 },
+          cache: "no-store", signal: requestSignal(signal),
+        }),
+        ContactDepartmentPageSchema,
       );
     },
     async requestContactSync(token, id, body, signal) {

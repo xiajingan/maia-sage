@@ -220,6 +220,7 @@ watch(
         v-else-if="path === '/terminals' && controller.state.session"
         :controller="controller"
         :api="api"
+        :wecom-names-enabled="wecomNamesEnabled"
       />
       <PersonalWorkspace
         v-else-if="

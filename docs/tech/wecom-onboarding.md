@@ -116,3 +116,7 @@ Vite开发/预览响应的CSP保留原有限制，仅追加下列精确公开资
 [接入原型](../prototypes/wecom-onboarding.html)与[联系人原型](../prototypes/contacts.html)可独立打开，以共享token和样式生成；姓名原型模拟准备、绑定、错误、过期、缺配置与刷新恢复，不呈现真人姓名。联系人表格继续在容器内横向滚动。
 
 [TC-SAGE-003](../test-cases/TC-SAGE-003.md)保护原接入/同步页面；[TC-SAGE-004](../test-cases/TC-SAGE-004.md)连接姓名控制器、实际OIDC库/生成客户端及真实Chrome中的合成SDK/API。`pnpm check:name-browser` 和 `pnpm check:name-recovery-browser`（实际main入口及OIDC库/JWS）禁止真实外部业务请求，截图只含明确合成示例，不读取/截图真人姓名。不证明US-006-AC-14/16通过；Android与普通Web真实姓名、原sid恢复和登录Suite配置由T11在授权隔离环境验收。
+
+### 授权部门筛选
+
+内部联系人页在当前授权版本内读取部门及经证实的父级，按部门筛选只请求该部门的授权人员。部门名称待企微组件核验时显示部门标识。没有经证实的部门时直接保留人员列表。切换部门或授权版本会使旧游标和未完成的响应失效。

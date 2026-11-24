@@ -13,6 +13,7 @@ import type { WecomApi, NameApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { createContactPage } from "./contact-page";
 import WecomName from "./WecomName.vue";
+import ContactDepartments from "./ContactDepartments.vue";
 import ContactAvatar from "./ContactAvatar.vue";
 import {
   createNameContextController,
@@ -32,6 +33,7 @@ const {
   state,
   select,
   refresh,
+  selectDepartment,
   refreshAfterScopeChange,
   canRequestSync,
   requestSync,
@@ -143,15 +145,15 @@ function stopNames() {
   namesMounted.value = false;
 }
 watch(
-  () => [state.page, state.cursor, state.loading] as const,
-  async ([page, cursor, loading]) => {
+  () => [state.page, state.cursor, state.loading, state.departmentId] as const,
+  async ([page, cursor, loading, departmentId]) => {
     stopNames();
     if (!names) return;
     if (loading) {
       names.suspend();
       return;
     }
-    if (!page || page.accessState !== "active") {
+    if (!page || page.accessState !== "active" || departmentId) {
       names.select();
       return;
     }
@@ -329,6 +331,17 @@ onBeforeUnmount(dispose);
         </button>
       </div>
     </div>
+    <ContactDepartments
+      v-if="api.listContactDepartments && (state.page?.accessState === 'active' || state.departmentId)"
+      :api="api"
+      :session="session"
+      :instance-id="instanceId"
+      :scope-version="state.page?.accessState === 'active' ? state.page.scopeVersion : undefined"
+      :sync-version="state.page?.sync?.rowVersion"
+      :selected="state.departmentId"
+      :disabled="state.loading"
+      @select="selectDepartment"
+    />
     <div
       v-if="state.loading"
       class="notice"

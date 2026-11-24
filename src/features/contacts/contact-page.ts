@@ -25,6 +25,7 @@ export function createContactPage({
     cursor?: string;
     instanceId?: string;
     workspaceId?: string;
+    departmentId?: string;
     unknownSync: boolean;
   }>({ loading: false, syncing: false, forbidden: false, unknownSync: false });
   let abort = new AbortController();
@@ -50,6 +51,7 @@ export function createContactPage({
     state.syncMessage = undefined;
     state.requestId = undefined;
     state.cursor = undefined;
+    state.departmentId = undefined;
     state.unknownSync = false;
     pending = undefined;
   }
@@ -104,6 +106,7 @@ export function createContactPage({
     const generation = ++readGeneration;
     const factsGeneration = acceptedFactsGeneration;
     const id = state.instanceId!;
+    const departmentId = state.departmentId;
     state.loading = true;
     state.message = undefined;
     state.requestId = undefined;
@@ -111,7 +114,7 @@ export function createContactPage({
     state.cursor = cursor;
     try {
       const result = await session.withAccess(signal, (token) =>
-        api.listContacts(token, id, cursor, signal),
+        api.listContacts(token, id, cursor, signal, departmentId),
       );
       if (
         !result ||
@@ -152,7 +155,15 @@ export function createContactPage({
     acceptedFactsGeneration++;
     state.sync = undefined;
     state.syncMessage = undefined;
+    state.departmentId = undefined;
     // The old cursor belongs to the invalidated scope.
+    return refresh("");
+  }
+  function selectDepartment(departmentId?: string) {
+    if (!allowed() || state.departmentId === departmentId) return;
+    state.departmentId = departmentId;
+    readGeneration++;
+    state.loading = false;
     return refresh("");
   }
   function acceptSync(result: GetContactSyncResponse) {
@@ -163,6 +174,7 @@ export function createContactPage({
     if (result.scopeVersion !== state.page?.scopeVersion) {
       state.page = undefined;
       state.cursor = undefined;
+      state.departmentId = undefined;
       readGeneration++;
       state.loading = false;
     }
@@ -262,6 +274,7 @@ export function createContactPage({
     state,
     select,
     refresh,
+    selectDepartment,
     refreshAfterScopeChange,
     canRequestSync,
     requestSync,

@@ -11,14 +11,16 @@ import type {
   ListChannelAppInstancesResponse,
   ListTerminalsResponse,
 } from "maia-mud-client";
-import type { TerminalBindingApi, WecomApi } from "../../api/mud";
+import type { NameApi, TerminalBindingApi, WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { createBindingPage } from "./binding-page";
+import TerminalBoundName from "./TerminalBoundName.vue";
 
 const props = defineProps<{
   api: WecomApi & TerminalBindingApi;
   controller: ReturnType<typeof createSessionController>;
   terminal: ListTerminalsResponse["items"][number];
+  getBoundName?: NameApi["getTerminalBindingNameConfig"];
 }>();
 defineEmits<{ close: [] }>();
 const dialog = useTemplateRef("dialog");
@@ -135,10 +137,26 @@ onBeforeUnmount(() => {
             <dt>企微成员标识</dt>
             <dd>{{ operation.account.memberId }}</dd>
           </div>
+          <div>
+            <dt>姓名</dt>
+            <dd>
+              <TerminalBoundName
+                v-if="getBoundName"
+                :key="operation.operationId"
+                :get-config="getBoundName"
+                :controller="controller"
+                :terminal-id="terminal.terminalId"
+                :operation-id="operation.operationId"
+                :instance-id="operation.instanceId"
+                :corporation-id="operation.account.corporationId"
+              />
+              <span
+                v-else
+                class="muted"
+              >姓名暂不可用</span>
+            </dd>
+          </div>
         </dl>
-        <p class="muted">
-          姓名暂不可用。
-        </p>
       </template>
       <template v-else-if="operation?.phase === 'awaiting_member'">
         <p role="status">
