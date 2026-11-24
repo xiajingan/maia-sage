@@ -9,6 +9,7 @@ import {
 } from "vue";
 import type { createSessionController } from "../../auth/session";
 import type {
+  AccountReadinessApi,
   FixedTaskApi,
   NameApi,
   TerminalBindingApi,
@@ -21,10 +22,10 @@ import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
-  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi>;
+  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi & AccountReadinessApi>;
   wecomNamesEnabled?: boolean;
 }>();
-const emit = defineEmits<{ openTask: [taskId: string] }>();
+const emit = defineEmits<{ openTask: [taskId: string]; openAccount: [accountId: string] }>();
 const {
   result,
   loading,
@@ -294,6 +295,8 @@ onBeforeUnmount(dispose);
     :api="bindingApi"
     :controller="controller"
     :get-bound-name="wecomNamesEnabled ? api?.getTerminalBindingNameConfig : undefined"
+    :account-readiness-available="typeof api?.getAccountReadiness === 'function'"
+    @open-account="emit('openAccount', $event)"
     @close="bindingTerminalId = undefined"
   />
 

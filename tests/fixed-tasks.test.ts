@@ -2,7 +2,7 @@ import { effectScope, shallowReactive } from "vue";
 import { afterEach, expect, test, vi } from "vitest";
 import { createMudApi } from "../src/api/mud";
 import type { SessionState } from "../src/auth/session";
-import { useFixedTaskRead } from "../src/features/tasks/fixed-task-read";
+import { useWorkspaceRead } from "../src/auth/workspace-read";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -20,7 +20,7 @@ test("切换根后取消任务读取并丢弃晚到的旧响应", async () => {
   });
   const scope = effectScope();
   const task = scope.run(() =>
-    useFixedTaskRead<string>(
+    useWorkspaceRead<string>(
       {
         state,
         withAccess: async (_, load) => load("session-token"),

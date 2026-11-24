@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { useWorkspaceRead } from "../../auth/workspace-read";
 import { onMounted, useTemplateRef } from "vue";
 import type { GetFixedTaskResponse } from "maia-mud-client";
 import type { FixedTaskApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
-import { impactReason, useFixedTaskRead } from "./fixed-task-read";
+import { impactReason } from "./fixed-task-read";
 
 const props = defineProps<{
   getTask: FixedTaskApi["getFixedTask"];
@@ -13,7 +14,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ back: [] }>();
 const heading = useTemplateRef("heading");
-const { result, busy, failure, read } = useFixedTaskRead<GetFixedTaskResponse>(
+const { result, busy, failure, read } = useWorkspaceRead<GetFixedTaskResponse>(
   props.controller,
   props.workspaceId,
 );

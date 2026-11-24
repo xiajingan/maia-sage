@@ -21,8 +21,9 @@ const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
   terminal: ListTerminalsResponse["items"][number];
   getBoundName?: NameApi["getTerminalBindingNameConfig"];
+  accountReadinessAvailable?: boolean;
 }>();
-defineEmits<{ close: [] }>();
+defineEmits<{ close: []; openAccount: [accountId: string] }>();
 const dialog = useTemplateRef("dialog");
 const workspace = props.controller.state.session?.rootWorkspace.id;
 const lifetime = new globalThis.AbortController();
@@ -157,6 +158,13 @@ onBeforeUnmount(() => {
             </dd>
           </div>
         </dl>
+        <button
+          v-if="accountReadinessAvailable"
+          type="button"
+          @click="$emit('openAccount', operation.account.accountId)"
+        >
+          查看账号状态
+        </button>
       </template>
       <template v-else-if="operation?.phase === 'awaiting_member'">
         <p role="status">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWorkspaceRead } from "../../auth/workspace-read";
 import { onMounted, ref, useTemplateRef } from "vue";
 import type {
   ListAffectedFixedTasksData,
@@ -9,7 +10,6 @@ import type { createSessionController } from "../../auth/session";
 import {
   fixedTaskPath,
   impactReason,
-  useFixedTaskRead,
 } from "./fixed-task-read";
 
 const props = defineProps<{
@@ -24,7 +24,7 @@ const dialog = useTemplateRef("dialog");
 const heading = useTemplateRef("heading");
 const cursor = ref<string>();
 const { result, busy, failure, read } =
-  useFixedTaskRead<ListAffectedFixedTasksResponse>(
+  useWorkspaceRead<ListAffectedFixedTasksResponse>(
     props.controller,
     props.workspaceId,
   );

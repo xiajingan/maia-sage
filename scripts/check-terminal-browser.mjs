@@ -17,7 +17,7 @@ const server = createServer(async (request, response) => {
       "/home",
       "/wecom/terminal-binding",
       "/wecom/terminal-binding/return",
-    ].includes(path) || /^\/workspaces\/[1-9]\d*\/fixed-tasks\/[1-9]\d*$/.test(path)
+    ].includes(path) || /^\/workspaces\/[1-9]\d*\/(?:fixed-tasks\/[1-9]\d*|accounts\/[1-9]\d*\/readiness)$/.test(path)
   ) {
     response.setHeader("Content-Type", "text/html");
     response.end(
@@ -439,6 +439,35 @@ try {
       );
     },
   });
+  // TC-SAGE-006. The account route uses only its independently authorized view.
+  let accountReads = 0;
+  let accountRevoked = false;
+  await page.route("**/api/mud/v1/accounts/125/readiness", (route) => {
+    accountReads++;
+    if (accountRevoked)
+      return route.fulfill({ status: 404, json: {
+        code: "NOT_FOUND", message: "不可访问", recovery: "核对权限", requestId: "account",
+      } });
+    return route.fulfill({ json: {
+      accountId: "125",
+      terminal: { name: "前台电脑", connection: "online", lastSeenAt: null,
+        runtime: { state: "passed", reason: null, observedAt: null } },
+      login: { state: "signed_out", observedAt: null },
+    } });
+  });
+  await page.goto(`${origin}/workspaces/1/accounts/125/readiness`);
+  const account = page.getByRole("region", { name: "账号状态" });
+  await expect(account).toContainText("前台电脑");
+  await expect(account).toContainText("当前账号未登录，暂不能发送");
+  await expect(account).not.toContainText("配置");
+  await expect(account.getByRole("link", { name: /终端/ })).toHaveCount(0);
+  accountRevoked = true;
+  await account.getByRole("button", { name: "刷新状态" }).click();
+  await expect(account).toContainText("当前无法查看此账号");
+  await expect(account).not.toContainText("前台电脑");
+  await page.goto(`${origin}/workspaces/99/accounts/125/readiness`);
+  await expect(account).toContainText("当前无法查看此账号");
+  assert.equal(accountReads, 2);
   assert.deepEqual(errors, []);
   console.log(
     `Chrome ${browser.version()} 终端页面、执行观测、受影响任务、企微绑定双入口、激活码、键盘与移动布局通过`,

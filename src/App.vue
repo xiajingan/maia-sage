@@ -7,19 +7,21 @@ import type {
   NameApi,
   TerminalBindingApi,
   FixedTaskApi,
+  AccountReadinessApi,
 } from "./api/mud";
 import WecomWorkspace from "./features/wecom/WecomWorkspace.vue";
 import WecomInstanceWorkspace from "./features/wecom/WecomInstanceWorkspace.vue";
 import ContactWorkspace from "./features/contacts/ContactWorkspace.vue";
 import PersonalWorkspace from "./features/governance/PersonalWorkspace.vue";
 import TerminalWorkspace from "./features/terminals/TerminalWorkspace.vue";
+import AccountReadinessWorkspace from "./features/terminals/AccountReadinessWorkspace.vue";
 import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
 import { fixedTaskPath } from "./features/tasks/fixed-task-read";
 import { terminalBindingPath } from "./features/terminals/wecom-binding-route";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(
@@ -44,6 +46,9 @@ const wecomInstanceRoute = computed(() =>
 const fixedTaskRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/fixed-tasks\/([1-9]\d*)$/.exec(path.value),
 );
+const accountRoute = computed(() =>
+  /^\/workspaces\/([1-9]\d*)\/accounts\/([1-9]\d*)\/readiness$/.exec(path.value),
+);
 function signIn() {
   clearNameReturn();
   void props.controller?.signIn();
@@ -58,7 +63,7 @@ function normalizeBusinessUrl() {
     (contactsRoute.value ||
       installRoute.value ||
       wecomInstanceRoute.value ||
-      fixedTaskRoute.value) &&
+      fixedTaskRoute.value || accountRoute.value) &&
     (globalThis.location.search || globalThis.location.hash)
   )
     globalThis.history.replaceState(null, "", globalThis.location.pathname);
@@ -101,6 +106,10 @@ function instancePath(instanceId: string) {
 function openFixedTask(taskId: string) {
   const workspaceId = props.controller?.state.session?.rootWorkspace.id;
   if (workspaceId) navigate(fixedTaskPath(workspaceId, taskId));
+}
+function openAccount(accountId: string) {
+  const workspaceId = props.controller?.state.session?.rootWorkspace.id;
+  if (workspaceId) navigate(`/workspaces/${workspaceId}/accounts/${accountId}/readiness`);
 }
 const wecomRoute = computed(
   () => installRoute.value || wecomInstanceRoute.value,
@@ -241,6 +250,7 @@ watch(
         :api="api"
         :wecom-names-enabled="wecomNamesEnabled"
         @open-task="openFixedTask"
+        @open-account="openAccount"
       />
       <FixedTaskWorkspace
         v-else-if="
@@ -252,6 +262,15 @@ watch(
         :workspace-id="fixedTaskRoute[1]!"
         :task-id="fixedTaskRoute[2]!"
         @back="navigate('/terminals')"
+      />
+      <AccountReadinessWorkspace
+        v-else-if="accountRoute && api?.getAccountReadiness && controller.state.session"
+        :key="path"
+        :controller="controller"
+        :get-account="api.getAccountReadiness"
+        :workspace-id="accountRoute[1]!"
+        :account-id="accountRoute[2]!"
+        @back="navigate('/')"
       />
       <PersonalWorkspace
         v-else-if="

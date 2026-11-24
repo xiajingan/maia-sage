@@ -16,6 +16,8 @@ import {
   getNameComponentConfig,
   getBoundNameComponentConfig,
   getTerminalBindingNameConfig,
+  getAccountReadiness,
+  type GetAccountReadinessResponse,
   type GetTerminalBindingNameConfigResponse,
   type CreateNameContextData,
   type CreateNameContextResponse,
@@ -77,6 +79,7 @@ import {
   NameComponentConfigSchema,
   BoundNameComponentConfigSchema,
   TerminalBindingNameConfigSchema,
+  AccountReadinessViewSchema,
   InstallViewSchema,
   InstallRecoveryViewSchema,
   InstallRecoverySourceViewSchema,
@@ -255,9 +258,14 @@ export interface FixedTaskApi {
     signal: AbortSignal,
   ): Promise<GetFixedTaskResponse>;
 }
+export interface AccountReadinessApi {
+  getAccountReadiness(
+    token: string, accountId: string, signal: AbortSignal,
+  ): Promise<GetAccountReadinessResponse>;
+}
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi {
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi {
   const client = createClient({ baseUrl });
   function read<T>(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -397,6 +405,15 @@ export function createMudApi(
           cache: "no-store", credentials: "same-origin", signal: requestSignal(signal),
         }),
         TerminalBindingNameConfigSchema,
+      );
+    },
+    async getAccountReadiness(token, accountId, signal) {
+      return read<GetAccountReadinessResponse>(
+        await getAccountReadiness({
+          client, auth: token, path: { accountId }, cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        AccountReadinessViewSchema,
       );
     },
     async getNameComponentConfig(token, input, signal) {
