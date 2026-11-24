@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import QRCode from "qrcode";
 const root = new URL("../", import.meta.url);
 const tokens = readFileSync(new URL("src/styles/tokens.css", root), "utf8");
 const css = readFileSync(new URL("src/styles/workspace.css", root), "utf8");
@@ -12,6 +13,17 @@ const heading='<div class="panel-heading"><h2 id="members-title">空间成员</h
 function render(){let s=selector.value;document.getElementById('logout').hidden=!['ready','empty','loading','degraded','error'].includes(s);let content='';if(s==='ready')content='<div class="table-scroll"><table><thead><tr><th scope="col">成员</th><th scope="col">角色</th></tr></thead><tbody><tr><td><span class="member-name">lin</span><span class="self">本人</span></td><td class="role">管理者</td></tr></tbody></table></div>';if(s==='empty')content='<div class="notice"><h2>暂未读取到成员</h2><p>当前尚未读取到成员记录。刷新以核对当前空间。</p><div><button data-refresh>重新读取成员</button></div></div>';if(s==='loading')content='<div role="status" class="notice">正在确认工作空间与成员…</div><div class="skeleton" aria-hidden="true"></div>';if(s==='degraded')content='<div class="notice warning" role="status"><p>成员信息暂时不可用，工作空间资料仍可查看。</p><p class="muted">关联编号：ui-safe-request</p><div><button data-refresh>重新读取成员</button></div></div>';if(content){view.innerHTML='<nav class="workspace-nav" aria-label="工作空间"><button aria-current="page">个人工作空间</button><button id="terminals">终端</button></nav>'+intro+'<section class="panel" aria-labelledby="members-title">'+heading+content+'</section><p class="footnote">个人空间由首次成功登录自动建立，无需另行设置组织或角色。</p>';}else{const copy={error:['暂时无法进入工作空间','暂时无法读取工作空间，请稍后重试。','重试读取'],forbidden:['无法访问此工作空间','当前账号已无权访问此工作空间。','使用其他账号登录'],'signed-out':['你的个人工作空间','登录后直接进入自己的空间，你是这里的唯一管理者。','登录或注册'],'logout-pending':['本机已退出','正在核实原会话已撤销…','重新登录'],'logout-unknown':['本机已退出','本机已退出，会话撤销待核实。请重试核实。','重试核实退出']}[s];view.innerHTML='<section class="panel landing"><h1>'+copy[0]+'</h1><p role="status">'+copy[1]+'</p><div><button class="primary" data-refresh>'+copy[2]+'</button></div></section>';}}
 selector.addEventListener('change',render);document.getElementById('logout').onclick=()=>{selector.value='signed-out';render()};if(location.hash==='#signed-out')selector.value='signed-out';view.addEventListener('click',event=>{if(event.target.id==='terminals')location.href='terminals.html';if(event.target.hasAttribute('data-refresh')){selector.value='ready';render()}});render();
 </script></body></html>`;
+const demoLoginQr = await QRCode.toString("MAIA PROTOTYPE - NOT A LOGIN CODE", {
+  type: "svg",
+  margin: 4,
+});
+const terminalBinding = readFileSync(
+  new URL("scripts/prototypes/terminal-binding.html", root),
+  "utf8",
+).replace(
+  "__DEMO_LOGIN_QR__",
+  "data:image/svg+xml," + encodeURIComponent(demoLoginQr),
+);
 const terminals = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 终端 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */
 ${tokens}
 ${css}</style></head><body>
@@ -24,6 +36,7 @@ ${css}</style></head><body>
 <div class="panel-heading terminal-heading"><h2 id="terminals-title">已接入终端</h2><button class="primary" id="add">添加终端</button></div>
 <div id="view"></div><div class="notice terminal-actions"><button id="refresh">刷新终端</button></div>
 </section>
+${terminalBinding}
 <dialog id="dialog" class="panel terminal-dialog" aria-labelledby="terminal-dialog-title"><div class="notice">
 <h2 id="terminal-dialog-title">添加终端</h2><p>在要接入的电脑上打开 Celt，并输入这个一次性激活码。</p><div id="activation"></div>
 <div class="terminal-actions"><button id="close" autofocus>关闭</button><button class="primary" id="renew" hidden>重新生成</button></div></div></dialog>
@@ -34,7 +47,8 @@ function card(state){
   const unknown=state==='unknown', offline=state==='offline', low=state==='low';
   const facts=[['连接状态',unknown?'待确认':offline?'离线':'在线'],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':low?'0.1.0':'0.2.0'],['Windows 版本',unknown?'待确认':'Windows 11'],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
   const warning=offline||low?'<p class="notice warning terminal-eligibility">当前不能执行任务。最低 Celt 版本为 0.2.0。</p>':'';
-  return '<div class="terminal-list"><article class="terminal-card" data-terminal-id="101"><div class="terminal-title"><h3>前台电脑</h3><span class="pill">已激活</span></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+'</article></div>';
+  const bindingAction = (state==='ready' && byId('state').value==='ready' && !terminalBinding.active ? '<button id="start-binding">绑定企微账号</button>' : '');
+  return '<div class="terminal-list"><article class="terminal-card" data-terminal-id="101"><div class="terminal-title"><h3>前台电脑</h3><span class="pill">已激活</span></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+bindingAction+'</article></div>';
 }
 function render(){
   const state=byId('state').value;
@@ -55,7 +69,7 @@ function issue(){
   byId('activation').innerHTML='<output class="activation-code" aria-label="一次性激活码">DEMO-ONLY</output><p>过期时间 <time datetime="2026-11-05T08:10:00.000Z">2026年11月5日 16:10:00</time></p><p class="muted">请妥善保管。关闭此对话框后将清除这里显示的激活码。</p>';
   expiry=setTimeout(()=>{byId('activation').innerHTML='<p role="alert">激活码已过期，请重新生成。</p>';byId('renew').hidden=false},15000);
 }
-byId('state').onchange=render;
+byId('state').onchange=()=>{terminalBinding.reset();render()};
 byId('add').onclick=()=>{byId('dialog').showModal();if(byId('state').value==='paused'){byId('state').value='ready';render()}issue()};
 byId('dialog').onclose=()=>{clearTimeout(expiry);byId('activation').textContent=''};
 byId('close').onclick=()=>byId('dialog').close();

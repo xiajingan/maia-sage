@@ -378,6 +378,198 @@ tbody tr:last-child td {
 <div class="panel-heading terminal-heading"><h2 id="terminals-title">已接入终端</h2><button class="primary" id="add">添加终端</button></div>
 <div id="view"></div><div class="notice terminal-actions"><button id="refresh">刷新终端</button></div>
 </section>
+<section
+  id="binding-panel"
+  class="panel feature-section"
+  aria-labelledby="binding-heading"
+  hidden
+>
+  <div class="panel-heading">
+    <h2 id="binding-heading" tabindex="-1">前台电脑 · 企微账号绑定</h2>
+  </div>
+  <div class="notice">
+    <p>发起人：林青 · 个人工作空间</p>
+    <p id="binding-status" role="status"></p>
+    <div id="binding-login">
+      <p>请用手机企业微信扫描这台电脑的登录码。</p>
+      <img
+        src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2033%2033%22%20shape-rendering%3D%22crispEdges%22%3E%3Cpath%20fill%3D%22%23ffffff%22%20d%3D%22M0%200h33v33H0z%22%2F%3E%3Cpath%20stroke%3D%22%23000000%22%20d%3D%22M4%204.5h7m3%200h1m1%200h2m1%200h2m1%200h7M4%205.5h1m5%200h1m2%200h1m5%200h1m2%200h1m5%200h1M4%206.5h1m1%200h3m1%200h1m1%200h1m3%200h1m2%200h2m1%200h1m1%200h3m1%200h1M4%207.5h1m1%200h3m1%200h1m1%200h1m4%200h2m3%200h1m1%200h3m1%200h1M4%208.5h1m1%200h3m1%200h1m1%200h1m1%200h2m1%200h1m1%200h2m1%200h1m1%200h3m1%200h1M4%209.5h1m5%200h1m1%200h1m1%200h2m3%200h2m1%200h1m5%200h1M4%2010.5h7m1%200h1m1%200h1m1%200h1m1%200h1m1%200h1m1%200h7M12%2011.5h1m2%200h1M4%2012.5h1m1%200h5m2%200h2m1%200h2m1%200h2m1%200h5M6%2013.5h2m1%200h1m1%200h1m1%200h2m1%200h3m3%200h5M8%2014.5h3m1%200h1m1%200h2m4%200h2m1%200h1m3%200h2M4%2015.5h1m1%200h2m1%200h1m1%200h1m1%200h3m1%200h2m1%200h2m3%200h2M4%2016.5h1m5%200h2m1%200h1m2%200h1m2%200h2m1%200h3m2%200h2M4%2017.5h1m1%200h2m3%200h1m1%200h1m5%200h1m1%200h1m1%200h1m1%200h2m1%200h1M4%2018.5h1m2%200h1m1%200h3m2%200h4m2%200h2m1%200h2m1%200h1M4%2019.5h1m1%200h3m2%200h1m3%200h1m7%200h1M4%2020.5h1m1%200h2m1%200h7m1%200h1m2%200h8M12%2021.5h1m1%200h1m1%200h1m2%200h2m3%200h1m2%200h1M4%2022.5h7m2%200h2m2%200h1m2%200h1m1%200h1m1%200h3M4%2023.5h1m5%200h1m1%200h3m1%200h2m1%200h2m3%200h3m1%200h1M4%2024.5h1m1%200h3m1%200h1m1%200h3m1%200h1m3%200h5m1%200h1m1%200h1M4%2025.5h1m1%200h3m1%200h1m1%200h3m2%200h3m1%200h1m2%200h1m1%200h3M4%2026.5h1m1%200h3m1%200h1m1%200h1m1%200h3m1%200h3m3%200h1m3%200h1M4%2027.5h1m5%200h1m2%200h1m1%200h1m4%200h4m1%200h1M4%2028.5h7m1%200h1m1%200h3m2%200h2m5%200h1m1%200h1%22%2F%3E%3C%2Fsvg%3E%0A"
+        width="128"
+        height="128"
+        alt="示例登录二维码，仅编码演示文字"
+      />
+    </div>
+    <div><button id="binding-reset">重新扫码</button></div>
+  </div>
+</section>
+<section
+  id="binding-lab"
+  class="panel feature-section"
+  aria-labelledby="binding-lab-heading"
+  hidden
+>
+  <div class="panel-heading">
+    <h2 id="binding-lab-heading">绑定演练 · 合成数据</h2>
+  </div>
+  <div class="notice">
+    <p>
+      模拟孙八扫码后打开企微工作台中的「智能待办应用」。选择应用打开时的 Maia
+      会话。
+    </p>
+    <div class="terminal-actions">
+      <button id="app-login">打开应用登录页</button>
+      <button id="app-home">打开应用主页（林青已登录）</button>
+    </div>
+    <div id="binding-app" hidden>
+      <h3 id="app-heading" tabindex="-1"></h3>
+      <details id="app-config">
+        <summary>配置</summary>
+        <button id="open-binding-form">账号绑定</button>
+      </details>
+      <form id="binding-form" hidden>
+        <h3>账号绑定</h3>
+        <label
+          >本轮绑定码 <input id="binding-code" required autocomplete="off"
+        /></label>
+        <button type="button" id="celt-fill">模拟 Celt 填码</button>
+        <button type="submit">提交绑定码</button>
+        <p id="form-status" role="status"></p>
+      </form>
+    </div>
+    <div>
+      <label
+        >演示数据来源
+        <select id="binding-evidence">
+          <option value="current">Mud 已确认本轮绑定</option>
+          <option value="contact">通讯录中的同名成员</option>
+          <option value="other">Mud 已确认另一台同名终端</option>
+          <option value="previous">Mud 已确认旧轮次</option>
+        </select>
+      </label>
+      <button id="deliver-evidence">送达演示结果</button>
+      <p id="evidence-status" role="status"></p>
+    </div>
+  </div>
+</section>
+<script>
+  const terminalBinding = (() => {
+    const element = (id) => document.getElementById(id);
+    const terminalId = "101";
+    let serial = 0;
+    let round;
+    // This fixture bus lives only in the static prototype. There is no production binding client yet.
+    const feed = new EventTarget();
+
+    function reset() {
+      round = undefined;
+      element("binding-panel").hidden = true;
+      element("binding-lab").hidden = true;
+    }
+
+    function start() {
+      const startButton = element("start-binding");
+      if (startButton) startButton.hidden = true;
+      serial++;
+      round = {
+        id: serial,
+        code: "DEMO-" + serial,
+        submitted: false,
+        bound: false,
+      };
+      element("binding-panel").hidden = false;
+      element("binding-lab").hidden = false;
+      element("binding-login").hidden = false;
+      element("binding-status").textContent = "等待扫码及服务端确认绑定。";
+      element("binding-app").hidden = true;
+      element("binding-evidence").value = "current";
+      element("evidence-status").textContent = "";
+      element("binding-reset").hidden = false;
+      element("binding-heading").focus();
+    }
+
+    function openApp(signedIn) {
+      element("binding-app").hidden = false;
+      element("app-heading").textContent = signedIn
+        ? "智能待办应用 · 林青的主页"
+        : "智能待办应用 · 登录页";
+      element("app-config").open = false;
+      element("binding-form").hidden = true;
+      element("binding-code").value = "";
+      element("form-status").textContent = "";
+      element("app-heading").focus();
+    }
+
+    element("app-login").onclick = () => openApp(false);
+    element("app-home").onclick = () => openApp(true);
+    element("open-binding-form").onclick = () => {
+      element("binding-form").hidden = false;
+      element("binding-code").focus();
+    };
+    element("celt-fill").onclick = () => {
+      element("binding-code").value = round.code;
+    };
+    element("binding-form").onsubmit = (event) => {
+      event.preventDefault();
+      if (element("binding-code").value.trim() !== round.code) {
+        element("form-status").textContent = "本轮无法绑定，请核对有效绑定码。";
+        return;
+      }
+      round.submitted = true;
+      element("form-status").textContent = round.bound
+        ? "该码的原操作已绑定。"
+        : "已提交，等待服务端核验。";
+    };
+
+    feed.addEventListener("observation", (event) => {
+      const result = event.detail;
+      if (
+        !round ||
+        round.bound ||
+        result.kind !== "mud-bound" ||
+        result.terminalId !== terminalId ||
+        result.roundId !== round.id
+      )
+        return;
+      round.bound = true;
+      element("binding-status").textContent =
+        "已绑定：" + result.memberName + " · " + result.company;
+      element("binding-login").hidden = true;
+      element("binding-reset").hidden = true;
+    });
+
+    element("deliver-evidence").onclick = () => {
+      const scenario = element("binding-evidence").value;
+      if (scenario === "current" && !round.submitted) {
+        element("evidence-status").textContent =
+          "请先在企微应用中提交本轮绑定码。";
+        return;
+      }
+      feed.dispatchEvent(
+        new CustomEvent("observation", {
+          detail: {
+            kind: scenario === "contact" ? "directory-member" : "mud-bound",
+            terminalId: scenario === "other" ? "102" : terminalId,
+            roundId: scenario === "previous" ? round.id - 1 : round.id,
+            memberName: "孙八",
+            company: "青禾科技",
+          },
+        }),
+      );
+      element("evidence-status").textContent = "演示结果已送达。";
+    };
+    element("binding-reset").onclick = start;
+    element("view").addEventListener("click", (event) => {
+      if (event.target.id === "start-binding") start();
+    });
+    return {
+      reset,
+      get active() {
+        return Boolean(round);
+      },
+    };
+  })();
+</script>
+
 <dialog id="dialog" class="panel terminal-dialog" aria-labelledby="terminal-dialog-title"><div class="notice">
 <h2 id="terminal-dialog-title">添加终端</h2><p>在要接入的电脑上打开 Celt，并输入这个一次性激活码。</p><div id="activation"></div>
 <div class="terminal-actions"><button id="close" autofocus>关闭</button><button class="primary" id="renew" hidden>重新生成</button></div></div></dialog>
@@ -388,7 +580,8 @@ function card(state){
   const unknown=state==='unknown', offline=state==='offline', low=state==='low';
   const facts=[['连接状态',unknown?'待确认':offline?'离线':'在线'],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':low?'0.1.0':'0.2.0'],['Windows 版本',unknown?'待确认':'Windows 11'],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
   const warning=offline||low?'<p class="notice warning terminal-eligibility">当前不能执行任务。最低 Celt 版本为 0.2.0。</p>':'';
-  return '<div class="terminal-list"><article class="terminal-card" data-terminal-id="101"><div class="terminal-title"><h3>前台电脑</h3><span class="pill">已激活</span></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+'</article></div>';
+  const bindingAction = (state==='ready' && byId('state').value==='ready' && !terminalBinding.active ? '<button id="start-binding">绑定企微账号</button>' : '');
+  return '<div class="terminal-list"><article class="terminal-card" data-terminal-id="101"><div class="terminal-title"><h3>前台电脑</h3><span class="pill">已激活</span></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+bindingAction+'</article></div>';
 }
 function render(){
   const state=byId('state').value;
@@ -409,7 +602,7 @@ function issue(){
   byId('activation').innerHTML='<output class="activation-code" aria-label="一次性激活码">DEMO-ONLY</output><p>过期时间 <time datetime="2026-11-05T08:10:00.000Z">2026年11月5日 16:10:00</time></p><p class="muted">请妥善保管。关闭此对话框后将清除这里显示的激活码。</p>';
   expiry=setTimeout(()=>{byId('activation').innerHTML='<p role="alert">激活码已过期，请重新生成。</p>';byId('renew').hidden=false},15000);
 }
-byId('state').onchange=render;
+byId('state').onchange=()=>{terminalBinding.reset();render()};
 byId('add').onclick=()=>{byId('dialog').showModal();if(byId('state').value==='paused'){byId('state').value='ready';render()}issue()};
 byId('dialog').onclose=()=>{clearTimeout(expiry);byId('activation').textContent=''};
 byId('close').onclick=()=>byId('dialog').close();

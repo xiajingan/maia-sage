@@ -19,6 +19,7 @@
     "check:browser": "node scripts/browser-check.mjs",
     "check:terminal-browser": "node scripts/check-terminal-browser.mjs",
     "prototype": "node scripts/prototype.mjs",
+    "check:binding-prototype": "node scripts/check-binding-prototype.mjs",
     "check:prototype": "node scripts/prototype.mjs --check",
     "check:wecom-browser": "node scripts/check-wecom-browser.mjs",
     "check:name-browser": "node scripts/check-name-browser.mjs",

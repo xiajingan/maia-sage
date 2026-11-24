@@ -1,0 +1,191 @@
+<section
+  id="binding-panel"
+  class="panel feature-section"
+  aria-labelledby="binding-heading"
+  hidden
+>
+  <div class="panel-heading">
+    <h2 id="binding-heading" tabindex="-1">前台电脑 · 企微账号绑定</h2>
+  </div>
+  <div class="notice">
+    <p>发起人：林青 · 个人工作空间</p>
+    <p id="binding-status" role="status"></p>
+    <div id="binding-login">
+      <p>请用手机企业微信扫描这台电脑的登录码。</p>
+      <img
+        src="__DEMO_LOGIN_QR__"
+        width="128"
+        height="128"
+        alt="示例登录二维码，仅编码演示文字"
+      />
+    </div>
+    <div><button id="binding-reset">重新扫码</button></div>
+  </div>
+</section>
+<section
+  id="binding-lab"
+  class="panel feature-section"
+  aria-labelledby="binding-lab-heading"
+  hidden
+>
+  <div class="panel-heading">
+    <h2 id="binding-lab-heading">绑定演练 · 合成数据</h2>
+  </div>
+  <div class="notice">
+    <p>
+      模拟孙八扫码后打开企微工作台中的「智能待办应用」。选择应用打开时的 Maia
+      会话。
+    </p>
+    <div class="terminal-actions">
+      <button id="app-login">打开应用登录页</button>
+      <button id="app-home">打开应用主页（林青已登录）</button>
+    </div>
+    <div id="binding-app" hidden>
+      <h3 id="app-heading" tabindex="-1"></h3>
+      <details id="app-config">
+        <summary>配置</summary>
+        <button id="open-binding-form">账号绑定</button>
+      </details>
+      <form id="binding-form" hidden>
+        <h3>账号绑定</h3>
+        <label
+          >本轮绑定码 <input id="binding-code" required autocomplete="off"
+        /></label>
+        <button type="button" id="celt-fill">模拟 Celt 填码</button>
+        <button type="submit">提交绑定码</button>
+        <p id="form-status" role="status"></p>
+      </form>
+    </div>
+    <div>
+      <label
+        >演示数据来源
+        <select id="binding-evidence">
+          <option value="current">Mud 已确认本轮绑定</option>
+          <option value="contact">通讯录中的同名成员</option>
+          <option value="other">Mud 已确认另一台同名终端</option>
+          <option value="previous">Mud 已确认旧轮次</option>
+        </select>
+      </label>
+      <button id="deliver-evidence">送达演示结果</button>
+      <p id="evidence-status" role="status"></p>
+    </div>
+  </div>
+</section>
+<script>
+  const terminalBinding = (() => {
+    const element = (id) => document.getElementById(id);
+    const terminalId = "101";
+    let serial = 0;
+    let round;
+    // This fixture bus lives only in the static prototype. There is no production binding client yet.
+    const feed = new EventTarget();
+
+    function reset() {
+      round = undefined;
+      element("binding-panel").hidden = true;
+      element("binding-lab").hidden = true;
+    }
+
+    function start() {
+      const startButton = element("start-binding");
+      if (startButton) startButton.hidden = true;
+      serial++;
+      round = {
+        id: serial,
+        code: "DEMO-" + serial,
+        submitted: false,
+        bound: false,
+      };
+      element("binding-panel").hidden = false;
+      element("binding-lab").hidden = false;
+      element("binding-login").hidden = false;
+      element("binding-status").textContent = "等待扫码及服务端确认绑定。";
+      element("binding-app").hidden = true;
+      element("binding-evidence").value = "current";
+      element("evidence-status").textContent = "";
+      element("binding-reset").hidden = false;
+      element("binding-heading").focus();
+    }
+
+    function openApp(signedIn) {
+      element("binding-app").hidden = false;
+      element("app-heading").textContent = signedIn
+        ? "智能待办应用 · 林青的主页"
+        : "智能待办应用 · 登录页";
+      element("app-config").open = false;
+      element("binding-form").hidden = true;
+      element("binding-code").value = "";
+      element("form-status").textContent = "";
+      element("app-heading").focus();
+    }
+
+    element("app-login").onclick = () => openApp(false);
+    element("app-home").onclick = () => openApp(true);
+    element("open-binding-form").onclick = () => {
+      element("binding-form").hidden = false;
+      element("binding-code").focus();
+    };
+    element("celt-fill").onclick = () => {
+      element("binding-code").value = round.code;
+    };
+    element("binding-form").onsubmit = (event) => {
+      event.preventDefault();
+      if (element("binding-code").value.trim() !== round.code) {
+        element("form-status").textContent = "本轮无法绑定，请核对有效绑定码。";
+        return;
+      }
+      round.submitted = true;
+      element("form-status").textContent = round.bound
+        ? "该码的原操作已绑定。"
+        : "已提交，等待服务端核验。";
+    };
+
+    feed.addEventListener("observation", (event) => {
+      const result = event.detail;
+      if (
+        !round ||
+        round.bound ||
+        result.kind !== "mud-bound" ||
+        result.terminalId !== terminalId ||
+        result.roundId !== round.id
+      )
+        return;
+      round.bound = true;
+      element("binding-status").textContent =
+        "已绑定：" + result.memberName + " · " + result.company;
+      element("binding-login").hidden = true;
+      element("binding-reset").hidden = true;
+    });
+
+    element("deliver-evidence").onclick = () => {
+      const scenario = element("binding-evidence").value;
+      if (scenario === "current" && !round.submitted) {
+        element("evidence-status").textContent =
+          "请先在企微应用中提交本轮绑定码。";
+        return;
+      }
+      feed.dispatchEvent(
+        new CustomEvent("observation", {
+          detail: {
+            kind: scenario === "contact" ? "directory-member" : "mud-bound",
+            terminalId: scenario === "other" ? "102" : terminalId,
+            roundId: scenario === "previous" ? round.id - 1 : round.id,
+            memberName: "孙八",
+            company: "青禾科技",
+          },
+        }),
+      );
+      element("evidence-status").textContent = "演示结果已送达。";
+    };
+    element("binding-reset").onclick = start;
+    element("view").addEventListener("click", (event) => {
+      if (event.target.id === "start-binding") start();
+    });
+    return {
+      reset,
+      get active() {
+        return Boolean(round);
+      },
+    };
+  })();
+</script>
