@@ -474,7 +474,7 @@ export function createMudApi(
       return read<ListChannelAppInstancesResponse>(
         await listChannelAppInstances({
           client,
-          headers: { "X-Maia-Wecom-Binding": "1" },
+          headers: { "X-Maia-Wecom-Binding": "1", "x-maia-wecom-display": "1" },
           auth: token,
           path: { workspaceId },
           query: { cursor },
@@ -488,7 +488,7 @@ export function createMudApi(
       return read<GetChannelAppInstanceResponse>(
         await getChannelAppInstance({
           client,
-          headers: { "X-Maia-Wecom-Binding": "1" },
+          headers: { "X-Maia-Wecom-Binding": "1", "x-maia-wecom-display": "1" },
           auth: token,
           path: { workspaceId, instanceId },
           cache: "no-store",

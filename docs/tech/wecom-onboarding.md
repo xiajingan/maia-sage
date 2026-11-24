@@ -23,6 +23,8 @@
 | 企业接入详情 | `/workspaces/:workspaceId/wecom/instances/:instanceId`                |
 | 实例联系人   | `/workspaces/:workspaceId/channel-app-instances/:instanceId/contacts` |
 
+实例列表与详情发送 `X-Maia-Wecom-Display: 1`，读取 Mud 已核实的可选企业名称。接入页、企业详情及联系人页优先显示名称。名称缺失时显示获准的企业 ID，其次显示当前实例编号。多实例卡片保留实例编号辅助区分。联系人页以当前路由和联系人页范围版本核对独立的实例详情，再使用该企业名称。
+
 联系人页面的 `pageKey` 为 `instance_contacts`，URL 不携 query/hash，分页 cursor 留在页面内存；跳转主要内容只移动焦点，返回历史或 hash 变化也会清理联系人 URL 的附加部分。实际请求限定 instanceId。根、User、manager 资格来自既有 SessionView，不新增浏览器权限状态。当前 Session 契约只有个人空间 manager，不虚构其他角色数据。
 
 ## 接入与原操作恢复

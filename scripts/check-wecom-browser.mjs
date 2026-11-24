@@ -126,6 +126,7 @@ try {
     instanceId: "20",
     workspaceId: "1",
     corporationId: "synthetic-corporation",
+    corporationName: "青禾科技",
     status: "active",
     authorizationVersion: "1",
     scopeVersion: "1",
@@ -180,6 +181,7 @@ try {
     instanceReads = 0,
     syncPosts = 0,
     instancesEmpty = true;
+  let showLegacyInstance = false;
   const syncKeys = [];
   let holdContacts;
   let waitingContacts;
@@ -202,17 +204,33 @@ try {
     if (path.endsWith("/channel-app-instances")) {
       instanceReads++;
       assert.equal(req.headers()["x-maia-wecom-binding"], "1");
+      assert.equal(req.headers()["x-maia-wecom-display"], "1");
       return mode === "instance-error"
         ? route.fulfill({ status: 503, json: safeError })
         : route.fulfill({
             json: {
-              items: instancesEmpty ? [] : [instance],
+              items: instancesEmpty
+                ? []
+                : [
+                    instance,
+                    ...(showLegacyInstance
+                      ? [
+                          {
+                            ...instance,
+                            instanceId: "21",
+                            corporationId: "synthetic-legacy",
+                            corporationName: undefined,
+                          },
+                        ]
+                      : []),
+                  ],
               nextCursor: instanceNextCursor,
             },
           });
     }
     if (path.endsWith("/workspaces/1/channel-app-instances/20")) {
       assert.equal(req.headers()["x-maia-wecom-binding"], "1");
+      assert.equal(req.headers()["x-maia-wecom-display"], "1");
       return route.fulfill({ json: instance });
     }
     if (
@@ -751,11 +769,22 @@ try {
     instancesEmpty = false;
     await button("刷新实例").click();
     const card = page.locator('[data-instance-id="20"]');
+    await expect(card.getByRole("heading", { name: "青禾科技" })).toBeVisible();
     await expect(card).toContainText("部分完成");
     await expect(card.getByText("已绑定", { exact: true })).toBeVisible();
     await expect(card).toContainText("已接入");
     await expect(button("成员扫码接入")).toHaveCount(0);
     await expect(button("管理员接入")).toHaveCount(0);
+    showLegacyInstance = true;
+    await button("刷新实例").click();
+    const legacyCard = page.locator('[data-instance-id="21"]');
+    await expect(
+      legacyCard.getByRole("heading", { name: "企业 synthetic-legacy" }),
+    ).toBeVisible();
+    await expect(card.getByRole("heading", { name: "青禾科技" })).toBeVisible();
+    showLegacyInstance = false;
+    await button("刷新实例").click();
+    await expect(legacyCard).toHaveCount(0);
     mode = "instance-error";
     await button("刷新实例").click();
     await expect(page.getByRole("alert")).toContainText("上次读取");
@@ -773,7 +802,7 @@ try {
       page.getByRole("heading", { name: "内部联系人", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText("企业 synthetic-corporation", { exact: true }),
+      page.getByText("青禾科技", { exact: true }),
     ).toBeVisible();
     await button("返回企业接入详情").click();
     await expect(page).toHaveURL(`${origin}/workspaces/1/wecom/instances/20`);
@@ -781,7 +810,7 @@ try {
       page.getByRole("heading", { name: "企业微信接入详情" }),
     ).toBeVisible();
     await expect(
-      page.getByText("企业 synthetic-corporation", { exact: true }),
+      page.getByText("青禾科技", { exact: true }),
     ).toBeVisible();
     await button("查看内部联系人").click();
     await expect(row).toBeVisible();

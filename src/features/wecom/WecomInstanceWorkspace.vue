@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
 import type { WecomApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import type { GetChannelAppInstanceResponse } from "maia-mud-client";
+import { corporationLabel } from "./corporation-label";
 
 const props = defineProps<{
   api: WecomApi;
@@ -84,11 +85,7 @@ onBeforeUnmount(() => {
   <header class="intro">
     <h1>企业微信接入详情</h1>
     <p v-if="page">
-      {{
-        page.corporationId
-          ? `企业 ${page.corporationId}`
-          : `企业微信实例 ${instanceId}`
-      }}
+      {{ corporationLabel(page) }}
     </p>
   </header>
   <section

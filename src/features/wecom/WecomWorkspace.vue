@@ -11,6 +11,7 @@ import {
 import type { WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { createWecomPage } from "./wecom-page";
+import { corporationLabel } from "./corporation-label";
 const props = defineProps<{
   api: WecomApi;
   session: ReturnType<typeof createSessionController>;
@@ -490,11 +491,7 @@ onBeforeUnmount(page.dispose);
         >
           <div class="terminal-title">
             <h3>
-              {{
-                instance.corporationId
-                  ? `企业 ${instance.corporationId}`
-                  : `企业微信实例 ${instance.instanceId}`
-              }}
+              {{ corporationLabel(instance) }}
             </h3>
             <span class="pill">{{
               instance.status === "active"

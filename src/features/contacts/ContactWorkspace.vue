@@ -11,6 +11,7 @@ import {
 import type { GetChannelAppInstanceResponse } from "maia-mud-client";
 import type { WecomApi, NameApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
+import { corporationLabel } from "../wecom/corporation-label";
 import { createContactPage } from "./contact-page";
 import WecomName from "./WecomName.vue";
 import ContactDepartments from "./ContactDepartments.vue";
@@ -147,7 +148,7 @@ watch(
       )
         enterprise.value = instance;
     } catch {
-      // Contacts have their own read authorization. The enterprise identifier remains absent.
+      // Contacts have their own read authorization. The company label needs the instance read.
     }
   },
   { flush: "sync" },
@@ -346,11 +347,7 @@ onBeforeUnmount(dispose);
       v-if="state.page"
       class="instance-reference"
     >
-      {{
-        enterprise?.corporationId
-          ? `企业 ${enterprise.corporationId}`
-          : `企业微信实例 ${instanceId}`
-      }}
+      {{ corporationLabel(enterprise ?? { instanceId }) }}
     </p>
   </header>
   <section
