@@ -1,0 +1,100 @@
+import { effectScope, shallowReactive } from "vue";
+import { afterEach, expect, test, vi } from "vitest";
+import { createMudApi } from "../src/api/mud";
+import type { SessionState } from "../src/auth/session";
+import { useFixedTaskRead } from "../src/features/tasks/fixed-task-read";
+
+afterEach(() => vi.restoreAllMocks());
+
+// TC-SAGE-006
+test("切换根后取消任务读取并丢弃晚到的旧响应", async () => {
+  const state = shallowReactive<SessionState>({
+    phase: "ready",
+    canLogout: true,
+    session: {
+      rootWorkspace: { id: "1", name: "第一个空间" },
+      user: { id: "2", loginName: "operator" },
+      membership: { role: "manager" },
+      accessContextVersion: "1",
+    },
+  });
+  const scope = effectScope();
+  const task = scope.run(() =>
+    useFixedTaskRead<string>(
+      {
+        state,
+        withAccess: async (_, load) => load("session-token"),
+      },
+      "1",
+    ),
+  )!;
+  let complete!: (result: string) => void;
+  const late = new Promise<string>((resolve) => {
+    complete = resolve;
+  });
+  let signal: AbortSignal | undefined;
+  const pending = task.read((_, requestSignal) => {
+    signal = requestSignal;
+    return late;
+  });
+  expect(task.busy.value).toBe(true);
+  state.session = {
+    ...state.session!,
+    rootWorkspace: { id: "3", name: "第二个空间" },
+  };
+  expect(signal?.aborted).toBe(true);
+  complete("旧任务结果");
+  await pending;
+  expect(task.result.value).toBeUndefined();
+  expect(task.busy.value).toBe(false);
+  const readWrongRoot = vi.fn();
+  await task.read(readWrongRoot);
+  expect(readWrongRoot).not.toHaveBeenCalled();
+  expect(task.failure.value).toBe("denied");
+  scope.stop();
+});
+
+// TC-SAGE-006
+test("生成客户端按当前账号范围读授权记录并拒绝原始任务字段", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  const response = {
+    items: [{ taskId: null, todoId: "601", reason: "session_lost" }],
+    total: 1,
+    nextTodoId: null,
+  };
+  fetch.mockResolvedValueOnce(Response.json(response));
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      taskId: "501",
+      status: "needs_attention",
+      todo: {
+        todoId: "601",
+        status: "outcome_unknown",
+        reason: "session_lost",
+      },
+      execution: null,
+      rawProviderResponse: "not-a-display-value",
+    }),
+  );
+  const api = createMudApi("https://localhost");
+  const signal = new AbortController().signal;
+  const body = {
+    scope: { type: "account", accountId: "201" },
+    afterTodoId: "600",
+  } as const;
+  await expect(
+    api.listAffectedFixedTasks("access", body, signal),
+  ).resolves.toEqual(response);
+  const list = fetch.mock.calls[0]?.[0] as Request;
+  expect(new URL(list.url).pathname).toBe("/api/mud/v1/fixed-tasks/affected");
+  expect(list.method).toBe("POST");
+  expect(list.headers.get("authorization")).toBe("Bearer access");
+  expect(await list.json()).toEqual(body);
+  await expect(api.getFixedTask("access", "501", signal)).rejects.toMatchObject(
+    { status: 0 },
+  );
+  const detail = fetch.mock.calls[1]?.[0] as Request;
+  expect(new URL(detail.url).pathname).toBe("/api/mud/v1/fixed-tasks/501");
+  expect(detail.method).toBe("GET");
+  expect(detail.cache).toBe("no-store");
+});

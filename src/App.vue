@@ -2,17 +2,24 @@
 import { clearNameReturn } from "./features/contacts/name-context";
 import { ref, watch, onBeforeUnmount, computed } from "vue";
 import type { createSessionController } from "./auth/session";
-import type { WecomApi, NameApi, TerminalBindingApi } from "./api/mud";
+import type {
+  WecomApi,
+  NameApi,
+  TerminalBindingApi,
+  FixedTaskApi,
+} from "./api/mud";
 import WecomWorkspace from "./features/wecom/WecomWorkspace.vue";
 import WecomInstanceWorkspace from "./features/wecom/WecomInstanceWorkspace.vue";
 import ContactWorkspace from "./features/contacts/ContactWorkspace.vue";
 import PersonalWorkspace from "./features/governance/PersonalWorkspace.vue";
 import TerminalWorkspace from "./features/terminals/TerminalWorkspace.vue";
+import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
+import { fixedTaskPath } from "./features/tasks/fixed-task-read";
 import { terminalBindingPath } from "./features/terminals/wecom-binding-route";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi & TerminalBindingApi>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(
@@ -34,6 +41,9 @@ const installRoute = computed(() =>
 const wecomInstanceRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/wecom\/instances\/([1-9]\d*)$/.exec(path.value),
 );
+const fixedTaskRoute = computed(() =>
+  /^\/workspaces\/([1-9]\d*)\/fixed-tasks\/([1-9]\d*)$/.exec(path.value),
+);
 function signIn() {
   clearNameReturn();
   void props.controller?.signIn();
@@ -45,7 +55,10 @@ function navigate(target: string) {
 }
 function normalizeBusinessUrl() {
   if (
-    (contactsRoute.value || installRoute.value || wecomInstanceRoute.value) &&
+    (contactsRoute.value ||
+      installRoute.value ||
+      wecomInstanceRoute.value ||
+      fixedTaskRoute.value) &&
     (globalThis.location.search || globalThis.location.hash)
   )
     globalThis.history.replaceState(null, "", globalThis.location.pathname);
@@ -84,6 +97,10 @@ function contactsPath(instanceId: string) {
 }
 function instancePath(instanceId: string) {
   navigate(`${wecomPath()}/instances/${instanceId}`);
+}
+function openFixedTask(taskId: string) {
+  const workspaceId = props.controller?.state.session?.rootWorkspace.id;
+  if (workspaceId) navigate(fixedTaskPath(workspaceId, taskId));
 }
 const wecomRoute = computed(
   () => installRoute.value || wecomInstanceRoute.value,
@@ -172,7 +189,9 @@ watch(
           空间概览
         </button>
         <button
-          :aria-current="path === '/terminals' ? 'page' : undefined"
+          :aria-current="
+            path === '/terminals' || fixedTaskRoute ? 'page' : undefined
+          "
           @click="navigate('/terminals')"
         >
           终端
@@ -221,6 +240,18 @@ watch(
         :controller="controller"
         :api="api"
         :wecom-names-enabled="wecomNamesEnabled"
+        @open-task="openFixedTask"
+      />
+      <FixedTaskWorkspace
+        v-else-if="
+          fixedTaskRoute && api?.getFixedTask && controller.state.session
+        "
+        :key="path"
+        :controller="controller"
+        :get-task="api.getFixedTask"
+        :workspace-id="fixedTaskRoute[1]!"
+        :task-id="fixedTaskRoute[2]!"
+        @back="navigate('/terminals')"
       />
       <PersonalWorkspace
         v-else-if="

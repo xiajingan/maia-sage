@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
+import { checkAffectedTasks } from "./check-affected-tasks.mjs";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-terminal-browser-"));
 const server = createServer(async (request, response) => {
@@ -16,7 +17,7 @@ const server = createServer(async (request, response) => {
       "/home",
       "/wecom/terminal-binding",
       "/wecom/terminal-binding/return",
-    ].includes(path)
+    ].includes(path) || /^\/workspaces\/[1-9]\d*\/fixed-tasks\/[1-9]\d*$/.test(path)
   ) {
     response.setHeader("Content-Type", "text/html");
     response.end(
@@ -417,9 +418,30 @@ try {
   await button("空间概览").click();
   await expect(page.getByRole("heading", { name: "空间成员" })).toBeVisible();
   await expect(card("101")).toHaveCount(0);
+  failed = false;
+  await button("终端").click();
+  await checkAffectedTasks({
+    page,
+    origin,
+    card,
+    recoverTerminal: (recoveredAt) => {
+      list = list.map((item) =>
+        item.terminalId === "102"
+          ? {
+              ...sample,
+              terminalId: item.terminalId,
+              readiness: {
+                ...readiness,
+                runtime: { ...readiness.runtime, observedAt: recoveredAt },
+              },
+            }
+          : item,
+      );
+    },
+  });
   assert.deepEqual(errors, []);
   console.log(
-    `Chrome ${browser.version()} 终端页面、执行观测、企微绑定双入口、激活码、键盘与移动布局通过`,
+    `Chrome ${browser.version()} 终端页面、执行观测、受影响任务、企微绑定双入口、激活码、键盘与移动布局通过`,
   );
 } finally {
   await browser?.close();

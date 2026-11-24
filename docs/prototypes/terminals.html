@@ -388,6 +388,7 @@ tbody tr:last-child td {
 <a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark" aria-hidden="true">M</span><span>Maia</span></div><button id="logout">退出登录</button></div></header>
 <main id="main" tabindex="-1">
 <div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><button id="workspace">空间概览</button><button aria-current="page">终端</button><a class="action-link" href="wecom-onboarding.html">企业微信接入</a></nav>
+<div id="terminal-overview">
 <section class="intro"><h1>终端</h1><p>接入装有 Celt 的 Windows 电脑，查看连接、版本和本机能力。</p></section>
 <p class="footnote">原型仅展示示例数据。 <label>预览状态 <select id="state"><option value="ready">在线</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
 <section class="panel" aria-labelledby="terminals-title">
@@ -586,10 +587,11 @@ tbody tr:last-child td {
   })();
 </script>
 
+</div>
 <dialog id="dialog" class="panel terminal-dialog" aria-labelledby="terminal-dialog-title"><div class="notice">
 <h2 id="terminal-dialog-title">添加终端</h2><p>在要接入的电脑上打开 Celt，并输入这个一次性激活码。</p><div id="activation"></div>
 <div class="terminal-actions"><button id="close" autofocus>关闭</button><button class="primary" id="renew" hidden>重新生成</button></div></div></dialog>
-</main><script>
+<script>
 const byId=(id)=>document.getElementById(id);
 const seen='<time datetime="2026-11-05T08:00:00.000Z">2026年11月5日 16:00:00</time>';
 function card(state){
@@ -600,7 +602,7 @@ function card(state){
   const facts=[['连接状态',unknown?'待确认':offline?'离线':'在线'],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':low?'0.1.0':'0.2.0'],['Windows 版本',unknown?'待确认':'Windows 11'],['运行检查',runtime],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
   const warning=offline||low?'<p class="notice warning terminal-eligibility">当前不能执行任务。最低 Celt 版本为 0.2.0。</p>':'';
   const bindingAction = (state==='ready' && byId('state').value==='ready' && !terminalBinding.active ? '<button id="start-binding">绑定企微账号</button>' : '');
-  return '<div class="terminal-list"><article class="terminal-card" data-terminal-id="101"><div class="terminal-title"><h3>前台电脑</h3><span class="pill">已激活</span></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+bindingAction+'</article></div>';
+  return '<div class="terminal-list"><article class="terminal-card" data-terminal-id="101"><div class="terminal-title"><h3>前台电脑</h3><span class="pill">已激活</span></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+'<div class="actions">'+bindingAction+'<button id="show-affected-tasks">查看受影响任务</button></div></article></div>';
 }
 function render(){
   const state=byId('state').value;
@@ -627,7 +629,73 @@ byId('dialog').onclose=()=>{clearTimeout(expiry);byId('activation').textContent=
 byId('close').onclick=()=>byId('dialog').close();
 byId('renew').onclick=issue;
 byId('refresh').onclick=()=>{byId('state').value='ready';render()};
+byId('view').addEventListener('click',(event)=>{if(event.target.id==='show-affected-tasks')affectedTasks.open()});
 byId('workspace').onclick=()=>{location.href='personal-workspace.html'};
 byId('logout').onclick=()=>{location.href='personal-workspace.html#signed-out'};
 render();
-</script></body></html>
+</script><dialog id="affected-task-dialog" class="panel terminal-dialog" aria-labelledby="affected-tasks-title">
+  <div class="notice">
+    <div><h2 id="affected-tasks-title">受影响任务</h2><p class="muted">前台电脑</p></div>
+    <label>预览任务状态 <select id="affected-task-state">
+      <option value="ready">正常</option><option value="loading">加载</option><option value="empty">空</option>
+      <option value="error">错误</option><option value="denied">无权</option>
+    </select></label>
+    <div id="affected-task-results"></div>
+    <div class="terminal-actions" id="affected-task-actions"></div>
+  </div>
+</dialog>
+<div id="task-detail-view" hidden>
+  <section class="intro"><h1 tabindex="-1">任务详情</h1><button>返回终端</button></section>
+  <section class="panel" aria-label="任务状态"><div id="task-detail-content" class="notice"></div></section>
+</div>
+<script>
+const affectedTasks = (() => {
+  const dialog = byId('affected-task-dialog');
+  const state = byId('affected-task-state');
+  const detail = byId('task-detail-view');
+  const terminals = byId('terminal-overview');
+  let secondPage = false;
+  let taskId;
+  function render() {
+    const copy = {
+      loading: '<p role="status">正在读取受影响任务…</p>',
+      empty: '<p role="status">当前页没有可查看的受影响任务。</p>',
+      error: '<p role="alert">暂时无法读取受影响任务，请重试。</p>',
+      denied: '<p role="alert">当前无法查看此范围的受影响任务。</p>',
+    };
+    const id = secondPage ? '502' : '501';
+    const reason = secondPage ? '终端不具备执行条件' : '执行期间终端连接中断';
+    byId('affected-task-results').innerHTML = copy[state.value] ?? '<p role="status">当前范围可查看 2 条记录。</p><div class="table-scroll"><table><thead><tr><th scope="col">任务或待办</th><th scope="col">影响原因</th></tr></thead><tbody><tr><th scope="row"><a href="#task-'+id+'" data-task="'+id+'">任务 '+id+'</a></th><td>'+reason+'</td></tr></tbody></table></div>';
+    const pageAction = state.value === 'ready' ? (secondPage ? '<button data-first>任务列表首页</button>' : '<button data-next>下一页任务</button>') : '';
+    byId('affected-task-actions').innerHTML = '<button data-close-tasks autofocus>关闭</button>'+(state.value === 'denied' ? '' : '<button data-refresh-tasks '+(state.value === 'loading' ? 'disabled' : '')+'>'+(state.value === 'error' ? '重试读取' : '刷新任务列表')+'</button>')+pageAction;
+  }
+  function renderDetail() {
+    const unknown = taskId === '501';
+    byId('task-detail-content').innerHTML = '<div class="terminal-title"><h2>任务 '+taskId+'</h2><span class="pill">需要处理</span></div><section aria-label="待办"><h3>待办 '+(unknown ? '601' : '602')+'</h3><dl class="terminal-facts"><div><dt>待办状态</dt><dd>'+(unknown ? '结果未知' : '需要处理')+'</dd></div><div><dt>影响原因</dt><dd>'+(unknown ? '执行期间终端连接中断' : '终端不具备执行条件')+'</dd></div></dl></section>'+(unknown ? '<section aria-label="执行记录"><h3>执行记录 701</h3><dl class="terminal-facts"><div><dt>执行状态</dt><dd>结果未知</dd></div><div><dt>开始时间</dt><dd>'+seen+'</dd></div></dl></section>' : '<p>暂无执行记录。</p>')+'<div><button data-refresh-task>刷新任务详情</button></div>';
+  }
+  state.onchange = render;
+  dialog.onclick = (event) => {
+    const target = event.target;
+    if (target.hasAttribute('data-close-tasks')) dialog.close();
+    if (target.hasAttribute('data-refresh-tasks')) { state.value = 'ready'; render(); }
+    if (target.hasAttribute('data-first') || target.hasAttribute('data-next')) { secondPage = target.hasAttribute('data-next'); render(); }
+    if (target.dataset.task) {
+      event.preventDefault();
+      taskId = target.dataset.task;
+      dialog.close();
+      terminals.hidden = true;
+      detail.hidden = false;
+      renderDetail();
+      detail.querySelector('h1').focus();
+    }
+  };
+  detail.querySelector('.intro button').onclick = () => {
+    detail.hidden = true;
+    terminals.hidden = false;
+    byId('show-affected-tasks').focus();
+  };
+  detail.onclick = (event) => { if (event.target.hasAttribute('data-refresh-task')) renderDetail() };
+  return { open() { state.value = 'ready'; secondPage = false; render(); dialog.showModal(); } };
+})();
+</script>
+</main></body></html>

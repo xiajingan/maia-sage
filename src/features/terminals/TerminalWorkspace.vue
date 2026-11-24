@@ -8,16 +8,23 @@ import {
   watch,
 } from "vue";
 import type { createSessionController } from "../../auth/session";
-import type { NameApi, TerminalBindingApi, WecomApi } from "../../api/mud";
+import type {
+  FixedTaskApi,
+  NameApi,
+  TerminalBindingApi,
+  WecomApi,
+} from "../../api/mud";
+import AffectedTasksDialog from "../tasks/AffectedTasksDialog.vue";
 import { createTerminalPage } from "./terminal-page";
 import TerminalBindingDialog from "./TerminalBindingDialog.vue";
 import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
-  api?: WecomApi & Partial<TerminalBindingApi & NameApi>;
+  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi>;
   wecomNamesEnabled?: boolean;
 }>();
+const emit = defineEmits<{ openTask: [taskId: string] }>();
 const {
   result,
   loading,
@@ -40,6 +47,12 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   timeStyle: "medium",
 });
 const bindingTerminalId = ref<string>();
+const affectedTerminalId = ref<string>();
+const affectedTerminal = computed(() =>
+  result.value?.items.find(
+    (item) => item.terminalId === affectedTerminalId.value,
+  ),
+);
 const bindingTerminal = computed(() =>
   result.value?.items.find((item) =>
     item.terminalId === bindingTerminalId.value && item.readiness?.registration !== "revoked",
@@ -57,9 +70,13 @@ watch(
   () => props.controller.state.session,
   () => {
     bindingTerminalId.value = undefined;
+    affectedTerminalId.value = undefined;
   },
   { flush: "sync" },
 );
+watch(affectedTerminal, (terminal) => {
+  if (!terminal) affectedTerminalId.value = undefined;
+});
 
 function addTerminal() {
   dialog.value?.showModal();
@@ -206,11 +223,23 @@ onBeforeUnmount(dispose);
           </template>
         </p>
         <div
-          v-if="bindingApi && terminal.readiness?.registration !== 'revoked'"
+          v-if="
+            api?.listAffectedFixedTasks ||
+              (bindingApi && terminal.readiness?.registration !== 'revoked')
+          "
           class="actions"
         >
-          <button @click="bindingTerminalId = terminal.terminalId">
+          <button
+            v-if="bindingApi && terminal.readiness?.registration !== 'revoked'"
+            @click="bindingTerminalId = terminal.terminalId"
+          >
             绑定企微账号
+          </button>
+          <button
+            v-if="api?.listAffectedFixedTasks"
+            @click="affectedTerminalId = terminal.terminalId"
+          >
+            查看受影响任务
           </button>
         </div>
       </article>
@@ -266,6 +295,20 @@ onBeforeUnmount(dispose);
     :controller="controller"
     :get-bound-name="wecomNamesEnabled ? api?.getTerminalBindingNameConfig : undefined"
     @close="bindingTerminalId = undefined"
+  />
+
+  <AffectedTasksDialog
+    v-if="
+      affectedTerminal && api?.listAffectedFixedTasks && controller.state.session
+    "
+    :key="affectedTerminal.terminalId"
+    :controller="controller"
+    :list-affected-tasks="api.listAffectedFixedTasks"
+    :workspace-id="controller.state.session.rootWorkspace.id"
+    :scope="{ type: 'terminal', terminalId: affectedTerminal.terminalId }"
+    :scope-label="affectedTerminal.hostname"
+    @open-task="emit('openTask', $event)"
+    @close="affectedTerminalId = undefined"
   />
 
   <dialog

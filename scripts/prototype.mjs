@@ -24,12 +24,17 @@ const terminalBinding = readFileSync(
   "__DEMO_LOGIN_QR__",
   "data:image/svg+xml," + encodeURIComponent(demoLoginQr),
 );
+const affectedTasksPrototype = readFileSync(
+  new URL("scripts/prototypes/affected-tasks.html", root),
+  "utf8",
+);
 const terminals = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 终端 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */
 ${tokens}
 ${css}</style></head><body>
 <a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark" aria-hidden="true">M</span><span>Maia</span></div><button id="logout">退出登录</button></div></header>
 <main id="main" tabindex="-1">
 <div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><button id="workspace">空间概览</button><button aria-current="page">终端</button><a class="action-link" href="wecom-onboarding.html">企业微信接入</a></nav>
+<div id="terminal-overview">
 <section class="intro"><h1>终端</h1><p>接入装有 Celt 的 Windows 电脑，查看连接、版本和本机能力。</p></section>
 <p class="footnote">原型仅展示示例数据。 <label>预览状态 <select id="state"><option value="ready">在线</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
 <section class="panel" aria-labelledby="terminals-title">
@@ -37,10 +42,11 @@ ${css}</style></head><body>
 <div id="view"></div><div class="notice terminal-actions"><button id="refresh">刷新终端</button></div>
 </section>
 ${terminalBinding}
+</div>
 <dialog id="dialog" class="panel terminal-dialog" aria-labelledby="terminal-dialog-title"><div class="notice">
 <h2 id="terminal-dialog-title">添加终端</h2><p>在要接入的电脑上打开 Celt，并输入这个一次性激活码。</p><div id="activation"></div>
 <div class="terminal-actions"><button id="close" autofocus>关闭</button><button class="primary" id="renew" hidden>重新生成</button></div></div></dialog>
-</main><script>
+<script>
 const byId=(id)=>document.getElementById(id);
 const seen='<time datetime="2026-11-05T08:00:00.000Z">2026年11月5日 16:00:00</time>';
 function card(state){
@@ -51,7 +57,7 @@ function card(state){
   const facts=[['连接状态',unknown?'待确认':offline?'离线':'在线'],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':low?'0.1.0':'0.2.0'],['Windows 版本',unknown?'待确认':'Windows 11'],['运行检查',runtime],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
   const warning=offline||low?'<p class="notice warning terminal-eligibility">当前不能执行任务。最低 Celt 版本为 0.2.0。</p>':'';
   const bindingAction = (state==='ready' && byId('state').value==='ready' && !terminalBinding.active ? '<button id="start-binding">绑定企微账号</button>' : '');
-  return '<div class="terminal-list"><article class="terminal-card" data-terminal-id="101"><div class="terminal-title"><h3>前台电脑</h3><span class="pill">已激活</span></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+bindingAction+'</article></div>';
+  return '<div class="terminal-list"><article class="terminal-card" data-terminal-id="101"><div class="terminal-title"><h3>前台电脑</h3><span class="pill">已激活</span></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+'<div class="actions">'+bindingAction+'<button id="show-affected-tasks">查看受影响任务</button></div></article></div>';
 }
 function render(){
   const state=byId('state').value;
@@ -78,10 +84,11 @@ byId('dialog').onclose=()=>{clearTimeout(expiry);byId('activation').textContent=
 byId('close').onclick=()=>byId('dialog').close();
 byId('renew').onclick=issue;
 byId('refresh').onclick=()=>{byId('state').value='ready';render()};
+byId('view').addEventListener('click',(event)=>{if(event.target.id==='show-affected-tasks')affectedTasks.open()});
 byId('workspace').onclick=()=>{location.href='personal-workspace.html'};
 byId('logout').onclick=()=>{location.href='personal-workspace.html#signed-out'};
 render();
-</script></body></html>`;
+</script>${affectedTasksPrototype}</main></body></html>`;
 
 const wecom = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 企微接入 · 交互原型</title><style>${tokens}\n${css}</style></head><body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark">M</span>Maia</div><a href="personal-workspace.html">个人工作空间</a></div></header><main id="main"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a class="action-link" href="personal-workspace.html">空间概览</a><a class="action-link" href="terminals.html">终端</a><button aria-current="page">企业微信接入</button></nav><section class="intro"><h1>企业微信接入</h1></section><p class="footnote">合成数据原型，不代表真实安装通过；复制按钮仅演示失败后的手工传递。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="member-scan">等待成员扫码</option><option value="member-completed">本次接入已完成</option><option value="member-expired">本次接入已过期</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="unknown">结果未知</option><option value="administrator">独立管理员身份核验</option><option value="recovery-source">已保存结果可恢复</option><option value="recovery-expired">本轮恢复过期</option><option value="source-expired">已保存结果不可核验</option><option value="copy-failed">复制失败</option><option value="recovery-unknown">核验发起结果未知</option></select></label></p><section id="install-panel" class="panel feature-section"><div class="panel-heading"><h2 id="install-title">本次接入结果</h2></div><div id="operation" class="notice"></div></section><section class="panel feature-section"><div class="panel-heading"><h2>已接入的企业</h2><button id="refresh">刷新实例</button></div><div id="instances"></div></section></main><script>
 const selector=document.getElementById('state'),operation=document.getElementById('operation'),instances=document.getElementById('instances');

@@ -52,6 +52,11 @@ import {
   listMembers,
   issueTerminalActivation,
   listTerminals,
+  listAffectedFixedTasks,
+  getFixedTask,
+  type ListAffectedFixedTasksData,
+  type ListAffectedFixedTasksResponse,
+  type GetFixedTaskResponse,
   issueTerminalBindingOperation,
   getTerminalBindingOperation,
   cancelTerminalBindingOperation,
@@ -87,6 +92,8 @@ import {
   ActivationViewSchema,
   TerminalErrorViewSchema,
   TerminalPageSchema,
+  AffectedTaskResponseSchema,
+  FixedTaskDetailResponseSchema,
   BindingOperationViewSchema,
   BindingPageStartViewSchema,
   BindingPageCompleteViewSchema,
@@ -236,9 +243,21 @@ export interface TerminalBindingApi {
     signal: AbortSignal,
   ): Promise<CompleteTerminalBindingPageResponse>;
 }
+export interface FixedTaskApi {
+  listAffectedFixedTasks(
+    token: string,
+    body: ListAffectedFixedTasksData["body"],
+    signal: AbortSignal,
+  ): Promise<ListAffectedFixedTasksResponse>;
+  getFixedTask(
+    token: string,
+    taskId: string,
+    signal: AbortSignal,
+  ): Promise<GetFixedTaskResponse>;
+}
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi {
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi {
   const client = createClient({ baseUrl });
   function read<T>(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -555,6 +574,30 @@ export function createMudApi(
         }),
         TerminalPageSchema,
         TerminalErrorViewSchema,
+      );
+    },
+    async listAffectedFixedTasks(token, body, signal) {
+      return read<ListAffectedFixedTasksResponse>(
+        await listAffectedFixedTasks({
+          client,
+          auth: token,
+          body,
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        AffectedTaskResponseSchema,
+      );
+    },
+    async getFixedTask(token, taskId, signal) {
+      return read<GetFixedTaskResponse>(
+        await getFixedTask({
+          client,
+          auth: token,
+          path: { taskId },
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        FixedTaskDetailResponseSchema,
       );
     },
     async issueTerminalBindingOperation(token, terminalId, instanceId, signal) {
