@@ -26,6 +26,7 @@ for (const [version, sha256, sha512] of [
     "11fd7b2ed6e9ca5ea8c597ed8adbfec4d3c0da239990242a2cf8f13e79f6779934ee8b6288b8af693b25d6c684de26bf75026081d8dea097029ae53470832530",
   ],
   ["0.10.0", "26e6796631777bfaef2d66ba239529cce41fab4f5ba6d27e7722a7aedb805fdd", "0a569deab5c5fd1858e66f8b0ee5e035616dab4d2011fbb805784c7172563b1ef8ebb37440c1b980a84800e6a24d6a90396b6eb5c3d5f1bdf098aff55ff4c320"],
+  ["0.11.0", "cb45548e07b9802cce43a28d106eac4be2ea5ce59e60ba455ee7938efa81634c", "5921e6816aa58ee7aabaabcfed5b18be5b4ee25be2db459a4155acb1da82160a472e62de81e1cf69a55d479d92fa9db581d6c5ede18704d85fd375ca870178b3"],
 ]) {
   const data = readFileSync(
     new URL(`../vendor/maia-mud-client-${version}.tgz`, import.meta.url),
@@ -35,7 +36,7 @@ for (const [version, sha256, sha512] of [
   if (
     sha512 &&
     (createHash("sha512").update(data).digest("hex") !== sha512 ||
-      (version === "0.10.0" &&
+      (version === "0.11.0" &&
         !lock.includes(
           `sha512-${Buffer.from(sha512, "hex").toString("base64")}`,
         )))
@@ -63,6 +64,9 @@ for (const key of [
   "listContacts",
   "listContactDepartments",
   "getTerminalBindingNameConfig",
+  "listAffectedFixedTasks",
+  "getFixedTask",
+  "publishTerminalConfiguration",
   "requestContactSync",
   "getContactSync",
   "createNameContext",
@@ -82,6 +86,8 @@ for (const key of [
   "BoundNameComponentConfigSchema",
   "TerminalBindingNameConfigSchema",
   "ContactDepartmentPageSchema",
+  "AffectedTaskResponseSchema",
+  "FixedTaskDetailResponseSchema",
   "InstallViewSchema",
   "InstallRecoveryInputSchema",
   "InstallRecoveryCompleteSchema",
@@ -98,5 +104,5 @@ for (const key of [
 ])
   if (!schemas[key]) throw new Error("client Schema导出缺失");
 console.log(
-  "maia-mud-client@0.10.0 SHA256/SHA512、锁完整性、绑定与执行状态 SDK/Schema 校验通过",
+  "maia-mud-client@0.11.0 SHA256/SHA512、锁完整性、绑定与执行状态 SDK/Schema 校验通过",
 );
