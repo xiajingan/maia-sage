@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import QRCode from "qrcode";
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import type { WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { createWecomPage } from "./wecom-page";
@@ -13,8 +20,13 @@ const props = defineProps<{
 const emit = defineEmits<{
   operation: [id: string];
   contacts: [instanceId: string];
+  instance: [instanceId: string];
 }>();
-const page = createWecomPage({ api: props.api, session: props.session });
+const page = createWecomPage({
+  api: props.api,
+  session: props.session,
+  pollMember: true,
+});
 const { state } = page;
 const manager = computed(
   () => props.session.state.session?.membership.role === "manager",
@@ -32,14 +44,14 @@ const showInstallationPanel = computed(
 const phases = {
   awaiting_authorization: "等待企微授权",
   awaiting_verification: "接入待核对",
-  completed: "可信绑定已完成",
-  expired: "接入操作已过期",
+  completed: "企业微信已接入",
+  expired: "本次接入已过期",
   restricted: "接入受限",
   failed: "接入未完成",
 };
 const syncLabels = {
   pending: "等待同步",
-  running: "同步中",
+  running: "正在同步",
   completed: "同步已完成",
   partial: "部分完成",
   failed: "同步失败",
@@ -59,6 +71,8 @@ const reason = computed(() => {
     case "scope_reverification_required":
       return "原实例已恢复绑定，授权范围仍需重新核对。";
     case "exchange_result_unknown":
+    case "exchange_unknown":
+    case "exchange_in_progress":
       return "外部授权结果尚未核实，请查询原操作。";
     case "recovery_source_expired":
     case "recovery_source_unavailable":
@@ -113,10 +127,27 @@ const canRecover = computed(
     (state.operation?.nextAction === "recover" ||
       state.source?.nextAction === "recover"),
 );
+const onlyInstance = computed(() =>
+  !state.instanceCursor &&
+  !state.instances?.nextCursor &&
+  state.instances?.items.length === 1
+    ? state.instances.items[0]
+    : undefined,
+);
+const showOperationCheck = computed(
+  () =>
+    !state.memberTracking ||
+    state.mustQuery ||
+    state.memberCheckPaused ||
+    (state.operation?.phase === "awaiting_verification" &&
+      state.operation.safeReason === "administrator_identity_required"),
+);
 watch(
-  () => state.operation?.operationId,
-  (id) => {
-    if (id) emit("operation", id);
+  () => [state.operation?.operationId, state.operation?.phase] as const,
+  ([id, phase], [previousId, previousPhase]) => {
+    if (id && id !== previousId) emit("operation", id);
+    if (phase === "completed" && previousPhase !== "completed")
+      void page.refreshInstances("");
   },
 );
 async function resumeRoute(id?: string) {
@@ -137,9 +168,6 @@ onBeforeUnmount(page.dispose);
 <template>
   <section class="intro">
     <h1>企业微信接入</h1>
-    <div class="context">
-      <span class="pill">{{ session.state.session?.rootWorkspace.name }}</span>
-    </div>
   </section>
   <section
     v-if="!inWorkspace || state.forbidden"
@@ -158,12 +186,18 @@ onBeforeUnmount(page.dispose);
     >
       <div class="panel-heading">
         <h2 id="install-title">
-          {{ state.operation ? "本次接入结果" : "接入当前空间" }}
+          {{
+            state.operation
+              ? "本次接入"
+              : canStartInstallation && !state.retrySourceId
+                ? "企业微信尚未接入"
+                : "接入当前空间"
+          }}
         </h2>
       </div>
       <div class="notice">
         <p
-          v-if="state.busy"
+          v-if="state.busy && !state.operation"
           role="status"
         >
           正在核对本次接入…
@@ -182,7 +216,9 @@ onBeforeUnmount(page.dispose);
           </p>
         </div>
         <template v-if="state.operation">
-          <h3>{{ phases[state.operation.phase] }}</h3>
+          <h3 aria-live="polite">
+            {{ phases[state.operation.phase] }}
+          </h3>
           <p v-if="reason">
             {{ reason }}
           </p>
@@ -194,12 +230,9 @@ onBeforeUnmount(page.dispose);
               new Date(state.operation.expiresAt).toLocaleString("zh-CN")
             }}</time>
           </p>
-          <p v-if="state.operation.phase === 'completed'">
-            可信安装绑定已完成。联系人覆盖、存档开通与终端接入需分别核对。
-          </p>
           <template v-if="memberInstallUrl">
             <p v-if="!memberCodeError">
-              用手机企业微信扫一扫。授权完成后，回到此页查询原操作。
+              用手机企业微信扫码并确认授权。本页会自动检查接入进展。
             </p>
             <canvas
               v-show="!memberCodeError"
@@ -241,14 +274,19 @@ onBeforeUnmount(page.dispose);
                   : "在企业微信内继续授权"
             }}</a>
             <button
+              v-if="showOperationCheck"
               :disabled="state.busy"
               @click="page.query()"
             >
-              查询原操作
+              {{ state.memberTracking ? "再次检查本次接入" : "查询原操作" }}
             </button>
             <button
               v-if="
-                state.operation.nextAction === 'complete' && !state.mustQuery
+                state.operation.nextAction === 'complete' &&
+                  !state.mustQuery &&
+                  (!state.memberTracking ||
+                    state.operation.safeReason ===
+                    'administrator_identity_required')
               "
               class="primary"
               :disabled="state.busy"
@@ -280,7 +318,7 @@ onBeforeUnmount(page.dispose);
               :disabled="state.busy"
               @click="page.newOperation()"
             >
-              准备重新发起
+              {{ state.memberTracking ? "重新授权" : "准备重新发起" }}
             </button>
             <button
               v-if="
@@ -296,6 +334,12 @@ onBeforeUnmount(page.dispose);
               查看内部联系人
             </button>
           </div>
+          <p
+            v-if="state.memberCheckPaused"
+            role="status"
+          >
+            自动检查已暂停。可再次检查本次接入。
+          </p>
           <p
             v-if="state.unknownRecovery"
             class="muted"
@@ -372,9 +416,7 @@ onBeforeUnmount(page.dispose);
           </div>
         </template>
         <template v-else-if="canStartInstallation && manager">
-          <p>
-            使用成员扫码，或由企业管理员授权。接入只作用于当前个人工作空间。
-          </p>
+          <p>使用成员扫码，或由企业管理员授权。</p>
           <div class="terminal-actions">
             <button
               class="primary"
@@ -396,13 +438,18 @@ onBeforeUnmount(page.dispose);
       </div>
     </section>
     <section
+      v-if="
+        !canStartInstallation ||
+          state.instances?.items.length ||
+          state.operation?.phase === 'completed'
+      "
       class="panel feature-section"
       aria-labelledby="instances-title"
       :aria-busy="state.listBusy"
     >
       <div class="panel-heading terminal-heading">
         <h2 id="instances-title">
-          本空间企微实例
+          {{ onlyInstance ? "已接入的企业" : "企业微信实例" }}
         </h2>
         <button
           :disabled="state.listBusy || state.busy"
@@ -442,13 +489,23 @@ onBeforeUnmount(page.dispose);
           :data-instance-id="instance.instanceId"
         >
           <div class="terminal-title">
-            <h3>企微实例 {{ instance.instanceId }}</h3>
-            <span class="pill">{{ statusLabels[instance.status] }}</span>
+            <h3>
+              {{
+                instance.corporationId
+                  ? `企业 ${instance.corporationId}`
+                  : `企业微信实例 ${instance.instanceId}`
+              }}
+            </h3>
+            <span class="pill">{{
+              instance.status === "active"
+                ? "已接入"
+                : statusLabels[instance.status]
+            }}</span>
           </div>
           <dl class="terminal-facts">
-            <div>
-              <dt>安装</dt>
-              <dd>可信绑定已完成</dd>
+            <div v-if="!onlyInstance && instance.corporationId">
+              <dt>实例编号</dt>
+              <dd>{{ instance.instanceId }}</dd>
             </div>
             <div v-if="instance.currentUserWecomBound !== undefined">
               <dt>我的企微身份</dt>
@@ -457,16 +514,8 @@ onBeforeUnmount(page.dispose);
               </dd>
             </div>
             <div>
-              <dt>联系人同步</dt>
+              <dt>通讯录</dt>
               <dd>{{ syncLabels[instance.sync] }}</dd>
-            </div>
-            <div>
-              <dt>会话存档</dt>
-              <dd>尚未开通</dd>
-            </div>
-            <div>
-              <dt>终端条件</dt>
-              <dd>尚未配置</dd>
             </div>
             <div>
               <dt>授权范围</dt>
@@ -491,12 +540,18 @@ onBeforeUnmount(page.dispose);
               </dd>
             </div>
           </dl>
-          <p class="muted">
-            此实例不代表已有可执行账号或 Tea 就绪。
-          </p>
           <div class="actions">
-            <button @click="emit('contacts', instance.instanceId)">
+            <button
+              v-if="onlyInstance"
+              @click="emit('contacts', instance.instanceId)"
+            >
               查看内部联系人
+            </button>
+            <button
+              v-else
+              @click="emit('instance', instance.instanceId)"
+            >
+              查看接入详情
             </button>
           </div>
         </article>

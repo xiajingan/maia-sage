@@ -4,6 +4,12 @@ import { loadRuntimeConfig } from "./config";
 import { businessReturnPath, createOidc } from "./auth/oidc";
 import { createMudApi } from "./api/mud";
 import { createSessionController } from "./auth/session";
+import WecomBindingForm from "./features/terminals/WecomBindingForm.vue";
+import {
+  readTerminalBindingReturn,
+  terminalBindingPath,
+  terminalBindingReturnPath,
+} from "./features/terminals/wecom-binding-route";
 import {
   handleNameResult,
   readNameReturn,
@@ -13,6 +19,13 @@ import {
 import "./styles/tokens.css";
 import "./styles/workspace.css";
 async function boot() {
+  const bindingReturn = location.pathname === terminalBindingReturnPath;
+  const binding = bindingReturn || location.pathname === terminalBindingPath;
+  const bindingAuthorization = bindingReturn
+    ? readTerminalBindingReturn(location.search)
+    : undefined;
+  if (binding && (location.search || location.hash))
+    history.replaceState(null, "", location.pathname);
   const isNameResult = location.pathname === "/wecom/name-context-result";
   const nameReturn = isNameResult ? handleNameResult() : undefined;
   if (isNameResult && !nameReturn) {
@@ -29,6 +42,14 @@ async function boot() {
   try {
     const config = await loadRuntimeConfig();
     const api = createMudApi(config.apiBaseUrl);
+    if (binding) {
+      createApp(WecomBindingForm, {
+        api,
+        returned: bindingReturn,
+        authorization: bindingAuthorization,
+      }).mount("#app");
+      return;
+    }
     const controller = createSessionController({
       oidc: createOidc(config),
       api,

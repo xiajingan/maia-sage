@@ -5,8 +5,10 @@ import {
   onMounted,
   watch,
   ref,
+  shallowRef,
   nextTick,
 } from "vue";
+import type { GetChannelAppInstanceResponse } from "maia-mud-client";
 import type { WecomApi, NameApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { createContactPage } from "./contact-page";
@@ -98,7 +100,40 @@ const memberNameStatus = computed(() => {
   return undefined;
 });
 const contactTable = ref<globalThis.HTMLElement>();
-const instanceLoaded = ref(false);
+const enterprise = shallowRef<GetChannelAppInstanceResponse>();
+watch(
+  () => state.page?.scopeVersion,
+  async (scopeVersion, _, onCleanup) => {
+    enterprise.value = undefined;
+    if (
+      !scopeVersion ||
+      props.session.state.session?.rootWorkspace.id !== props.workspaceId
+    )
+      return;
+    const request = new globalThis.AbortController();
+    onCleanup(() => request.abort());
+    try {
+      const instance = await props.session.withAccess(request.signal, (token) =>
+        props.api.getChannelAppInstance(
+          token,
+          props.workspaceId,
+          props.instanceId,
+          request.signal,
+        ),
+      );
+      if (
+        !request.signal.aborted &&
+        instance?.instanceId === props.instanceId &&
+        instance.workspaceId === props.workspaceId &&
+        instance.scopeVersion === scopeVersion
+      )
+        enterprise.value = instance;
+    } catch {
+      // Contacts have their own read authorization. The enterprise identifier remains absent.
+    }
+  },
+  { flush: "sync" },
+);
 let binding: globalThis.AbortController | undefined;
 let renewal: ReturnType<typeof globalThis.setTimeout> | undefined;
 function stopNames() {
@@ -111,7 +146,6 @@ watch(
   () => [state.page, state.cursor, state.loading] as const,
   async ([page, cursor, loading]) => {
     stopNames();
-    if (page) instanceLoaded.value = true;
     if (!names) return;
     if (loading) {
       names.suspend();
@@ -254,20 +288,17 @@ onMounted(() => void select(props.workspaceId, props.instanceId));
 onBeforeUnmount(dispose);
 </script>
 <template>
-  <header class="intro instance-context">
-    <button
-      type="button"
-      class="instance-back"
-      @click="emit('back')"
-    >
-      返回企微实例
-    </button>
-    <h1>企微实例</h1>
+  <header class="intro">
+    <h1>内部联系人</h1>
     <p
-      v-if="instanceLoaded && !state.forbidden"
-      class="instance-reference muted"
+      v-if="state.page"
+      class="instance-reference"
     >
-      实例编号 {{ instanceId }}
+      {{
+        enterprise?.corporationId
+          ? `企业 ${enterprise.corporationId}`
+          : `企业微信实例 ${instanceId}`
+      }}
     </p>
   </header>
   <section
@@ -277,15 +308,26 @@ onBeforeUnmount(dispose);
   >
     <div class="panel-heading terminal-heading">
       <h2 id="contacts-title">
-        内部联系人
+        授权范围内的员工
       </h2>
-      <button
+      <div
         v-if="!state.forbidden"
-        :disabled="state.loading"
-        @click="refresh()"
+        class="terminal-actions"
       >
-        刷新联系人
-      </button>
+        <button
+          v-if="state.page"
+          type="button"
+          @click="emit('back')"
+        >
+          返回企业接入详情
+        </button>
+        <button
+          :disabled="state.loading"
+          @click="refresh()"
+        >
+          刷新联系人
+        </button>
+      </div>
     </div>
     <div
       v-if="state.loading"
@@ -331,6 +373,12 @@ onBeforeUnmount(dispose);
       class="notice"
     >
       当前页暂无可展示的联系人。
+    </p>
+    <p
+      v-else-if="state.page?.accessState === 'active'"
+      class="notice muted"
+    >
+      以下是本实例授权范围内可查看的员工。当前提供成员列表。
     </p>
     <div
       v-if="
@@ -656,36 +704,8 @@ onBeforeUnmount(dispose);
 </template>
 
 <style scoped>
-.instance-context {
-  display: grid;
-  justify-items: start;
-  align-content: start;
-  gap: var(--space-2);
-  margin-bottom: var(--space-4);
-  padding-top: var(--space-2);
-  padding-bottom: var(--space-2);
-}
-
-.instance-context h1 {
-  font-family: var(--font-body);
-  font-size: var(--text-section);
-}
-
 .instance-reference {
-  margin-top: var(--space-0);
   overflow-wrap: anywhere;
-}
-
-#contacts-title {
-  font-family: var(--font-heading);
-  font-size: var(--text-title);
-}
-
-.instance-back {
-  padding: var(--space-1) var(--space-2);
-  margin-inline-start: calc(-1 * var(--space-2));
-  border-color: transparent;
-  background: transparent;
 }
 
 .directory-table .avatar-column {

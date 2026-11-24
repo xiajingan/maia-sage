@@ -1,0 +1,310 @@
+<script setup lang="ts">
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+} from "vue";
+import type {
+  ListChannelAppInstancesResponse,
+  ListTerminalsResponse,
+} from "maia-mud-client";
+import type { TerminalBindingApi, WecomApi } from "../../api/mud";
+import type { createSessionController } from "../../auth/session";
+import { createBindingPage } from "./binding-page";
+
+const props = defineProps<{
+  api: WecomApi & TerminalBindingApi;
+  controller: ReturnType<typeof createSessionController>;
+  terminal: ListTerminalsResponse["items"][number];
+}>();
+defineEmits<{ close: [] }>();
+const dialog = useTemplateRef("dialog");
+const workspace = props.controller.state.session?.rootWorkspace.id;
+const lifetime = new globalThis.AbortController();
+const instances = shallowRef<ListChannelAppInstancesResponse>();
+const loadingInstances = ref(false);
+const listError = ref(false);
+const instanceCursor = ref<string>();
+const selected = ref("");
+const selectable = computed(
+  () =>
+    instances.value?.items.filter(
+      (item) => item.workspaceId === workspace && item.status === "active",
+    ) ?? [],
+);
+const {
+  operation,
+  busy,
+  qr,
+  message,
+  denied,
+  pendingInstanceId,
+  issue,
+  query,
+  cancel,
+  dispose,
+} = createBindingPage(props.api, props.controller, props.terminal.terminalId);
+const bindingReason = {
+  authorization_lost: "当前授权已失效，请核对终端和企业微信实例的权限。",
+  device_session_changed: "终端的连接会话已变化，请重新发起绑定。",
+  member_out_of_scope: "当前企微成员不在所选实例的有效授权范围内。",
+  account_bound_elsewhere: "当前企微账号已绑定其他终端，请先解除原绑定。",
+  authorization_rejected: "企业微信未能完成本轮成员授权。",
+  exchange_unknown: "本轮成员授权结果待核实。",
+};
+
+async function loadInstances(cursor?: string) {
+  if (!workspace || loadingInstances.value || lifetime.signal.aborted) return;
+  const signal = lifetime.signal;
+  loadingInstances.value = true;
+  listError.value = false;
+  selected.value = "";
+  instances.value = undefined;
+  instanceCursor.value = cursor;
+  try {
+    const result = await props.controller.withAccess(signal, (token) =>
+      props.api.listChannelAppInstances(token, workspace, cursor, signal),
+    );
+    if (!signal.aborted) {
+      instances.value = result;
+      if (selectable.value.length === 1 && !cursor && !result?.nextCursor)
+        selected.value = selectable.value[0]!.instanceId;
+    }
+  } catch {
+    if (!signal.aborted) listError.value = true;
+  } finally {
+    loadingInstances.value = false;
+  }
+}
+
+async function rescan() {
+  const op = operation.value;
+  if (op?.phase !== "awaiting_member" || busy.value) return;
+  await cancel();
+  if (operation.value?.phase === "cancelled") await issue(op.instanceId);
+}
+
+onMounted(() => {
+  dialog.value?.showModal();
+  void loadInstances();
+});
+onBeforeUnmount(() => {
+  lifetime.abort();
+  dispose();
+});
+</script>
+<template>
+  <dialog
+    ref="dialog"
+    class="panel terminal-dialog"
+    aria-labelledby="binding-dialog-title"
+    @close="$emit('close')"
+  >
+    <section
+      class="notice"
+      :aria-busy="busy || loadingInstances"
+    >
+      <h2 id="binding-dialog-title">
+        {{ terminal.hostname }} · 企微账号绑定
+      </h2>
+      <p
+        v-if="busy && !operation"
+        role="status"
+      >
+        正在核对绑定请求…
+      </p>
+      <p
+        v-if="message"
+        role="alert"
+      >
+        {{ message }}
+      </p>
+      <template v-if="operation?.phase === 'completed' && operation.account">
+        <h3 role="status">
+          已绑定企微账号
+        </h3>
+        <dl class="terminal-facts">
+          <div>
+            <dt>企业标识</dt>
+            <dd>{{ operation.account.corporationId }}</dd>
+          </div>
+          <div>
+            <dt>企微成员标识</dt>
+            <dd>{{ operation.account.memberId }}</dd>
+          </div>
+        </dl>
+        <p class="muted">
+          姓名暂不可用。
+        </p>
+      </template>
+      <template v-else-if="operation?.phase === 'awaiting_member'">
+        <p role="status">
+          等待本轮成员核验。绑定结果会自动更新。
+        </p>
+        <template v-if="qr">
+          <p>请使用手机企业微信扫描该终端的登录二维码。</p>
+          <img
+            class="terminal-login-qr"
+            :src="qr"
+            alt="该终端本轮企业微信登录二维码"
+          >
+        </template>
+        <p
+          v-if="operation.safeReason"
+          role="status"
+        >
+          {{ bindingReason[operation.safeReason] }}
+        </p>
+        <div class="terminal-actions">
+          <button
+            v-if="message || operation.safeReason"
+            :disabled="busy"
+            @click="query()"
+          >
+            核对本轮绑定结果
+          </button>
+          <button
+            :disabled="busy"
+            @click="rescan"
+          >
+            重新扫码
+          </button>
+          <button
+            :disabled="busy"
+            @click="cancel"
+          >
+            取消绑定
+          </button>
+        </div>
+      </template>
+      <template v-else-if="!denied">
+        <p
+          v-if="operation"
+          role="status"
+        >
+          {{
+            operation.phase === "expired"
+              ? "本轮绑定已过期。"
+              : operation.phase === "cancelled"
+                ? "本轮绑定已取消。"
+                : "本轮绑定未完成。"
+          }}
+        </p>
+        <p v-if="operation?.safeReason">
+          {{ bindingReason[operation.safeReason] }}
+        </p>
+        <div v-if="pendingInstanceId && !busy">
+          <button @click="issue(pendingInstanceId)">
+            核对原绑定请求
+          </button>
+        </div>
+        <p
+          v-else-if="terminal.connection !== 'online'"
+          role="status"
+        >
+          {{
+            terminal.connection === "offline"
+              ? "终端离线。请在终端重新上线后发起绑定。"
+              : "终端连接待确认，请刷新终端状态。"
+          }}
+        </p>
+        <p
+          v-else-if="loadingInstances"
+          role="status"
+        >
+          正在读取可绑定的企业微信实例…
+        </p>
+        <div v-else-if="listError">
+          <p role="alert">
+            暂时无法读取企业微信实例。
+          </p>
+          <button @click="loadInstances(instanceCursor)">
+            重新读取
+          </button>
+        </div>
+        <template v-else-if="!busy">
+          <form
+            v-if="selectable.length"
+            class="terminal-actions"
+            @submit.prevent="issue(selected)"
+          >
+            <label for="terminal-binding-instance">企业微信实例</label>
+            <select
+              id="terminal-binding-instance"
+              v-model="selected"
+              required
+            >
+              <option
+                disabled
+                value=""
+              >
+                请选择
+              </option>
+              <option
+                v-for="instance in selectable"
+                :key="instance.instanceId"
+                :value="instance.instanceId"
+              >
+                {{ instance.corporationId ?? `实例 ${instance.instanceId}` }}
+              </option>
+            </select>
+            <button
+              class="primary"
+              type="submit"
+              :disabled="!selected"
+            >
+              发起绑定
+            </button>
+          </form>
+          <p
+            v-else
+            role="status"
+          >
+            当前页没有可绑定的企业微信实例。
+          </p>
+          <div
+            v-if="instances?.nextCursor || instanceCursor"
+            class="terminal-actions"
+          >
+            <button
+              v-if="instanceCursor"
+              @click="loadInstances()"
+            >
+              返回实例首页
+            </button>
+            <button
+              v-if="instances?.nextCursor"
+              @click="loadInstances(instances.nextCursor)"
+            >
+              下一页实例
+            </button>
+          </div>
+        </template>
+      </template>
+      <div>
+        <button
+          type="button"
+          autofocus
+          @click="dialog?.close()"
+        >
+          关闭
+        </button>
+      </div>
+    </section>
+  </dialog>
+</template>
+
+<style scoped>
+.terminal-login-qr {
+  inline-size: min(16rem, 100%);
+  block-size: auto;
+}
+select {
+  max-inline-size: 100%;
+  min-height: var(--control-height);
+  font: inherit;
+}
+</style>

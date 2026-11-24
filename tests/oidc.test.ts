@@ -262,6 +262,7 @@ test.each([
   "/terminals",
   "/workspaces/1/wecom",
   "/workspaces/1/wecom/install-operations/10",
+  "/workspaces/1/wecom/instances/20",
   "/workspaces/1/channel-app-instances/20/contacts",
 ])("稳定返回路径%s按白名单接受", (path) => {
   expect(businessReturnPath(path, config.apiBaseUrl)).toBe(path);

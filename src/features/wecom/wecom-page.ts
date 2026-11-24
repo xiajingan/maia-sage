@@ -22,6 +22,8 @@ type RecoveryPending = { sourceId: string; input: RecoveryInput };
 type StartInput = CreateWecomInstallOperationData["body"];
 type StoragePort = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const STORAGE_KEY = "sage.wecom.install";
+const MEMBER_POLL_INTERVAL_MS = 3000;
+const MAX_MEMBER_POLLS = 200;
 function browserStorage() {
   try {
     return globalThis.sessionStorage;
@@ -34,11 +36,13 @@ export function createWecomPage({
   session,
   storage = browserStorage(),
   writeClipboard = (text: string) => navigator.clipboard.writeText(text),
+  pollMember = false,
 }: {
   api: WecomApi;
   session: Session;
   storage?: StoragePort;
   writeClipboard?: (text: string) => Promise<void>;
+  pollMember?: boolean;
 }) {
   const state = shallowReactive<{
     operation?: Operation;
@@ -58,6 +62,8 @@ export function createWecomPage({
     forbidden: boolean;
     unknownStart: boolean;
     mustQuery: boolean;
+    memberTracking: boolean;
+    memberCheckPaused: boolean;
     instanceCursor?: string;
     retrySourceId?: string;
   }>({
@@ -69,8 +75,15 @@ export function createWecomPage({
     forbidden: false,
     unknownStart: false,
     mustQuery: false,
+    memberTracking: false,
+    memberCheckPaused: false,
   });
   let launchTimer: ReturnType<typeof setTimeout> | undefined;
+  let memberTimer: ReturnType<typeof setTimeout> | undefined;
+  let memberOperationId: string | undefined;
+  let memberChecks = 0;
+  let memberExpiryChecked = false;
+  let autoCompleteAttempted = false;
   let abort = new AbortController();
   let disposed = false;
   let pending: StartInput | undefined;
@@ -100,6 +113,8 @@ export function createWecomPage({
               : recoveryPending?.input.rowVersion,
           clientRequestId: createdRecoveryKey,
           mustQuery: state.mustQuery,
+          memberOperationId,
+          autoCompleteAttempted,
           retrySourceId: state.retrySourceId,
         }),
       );
@@ -110,6 +125,13 @@ export function createWecomPage({
   }
   function clear() {
     clearTimeout(launchTimer);
+    clearTimeout(memberTimer);
+    memberOperationId = undefined;
+    memberChecks = 0;
+    memberExpiryChecked = false;
+    autoCompleteAttempted = false;
+    state.memberTracking = false;
+    state.memberCheckPaused = false;
     state.launchExpired = false;
     state.handoffFallback = false;
     state.handoffMessage = undefined;
@@ -282,6 +304,15 @@ export function createWecomPage({
       if (state.operationId !== result.operationId && !recoveryPending)
         createdRecoveryKey = undefined;
       state.kind = "sourceOperationId" in result ? "recovery" : "install";
+      if (
+        state.kind === "install" &&
+        (pending?.mode === "member" ||
+          (result.launch?.kind === "member" &&
+            result.safeReason !== "administrator_identity_required"))
+      )
+        memberOperationId = result.operationId;
+      state.memberTracking =
+        state.kind === "install" && memberOperationId === result.operationId;
       state.operation = result;
       clearTimeout(launchTimer);
       state.handoffFallback = false;
@@ -338,7 +369,54 @@ export function createWecomPage({
         fail(error);
       }
     } finally {
-      if (!signal.aborted) state.busy = false;
+      if (!signal.aborted) {
+        state.busy = false;
+        scheduleMemberCheck();
+      }
+    }
+  }
+  function scheduleMemberCheck() {
+    clearTimeout(memberTimer);
+    const op = state.operation;
+    if (
+      !pollMember ||
+      !allowed() ||
+      state.busy ||
+      !state.memberTracking ||
+      state.message ||
+      state.mustQuery ||
+      !op ||
+      op.safeReason === "administrator_identity_required"
+    )
+      return;
+    if (
+      op.nextAction === "complete" &&
+      op.safeReason === null &&
+      !autoCompleteAttempted
+    ) {
+      memberTimer = setTimeout(() => {
+        if (allowed() && state.operation === op) void complete();
+      }, 0);
+    } else if (op.phase === "awaiting_authorization") {
+      if (memberChecks >= MAX_MEMBER_POLLS || memberExpiryChecked) {
+        state.memberCheckPaused = true;
+        return;
+      }
+      memberTimer = setTimeout(
+        () => {
+          if (!allowed() || state.operation?.operationId !== op.operationId)
+            return;
+          memberChecks++;
+          memberExpiryChecked = Date.now() >= op.expiresAt;
+          void query(false);
+        },
+        Math.min(
+          MEMBER_POLL_INTERVAL_MS,
+          Math.max(0, op.expiresAt - Date.now()),
+        ),
+      );
+    } else if (op.phase === "awaiting_verification") {
+      state.memberCheckPaused = true;
     }
   }
   async function confirmPreparedRetry(sourceId: string) {
@@ -491,6 +569,7 @@ export function createWecomPage({
       }
     }
     if (signal.aborted || !allowed()) return result;
+    if (result.operationId !== id) throw new ApiFailure(0);
     if (!("sourceOperationId" in result) && result.phase === "expired") {
       const sourceId = result.operationId;
       const source = await session.withAccess(signal, (freshToken) =>
@@ -609,7 +688,14 @@ export function createWecomPage({
       await submitRecovery();
     }
   }
-  async function query() {
+  async function query(manual = true) {
+    if (state.busy) return;
+    clearTimeout(memberTimer);
+    if (manual) {
+      memberChecks = 0;
+      memberExpiryChecked = false;
+      state.memberCheckPaused = false;
+    }
     if (recoveryPending) {
       await retryRecovery(false);
       return;
@@ -715,6 +801,15 @@ export function createWecomPage({
             state.mustQuery =
               state.mustQuery ||
               !("mustQuery" in saved && saved.mustQuery === false);
+            if (
+              "memberOperationId" in saved &&
+              saved.memberOperationId === saved.operationId
+            ) {
+              memberOperationId = saved.operationId;
+              autoCompleteAttempted =
+                "autoCompleteAttempted" in saved &&
+                saved.autoCompleteAttempted === true;
+            }
             restoringKnownReference = !id && !state.mustQuery;
           }
         } else if (
@@ -759,16 +854,20 @@ export function createWecomPage({
   }
   async function complete() {
     const op = state.operation;
-    if (op?.nextAction !== "complete" || state.mustQuery) return;
-    await execute((token, signal) => {
+    if (op?.nextAction !== "complete" || state.mustQuery || state.busy) return;
+    clearTimeout(memberTimer);
+    await execute(async (token, signal) => {
       // Persist uncertainty before dispatch; failed storage must not leave a stale false marker.
       state.mustQuery = true;
+      if (state.memberTracking) autoCompleteAttempted = true;
       if (!save()) throw new Error("无法保存原操作核对标记");
-      return (
+      const result = await (
         state.kind === "recovery"
           ? api.completeWecomInstallRecovery
           : api.completeWecomInstallOperation
       )(token, op.operationId, { rowVersion: op.rowVersion }, signal);
+      if (result.operationId !== op.operationId) throw new ApiFailure(0);
+      return result;
     });
   }
   async function newOperation() {
@@ -800,6 +899,8 @@ export function createWecomPage({
         api.listChannelAppInstances(token, workspaceId, cursor, signal),
       );
       if (result && !signal.aborted && allowed()) {
+        if (result.items.some((item) => item.workspaceId !== workspaceId))
+          throw new ApiFailure(0);
         state.instances = result;
         needsListConfirmation = false;
         if (

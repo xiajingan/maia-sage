@@ -5,15 +5,7 @@ defineEmits<{ reload: [] }>();
 </script>
 <template>
   <section class="intro">
-    <h1>{{ state.session?.rootWorkspace.name ?? "个人工作空间" }}</h1>
-    <p>属于你自己的办公空间。在这里查看成员与自己的身份。</p>
-    <div
-      v-if="state.session"
-      class="context"
-    >
-      <span class="pill">{{ state.session.user.loginName }} · 本人</span>
-      <span class="pill">管理者</span>
-    </div>
+    <h1>空间概览</h1>
   </section>
   <section
     class="panel"
@@ -109,7 +101,4 @@ defineEmits<{ reload: [] }>();
       </div>
     </template>
   </section>
-  <p class="footnote">
-    个人空间由首次成功登录自动建立，无需另行设置组织或角色。
-  </p>
 </template>

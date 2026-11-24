@@ -125,6 +125,7 @@ try {
   const instance = {
     instanceId: "20",
     workspaceId: "1",
+    corporationId: "synthetic-corporation",
     status: "active",
     authorizationVersion: "1",
     scopeVersion: "1",
@@ -209,6 +210,10 @@ try {
               nextCursor: instanceNextCursor,
             },
           });
+    }
+    if (path.endsWith("/workspaces/1/channel-app-instances/20")) {
+      assert.equal(req.headers()["x-maia-wecom-binding"], "1");
+      return route.fulfill({ json: instance });
     }
     if (
       path.endsWith("/install-recoveries/11") ||
@@ -377,7 +382,7 @@ try {
     console.log(await page.locator("main").innerText());
   } else {
     await expect(
-      page.getByText("当前空间暂无企微实例。", { exact: false }),
+      page.getByRole("heading", { name: "企业微信尚未接入" }),
     ).toBeVisible();
     await button("成员扫码接入").click();
     await expect(page).toHaveURL(
@@ -406,7 +411,6 @@ try {
         response.request().method() === "GET" &&
         new URL(response.url()).pathname.endsWith("/install-operations/16"),
     );
-    await button("查询原操作").click();
     assert.equal((await queriedMemberInstall).status(), 200);
     await expect(memberCode).toBeVisible();
     await expect(memberCode).toHaveCount(0);
@@ -471,7 +475,7 @@ try {
     await button("查询原操作").click();
     await button("核对并完成接入").click();
     await expect(
-      page.getByText("可信绑定已完成", { exact: true }),
+      page.getByText("企业微信已接入", { exact: true }),
     ).toBeVisible();
     assert.deepEqual(completeBodies, [
       { rowVersion: "2" },
@@ -490,7 +494,7 @@ try {
     mode = "ready";
     await button("查询原操作").click();
     await expect(
-      page.getByText("可信绑定已完成", { exact: true }),
+      page.getByText("企业微信已接入", { exact: true }),
     ).toBeVisible();
     assert.equal(installPosts, 1);
     assert(queryReads >= 4);
@@ -749,8 +753,7 @@ try {
     const card = page.locator('[data-instance-id="20"]');
     await expect(card).toContainText("部分完成");
     await expect(card.getByText("已绑定", { exact: true })).toBeVisible();
-    await expect(card).toContainText("尚未开通");
-    await expect(card).toContainText("尚未配置");
+    await expect(card).toContainText("已接入");
     await expect(button("成员扫码接入")).toHaveCount(0);
     await expect(button("管理员接入")).toHaveCount(0);
     mode = "instance-error";
@@ -767,10 +770,21 @@ try {
     await expect(row.locator(".avatar-placeholder")).toBeVisible();
     await expect(row.locator(".directory-avatar img")).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "企微实例", exact: true }),
+      page.getByRole("heading", { name: "内部联系人", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("实例编号 20", { exact: true })).toBeVisible();
-    await expect(button("返回企微实例")).toBeVisible();
+    await expect(
+      page.getByText("企业 synthetic-corporation", { exact: true }),
+    ).toBeVisible();
+    await button("返回企业接入详情").click();
+    await expect(page).toHaveURL(`${origin}/workspaces/1/wecom/instances/20`);
+    await expect(
+      page.getByRole("heading", { name: "企业微信接入详情" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("企业 synthetic-corporation", { exact: true }),
+    ).toBeVisible();
+    await button("查看内部联系人").click();
+    await expect(row).toBeVisible();
     await page.getByRole("link", { name: "跳到主要内容" }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("main")).toBeFocused();

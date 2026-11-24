@@ -2,15 +2,17 @@
 import { clearNameReturn } from "./features/contacts/name-context";
 import { ref, watch, onBeforeUnmount, computed } from "vue";
 import type { createSessionController } from "./auth/session";
-import type { WecomApi, NameApi } from "./api/mud";
+import type { WecomApi, NameApi, TerminalBindingApi } from "./api/mud";
 import WecomWorkspace from "./features/wecom/WecomWorkspace.vue";
+import WecomInstanceWorkspace from "./features/wecom/WecomInstanceWorkspace.vue";
 import ContactWorkspace from "./features/contacts/ContactWorkspace.vue";
 import PersonalWorkspace from "./features/governance/PersonalWorkspace.vue";
 import TerminalWorkspace from "./features/terminals/TerminalWorkspace.vue";
+import { terminalBindingPath } from "./features/terminals/wecom-binding-route";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(
@@ -18,6 +20,7 @@ const path = ref(
     ? "/"
     : globalThis.location.pathname,
 );
+const appHome = computed(() => path.value === "/" || path.value === "/home");
 const contactsRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/channel-app-instances\/([1-9]\d*)\/contacts$/.exec(
     path.value,
@@ -27,6 +30,9 @@ const installRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/wecom(?:\/install-operations\/([1-9]\d*))?$/.exec(
     path.value,
   ),
+);
+const wecomInstanceRoute = computed(() =>
+  /^\/workspaces\/([1-9]\d*)\/wecom\/instances\/([1-9]\d*)$/.exec(path.value),
 );
 function signIn() {
   clearNameReturn();
@@ -39,7 +45,7 @@ function navigate(target: string) {
 }
 function normalizeBusinessUrl() {
   if (
-    (contactsRoute.value || installRoute.value) &&
+    (contactsRoute.value || installRoute.value || wecomInstanceRoute.value) &&
     (globalThis.location.search || globalThis.location.hash)
   )
     globalThis.history.replaceState(null, "", globalThis.location.pathname);
@@ -76,6 +82,12 @@ function contactsPath(instanceId: string) {
     `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/channel-app-instances/${instanceId}/contacts`,
   );
 }
+function instancePath(instanceId: string) {
+  navigate(`${wecomPath()}/instances/${instanceId}`);
+}
+const wecomRoute = computed(
+  () => installRoute.value || wecomInstanceRoute.value,
+);
 watch(
   () => props.controller?.state.session,
   (value, previous) => {
@@ -98,18 +110,35 @@ watch(
           aria-hidden="true"
         >M</span><span>Maia</span>
       </div>
-      <button
-        v-if="controller?.state.canLogout"
-        @click="
-          clearNameReturn();
-          controller.logout();
-        "
-      >
-        退出登录
-      </button><span
-        v-else
-        class="muted"
-      >个人办公空间</span>
+      <div class="terminal-actions">
+        <details
+          v-if="
+            controller && !bootError && appHome && api?.startTerminalBindingPage
+          "
+          class="app-settings"
+        >
+          <summary>配置</summary>
+          <div class="app-settings-menu">
+            <a
+              class="action-link"
+              :href="terminalBindingPath"
+            >账号绑定</a>
+          </div>
+        </details>
+        <button
+          v-if="controller?.state.canLogout"
+          @click="
+            clearNameReturn();
+            controller.logout();
+          "
+        >
+          退出登录
+        </button>
+        <span
+          v-else
+          class="muted"
+        >个人办公空间</span>
+      </div>
     </div>
   </header>
   <main
@@ -125,16 +154,22 @@ watch(
       <p>运行配置缺失或无效，请联系管理员核对后重新打开。</p>
     </section>
     <template v-else-if="controller">
+      <div
+        v-if="controller.state.session"
+        class="workspace-context"
+      >
+        {{ controller.state.session.rootWorkspace.name }}
+      </div>
       <nav
         v-if="controller.state.session"
         class="workspace-nav"
         aria-label="工作空间"
       >
         <button
-          :aria-current="path === '/' ? 'page' : undefined"
+          :aria-current="appHome ? 'page' : undefined"
           @click="navigate('/')"
         >
-          个人工作空间
+          空间概览
         </button>
         <button
           :aria-current="path === '/terminals' ? 'page' : undefined"
@@ -144,7 +179,7 @@ watch(
         </button>
         <button
           v-if="api"
-          :aria-current="installRoute || contactsRoute ? 'page' : undefined"
+          :aria-current="wecomRoute || contactsRoute ? 'page' : undefined"
           @click="navigate(wecomPath())"
         >
           企业微信接入
@@ -158,6 +193,16 @@ watch(
         :session="controller"
         :workspace-id="contactsRoute[1]!"
         :instance-id="contactsRoute[2]!"
+        @back="instancePath(contactsRoute[2]!)"
+      />
+      <WecomInstanceWorkspace
+        v-else-if="wecomInstanceRoute && api && controller.state.session"
+        :key="path"
+        :api="api"
+        :session="controller"
+        :workspace-id="wecomInstanceRoute[1]!"
+        :instance-id="wecomInstanceRoute[2]!"
+        @contacts="contactsPath(wecomInstanceRoute[2]!)"
         @back="navigate(wecomPath())"
       />
       <WecomWorkspace
@@ -169,10 +214,12 @@ watch(
         :operation-id="installRoute[2]"
         @operation="operationPath"
         @contacts="contactsPath"
+        @instance="instancePath"
       />
       <TerminalWorkspace
         v-else-if="path === '/terminals' && controller.state.session"
         :controller="controller"
+        :api="api"
       />
       <PersonalWorkspace
         v-else-if="

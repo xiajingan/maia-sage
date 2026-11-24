@@ -9,7 +9,15 @@ import { build } from "vite";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-terminal-browser-"));
 const server = createServer(async (request, response) => {
-  if (request.url === "/") {
+  const path = new URL(request.url, "http://localhost").pathname;
+  if (
+    [
+      "/",
+      "/home",
+      "/wecom/terminal-binding",
+      "/wecom/terminal-binding/return",
+    ].includes(path)
+  ) {
     response.setHeader("Content-Type", "text/html");
     response.end(
       '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="app"></div><script type="module" src="/fixture.js"></script></html>',
@@ -72,6 +80,16 @@ try {
     minimumCeltVersion: "0.2.0",
     eligible: true,
   };
+  const observedAt = "2026-11-05T07:59:00.000Z";
+  const readiness = {
+    registration: "registered",
+    runtime: { state: "passed", reason: null, observedAt },
+    configuration: {
+      expected: { version: 3, publishedAt: "2026-11-05T07:50:00.000Z" },
+      applied: { version: 2, appliedAt: "2026-11-05T07:40:00.000Z" },
+      state: "pending",
+    },
+  };
   let list = [];
   let listReads = 0;
   let failed = false;
@@ -115,6 +133,54 @@ try {
     issuanceCount++;
     return route.fulfill({ status: 201, json: { code, expiresAt } });
   });
+
+  // TC-SAGE-005 — the two application entry points share one form and use the
+  // real generated binding adapter with a simulated member authorization.
+  const providerUrl = "https://open.weixin.qq.com/connect/oauth2/authorize";
+  const providerState = "2".repeat(64);
+  let bindingSubmits = 0;
+  await page.route("**/api/mud/v1/wecom/terminal-binding/start", (route) => {
+    assert.equal(route.request().headers().authorization, undefined);
+    assert.deepEqual(route.request().postDataJSON(), {
+      bindingCode: "1".repeat(32),
+    });
+    return route.fulfill({ json: { authorizationUrl: providerUrl } });
+  });
+  await page.route(providerUrl, (route) =>
+    route.fulfill({
+      status: 303,
+      headers: {
+        location: `${origin}/wecom/terminal-binding/return?state=${providerState}&code=provider-code`,
+      },
+    }),
+  );
+  await page.route("**/api/mud/v1/wecom/terminal-binding/complete", (route) => {
+    assert.equal(route.request().headers().authorization, undefined);
+    assert.deepEqual(route.request().postDataJSON(), {
+      state: providerState,
+      code: "provider-code",
+    });
+    bindingSubmits++;
+    return route.fulfill({ json: { phase: "awaiting_member" } });
+  });
+  for (const entry of ["/home?signed-out", "/home"]) {
+    await page.goto(origin + entry);
+    await expect(
+      entry.includes("signed-out") ? button("登录或注册") : button("退出登录"),
+    ).toBeVisible();
+    await page.getByText("配置", { exact: true }).click();
+    await page.getByRole("link", { name: "账号绑定", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "账号绑定", exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("textbox", { name: "绑定码", exact: true })
+      .fill("1".repeat(32));
+    await button("提交").click();
+    await expect(page).toHaveURL(`${origin}/wecom/terminal-binding/return`);
+    await expect(page.getByRole("status")).toContainText("正在等待绑定结果");
+  }
+  assert.equal(bindingSubmits, 2);
 
   await page.clock.install();
   await page.goto(origin);
@@ -177,8 +243,17 @@ try {
   await expect(page.getByRole("alert")).toContainText("ui-list-request");
   failed = false;
   list = [
-    sample,
-    { ...sample, terminalId: "102", connection: "offline", eligible: false },
+    { ...sample, readiness },
+    {
+      ...sample,
+      terminalId: "102",
+      connection: "offline",
+      eligible: false,
+      readiness: {
+        ...readiness,
+        runtime: { ...readiness.runtime, state: "unknown" },
+      },
+    },
     { ...sample, terminalId: "103", celtVersion: "0.1.0", eligible: false },
     {
       ...sample,
@@ -191,6 +266,21 @@ try {
       minimumCeltVersion: null,
       capabilities: [],
     },
+    {
+      ...sample,
+      terminalId: "105",
+      connection: "offline",
+      eligible: false,
+      readiness: { ...readiness, registration: "revoked" },
+    },
+    {
+      ...sample,
+      terminalId: "106",
+      readiness: {
+        ...readiness,
+        runtime: { ...readiness.runtime, state: "unknown" },
+      },
+    },
   ];
   await button("刷新终端").click();
   const card = (id) => page.locator(`[data-terminal-id="${id}"]`);
@@ -198,11 +288,115 @@ try {
   await expect(card("101")).toContainText("发送文本消息");
   await expect(card("101")).toContainText("Windows 11");
   await expect(card("102").getByText("离线", { exact: true })).toBeVisible();
-  await expect(card("102").locator("time")).toHaveAttribute(
-    "datetime",
-    sample.lastSeenAt,
-  );
+  await expect(
+    card("102").locator(`time[datetime="${sample.lastSeenAt}"]`),
+  ).toHaveAttribute("datetime", sample.lastSeenAt);
+  await expect(card("101")).toContainText("期望第 3 版");
+  await expect(card("101")).toContainText("最近应用第 2 版");
+  await expect(card("101")).toContainText("待应用");
+  await expect(card("102")).toContainText("运行情况待确认");
+  await expect(
+    card("102").locator(`time[datetime="${observedAt}"]`),
+  ).toBeVisible();
+  await expect(card("104")).toContainText("未上报");
+  await expect(card("105")).toContainText("已撤销");
+  await expect(
+    card("105").getByRole("button", { name: "绑定企微账号" }),
+  ).toHaveCount(0);
+  await expect(card("106")).toContainText("运行情况待确认");
   await expect(card("103")).toContainText("不能执行任务");
+  await page.route(
+    "**/api/mud/v1/workspaces/1/channel-app-instances",
+    (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              instanceId: "20",
+              workspaceId: "1",
+              corporationId: "synthetic-corporation",
+              status: "active",
+              authorizationVersion: "1",
+              scopeVersion: "1",
+              rowVersion: "1",
+              installation: "completed",
+              sync: "running",
+              archive: "not_enabled",
+              terminal: "not_configured",
+              scope: {
+                authority: "member",
+                basis: "member_self",
+                member: null,
+                completeness: "verified",
+                lastTrustedAt: 1800000000000,
+              },
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+  );
+  const binding = {
+    operationId: "120",
+    terminalId: "101",
+    instanceId: "20",
+    phase: "awaiting_member",
+    expiresAt: await page.evaluate(() =>
+      new Date(Date.now() + 60_000).toISOString(),
+    ),
+    loginQr: null,
+    account: null,
+    safeReason: null,
+  };
+  let verified = false;
+  let bindingReads = 0;
+  await page.route(
+    "**/api/mud/v1/terminals/101/binding-operations",
+    (route) => {
+      assert.equal(
+        route.request().headers().authorization,
+        "Bearer browser-fixture",
+      );
+      assert.deepEqual(route.request().postDataJSON(), { instanceId: "20" });
+      return route.fulfill({ json: binding });
+    },
+  );
+  await page.route(
+    "**/api/mud/v1/terminals/101/binding-operations/120",
+    (route) => {
+      bindingReads++;
+      return route.fulfill({
+        json: verified
+          ? {
+              ...binding,
+              phase: "completed",
+              account: {
+                accountId: "125",
+                corporationId: "synthetic-corporation",
+                memberId: "verified-employee",
+                memberNamespace: "wecom.synthetic",
+              },
+            }
+          : binding,
+      });
+    },
+  );
+  await card("101").getByRole("button", { name: "绑定企微账号" }).click();
+  const bindingDialog = page.getByRole("dialog", { name: /企微账号绑定/ });
+  await bindingDialog.getByRole("button", { name: "发起绑定" }).click();
+  await expect(bindingDialog).toContainText("等待本轮成员核验");
+  await page.clock.fastForward(3000);
+  await expect.poll(() => bindingReads).toBe(1);
+  await expect(bindingDialog).not.toContainText("已绑定企微账号");
+  verified = true;
+  await expect(
+    bindingDialog.getByRole("button", { name: "取消绑定" }),
+  ).toBeEnabled();
+  await page.clock.fastForward(3000);
+  await expect(bindingDialog).toContainText("verified-employee");
+  await expect(bindingDialog).toContainText("synthetic-corporation");
+  await bindingDialog.getByRole("button", { name: "关闭" }).click();
+  await expect(bindingDialog).toHaveCount(0);
   await expect(card("103")).toContainText("最低 Celt 版本为 0.2.0");
   await expect(card("104").getByText("待确认").first()).toBeVisible();
   assert(
@@ -220,12 +414,12 @@ try {
   await button("刷新终端").click();
   await expect(page.getByRole("alert")).toContainText("上次读取");
   await expect(card("101")).toBeVisible();
-  await button("个人工作空间").click();
+  await button("空间概览").click();
   await expect(page.getByRole("heading", { name: "空间成员" })).toBeVisible();
   await expect(card("101")).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
-    `Chrome ${browser.version()} 终端页面、激活码、键盘、移动布局与故障注入通过`,
+    `Chrome ${browser.version()} 终端页面、执行观测、企微绑定双入口、激活码、键盘与移动布局通过`,
   );
 } finally {
   await browser?.close();

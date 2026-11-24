@@ -247,7 +247,10 @@ try {
       };
     else if (url.pathname.endsWith("/members"))
       data = { items: [], nextCursor: null };
-    else if (url.pathname.endsWith("/contacts")) {
+    else if (url.pathname === "/api/mud/v1/workspaces/1/channel-app-instances/20") {
+      assert.equal(request.method(), "GET");
+      return route.fulfill({ status: 404 });
+    } else if (url.pathname.endsWith("/contacts")) {
       assert.equal(request.headers()["x-maia-wecom-binding"], "1");
       if (mode === "forbidden")
         return route.fulfill({

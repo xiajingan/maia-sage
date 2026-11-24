@@ -1,7 +1,14 @@
+/* eslint-disable vue/one-component-per-file */
 import { createApp } from "vue";
 import App from "../../src/App.vue";
 import { createMudApi } from "../../src/api/mud";
 import { createSessionController } from "../../src/auth/session";
+import WecomBindingForm from "../../src/features/terminals/WecomBindingForm.vue";
+import {
+  readTerminalBindingReturn,
+  terminalBindingPath,
+  terminalBindingReturnPath,
+} from "../../src/features/terminals/wecom-binding-route";
 import "../../src/styles/tokens.css";
 import "../../src/styles/workspace.css";
 
@@ -22,5 +29,15 @@ const controller = createSessionController({
   },
   api,
 });
-createApp(App, { controller, api }).mount("#app");
-void controller.callback("browser-fixture");
+const returned = window.location.pathname === terminalBindingReturnPath;
+if (returned || window.location.pathname === terminalBindingPath) {
+  const authorization = returned
+    ? readTerminalBindingReturn(window.location.search)
+    : undefined;
+  window.history.replaceState(null, "", window.location.pathname);
+  createApp(WecomBindingForm, { api, returned, authorization }).mount("#app");
+} else {
+  createApp(App, { controller, api }).mount("#app");
+  if (window.location.search !== "?signed-out")
+    void controller.callback("browser-fixture");
+}

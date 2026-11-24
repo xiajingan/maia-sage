@@ -14,13 +14,14 @@
 
 ## 页面与客户端
 
-入口位于当前个人工作空间的「企业微信接入」。安装控制器为 `createWecomPage({api,session})`，联系人控制器为 `createContactPage({api,session})`，均通过同一个 [Mud API adapter](../../src/api/mud.ts) 调用生成方法、校验生成 Schema。DTO 取自 Mud 发布的 `maia-mud-client@0.7.0`，摘要和升级方式见[认证依赖](authentication.md#结构与依赖)。
+入口位于当前个人工作空间的「企业微信接入」。安装控制器为 `createWecomPage({api,session})`，联系人控制器为 `createContactPage({api,session})`，均通过同一个 [Mud API adapter](../../src/api/mud.ts) 调用生成方法、校验生成 Schema。Mud 制品版本、摘要和升级方式见[认证依赖](authentication.md#结构与依赖)。
 
-| 页面       | 固定路径                                                              |
-| ---------- | --------------------------------------------------------------------- |
-| 接入入口   | `/workspaces/:workspaceId/wecom`                                      |
-| 原安装结果 | `/workspaces/:workspaceId/wecom/install-operations/:operationId`      |
-| 实例联系人 | `/workspaces/:workspaceId/channel-app-instances/:instanceId/contacts` |
+| 页面         | 固定路径                                                              |
+| ------------ | --------------------------------------------------------------------- |
+| 接入入口     | `/workspaces/:workspaceId/wecom`                                      |
+| 原安装结果   | `/workspaces/:workspaceId/wecom/install-operations/:operationId`      |
+| 企业接入详情 | `/workspaces/:workspaceId/wecom/instances/:instanceId`                |
+| 实例联系人   | `/workspaces/:workspaceId/channel-app-instances/:instanceId/contacts` |
 
 联系人页面的 `pageKey` 为 `instance_contacts`，URL 不携 query/hash，分页 cursor 留在页面内存；跳转主要内容只移动焦点，返回历史或 hash 变化也会清理联系人 URL 的附加部分。实际请求限定 instanceId。根、User、manager 资格来自既有 SessionView，不新增浏览器权限状态。当前 Session 契约只有个人空间 manager，不虚构其他角色数据。
 
@@ -28,7 +29,9 @@
 
 管理者选择成员扫码或管理员入口，服务端返回原 operationId、nextAction、rowVersion 及当前 launch。页面按 launch.kind 呈现当前步骤；管理员接入若要求独立身份核验且 launch.kind 为 member，显示「核验管理员身份」，不改称成员安装。
 
-普通成员接入在原操作页用浏览器内的二维码编码器把当前短期 OAuth 链接绘制为二维码，供手机企业微信扫描。同页提供「在企业微信内继续授权」链接。二维码与链接共用现有的工作空间权限和有效期判断，到期或不可继续授权时一并移除。二维码绘制不向外部图像服务发送链接，也不把链接持久化到浏览器存储。
+普通成员接入在原操作页生成当前短期 OAuth 链接的本地二维码，供手机企业微信扫描。同页提供「在企业微信内继续授权」链接。二维码与链接共用现有的工作空间权限和有效期判断，到期或失去继续授权资格时一并移除，临时链接只留在内存。
+
+成员扫码页按原 operationId 在查询完成后每 3 秒继续检查，最多自动检查 200 次，覆盖安装操作的 10 分钟有效窗口。刷新可接续同一轮，切换路由或会话以及服务端返回终态后停止。当 Mud 报告 `nextAction=complete` 且无受控待核验原因时，Sage 持久化本轮尝试和待核对标记后用该 rowVersion 完成一次。结果未知时显示「再次检查本次接入」，后续只读原操作。过期后，原页展示过期状态和服务端允许的重新授权动作。最终接入状态由 Mud 的本轮完成结果确定。
 
 原 admin 安装入口由用户在新窗口打开，保留原 Maia 会话；member 管理员核验同时提供下述手机传递入口。回到原窗口后查询原操作，只有服务端 nextAction 为 complete 时允许提交所见 rowVersion。窗口不开启自动重试、循环授权或原始 code 传递。页面不读取返回页 code，也不通过 postMessage 接收凭据。结果未知时保留原操作并先查询，完成请求未知后在取得新查询结果前关闭完成按钮。
 
@@ -42,13 +45,13 @@ create 尚未返回 operationId 时，页面保留原 clientRequestId 和 mode�
 
 sessionStorage 的 `sage.wecom.install` 既有安装分支保存 workspaceId、operationId、kind、非秘密布尔 mustQuery，或尚无结果的原幂等输入；恢复字段见下节。它不存 Bearer、code、launch URL、成员资料或权限。恢复引用只用来查询，归属与 sid 仍由服务端校验。存储不可用时，当前内存查询与已知稳定 operationId 查询仍可使用；complete 必须先成功持久化 mustQuery=true 才能发送，保存失败则停止提交，避免遗留的 false 标记掩盖未知结果。短token恢复在dispatch前挡住complete时，不写已发送标记。成功查询/完成只依据服务端 nextAction 更新标记，query_original 仍保持待核对；缺少该字段的旧格式引用保守视为待核对，须先成功读取才能解除。
 
-正常接入列表仅自动恢复本Workspace的已知operationId。只有保存的mustQuery明确为false、没有未知create输入，且该自动查询返回404时，页面才继续查询当前Workspace实例列表；列表成功后移除这一不可读引用，显示当前列表，由管理者显式开始新的操作。没有自动create、complete或邀请重放。403、显式旧操作深链接/主动查询的404、列表权限拒绝仍显示拒绝；列表503/网络错误保留原引用并阻止新建。读取成功的新事实会取消之前的“旧引用不可读”判断，迟到列表不得清掉后来核对成功的操作。
+正常接入列表仅自动恢复本 Workspace 的已知 operationId。只有保存的 mustQuery 明确为 false、没有未知 create 输入，且该自动查询返回 404 时，页面才继续查询当前 Workspace 实例列表。列表成功后移除这一不可读引用，显示当前列表，由管理者显式开始新的操作。403、显式旧操作深链接或主动查询的 404、列表权限拒绝均显示拒绝。列表 503 或网络错误保留原引用并阻止新建。后续成功读取可清除原先的不可读判断。
 
 从旧深链接返回同一Workspace的正常列表时，组件重新进入已有resume/list流程，取消旧请求并核对当前列表权限；不因复用组件而永久保留旧拒绝，也不把旧拒绝当作当前可创建的证明。未知create的原key和complete待核对operationId在资源拒绝及返回列表时继续保留，不通过更换key或清引用绕过核对。旧格式引用无法证明历史上没有unknown，因此旧sid404仍拒绝；这项兼容限制不推断业务已失败或已完成。
 
 认证往返的业务返回路径绑定在既有 OIDC state.data 中。保存、callback读取和主入口导航沿[认证返回白名单](authentication.md#协议及隔离)校验当前稳定入口，必须同源且没有query/hash，ID按生成Schema验证正十进制BIGINT上界。OidcClient 消费协议 state 后删除记录；身份签名、nonce、generation 与会话 epoch/读取成功条件都成立后，controller.callback 才释放可选 returnPath。它只表示导航意图，不授予读取权限；姓名授权返回另用显式同会话恢复选项，见[姓名展示](#姓名组件与页面授权)。
 
-安装完成仅表示可信绑定或恢复完成。实例卡片分别展示安装、联系人同步、会话存档、终端条件、范围核对和最近可信时间；没有可执行 Account 时不显示 Tea/Celt 就绪。部分同步与范围待核对不会被安装完成覆盖。
+空间无实例时首屏显示未接入和授权入口。单实例直接呈现接入状态、通讯录同步和内部联系人入口。多实例从可访问列表选择具体企业，在详情中查询精确实例。详情和联系人回链共同使用当前 Workspace 和实例 ID，无浏览历史时也可返回原企业。详情读取经过服务端核验的企业标识，缺失时使用实例编号。联系人页中的企业标识额外要求所见联系人范围版本与实例详情一致。普通员工名单来自实例当前范围，部门层级需要独立的服务端可信归属；现有名单展示当前可查看的员工。
 
 ## 已保存结果的管理员身份恢复
 

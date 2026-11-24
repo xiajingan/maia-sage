@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import type { createSessionController } from "../../auth/session";
+import type { TerminalBindingApi, WecomApi } from "../../api/mud";
 import { createTerminalPage } from "./terminal-page";
+import TerminalBindingDialog from "./TerminalBindingDialog.vue";
+import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
+  api?: WecomApi & Partial<TerminalBindingApi>;
 }>();
 const {
   result,
@@ -27,6 +38,27 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "medium",
   timeStyle: "medium",
 });
+const bindingTerminalId = ref<string>();
+const bindingTerminal = computed(() =>
+  result.value?.items.find((item) =>
+    item.terminalId === bindingTerminalId.value && item.readiness?.registration !== "revoked",
+  ),
+);
+const bindingApi = computed(() => {
+  const api = props.api;
+  return api?.issueTerminalBindingOperation &&
+    api.getTerminalBindingOperation &&
+    api.cancelTerminalBindingOperation
+    ? (api as WecomApi & TerminalBindingApi)
+    : undefined;
+});
+watch(
+  () => props.controller.state.session,
+  () => {
+    bindingTerminalId.value = undefined;
+  },
+  { flush: "sync" },
+);
 
 function addTerminal() {
   dialog.value?.showModal();
@@ -105,7 +137,9 @@ onBeforeUnmount(dispose);
       >
         <div class="terminal-title">
           <h3>{{ terminal.hostname }}</h3>
-          <span class="pill">已激活</span>
+          <span class="pill">{{
+            terminal.readiness?.registration === "revoked" ? "已撤销" : "已激活"
+          }}</span>
         </div>
         <dl class="terminal-facts">
           <div>
@@ -132,6 +166,10 @@ onBeforeUnmount(dispose);
             <dt>Windows 版本</dt>
             <dd>{{ terminal.windowsVersion ?? "待确认" }}</dd>
           </div>
+          <TerminalReadinessFacts
+            :terminal="terminal"
+            :current="!listError && !pollingPaused"
+          />
           <div>
             <dt>本机能力</dt>
             <dd v-if="terminal.capabilities.length">
@@ -156,13 +194,24 @@ onBeforeUnmount(dispose);
           </div>
         </dl>
         <p
-          v-if="terminal.connection !== 'unknown' && !terminal.eligible"
+          v-if="
+            terminal.readiness?.registration === 'revoked' ||
+              (terminal.connection !== 'unknown' && !terminal.eligible)
+          "
           class="notice warning terminal-eligibility"
         >
           当前不能执行任务。<template v-if="terminal.minimumCeltVersion">
             最低 Celt 版本为 {{ terminal.minimumCeltVersion }}。
           </template>
         </p>
+        <div
+          v-if="bindingApi && terminal.readiness?.registration !== 'revoked'"
+          class="actions"
+        >
+          <button @click="bindingTerminalId = terminal.terminalId">
+            绑定企微账号
+          </button>
+        </div>
       </article>
     </div>
     <div
@@ -207,6 +256,15 @@ onBeforeUnmount(dispose);
       新接入的终端显示在列表末尾，可翻页查看。
     </p>
   </section>
+
+  <TerminalBindingDialog
+    v-if="bindingTerminal && bindingApi"
+    :key="bindingTerminal.terminalId"
+    :terminal="bindingTerminal"
+    :api="bindingApi"
+    :controller="controller"
+    @close="bindingTerminalId = undefined"
+  />
 
   <dialog
     ref="dialog"

@@ -34,10 +34,10 @@ export function businessReturnPath(
   try {
     const url = new URL(value, origin);
     if (url.origin !== origin || url.search || url.hash) return;
-    if (url.pathname === "/" || url.pathname === "/terminals")
+    if (["/", "/home", "/terminals"].includes(url.pathname))
       return url.pathname;
     const route =
-      /^\/workspaces\/([^/]+)\/(?:wecom(?:\/install-operations\/([^/]+))?|channel-app-instances\/([^/]+)\/contacts)$/.exec(
+      /^\/workspaces\/([^/]+)\/(?:wecom(?:\/(?:install-operations|instances)\/([^/]+))?|channel-app-instances\/([^/]+)\/contacts)$/.exec(
         url.pathname,
       );
     if (

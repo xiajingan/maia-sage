@@ -20,6 +20,11 @@ for (const [version, sha256, sha512] of [
     "1bfca737bcb7557ea39806c704b6aaea58e38679ad384a5111deddc699c45633",
     "2476f6897697d00ea129d1002286d3a75e49392cf16ea28a95abf2479e9c38566684d2aefb226527e825422afa6eee4d4f8dfe8b73d3113d1468662337adffe5",
   ],
+  [
+    "0.9.0",
+    "82aeea21ef4cc927b59858cef8de1ecc15356943fa439ead5f742c7d2b0a17b9",
+    "11fd7b2ed6e9ca5ea8c597ed8adbfec4d3c0da239990242a2cf8f13e79f6779934ee8b6288b8af693b25d6c684de26bf75026081d8dea097029ae53470832530",
+  ],
 ]) {
   const data = readFileSync(
     new URL(`../vendor/maia-mud-client-${version}.tgz`, import.meta.url),
@@ -29,7 +34,7 @@ for (const [version, sha256, sha512] of [
   if (
     sha512 &&
     (createHash("sha512").update(data).digest("hex") !== sha512 ||
-      (version === "0.7.0" &&
+      (version === "0.9.0" &&
         !lock.includes(
           `sha512-${Buffer.from(sha512, "hex").toString("base64")}`,
         )))
@@ -53,6 +58,7 @@ for (const key of [
   "getWecomInstallOperation",
   "completeWecomInstallOperation",
   "listChannelAppInstances",
+  "getChannelAppInstance",
   "listContacts",
   "requestContactSync",
   "getContactSync",
@@ -61,6 +67,11 @@ for (const key of [
   "completeNameContext",
   "getNameComponentConfig",
   "getBoundNameComponentConfig",
+  "issueTerminalBindingOperation",
+  "getTerminalBindingOperation",
+  "cancelTerminalBindingOperation",
+  "startTerminalBindingPage",
+  "completeTerminalBindingPage",
 ])
   if (typeof client[key] !== "function") throw new Error("client导出缺失");
 const schemas = await import("maia-mud-client/schemas");
@@ -72,8 +83,15 @@ for (const key of [
   "InstallRecoverySourceQuerySchema",
   "InstallRecoverySourceViewSchema",
   "InstallRecoveryViewSchema",
+  "BindingOperationViewSchema",
+  "BindingPageStartInputSchema",
+  "BindingPageStartViewSchema",
+  "BindingPageCompleteInputSchema",
+  "BindingPageCompleteViewSchema",
+  "ChannelInstanceViewSchema",
+  "TerminalPageSchema",
 ])
   if (!schemas[key]) throw new Error("client Schema导出缺失");
 console.log(
-  "maia-mud-client@0.7.0 SHA256/SHA512、锁完整性、绑定身份组件与恢复 SDK/Schema 校验通过",
+  "maia-mud-client@0.9.0 SHA256/SHA512、锁完整性、绑定与执行状态 SDK/Schema 校验通过",
 );

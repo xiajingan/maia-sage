@@ -6,8 +6,8 @@
 
 - `src/auth/session.ts` 的公开接口 `createSessionController({oidc,api,now?})` 提供 signIn/callback/load/logout/retryLogout/dispose 及带 epoch/signal 校验的 withAccess。组件只提交意图、显示状态，不请求服务。
 - `src/auth/oidc.ts` 使用 oidc-client-ts 的无 UserStore `OidcClient` 完成授权码 + S256 PKCE。响应只返回 controller 的内存，不使用会保存令牌的 UserManager；API仅接受 access token。
-- `src/api/mud.ts` 消费 `maia-mud-client@0.6.0` 生成方法与 Schema。未知响应通过 TypeBox `Check` 校验，不运行 eval/Function，不手写后端 DTO。恢复 source/recovery 与旧安装分别使用所属 Schema，非法恢复响应不按旧类型解释。
-- 当前消费 Mud 发布的 `vendor/maia-mud-client-0.7.0.tgz`。SHA256 为 `1bfca737bcb7557ea39806c704b6aaea58e38679ad384a5111deddc699c45633`。本版本新增当前 Maia 用户的企微绑定状态及受限的姓名组件签名接口，`pnpm check:client` 验证包摘要、锁完整性与运行时契约导出。
+- `src/api/mud.ts` 消费 Mud 的生成方法，并用对应的运行时 Schema 校验 API 响应。恢复来源、恢复操作和旧安装使用各自的 Schema。
+- 当前消费 Mud 发布的 `vendor/maia-mud-client-0.9.0.tgz`。SHA256 为 `82aeea21ef4cc927b59858cef8de1ecc15356943fa439ead5f742c7d2b0a17b9`。`pnpm check:client` 验证包摘要、锁完整性与运行时契约导出。
 - 冻结制品 `vendor/maia-mud-client-0.5.0.tgz` 的 SHA256 为 `53c119750398d610c92a6d4df2c6a6bfbde009a7216fa6a6b22dcd9b2e46500f`；`pnpm check:client` 核对制品、锁完整性及公开导出。该本地交付不是 registry 发布或生产签名证明。
 
 ## 协议及隔离
@@ -20,7 +20,7 @@ access/ID token及 `Credentials.expiresAt` 仅在controller闭包内存。`expir
 
 短期state/verifier/nonce只在当前标签页 `sage.oidc.` 前缀sessionStorage，600秒过期，回调成功/失败删除原操作；清理不碰其他前缀。离页立即丢弃内存会话与退出操作，但保留短期PKCE，以支持导航到认证页后返回。再次主动登录先清旧协议状态。OidcClient没有UserStore或令牌缓存，代次过期的底层完成结果不能恢复身份，也不能清除新授权的协议状态。
 
-认证返回路径只允许 `/`、`/terminals`、`/workspaces/{id}/wecom`、安装操作稳定页与实例联系人页，ID经生成Schema校验；拒绝外源、query、hash与任意路径。路径在首次异步等待及同步session watcher改变路由前捕获，随本次 OIDC state.data 保存并消费；不保存敏感表单或终端激活码。企微严格路径与时序边界见[企微接入恢复](wecom-onboarding.md#接入与原操作恢复)。callback 仅在当前 epoch 且工作空间读取成功后返回可选导航路径，主入口再次校验后导航。
+认证返回路径允许 `/`、`/home`、`/terminals`、`/workspaces/{id}/wecom`、安装操作稳定页、企业接入详情和实例联系人页。所有路径需同源且无 query/hash，ID 经生成 Schema 校验。路径在首次异步等待及同步 session watcher 改变路由前捕获，随本次 OIDC state.data 保存并消费。企微接入时序见[企微接入恢复](wecom-onboarding.md#接入与原操作恢复)。callback 在当前 epoch 且工作空间读取成功后返回可选导航路径，主入口再次校验后导航。
 
 每次登录/回调/退出/失权推进epoch。正常恢复开始时phase为authenticating，load/withAccess禁止新业务；原只读session/members暂留至pagehide，以让既有姓名导航准备保留非秘密原操作或 pending-create 的原幂等 key。姓名controller同时同步suspend，令已在途query/complete/config链的epoch与signal失效，不能拿闭包中的旧token继续下一项动作。pagehide仍按prepareNameNavigation→dispose清内存；恢复失败、显式换账号及退出立即清资料/原引用。
 
@@ -32,7 +32,7 @@ origin级localStorage只额外保存固定布尔意图 `sage.auth.recovery-block
 
 ## 视觉及可访问性
 
-颜色由共享样式 token 定义。标题使用本机宋体，正文使用本机中文无衬线。空间标题是主要识别点，与成员表左对齐。顶部保留品牌和退出，登录后导航提供个人工作空间、终端与企业微信接入入口。
+颜色由共享样式 token 定义。标题使用本机宋体，正文使用本机中文无衬线。登录后，导航上方显示当前空间名称，导航标明空间概览、终端和企业微信接入中的当前位置。应用的登录页和登录后主页均提供「配置 → 账号绑定」，进入单独的[企微成员授权路径](terminals.md#企微账号绑定)。
 
 自检：初稿原本可用多张统计卡，但本片只有本人及成员事实，已改为单一标题区域和表格。层级用于解释空间与成员，不增加虚构统计。颜色、字级、间距、圆角、边框和焦点等集中于 `src/styles/tokens.css`。布局在40rem切换，小屏账号和长空间名换行。语义标题、table/th、状态区、跳转链接、可见焦点及原生按钮保持键盘路径；无自动动画。空列表说明暂未读取并提供核对操作，不把失败伪装为空。
 

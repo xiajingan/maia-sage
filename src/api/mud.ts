@@ -29,6 +29,7 @@ import {
   getWecomInstallOperation,
   completeWecomInstallOperation,
   listChannelAppInstances,
+  getChannelAppInstance,
   listContacts,
   requestContactSync,
   getContactSync,
@@ -38,6 +39,7 @@ import {
   type CompleteWecomInstallOperationData,
   type CompleteWecomInstallOperationResponse,
   type ListChannelAppInstancesResponse,
+  type GetChannelAppInstanceResponse,
   type ListContactsResponse,
   type RequestContactSyncData,
   type RequestContactSyncResponse,
@@ -46,6 +48,15 @@ import {
   listMembers,
   issueTerminalActivation,
   listTerminals,
+  issueTerminalBindingOperation,
+  getTerminalBindingOperation,
+  cancelTerminalBindingOperation,
+  startTerminalBindingPage,
+  completeTerminalBindingPage,
+  type IssueTerminalBindingOperationResponse,
+  type CompleteTerminalBindingPageData,
+  type CompleteTerminalBindingPageResponse,
+  type StartTerminalBindingPageResponse,
   type IssueTerminalActivationResponse,
   type ListTerminalsResponse,
   logout,
@@ -60,6 +71,7 @@ import {
   InstallRecoveryViewSchema,
   InstallRecoverySourceViewSchema,
   ChannelInstancesViewSchema,
+  ChannelInstanceViewSchema,
   ContactPageSchema,
   SyncViewSchema,
   SessionViewSchema,
@@ -69,6 +81,9 @@ import {
   ActivationViewSchema,
   TerminalErrorViewSchema,
   TerminalPageSchema,
+  BindingOperationViewSchema,
+  BindingPageStartViewSchema,
+  BindingPageCompleteViewSchema,
 } from "maia-mud-client/schemas";
 import { Check } from "typebox/value";
 import type { TSchema } from "typebox";
@@ -128,6 +143,12 @@ export interface WecomApi {
     cursor: string | undefined,
     signal: AbortSignal,
   ): Promise<ListChannelAppInstancesResponse>;
+  getChannelAppInstance(
+    token: string,
+    workspaceId: string,
+    instanceId: string,
+    signal: AbortSignal,
+  ): Promise<GetChannelAppInstanceResponse>;
   listContacts(
     token: string,
     id: string,
@@ -174,7 +195,37 @@ export interface NameApi {
     signal: AbortSignal,
   ): Promise<GetNameComponentConfigResponse>;
 }
-export function createMudApi(baseUrl: string): Api & WecomApi & NameApi {
+export interface TerminalBindingApi {
+  issueTerminalBindingOperation(
+    token: string,
+    terminalId: string,
+    instanceId: string,
+    signal: AbortSignal,
+  ): Promise<IssueTerminalBindingOperationResponse>;
+  getTerminalBindingOperation(
+    token: string,
+    terminalId: string,
+    operationId: string,
+    signal: AbortSignal,
+  ): Promise<IssueTerminalBindingOperationResponse>;
+  cancelTerminalBindingOperation(
+    token: string,
+    terminalId: string,
+    operationId: string,
+    signal: AbortSignal,
+  ): Promise<IssueTerminalBindingOperationResponse>;
+  startTerminalBindingPage(
+    bindingCode: string,
+    signal: AbortSignal,
+  ): Promise<StartTerminalBindingPageResponse>;
+  completeTerminalBindingPage(
+    body: CompleteTerminalBindingPageData["body"],
+    signal: AbortSignal,
+  ): Promise<CompleteTerminalBindingPageResponse>;
+}
+export function createMudApi(
+  baseUrl: string,
+): Api & WecomApi & NameApi & TerminalBindingApi {
   const client = createClient({ baseUrl });
   function read<T>(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -375,6 +426,19 @@ export function createMudApi(baseUrl: string): Api & WecomApi & NameApi {
         ChannelInstancesViewSchema,
       );
     },
+    async getChannelAppInstance(token, workspaceId, instanceId, signal) {
+      return read<GetChannelAppInstanceResponse>(
+        await getChannelAppInstance({
+          client,
+          headers: { "X-Maia-Wecom-Binding": "1" },
+          auth: token,
+          path: { workspaceId, instanceId },
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        ChannelInstanceViewSchema,
+      );
+    },
     async listContacts(token, id, cursor, signal) {
       return read<ListContactsResponse>(
         await listContacts({
@@ -460,6 +524,73 @@ export function createMudApi(baseUrl: string): Api & WecomApi & NameApi {
         }),
         TerminalPageSchema,
         TerminalErrorViewSchema,
+      );
+    },
+    async issueTerminalBindingOperation(token, terminalId, instanceId, signal) {
+      return read<IssueTerminalBindingOperationResponse>(
+        await issueTerminalBindingOperation({
+          client,
+          auth: token,
+          path: { terminalId },
+          body: { instanceId },
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        BindingOperationViewSchema,
+      );
+    },
+    async getTerminalBindingOperation(token, terminalId, operationId, signal) {
+      return read<IssueTerminalBindingOperationResponse>(
+        await getTerminalBindingOperation({
+          client,
+          auth: token,
+          path: { terminalId, operationId },
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        BindingOperationViewSchema,
+      );
+    },
+    async cancelTerminalBindingOperation(
+      token,
+      terminalId,
+      operationId,
+      signal,
+    ) {
+      return read<IssueTerminalBindingOperationResponse>(
+        await cancelTerminalBindingOperation({
+          client,
+          auth: token,
+          path: { terminalId, operationId },
+          body: {},
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        BindingOperationViewSchema,
+      );
+    },
+    async startTerminalBindingPage(bindingCode, signal) {
+      return read<StartTerminalBindingPageResponse>(
+        await startTerminalBindingPage({
+          client,
+          body: { bindingCode },
+          credentials: "include",
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        BindingPageStartViewSchema,
+      );
+    },
+    async completeTerminalBindingPage(body, signal) {
+      return read<CompleteTerminalBindingPageResponse>(
+        await completeTerminalBindingPage({
+          client,
+          body,
+          credentials: "include",
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        BindingPageCompleteViewSchema,
       );
     },
     async logout(input, signal) {

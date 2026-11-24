@@ -111,13 +111,8 @@ main {
 }
 .intro p {
   color: var(--color-muted);
-  margin-top: var(--space-4);
-}
-.context {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-top: var(--space-5);
+  margin-top: var(--space-2);
+  overflow-wrap: anywhere;
 }
 .pill {
   font-size: var(--text-small);
@@ -245,6 +240,27 @@ tbody tr:last-child td {
 }
 .workspace-nav {
   margin-bottom: var(--space-5);
+}
+.workspace-context {
+  margin-bottom: var(--space-3);
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+.app-settings {
+  position: relative;
+}
+.app-settings > summary {
+  color: var(--color-action);
+  cursor: pointer;
+  padding: var(--space-2);
+}
+.app-settings-menu {
+  position: absolute;
+  z-index: var(--z-skip);
+  inset-inline-end: 0;
+  width: max-content;
+  background: var(--color-surface);
+  border-radius: var(--radius-control);
 }
 .workspace-nav button[aria-current="page"] {
   border-color: var(--color-action);

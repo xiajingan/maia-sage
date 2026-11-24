@@ -1,0 +1,190 @@
+import { ref, shallowRef, watch } from "vue";
+import type { IssueTerminalBindingOperationResponse } from "maia-mud-client";
+import type { TerminalBindingApi } from "../../api/mud";
+import { ApiFailure, type createSessionController } from "../../auth/session";
+
+const POLL_INTERVAL_MS = 3000;
+const MAX_POLLS = 120;
+type Operation = IssueTerminalBindingOperationResponse;
+
+export function createBindingPage(
+  api: TerminalBindingApi,
+  session: ReturnType<typeof createSessionController>,
+  terminalId: string,
+) {
+  const root = session.state.session;
+  const lifetime = new AbortController();
+  const operation = shallowRef<Operation>();
+  const busy = ref(false);
+  const qr = ref<string>();
+  const message = ref("");
+  const denied = ref(false);
+  const pendingInstanceId = ref<string>();
+  let poll: ReturnType<typeof setTimeout> | undefined;
+  let qrExpiry: ReturnType<typeof setTimeout> | undefined;
+  let remaining = MAX_POLLS;
+
+  function clear() {
+    lifetime.abort();
+    clearTimeout(poll);
+    clearTimeout(qrExpiry);
+    operation.value = undefined;
+    qr.value = undefined;
+    pendingInstanceId.value = undefined;
+  }
+  const stop = watch(() => session.state.session, clear, { flush: "sync" });
+
+  function schedule(op: Operation) {
+    clearTimeout(qrExpiry);
+    qr.value = undefined;
+    if (op.phase !== "awaiting_member") return;
+    const untilExpiry = Date.parse(op.expiresAt) - Date.now();
+    const untilQrExpiry = op.loginQr
+      ? Date.parse(op.loginQr.expiresAt) - Date.now()
+      : 0;
+    if (op.loginQr && untilQrExpiry > 0 && untilExpiry > 0) {
+      qr.value = op.loginQr.imageDataUrl;
+      qrExpiry = setTimeout(
+        () => {
+          qr.value = undefined;
+        },
+        Math.min(untilQrExpiry, untilExpiry),
+      );
+    }
+    if (remaining <= 0 || untilExpiry < 0) {
+      message.value = "自动检查已暂停，请核对本轮绑定结果。";
+      return;
+    }
+    remaining--;
+    poll = setTimeout(
+      () => void query(false),
+      Math.min(untilExpiry, POLL_INTERVAL_MS),
+    );
+  }
+
+  async function execute(
+    request: (token: string, signal: AbortSignal) => Promise<Operation>,
+    expected: { instanceId: string; operationId?: string },
+  ) {
+    const signal = lifetime.signal;
+    if (busy.value || signal.aborted || !root || root !== session.state.session)
+      return;
+    clearTimeout(poll);
+    busy.value = true;
+    message.value = "";
+    try {
+      const result = await session.withAccess(signal, (token) =>
+        request(token, signal),
+      );
+      if (signal.aborted || !result) return;
+      if (
+        result.terminalId !== terminalId ||
+        result.instanceId !== expected.instanceId ||
+        (expected.operationId && result.operationId !== expected.operationId) ||
+        (result.phase === "completed" && !result.account)
+      )
+        throw new ApiFailure(0);
+      operation.value = result;
+      pendingInstanceId.value = undefined;
+      schedule(result);
+    } catch (error) {
+      if (signal.aborted) return;
+      clearTimeout(qrExpiry);
+      qr.value = undefined;
+      const status = error instanceof ApiFailure ? error.status : 0;
+      if ([401, 403, 404].includes(status)) {
+        operation.value = undefined;
+        pendingInstanceId.value = undefined;
+        denied.value = true;
+        message.value = "当前无法访问此终端的绑定记录。";
+      } else if (
+        [400, 409, 410, 429].includes(status) &&
+        !expected.operationId
+      ) {
+        pendingInstanceId.value = undefined;
+        message.value =
+          (error instanceof ApiFailure && error.recovery) ||
+          "当前无法发起绑定。请核对终端已在线、空闲、具备绑定能力且没有绑定其他账号。";
+      } else {
+        message.value = expected.operationId
+          ? "结果待核实，请核对本轮绑定结果。"
+          : "发起结果待核实，请核对原绑定请求。";
+      }
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  function issue(instanceId: string) {
+    if (
+      busy.value ||
+      denied.value ||
+      lifetime.signal.aborted ||
+      (operation.value &&
+        ["awaiting_member", "completed"].includes(operation.value.phase)) ||
+      (pendingInstanceId.value && pendingInstanceId.value !== instanceId)
+    )
+      return;
+    pendingInstanceId.value = instanceId;
+    remaining = MAX_POLLS;
+    return execute(
+      (token, signal) =>
+        api.issueTerminalBindingOperation(
+          token,
+          terminalId,
+          instanceId,
+          signal,
+        ),
+      { instanceId },
+    );
+  }
+
+  function query(manual = true) {
+    const op = operation.value;
+    if (!op || busy.value) return;
+    if (manual) remaining = MAX_POLLS;
+    return execute(
+      (token, signal) =>
+        api.getTerminalBindingOperation(
+          token,
+          terminalId,
+          op.operationId,
+          signal,
+        ),
+      op,
+    );
+  }
+
+  function cancel() {
+    const op = operation.value;
+    if (op?.phase !== "awaiting_member") return;
+    return execute(
+      (token, signal) =>
+        api.cancelTerminalBindingOperation(
+          token,
+          terminalId,
+          op.operationId,
+          signal,
+        ),
+      op,
+    );
+  }
+
+  function dispose() {
+    clear();
+    stop();
+  }
+
+  return {
+    operation,
+    busy,
+    qr,
+    message,
+    denied,
+    pendingInstanceId,
+    issue,
+    query,
+    cancel,
+    dispose,
+  };
+}

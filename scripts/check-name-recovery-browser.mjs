@@ -167,6 +167,10 @@ try {
       });
     if (path.endsWith("/members"))
       return route.fulfill({ json: { items: [], nextCursor: null } });
+    if (path === "/api/mud/v1/workspaces/1/channel-app-instances/20") {
+      assert.equal(request.method(), "GET");
+      return route.fulfill({ status: 404 });
+    }
     if (path.endsWith("/contacts"))
       return route.fulfill({
         json: {
