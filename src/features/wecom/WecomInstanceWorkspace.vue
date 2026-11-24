@@ -3,7 +3,10 @@ import { onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
 import type { WecomApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import type { GetChannelAppInstanceResponse } from "maia-mud-client";
-import { corporationLabel } from "./corporation-label";
+import {
+  corporationLabel,
+  hasConfirmedWecomInstallation,
+} from "./corporation-label";
 
 const props = defineProps<{
   api: WecomApi;
@@ -123,7 +126,7 @@ onBeforeUnmount(() => {
       <template v-else-if="page">
         <p>
           {{
-            page.status === "active"
+            hasConfirmedWecomInstallation(page)
               ? "已接入"
               : page.status === "disabled"
                 ? "已停止访问"

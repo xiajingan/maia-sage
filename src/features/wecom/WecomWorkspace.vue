@@ -11,7 +11,10 @@ import {
 import type { WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { createWecomPage } from "./wecom-page";
-import { corporationLabel } from "./corporation-label";
+import {
+  corporationLabel,
+  hasConfirmedWecomInstallation,
+} from "./corporation-label";
 const props = defineProps<{
   api: WecomApi;
   session: ReturnType<typeof createSessionController>;
@@ -494,7 +497,7 @@ onBeforeUnmount(page.dispose);
               {{ corporationLabel(instance) }}
             </h3>
             <span class="pill">{{
-              instance.status === "active"
+              hasConfirmedWecomInstallation(instance)
                 ? "已接入"
                 : statusLabels[instance.status]
             }}</span>

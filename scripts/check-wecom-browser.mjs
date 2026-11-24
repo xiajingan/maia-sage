@@ -775,6 +775,21 @@ try {
     await expect(card).toContainText("已接入");
     await expect(button("成员扫码接入")).toHaveCount(0);
     await expect(button("管理员接入")).toHaveCount(0);
+    instance.status = "pending_verification";
+    instance.sync = "running";
+    await button("刷新实例").click();
+    await expect(card).toContainText("正在同步");
+    await expect(card.getByRole("heading", { name: "青禾科技" })).toBeVisible();
+    await expect(card.getByText("已接入", { exact: true })).toBeVisible();
+    instance.corporationName = undefined;
+    await button("刷新实例").click();
+    await expect(
+      card.getByRole("heading", { name: "企业 synthetic-corporation" }),
+    ).toBeVisible();
+    await expect(card.getByText("已接入", { exact: true })).toBeVisible();
+    instance.corporationName = "青禾科技";
+    instance.status = "active";
+    instance.sync = "partial";
     showLegacyInstance = true;
     await button("刷新实例").click();
     const legacyCard = page.locator('[data-instance-id="21"]');

@@ -13,3 +13,13 @@ export function corporationLabel({
     ? `企业 ${corporationId}`
     : `企业微信实例 ${instanceId}`;
 }
+
+export function hasConfirmedWecomInstallation({
+  status,
+  corporationId,
+}: Pick<GetChannelAppInstanceResponse, "status" | "corporationId">) {
+  return (
+    status === "active" ||
+    (status === "pending_verification" && corporationId !== undefined)
+  );
+}
