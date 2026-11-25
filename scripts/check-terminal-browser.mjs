@@ -1,5 +1,6 @@
 // TC-SAGE-002 — 真实 Chrome 内验证 Vue 页面和生成客户端，业务响应由 route 注入。
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { chromium, expect } from "@playwright/test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -8,6 +9,7 @@ import { join } from "node:path";
 import { build } from "vite";
 import { checkAffectedTasks } from "./check-affected-tasks.mjs";
 import { checkTerminalAccess } from "./check-terminal-access.mjs";
+import { checkTerminalWorkbench } from "./check-terminal-workbench.mjs";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-terminal-browser-"));
 const archive = Buffer.from("synthetic Celt ZIP archive");
@@ -59,9 +61,13 @@ const server = createServer(async (request, response) => {
       "/wecom/terminal-binding/return",
     ].includes(path) || /^\/workspaces\/[1-9]\d*\/(?:fixed-tasks\/[1-9]\d*|accounts\/[1-9]\d*\/readiness)$/.test(path)
   ) {
-    response.setHeader("Content-Type", "text/html");
+    const nonce = randomBytes(18).toString("base64url");
+    response.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": `script-src 'self'; style-src 'self' 'nonce-${nonce}'`,
+    });
     response.end(
-      '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="app"></div><script type="module" src="/fixture.js"></script></html>',
+      `<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><meta property="csp-nonce" nonce="${nonce}"><link rel="stylesheet" href="/fixture.css"><div id="app"></div><script type="module" src="/fixture.js"></script></html>`,
     );
   } else if (request.url === "/fixture.js" || request.url === "/fixture.css") {
     response.setHeader(
@@ -217,6 +223,15 @@ try {
   }
   assert.equal(bindingSubmits, 2);
 
+  await page.goto(`${origin}/wecom/terminal-binding/return`);
+  await expect(page.getByRole("heading", { name: "账号绑定", exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("请回到原终端页面查看进度");
+  await expect(page.getByRole("link", { name: "返回账号绑定" })).toHaveAttribute(
+    "href",
+    "/wecom/terminal-binding",
+  );
+  assert.equal(bindingSubmits, 2);
+
   await page.clock.install();
   await page.goto(origin);
   await page.getByRole("link", { name: "终端", exact: true }).click();
@@ -299,6 +314,7 @@ try {
   await button("刷新终端").click();
   await expect(page.getByRole("alert")).toContainText("ui-list-request");
   failed = false;
+  await checkTerminalWorkbench({ page, sample, readiness, setTerminals: (items) => { list = items; } });
   list = [
     { ...sample, readiness, resolution: { width: 1920, height: 1080, observedAt } },
     {
@@ -342,6 +358,15 @@ try {
   ];
   await button("刷新终端").click();
   const card = (id) => page.locator(`[data-terminal-id="${id}"]`);
+  const showDetails = async (id) => {
+    const detailControl = card(id).getByRole("button", { name: "详情" });
+    await expect(detailControl).toBeVisible();
+    if (await detailControl.getAttribute("aria-expanded") === "false")
+      await detailControl.click();
+  };
+  await showDetails("101");
+  await showDetails("102");
+  await showDetails("103");
   await expect(card("101")).toContainText("已激活");
   // TC-SAGE-005 — legacy and sandbox records may share the same hostname.
   await expect(card("101").getByText("个人终端", { exact: true })).toBeVisible();
@@ -549,8 +574,21 @@ try {
   await expect(bindingDialog.getByRole("alert")).toContainText("当前无法发起绑定");
   await expect(issueBinding).toBeEnabled();
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
+  instanceChoices = [instance];
+  const priorBindingIssues = bindingIssues.length;
+  await card("101").getByRole("button", { name: "绑定企微账号" }).click();
+  await expect.poll(() => bindingIssues.length).toBe(priorBindingIssues + 1);
+  const visibleTerminals = list;
+  list = list.filter((item) => item.terminalId !== "101");
+  await page.clock.fastForward(3000);
+  await expect(bindingDialog).toHaveCount(0);
+  list = visibleTerminals;
+  await page.clock.fastForward(3000);
+  await expect(card("101")).toBeVisible();
+  await expect(bindingDialog).toHaveCount(0);
+  assert.equal(bindingIssues.length, priorBindingIssues + 1);
   await expect(card("103")).toContainText("最低 Celt 版本为 0.2.0");
-  await expect(card("104").getByText("待确认").first()).toBeVisible();
+  await expect(card("104").getByText("待确认", { exact: true })).toBeVisible();
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -594,6 +632,7 @@ try {
   // TC-SAGE-006. The account route uses only its independently authorized view.
   let accountReads = 0;
   let accountRevoked = false;
+  const boundTerminalName = `前台电脑-${"WindowsClient".repeat(4)}`;
   await page.route("**/api/mud/v1/accounts/125/readiness", (route) => {
     accountReads++;
     if (accountRevoked)
@@ -602,19 +641,26 @@ try {
       } });
     return route.fulfill({ json: {
       accountId: "125",
-      terminal: { name: "前台电脑", connection: "online", lastSeenAt: null,
+      terminal: { name: boundTerminalName, connection: "online", lastSeenAt: null,
         runtime: { state: "passed", reason: null, observedAt: null } },
       login: { state: "signed_out", observedAt: null },
     } });
   });
+  await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`${origin}/workspaces/1/accounts/125/readiness`);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   const account = page.getByRole("region", { name: "账号状态" });
-  await expect(account).toContainText("前台电脑");
+  await expect(page.getByRole("heading", { name: "企微账号状态" })).toBeFocused();
+  await expect(account.getByRole("heading", { name: "账号 125" })).toBeVisible();
+  await expect(account).toContainText(boundTerminalName);
   await expect(account).toContainText("当前账号未登录，暂不能发送");
+  await expect(account.getByRole("region", { name: "下一步" })).toContainText("请到绑定终端重新登录此企微账号");
+  await expect(button("返回终端")).toBeVisible();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= globalThis.innerWidth));
   await expect(account).not.toContainText("配置");
   await expect(account.getByRole("link", { name: /终端/ })).toHaveCount(0);
   accountRevoked = true;
-  await account.getByRole("button", { name: "刷新状态" }).click();
+  await button("刷新状态").click();
   await expect(account).toContainText("当前无法查看此账号");
   await expect(account).not.toContainText("前台电脑");
   await page.goto(`${origin}/workspaces/99/accounts/125/readiness`);

@@ -1,6 +1,7 @@
 // TC-SAGE-006 TC-SAGE-007 — Chrome 与生成客户端，业务回答由受控的浏览器路由提供。
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
+import { chooseTerminalAction, terminalMore } from "./terminal-browser-controls.mjs";
 
 export async function checkAffectedTasks({
   page,
@@ -11,9 +12,7 @@ export async function checkAffectedTasks({
   const button = (name) => page.getByRole("button", { name, exact: true });
   const affected = page.getByRole("dialog", { name: "受影响任务" });
   const loadAffected = (terminalId) =>
-    card(terminalId)
-      .getByRole("button", { name: "查看受影响任务", exact: true })
-      .click();
+    chooseTerminalAction(page, card(terminalId), "查看受影响任务");
   const queries = [];
   const detailReads = [];
   let denyTask = false;
@@ -81,9 +80,7 @@ export async function checkAffectedTasks({
   await expect(affected).not.toContainText("0 条");
   await page.keyboard.press("Escape");
   await expect(affected).toHaveCount(0);
-  await expect(
-    card("101").getByRole("button", { name: "查看受影响任务" }),
-  ).toBeFocused();
+  await expect(terminalMore(card("101"))).toBeFocused();
 
   await loadAffected("103");
   await expect(affected.getByRole("alert")).toHaveText(
@@ -135,6 +132,7 @@ export async function checkAffectedTasks({
   recoverTerminal(recoveredAt);
   await button("返回终端").click();
   await expect(card("102").getByText("在线", { exact: true })).toBeVisible();
+  await card("102").getByRole("button", { name: "详情" }).click();
   await expect(card("102").locator(`time[datetime="${recoveredAt}"]`)).toBeVisible();
   await expect(card("102")).not.toContainText("运行情况待确认");
   await loadAffected("102");

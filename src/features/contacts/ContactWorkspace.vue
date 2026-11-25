@@ -9,9 +9,13 @@ import {
   nextTick,
 } from "vue";
 import type { GetChannelAppInstanceResponse } from "maia-mud-client";
+import Button from "primevue/button";
 import type { WecomApi, NameApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
+import PageHeader from "../../ui/PageHeader.vue";
+import StatusText from "../../ui/StatusText.vue";
 import { corporationLabel } from "../wecom/corporation-label";
+import { installationStatus } from "../wecom/wecom-status";
 import { createContactPage } from "./contact-page";
 import WecomName from "./WecomName.vue";
 import ContactDepartments from "./ContactDepartments.vue";
@@ -120,6 +124,12 @@ const namedDepartments = computed(() => {
   );
 });
 const enterprise = shallowRef<GetChannelAppInstanceResponse>();
+const parentLabel = computed(() =>
+  corporationLabel(enterprise.value ?? { instanceId: props.instanceId }),
+);
+const parentStatus = computed(() =>
+  enterprise.value && installationStatus(enterprise.value),
+);
 watch(
   () => state.page?.scopeVersion,
   async (scopeVersion, _, onCleanup) => {
@@ -154,11 +164,13 @@ watch(
   { flush: "sync" },
 );
 let binding: globalThis.AbortController | undefined;
+let bindDepartmentName: ((element: globalThis.Element) => void) | undefined;
 let renewal: ReturnType<typeof globalThis.setTimeout> | undefined;
 function stopNames() {
   globalThis.clearTimeout(renewal);
   binding?.abort();
   binding = undefined;
+  bindDepartmentName = undefined;
   namesMounted.value = false;
 }
 watch(
@@ -240,7 +252,12 @@ watch(
     await bindNames(config, {
       signal: current.signal,
       unmount: () => {
-        if (binding === current) namesMounted.value = false;
+        if (binding !== current) return;
+        bindDepartmentName = undefined;
+        namesMounted.value = false;
+      },
+      onDepartmentBindingReady: (bind) => {
+        if (binding === current) bindDepartmentName = bind;
       },
       mount: async () => {
         if (current.signal.aborted) return [];
@@ -289,6 +306,9 @@ watch(
   },
   { flush: "sync" },
 );
+function mountDepartmentName(element: globalThis.Element) {
+  bindDepartmentName?.(element);
+}
 function authorizeNames() {
   void names?.start(
     /MicroMessenger/i.test(globalThis.navigator.userAgent) ? "member" : "web",
@@ -322,6 +342,14 @@ const phases = {
   failed: "同步失败",
   interrupted: "同步已中断",
 };
+const phaseTones = {
+  planned: "neutral",
+  running: "info",
+  completed: "success",
+  partial: "warning",
+  failed: "danger",
+  interrupted: "warning",
+} as const;
 const coverage = {
   pending: "覆盖待核对",
   partial: "覆盖不完整",
@@ -341,44 +369,41 @@ onMounted(() => void select(props.workspaceId, props.instanceId));
 onBeforeUnmount(dispose);
 </script>
 <template>
-  <header class="intro">
-    <h1>内部联系人</h1>
-    <p
-      v-if="state.page"
-      class="instance-reference"
+  <PageHeader title="内部联系人">
+    <template #breadcrumb>
+      <div class="directory-parent">
+        <Button
+          type="button"
+          variant="link"
+          class="directory-return"
+          :label="`返回${parentLabel}`"
+          @click="emit('back')"
+        />
+        <StatusText
+          v-if="parentStatus"
+          v-bind="parentStatus"
+        />
+      </div>
+    </template>
+    <template
+      v-if="!state.forbidden"
+      #actions
     >
-      {{ corporationLabel(enterprise ?? { instanceId }) }}
-    </p>
-  </header>
+      <Button
+        type="button"
+        label="刷新联系人"
+        severity="secondary"
+        :disabled="state.loading"
+        @click="refresh()"
+      />
+    </template>
+  </PageHeader>
   <section
     ref="contactSection"
     class="panel contact-directory"
-    aria-labelledby="contacts-title"
+    aria-label="授权范围内的员工"
     :aria-busy="state.loading"
   >
-    <div class="panel-heading terminal-heading">
-      <h2 id="contacts-title">
-        授权范围内的员工
-      </h2>
-      <div
-        v-if="!state.forbidden"
-        class="terminal-actions"
-      >
-        <button
-          v-if="state.page"
-          type="button"
-          @click="emit('back')"
-        >
-          返回企业接入详情
-        </button>
-        <button
-          :disabled="state.loading"
-          @click="refresh()"
-        >
-          刷新联系人
-        </button>
-      </div>
-    </div>
     <div class="contact-directory-layout">
       <ContactDepartments
         v-if="api.listContactDepartments"
@@ -395,6 +420,7 @@ onBeforeUnmount(dispose);
         :corp-id="names?.state.config?.corpId"
         @select="selectDepartment"
         @directory="directory = $event"
+        @department-name-mounted="mountDepartmentName"
       />
       <div class="contact-directory-results">
         <div
@@ -721,7 +747,10 @@ onBeforeUnmount(dispose);
           正在核对同步结果…
         </p>
         <template v-if="state.sync">
-          <h3>{{ phases[state.sync.phase] }}</h3>
+          <StatusText
+            :label="phases[state.sync.phase]"
+            :tone="phaseTones[state.sync.phase]"
+          />
           <p>{{ coverage[state.sync.coverage] }}</p>
           <p v-if="state.sync.safeReason">
             {{ reason(state.sync.safeReason) }}
@@ -767,13 +796,37 @@ onBeforeUnmount(dispose);
 </template>
 
 <style scoped>
-.instance-reference {
+.directory-parent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.directory-return {
+  padding-inline: 0;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  text-align: start;
+}
+
+.directory-return :deep(.p-button-label),
+.contact-directory,
+.directory-maintenance {
   overflow-wrap: anywhere;
 }
 
+.contact-directory-layout:has(.department-filter) {
+  border-block-start: 0;
+}
+
+.directory-table {
+  table-layout: fixed;
+}
+
 .directory-table .avatar-column {
-  width: 1%;
-  white-space: nowrap;
+  width: var(--space-8);
 }
 
 .directory-table th,

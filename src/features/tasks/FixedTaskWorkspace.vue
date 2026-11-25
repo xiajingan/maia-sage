@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import Button from "primevue/button";
 import { useWorkspaceRead } from "../../auth/workspace-read";
-import { onMounted, useTemplateRef } from "vue";
+import { computed, onMounted } from "vue";
 import type { GetFixedTaskResponse } from "maia-mud-client";
 import type { FixedTaskApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
+import PageHeader from "../../ui/PageHeader.vue";
+import StatusText from "../../ui/StatusText.vue";
 import { impactReason } from "./fixed-task-read";
 
 const props = defineProps<{
@@ -13,7 +16,6 @@ const props = defineProps<{
   taskId: string;
 }>();
 const emit = defineEmits<{ back: [] }>();
-const heading = useTemplateRef("heading");
 const { result, busy, failure, read } = useWorkspaceRead<GetFixedTaskResponse>(
   props.controller,
   props.workspaceId,
@@ -36,6 +38,32 @@ const statusLabel = {
   | NonNullable<GetFixedTaskResponse["execution"]>["status"],
   string
 >;
+const taskTone = {
+  queued: "info",
+  running: "info",
+  succeeded: "success",
+  failed: "danger",
+  needs_attention: "warning",
+} as const satisfies Record<GetFixedTaskResponse["status"], string>;
+const nextSteps = computed(() => {
+  const task = result.value;
+  if (!task) return [];
+
+  const steps: string[] = [];
+  if (
+    task.todo.status === "outcome_unknown" ||
+    task.execution?.status === "outcome_unknown"
+  ) {
+    steps.push("可刷新任务详情，核对同一任务的执行结果。");
+  }
+  if (
+    task.todo.reason === "terminal_paused" ||
+    task.todo.reason === "terminal_revoked"
+  ) {
+    steps.push("可返回终端核对设备的接入状态。");
+  }
+  return steps;
+});
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "medium",
   timeStyle: "medium",
@@ -49,49 +77,63 @@ function load() {
   });
 }
 
-onMounted(() => {
-  heading.value?.focus();
-  void load();
-});
+onMounted(() => void load());
 </script>
 
 <template>
-  <section class="intro">
-    <h1
-      ref="heading"
-      tabindex="-1"
-    >
-      任务详情
-    </h1>
-    <button @click="emit('back')">
-      返回终端
-    </button>
-  </section>
+  <PageHeader
+    title="任务详情"
+    focus-title
+  >
+    <template #breadcrumb>
+      <Button
+        label="返回终端"
+        text
+        @click="emit('back')"
+      />
+    </template>
+    <template #actions>
+      <Button
+        v-if="failure !== 'denied'"
+        :label="failure ? '重试读取' : '刷新任务详情'"
+        severity="secondary"
+        outlined
+        :disabled="busy"
+        @click="load()"
+      />
+    </template>
+  </PageHeader>
   <section
     class="panel"
     aria-label="任务状态"
+    :aria-busy="busy"
   >
     <div class="notice">
-      <p
+      <div
         v-if="busy"
         role="status"
       >
-        正在读取任务详情…
-      </p>
-      <p
+        <StatusText
+          label="正在读取任务详情…"
+          tone="info"
+        />
+      </div>
+      <div
         v-else-if="failure"
         role="alert"
       >
-        {{
-          failure === "denied"
-            ? "当前无法查看此任务。"
-            : "暂时无法读取任务详情，请重试。"
-        }}
-      </p>
+        <StatusText
+          :label="failure === 'denied' ? '当前无法查看此任务。' : '暂时无法读取任务详情，请重试。'"
+          :tone="failure === 'denied' ? 'warning' : 'danger'"
+        />
+      </div>
       <template v-else-if="result">
         <div class="terminal-title">
           <h2>任务 {{ result.taskId }}</h2>
-          <span class="pill">{{ statusLabel[result.status] }}</span>
+          <StatusText
+            :label="statusLabel[result.status]"
+            :tone="taskTone[result.status]"
+          />
         </div>
         <section aria-label="待办">
           <h3>待办 {{ result.todo.todoId }}</h3>
@@ -104,7 +146,8 @@ onMounted(() => {
               <dt>影响原因</dt>
               <dd>
                 {{
-                  result.todo.reason === "terminal_paused" && result.todo.status === "queued"
+                  result.todo.reason === "terminal_paused" &&
+                    result.todo.status === "queued"
                     ? "等待终端：" + impactReason.terminal_paused
                     : impactReason[result.todo.reason]
                 }}
@@ -141,15 +184,36 @@ onMounted(() => {
         <p v-else>
           暂无执行记录。
         </p>
-      </template>
-      <div v-if="failure !== 'denied'">
-        <button
-          :disabled="busy"
-          @click="load()"
+        <section
+          v-if="nextSteps.length"
+          class="task-next-step"
+          aria-labelledby="task-next-step-title"
         >
-          {{ failure ? "重试读取" : "刷新任务详情" }}
-        </button>
-      </div>
+          <h3 id="task-next-step-title">
+            下一步
+          </h3>
+          <p
+            v-for="step in nextSteps"
+            :key="step"
+          >
+            {{ step }}
+          </p>
+        </section>
+      </template>
     </div>
   </section>
 </template>
+
+<style scoped>
+h3 {
+  margin: 0;
+  font-size: var(--text-section);
+  overflow-wrap: anywhere;
+}
+.task-next-step {
+  display: grid;
+  gap: var(--space-2);
+  border-block-start: var(--line-thin) solid var(--color-line);
+  padding-block-start: var(--space-3);
+}
+</style>

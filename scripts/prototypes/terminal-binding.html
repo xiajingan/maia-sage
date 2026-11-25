@@ -20,7 +20,7 @@
         alt="示例登录二维码，仅编码演示文字"
       />
     </div>
-    <div><button id="binding-reset">重新扫码</button></div>
+    <div><button id="binding-reset">重新扫码</button><button id="show-account-state" class="primary" hidden>查看账号状态</button></div>
   </div>
 </section>
 <section
@@ -47,14 +47,16 @@
         <summary>配置</summary>
         <button id="open-binding-form">账号绑定</button>
       </details>
-      <form id="binding-form" hidden>
-        <h3>账号绑定</h3>
-        <label
-          >绑定码 <input id="binding-code" required autocomplete="off"
-        /></label>
-        <button type="button" id="celt-fill">模拟 Celt 填码</button>
-        <button type="submit">提交</button>
-        <p id="form-status" role="status"></p>
+      <form id="binding-form" class="panel" hidden>
+        <div class="notice">
+          <header class="page-header">
+            <h3>账号绑定</h3>
+            <p class="page-description">输入本轮终端绑定码，使用当前企业微信账号完成核验。</p>
+          </header>
+          <div><label for="binding-code">绑定码</label> <input id="binding-code" required autocomplete="off" /></div>
+          <div class="terminal-actions"><button type="submit" class="primary">提交</button><button type="button" id="celt-fill">模拟 Celt 填码</button></div>
+          <div role="status"><span id="form-status" class="status-text" data-tone="info"></span></div>
+        </div>
       </form>
     </div>
     <div>
@@ -72,6 +74,26 @@
     </div>
   </div>
 </section>
+<div id="account-state-view" hidden>
+  <header class="page-header">
+    <div class="page-breadcrumb"><button id="return-account-state">返回终端</button></div>
+    <div class="page-header-row">
+      <div class="page-heading"><h1 tabindex="-1">企微账号状态</h1></div>
+      <div class="page-actions"><button id="refresh-account-state">刷新状态</button></div>
+    </div>
+  </header>
+  <section class="panel notice" aria-label="账号状态">
+    <div class="terminal-title"><h2>账号 125</h2><span class="status-text" data-tone="success">已绑定终端</span></div>
+    <dl class="terminal-facts">
+      <div><dt>绑定终端</dt><dd>前台电脑</dd></div>
+      <div><dt>连接</dt><dd><span class="status-text" data-tone="success">在线</span></dd></div>
+      <div><dt>运行检查</dt><dd>通过</dd></div>
+      <div><dt>企微登录状态</dt><dd>当前账号未登录，暂不能发送</dd></div>
+    </dl>
+    <section aria-label="下一步"><h3>下一步</h3><p>请到绑定终端重新登录此企微账号。</p></section>
+    <p id="account-state-refreshed" role="status" hidden>演示状态已刷新。</p>
+  </section>
+</div>
 <script>
   const terminalBinding = (() => {
     const element = (id) => document.getElementById(id);
@@ -105,6 +127,7 @@
       element("binding-evidence").value = "current";
       element("evidence-status").textContent = "";
       element("binding-reset").hidden = false;
+      element("show-account-state").hidden = true;
       element("binding-heading").focus();
     }
 
@@ -156,7 +179,28 @@
         "已绑定：" + result.memberName + " · " + result.company;
       element("binding-login").hidden = true;
       element("binding-reset").hidden = true;
+      element("show-account-state").hidden = false;
     });
+
+    element("show-account-state").onclick = () => {
+      reset();
+      const overview = element("terminal-overview");
+      const detail = element("account-state-view");
+      overview.after(detail);
+      overview.hidden = true;
+      detail.hidden = false;
+      element("account-state-refreshed").hidden = true;
+      detail.querySelector("h1").focus();
+    };
+    element("return-account-state").onclick = () => {
+      element("account-state-view").hidden = true;
+      element("terminal-overview").hidden = false;
+      render();
+      element("terminal-more-101")?.focus();
+    };
+    element("refresh-account-state").onclick = () => {
+      element("account-state-refreshed").hidden = false;
+    };
 
     element("deliver-evidence").onclick = () => {
       const scenario = element("binding-evidence").value;

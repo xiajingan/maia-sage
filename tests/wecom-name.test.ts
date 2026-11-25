@@ -281,6 +281,43 @@ test("官方元素仅在初始化成功后挂载，URL改变或过期立即失�
   abort.abort();
 });
 
+// TC-SAGE-004
+test("展开部门时只绑定当前授权且已挂载的新部门名称", async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const abort = new AbortController();
+  const department = (id: string, corpId = config.corpId, connected = true) => ({
+    isConnected: connected,
+    getAttribute: (key: string) => ({ openid: id, type: "departmentName", corpid: corpId })[key],
+  }) as unknown as Element;
+  const onDepartmentBindingReady = vi.fn<(bind: (element: Element) => void) => void>();
+  const unmount = vi.fn();
+  await bindNames({
+    ...config,
+    environment: "web",
+    expiresAt: Date.now() + 1000,
+    departmentReferences: [{ departmentId: "16", type: "departmentName" }],
+  }, {
+    sdk: f.sdk,
+    elements: [f.element],
+    signal: abort.signal,
+    unmount,
+    onDepartmentBindingReady,
+  });
+  const bindDepartmentName = onDepartmentBindingReady.mock.calls[0]![0];
+  const visible = department("16");
+  bindDepartmentName(visible);
+  bindDepartmentName(visible);
+  bindDepartmentName(department("17"));
+  bindDepartmentName(department("16", "other-synthetic-corp"));
+  bindDepartmentName(department("16", config.corpId, false));
+  expect(f.calls).toEqual(["agentConfig", "checkSession", "bind", "bind"]);
+  await vi.advanceTimersByTimeAsync(1001);
+  expect(unmount).toHaveBeenCalledOnce();
+  bindDepartmentName(department("16"));
+  expect(f.calls).toEqual(["agentConfig", "checkSession", "bind", "bind"]);
+});
+
 test("checkSession失败不得挂载，迟到update不能复活已清理元素", async () => {
   const f = fixture(),
     abort = new AbortController();

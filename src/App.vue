@@ -19,6 +19,7 @@ import AccountReadinessWorkspace from "./features/terminals/AccountReadinessWork
 import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
 import { fixedTaskPath } from "./features/tasks/fixed-task-read";
 import { terminalBindingPath } from "./features/terminals/wecom-binding-route";
+import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
@@ -182,6 +183,7 @@ watch(
       class="workspace-sidebar"
     >
       <div class="workspace-context">
+        <small>当前工作空间</small>
         {{ controller.state.session.rootWorkspace.name }}
       </div>
       <nav
@@ -215,7 +217,7 @@ watch(
         class="panel landing"
         role="alert"
       >
-        <h1>暂时无法打开 Maia</h1>
+        <PageHeader title="暂时无法打开 Maia" />
         <p>运行配置缺失或无效，请联系管理员核对后重新打开。</p>
       </section>
       <template v-else-if="controller">
@@ -276,7 +278,7 @@ watch(
           :get-account="api.getAccountReadiness"
           :workspace-id="accountRoute[1]!"
           :account-id="accountRoute[2]!"
-          @back="navigate('/')"
+          @back="navigate('/terminals')"
         />
         <PersonalWorkspace
           v-else-if="
@@ -293,13 +295,13 @@ watch(
           "
         >
           <template v-if="controller.state.phase === 'authenticating'">
-            <h1>正在连接你的工作空间</h1>
+            <PageHeader title="正在连接你的工作空间" />
             <p role="status">
               正在安全验证登录身份…
             </p>
           </template>
           <template v-else-if="controller.state.phase === 'logout-pending'">
-            <h1>本机已退出</h1>
+            <PageHeader title="本机已退出" />
             <p role="status">
               正在核实原会话已撤销…
             </p>
@@ -310,7 +312,7 @@ watch(
             </div>
           </template>
           <template v-else-if="controller.state.phase === 'logout-unknown'">
-            <h1>本机已退出</h1>
+            <PageHeader title="本机已退出" />
             <p role="status">
               {{ controller.state.message }}
             </p>
@@ -326,7 +328,7 @@ watch(
             </div>
           </template>
           <template v-else-if="controller.state.phase === 'forbidden'">
-            <h1>无法访问此工作空间</h1>
+            <PageHeader title="无法访问此工作空间" />
             <p role="alert">
               {{ controller.state.message }}
             </p>
@@ -340,7 +342,7 @@ watch(
             </div>
           </template>
           <template v-else-if="controller.state.phase === 'error'">
-            <h1>暂时无法进入工作空间</h1>
+            <PageHeader title="暂时无法进入工作空间" />
             <p role="alert">
               {{ controller.state.message }}
             </p>
@@ -363,7 +365,7 @@ watch(
             </div>
           </template>
           <template v-else>
-            <h1>你的个人工作空间</h1>
+            <PageHeader title="你的个人工作空间" />
             <p>登录后直接进入自己的空间，你是这里的唯一管理者。</p>
             <p
               v-if="controller.state.message"

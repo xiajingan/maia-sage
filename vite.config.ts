@@ -1,6 +1,9 @@
 import { defineConfig, type ProxyOptions, type Plugin } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { resolve } from "node:path";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseRuntimeConfig } from "./src/config.ts";
 const port = Number(process.env.SAGE_PORT ?? 15443);
 const origin = `https://localhost:${port}`;
@@ -33,6 +36,42 @@ const middleware: Plugin = {
       res.statusCode = config ? 200 : 503;
       res.end(JSON.stringify(config ?? { message: "运行配置不可用" }));
     });
+
+    const index = resolve(
+      server.config.root,
+      server.config.build.outDir,
+      "index.html",
+    );
+    const serveDocument = (
+      req: IncomingMessage,
+      res: ServerResponse,
+      next: () => void,
+    ) => {
+      if (
+        !["GET", "HEAD"].includes(req.method ?? "") ||
+        req.url?.split("?")[0] !== "/index.html"
+      ) {
+        next();
+        return;
+      }
+      const nonce = randomBytes(18).toString("base64url");
+      const html = readFileSync(index, "utf8").replace(
+        'nonce="__SAGE_STYLE_NONCE__"',
+        `nonce="${nonce}"`,
+      );
+      res.writeHead(200, {
+        ...headers,
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": Buffer.byteLength(html),
+        "Content-Security-Policy": headers["Content-Security-Policy"].replace(
+          "'unsafe-inline'",
+          `'nonce-${nonce}'`,
+        ),
+      });
+      res.end(req.method === "HEAD" ? undefined : html);
+    };
+    server.middlewares.use(serveDocument);
+    return () => server.middlewares.use(serveDocument);
   },
 };
 const proxy: Record<string, ProxyOptions> = {

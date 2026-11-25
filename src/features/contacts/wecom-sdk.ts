@@ -125,6 +125,7 @@ export interface NameBinding {
   elements?: Element[];
   mount?: () => Promise<Element[]>;
   unmount?: () => void;
+  onDepartmentBindingReady?(bind: (element: Element) => void): void;
   signal: AbortSignal;
   onStatus?(status: NameRenderStatus): void;
   sdk?: WecomSdk;
@@ -357,9 +358,28 @@ export async function bindNames(
     if (!current()) throw new Error(signal.aborted ? "cancelled" : "expired");
     if (elements.some((element) => !matchesNameReference(input, element)))
       throw new Error("error");
+    const bound = new WeakSet<Element>();
     for (const element of elements) {
       if (!current()) break;
       openData.bind(element);
+      bound.add(element);
+    }
+    if (current() && input.pageKey === "instance_contacts" && binding.unmount) {
+      // Tree children mount on expansion. Reuse the verified SDK session and grant.
+      binding.onDepartmentBindingReady?.((element) => {
+        if (
+          !current() ||
+          bound.has(element) ||
+          element.getAttribute("type") !== "departmentName" ||
+          !matchesNameReference(input, element)
+        ) return;
+        try {
+          bound.add(element);
+          openData?.bind(element);
+        } catch {
+          error();
+        }
+      });
     }
     return retired ? { stage, realNameVerified: false } : report("bound");
   } catch (failure) {

@@ -1,5 +1,6 @@
 // TC-SAGE-004. Chrome, real Vue/client, exclusively synthetic API and SDK responses.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { chromium, expect } from "@playwright/test";
 import { mkdtemp, readFile, rm, mkdir } from "node:fs/promises";
 import { createServer } from "node:https";
@@ -52,13 +53,14 @@ const server = createServer(
         ),
       );
     } else {
+      const nonce = randomBytes(18).toString("base64url");
       response.setHeader("Content-Type", "text/html");
       response.setHeader(
         "Content-Security-Policy",
-        "default-src 'self'; script-src 'self' https://res.wx.qq.com/open/js/jweixin-1.2.0.js https://open.work.weixin.qq.com/wwopen/js/jwxwork-1.0.0.js; style-src 'self'; connect-src 'self' https://open.work.weixin.qq.com/wwopen/openData/getOpenData; frame-src https://open.work.weixin.qq.com/wwopen/openData/frame/index; img-src 'self' data: https://wwcdn.weixin.qq.com/node/wework/images/1x1-00000000.91e42db1c6.png; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        `default-src 'self'; script-src 'self' https://res.wx.qq.com/open/js/jweixin-1.2.0.js https://open.work.weixin.qq.com/wwopen/js/jwxwork-1.0.0.js; style-src 'self' 'nonce-${nonce}'; connect-src 'self' https://open.work.weixin.qq.com/wwopen/openData/getOpenData; frame-src https://open.work.weixin.qq.com/wwopen/openData/frame/index; img-src 'self' data: https://wwcdn.weixin.qq.com/node/wework/images/1x1-00000000.91e42db1c6.png; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
       );
       response.end(
-        '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="app"></div><script type="module" src="/fixture.js"></script></html>',
+        `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta property="csp-nonce" nonce="${nonce}"><link rel="stylesheet" href="/fixture.css"><div id="app"></div><script type="module" src="/fixture.js"></script></html>`,
       );
     }
   },
@@ -191,7 +193,7 @@ try {
               window.__syntheticStages.push('bind');
               const shadow = el.shadowRoot || el.attachShadow({mode: 'open'});
               const id = el.getAttribute('openid');
-              shadow.textContent = { '16': '合成总部', '17': '合成华东组', '18': '合成华南组', 'synthetic-userid-b': '合成成员乙', 'synthetic-userid-c': '合成成员丙' }[id] ?? '合成成员甲';
+              shadow.textContent = { '16': '合成总部', '17': '合成华东组', '18': '合成华南组' + 'Z'.repeat(50), 'synthetic-userid-b': '合成成员乙', 'synthetic-userid-c': '合成成员丙' }[id] ?? '合成成员甲';
             },
             on(event,cb){window.__syntheticEvents[event]=cb},
             off(event){delete window.__syntheticEvents[event]}
@@ -546,7 +548,7 @@ try {
   await page.evaluate(() => globalThis.__syntheticEvents.error());
   await expect(page.locator("ww-open-data")).toHaveCount(0);
   await openMaintenance(page);
-  await expect(page.getByRole("heading", { name: "同步已完成" })).toBeVisible();
+  await expect(page.getByText("同步已完成", { exact: true })).toBeVisible();
   await button("核对原姓名授权").click();
   await expect(page.locator("ww-open-data")).toHaveCount(1);
   mode = "scope";
@@ -596,7 +598,7 @@ try {
     }
     await openMaintenance(page);
     await expect(
-      page.getByRole("heading", { name: "同步已完成" }),
+      page.getByText("同步已完成", { exact: true }),
     ).toBeVisible();
   }
   // A fresh Maia page gets a binding only from the authenticated contact response.
@@ -850,26 +852,38 @@ try {
   const directory = await context.newPage();
   await directory.goto(origin + path);
   const departmentTree = directory.getByRole("tree", { name: "授权部门" });
+  await expect(departmentTree).toHaveClass("p-tree-root-children");
   const district = departmentTree.getByRole("treeitem", { name: "合成华东组" });
   const sibling = departmentTree.getByRole("treeitem", { name: "合成华南组" });
   const parent = departmentTree.getByRole("treeitem", { name: "合成总部" });
+  const allDepartments = departmentTree.getByRole("treeitem", { name: "全部授权人员" });
   await expect(parent).toHaveAttribute("aria-expanded", "false");
   await expect(district).toHaveCount(0);
-  await departmentTree.getByRole("treeitem", { name: "全部授权人员" }).focus();
+  await allDepartments.focus();
   await directory.keyboard.press("ArrowDown");
   await expect(parent).toBeFocused();
   await directory.keyboard.press("ArrowRight");
   await expect(parent).toHaveAttribute("aria-expanded", "true");
   await expect(district).toHaveAttribute("aria-level", "2");
   await expect(sibling).toHaveAttribute("aria-level", "2");
+  await expect(district).toBeFocused();
+  await directory.keyboard.press("End");
+  await expect(sibling).toBeFocused();
+  await directory.keyboard.press("Home");
+  await expect(allDepartments).toBeFocused();
+  await directory.keyboard.press("ArrowDown");
+  await expect(parent).toBeFocused();
   await directory.keyboard.press("ArrowRight");
   await expect(district).toBeFocused();
   await directory.keyboard.press("ArrowLeft");
   await expect(parent).toBeFocused();
   await directory.keyboard.press("ArrowLeft");
   await expect(district).toHaveCount(0);
-  await parent.locator(".department-toggle").click();
-  await district.click();
+  await parent.locator(".p-tree-node-toggle-button").click();
+  await expect(district).toBeVisible();
+  assert.equal(departmentNameRequests.length, 1);
+  await district.focus();
+  await directory.keyboard.press("Space");
   await expect(district).toHaveAttribute("aria-selected", "true");
   await expect(district).toBeFocused();
   const nav = directory.getByRole("navigation", { name: "工作空间" });
@@ -878,7 +892,10 @@ try {
   assert.ok((await nav.boundingBox()).x < (await directory.getByRole("main").boundingBox()).x);
   await directory.setViewportSize({ width: 375, height: 812 });
   assert.ok((await nav.boundingBox()).y < (await directory.getByRole("main").boundingBox()).y);
+  await directory.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect(sibling).toBeVisible();
   assert.equal(await directory.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await directory.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
 
   await expect(directory.getByRole("cell", { name: "合成成员乙" })).toBeVisible();
   await expect(directory.getByRole("cell", { name: "合成成员甲" })).toHaveCount(0);
@@ -890,6 +907,11 @@ try {
     { pageKey: "instance_contacts", limit: 20, departmentId: "17", departmentIds: ["16", "17", "18"], directoryVersion: "40" },
     { pageKey: "instance_contacts", limit: 20, cursor: departmentCursor, departmentId: "17", departmentIds: ["16", "17", "18"], directoryVersion: "40" },
   ]);
+  await allDepartments.focus();
+  await directory.keyboard.press("Enter");
+  await expect(allDepartments).toHaveAttribute("aria-selected", "true");
+  await expect(directory.getByRole("cell", { name: "合成成员甲" })).toBeVisible();
+  assert.deepEqual(departmentNameRequests.at(-1), departmentNameRequests[0]);
   await directory.close();
   await page.goto(origin + "/prototype");
   for (const state of [

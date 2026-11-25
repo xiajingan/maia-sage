@@ -1,5 +1,7 @@
 /* eslint-disable vue/one-component-per-file */
 import { createApp } from "vue";
+import PrimeVue from "primevue/config";
+import { maiaTheme } from "../../src/ui/theme";
 import App from "../../src/App.vue";
 import { createMudApi } from "../../src/api/mud";
 import { createSessionController } from "../../src/auth/session";
@@ -37,7 +39,10 @@ if (returned || window.location.pathname === terminalBindingPath) {
   window.history.replaceState(null, "", window.location.pathname);
   createApp(WecomBindingForm, { api, returned, authorization }).mount("#app");
 } else {
-  createApp(App, { controller, api }).mount("#app");
+  const nonce = document.querySelector<globalThis.HTMLMetaElement>('meta[property="csp-nonce"]')?.nonce;
+  createApp(App, { controller, api })
+    .use(PrimeVue, { theme: maiaTheme, csp: { nonce } })
+    .mount("#app");
   if (window.location.search !== "?signed-out")
     void controller.callback("browser-fixture");
 }

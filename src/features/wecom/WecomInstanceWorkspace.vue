@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import Button from "primevue/button";
 import { onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
 import type { WecomApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import type { GetChannelAppInstanceResponse } from "maia-mud-client";
-import {
-  corporationLabel,
-  hasConfirmedWecomInstallation,
-} from "./corporation-label";
+import PageHeader from "../../ui/PageHeader.vue";
+import StatusText from "../../ui/StatusText.vue";
+import { corporationLabel } from "./corporation-label";
+import { installationStatus, syncLabels } from "./wecom-status";
 
 const props = defineProps<{
   api: WecomApi;
@@ -29,16 +30,6 @@ const stop = watch(
   },
   { flush: "sync" },
 );
-const syncLabels = {
-  pending: "等待同步",
-  running: "正在同步",
-  completed: "同步已完成",
-  partial: "部分完成",
-  failed: "同步失败",
-  interrupted: "同步已中断",
-  unavailable: "同步暂不可用",
-};
-
 async function refresh() {
   if (loading.value || lifetime.signal.aborted) return;
   if (bound?.rootWorkspace.id !== props.workspaceId) {
@@ -85,61 +76,84 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <header class="intro">
-    <h1>企业微信接入详情</h1>
-    <p v-if="page">
-      {{ corporationLabel(page) }}
-    </p>
-  </header>
+  <PageHeader
+    title="企业微信接入详情"
+    focus-title
+  >
+    <template #breadcrumb>
+      <Button
+        label="返回企业微信接入"
+        text
+        @click="$emit('back')"
+      />
+    </template>
+    <template #actions>
+      <Button
+        v-if="page"
+        label="查看内部联系人"
+        @click="$emit('contacts')"
+      />
+      <Button
+        v-else-if="message && !forbidden"
+        label="重新读取"
+        severity="secondary"
+        outlined
+        @click="refresh()"
+      />
+    </template>
+  </PageHeader>
   <section
     class="panel"
     :aria-busy="loading"
-    aria-labelledby="instance-status"
+    aria-label="接入状态"
   >
-    <div class="panel-heading terminal-heading">
-      <h2 id="instance-status">
-        接入状态
-      </h2>
-      <button @click="$emit('back')">
-        查看本空间的企业
-      </button>
-    </div>
     <div class="notice">
-      <p
+      <div
         v-if="loading"
         role="status"
       >
-        正在核对接入状态…
-      </p>
+        <StatusText
+          label="正在核对接入状态…"
+          tone="info"
+        />
+      </div>
       <div
         v-else-if="message"
         role="alert"
       >
-        <p>{{ message }}</p>
-        <button
-          v-if="!forbidden"
-          @click="refresh()"
-        >
-          重新读取
-        </button>
+        <StatusText
+          :label="message"
+          :tone="forbidden ? 'warning' : 'danger'"
+        />
       </div>
       <template v-else-if="page">
-        <p>
-          {{
-            hasConfirmedWecomInstallation(page)
-              ? "已接入"
-              : page.status === "disabled"
-                ? "已停止访问"
-                : "授权范围待核对"
-          }}
-        </p>
-        <p>通讯录 {{ syncLabels[page.sync] }}</p>
-        <div>
-          <button @click="$emit('contacts')">
-            查看内部联系人
-          </button>
+        <div class="terminal-title instance-title">
+          <h2>{{ corporationLabel(page) }}</h2>
+          <StatusText v-bind="installationStatus(page)" />
         </div>
+        <dl class="terminal-facts">
+          <div>
+            <dt>通讯录</dt>
+            <dd>{{ syncLabels[page.sync] }}</dd>
+          </div>
+          <div>
+            <dt>授权范围</dt>
+            <dd>
+              {{
+                page.scope.completeness === "verified"
+                  ? "当前范围已核实"
+                  : "范围待核对"
+              }}
+            </dd>
+          </div>
+        </dl>
       </template>
     </div>
   </section>
 </template>
+
+<style scoped>
+.instance-title h2 {
+  overflow-wrap: anywhere;
+}
+</style>

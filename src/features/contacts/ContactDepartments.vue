@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import type { ComponentPublicInstance } from "vue";
 import type { ListContactDepartmentsResponse } from "maia-mud-client";
+import Button from "primevue/button";
+import Tree, {
+  type TreeExpandedKeys,
+  type TreePassThroughOptions,
+} from "primevue/tree";
+import type { TreeNode } from "primevue/treenode";
 import type { WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import type { DepartmentNameSelection } from "./name-context";
@@ -21,6 +28,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [departmentId?: string];
   directory: [selection?: DepartmentNameSelection];
+  departmentNameMounted: [element: globalThis.Element];
 }>();
 const rows = shallowRef<ListContactDepartmentsResponse["items"]>([]);
 const cursor = ref<string>();
@@ -29,21 +37,24 @@ const busy = ref(false);
 const failure = ref(false);
 let request: globalThis.AbortController | undefined;
 
-const expanded = ref(new Set<string>());
-const focused = ref<string>();
-const tree = ref<globalThis.HTMLElement>();
+const expanded = ref<TreeExpandedKeys>({});
+const filter = ref<globalThis.HTMLElement>();
 const all = "all";
+const selection = computed(() => ({ [props.selected ?? all]: true }));
 let expandedScope: string | undefined;
-let restoreFocus = false;
+let restoreFocusKey: string | undefined;
 
-type Branch = { id: string; parent?: string; selectable: boolean; children: Branch[] };
+const fallbackLabel = (id: string) => `部门 ${id}（名称受限）`;
+const showsName = (id: string) =>
+  props.namesActive && props.corpId && props.namedDepartments.has(id);
 
 const rootNodes = computed(() => {
-  const branches = new Map<string, Branch>();
+  const branches = new Map<string, TreeNode>();
   for (const row of rows.value) {
-    branches.set(row.id, { id: row.id, selectable: true, children: [] });
+    branches.set(row.id, { key: row.id, label: fallbackLabel(row.id) });
   }
   const parents = new Map(rows.value.map((row) => [row.id, row.parentId]));
+  const parentByKey = new Map<string, string>();
   for (const row of rows.value) {
     const visited = new Set([row.id]);
     let ancestor = row.parentId;
@@ -52,90 +63,95 @@ const rootNodes = computed(() => {
       ancestor = parents.get(ancestor) ?? null;
     }
     if (!row.parentId || ancestor) continue;
-    branches.get(row.id)!.parent = row.parentId;
+    parentByKey.set(row.id, row.parentId);
     if (!branches.has(row.parentId)) {
-      branches.set(row.parentId, { id: row.parentId, selectable: false, children: [] });
+      branches.set(row.parentId, {
+        key: row.parentId,
+        label: fallbackLabel(row.parentId),
+        selectable: false,
+      });
     }
   }
-  const roots: Branch[] = [{ id: all, selectable: true, children: [] }];
+  const roots: TreeNode[] = [{ key: all, label: "全部授权人员" }];
   for (const branch of branches.values()) {
-    if (branch.parent) branches.get(branch.parent)!.children.push(branch);
+    const parent = branches.get(parentByKey.get(branch.key) ?? "");
+    if (parent) (parent.children ??= []).push(branch);
     else roots.push(branch);
   }
   return roots;
 });
 
-const treeNodes = computed(() => {
-  const nodesInOrder: Array<Branch & { level: number; index: number; siblings: number; shown: boolean }> = [];
-  function append(nodes: Branch[], level: number, shown: boolean) {
-    nodes.forEach((node, index) => {
-      nodesInOrder.push({ ...node, level, index: index + 1, siblings: nodes.length, shown });
-      append(node.children, level + 1, shown && expanded.value.has(node.id));
+const selectedVisible = computed(() => {
+  function includesSelection(nodes: TreeNode[]): boolean {
+    return nodes.some((node) =>
+      node.key === props.selected ||
+      (node.children && expanded.value[node.key] && includesSelection(node.children)),
+    );
+  }
+  return includesSelection(rootNodes.value);
+});
+
+const treeParts = computed<TreePassThroughOptions>(() => ({
+  rootChildren: { "aria-busy": busy.value },
+  node: ({ context }) => ({
+    "data-node": context.node.key,
+    // The official element supplies the name without Sage reading its contents.
+    "aria-label": showsName(context.node.key) ? undefined : context.node.label,
+    "aria-labelledby": showsName(context.node.key)
+      ? `directory-name-${context.node.key}`
+      : undefined,
+    "aria-expanded": context.leaf ? undefined : context.expanded,
+    "aria-checked": undefined,
+    "aria-setsize": undefined,
+    "aria-selected": context.node.selectable === false ? undefined : context.selected,
+    "aria-disabled": context.node.selectable !== false && (props.disabled || busy.value)
+      ? true
+      : undefined,
+  }),
+  nodeLabel: ({ context }) => ({ id: `directory-name-${context.node.key}` }),
+  nodeToggleButton: { "aria-hidden": true },
+}));
+
+function selectNode(node: TreeNode) {
+  if (props.disabled || busy.value) return;
+  emit("select", node.key === all ? undefined : node.key);
+}
+
+function departmentNameRef(element: globalThis.Element | ComponentPublicInstance | null) {
+  if (element instanceof globalThis.Element)
+    void nextTick(() => {
+      if (element.isConnected) emit("departmentNameMounted", element);
     });
-  }
-  append(rootNodes.value, 1, true);
-  return nodesInOrder;
-});
-const visibleNodes = computed(() => treeNodes.value.filter((node) => node.shown));
-
-const tabStop = computed(() => {
-  const id = focused.value ?? props.selected ?? all;
-  return visibleNodes.value.some((node) => node.id === id) ? id : all;
-});
-
-function focusNode(id: string) {
-  focused.value = id;
-  void nextTick(() => tree.value?.querySelector<globalThis.HTMLElement>(`[data-node="${id}"]`)?.focus());
 }
 
-function toggle(id: string) {
-  const next = new Set(expanded.value);
-  if (!next.delete(id)) next.add(id);
-  expanded.value = next;
-  focusNode(id);
-}
-
-function selectNode(node: Branch) {
-  if (!node.selectable || props.disabled || busy.value) return;
-  emit("select", node.id === all ? undefined : node.id);
-}
-
-function clickNode(event: globalThis.MouseEvent, node: Branch) {
-  const target = event.target;
-  if (!node.selectable || (node.children.length && target instanceof globalThis.Element && target.closest(".department-toggle"))) {
-    toggle(node.id);
-    return;
-  }
-  focusNode(node.id);
-  selectNode(node);
-}
-
-function treeKey(event: globalThis.KeyboardEvent, node: Branch) {
-  const nodes = visibleNodes.value;
-  const index = nodes.findIndex((item) => item.id === node.id);
-  switch (event.key) {
-    case "ArrowDown": if (nodes[index + 1]) focusNode(nodes[index + 1]!.id); break;
-    case "ArrowUp": if (nodes[index - 1]) focusNode(nodes[index - 1]!.id); break;
-    case "Home": focusNode(nodes[0]!.id); break;
-    case "End": focusNode(nodes.at(-1)!.id); break;
-    case "ArrowRight":
-      if (node.children.length) {
-        if (expanded.value.has(node.id)) focusNode(node.children[0]!.id);
-        else toggle(node.id);
-      }
-      break;
-    case "ArrowLeft":
-      if (expanded.value.has(node.id)) toggle(node.id);
-      else if (node.parent) focusNode(node.parent);
-      break;
-    case "Enter":
-    case " ":
-      if (node.selectable) selectNode(node);
-      else if (node.children.length) toggle(node.id);
-      break;
-    default: return;
-  }
+function supplementTreeNavigation(event: globalThis.KeyboardEvent) {
+  if (!["Home", "End", "ArrowRight"].includes(event.key)) return;
+  if (!(event.target instanceof globalThis.Element)) return;
+  const current = event.target.closest<globalThis.HTMLElement>("[data-node]");
+  if (!current) return;
+  // PrimeVue 4.5 handles expansion and the main roving focus behavior.
+  // Keep the existing shortcuts and let Right reach an already expanded branch.
+  const nodes = filter.value?.querySelectorAll<globalThis.HTMLElement>("[data-node]");
+  const target = event.key === "ArrowRight"
+    ? current.querySelector<globalThis.HTMLElement>(':scope > [role="group"] > [data-node]')
+    : nodes?.[event.key === "Home" ? 0 : nodes.length - 1];
+  if (!target) return;
+  current.tabIndex = -1;
+  target.tabIndex = 0;
+  target.focus();
   event.preventDefault();
+}
+
+function restoreTreeFocus() {
+  const key = restoreFocusKey;
+  restoreFocusKey = undefined;
+  if (!key) return;
+  void nextTick(() => {
+    if (globalThis.document.activeElement !== globalThis.document.body) return;
+    const node = filter.value?.querySelector<globalThis.HTMLElement>(`[data-node="${key}"]`) ??
+      filter.value?.querySelector<globalThis.HTMLElement>(`[data-node="${all}"]`);
+    node?.focus();
+  });
 }
 
 async function load(after?: string) {
@@ -172,14 +188,7 @@ async function load(after?: string) {
         ...page.items.flatMap((row) => row.parentId ? [row.parentId] : []),
       ])].slice(0, 99),
     });
-    if (restoreFocus) {
-      restoreFocus = false;
-      void nextTick(() => {
-        const active = globalThis.document.activeElement;
-        if (active === globalThis.document.body || tree.value?.contains(active))
-          focusNode(tabStop.value);
-      });
-    }
+    restoreTreeFocus();
   } catch {
     if (!signal.aborted) {
       rows.value = [];
@@ -195,13 +204,15 @@ watch(
   () => [props.instanceId, props.scopeVersion, props.syncId, props.syncVersion] as const,
   () => {
     request?.abort();
-    restoreFocus ||= tree.value?.contains(globalThis.document.activeElement) ?? false;
+    const active = globalThis.document.activeElement;
+    if (filter.value?.contains(active))
+      restoreFocusKey = active?.closest("[data-node]")?.getAttribute("data-node") ?? undefined;
     if (props.scopeVersion) {
       const confirmed = JSON.stringify([props.instanceId, props.scopeVersion]);
       if (confirmed !== expandedScope) {
         expandedScope = confirmed;
-        expanded.value = new Set();
-        focused.value = undefined;
+        expanded.value = {};
+        if (restoreFocusKey) restoreFocusKey = all;
       }
     }
     busy.value = false;
@@ -219,13 +230,15 @@ onBeforeUnmount(() => request?.abort());
 
 <template>
   <aside
-    v-if="rows.length || selected || failure || busy"
+    v-if="scopeVersion && (rows.length || selected || failure || busy)"
+    ref="filter"
     class="department-filter"
     aria-labelledby="departments-title"
+    @keydown="supplementTreeNavigation"
   >
-    <h3 id="departments-title">
+    <h2 id="departments-title">
       按部门筛选
-    </h3>
+    </h2>
     <p
       v-if="busy && !rows.length"
       class="muted"
@@ -234,88 +247,98 @@ onBeforeUnmount(() => request?.abort());
       正在读取部门…
     </p>
     <p
-      v-if="selected && !visibleNodes.some((node) => node.id === selected)"
+      v-if="selected && !selectedVisible"
       class="muted"
     >
       当前筛选：部门 {{ selected }}
     </p>
-    <ul
-      ref="tree"
-      class="department-options"
-      role="tree"
+    <Tree
+      v-model:expanded-keys="expanded"
+      class="department-tree"
+      :value="rootNodes"
+      :selection-keys="selection"
+      selection-mode="single"
+      scroll-height="var(--department-sidebar-width)"
       aria-label="授权部门"
-      :aria-busy="busy"
+      :pt="treeParts"
+      @node-select="selectNode"
     >
-      <li
-        v-for="node in treeNodes"
-        :key="node.id"
-        :data-node="node.id"
-        :hidden="!node.shown"
-        role="treeitem"
-        :aria-level="node.level"
-        :aria-posinset="node.index"
-        :aria-setsize="node.siblings"
-        :aria-expanded="node.children.length ? expanded.has(node.id) : undefined"
-        :aria-selected="node.selectable ? (selected ?? all) === node.id : undefined"
-        :aria-disabled="node.selectable && (disabled || busy) ? true : undefined"
-        :tabindex="tabStop === node.id ? 0 : -1"
-        :style="{ '--department-depth': node.level - 1 }"
-        @focus="focused = node.id"
-        @keydown="treeKey($event, node)"
-        @click="clickNode($event, node)"
-      >
-        <span
-          class="department-toggle"
-          aria-hidden="true"
-        >
-          <span
-            v-if="node.children.length"
-            class="department-chevron"
-          />
-        </span>
-        <span
-          v-if="node.id === all"
-          class="department-label"
-        >全部授权人员</span>
+      <template #default="{ node }">
         <ww-open-data
-          v-else-if="namesActive && corpId && namedDepartments.has(node.id)"
-          :key="`${corpId}:${node.id}`"
-          class="department-label"
+          v-if="showsName(node.key)"
+          :key="`${corpId}:${node.key}`"
+          :ref="departmentNameRef"
+          class="department-name"
           type="departmentName"
-          :openid="node.id"
+          :openid="node.key"
           :corpid="corpId"
         />
-        <span
-          v-else
-          class="department-label"
-        >部门 {{ node.id }}（名称受限）</span>
-      </li>
-    </ul>
+        <span v-else>{{ node.label }}</span>
+      </template>
+    </Tree>
     <div class="terminal-actions">
-      <button
+      <Button
         v-if="currentCursor"
         :disabled="busy"
         type="button"
+        label="返回部门首页"
+        severity="secondary"
         @click="load()"
-      >
-        返回部门首页
-      </button>
-      <button
+      />
+      <Button
         v-if="cursor"
         :disabled="busy"
         type="button"
+        label="更多部门"
+        severity="secondary"
         @click="load(cursor)"
-      >
-        更多部门
-      </button>
-      <button
+      />
+      <Button
         v-if="failure"
         :disabled="busy"
         type="button"
+        label="重新读取部门"
+        severity="secondary"
         @click="load(currentCursor)"
-      >
-        重新读取部门
-      </button>
+      />
     </div>
   </aside>
 </template>
+
+<style scoped>
+.department-filter h2 {
+  margin: 0 var(--space-2) var(--space-2);
+  font-size: var(--text-section);
+}
+
+.department-tree {
+  --p-tree-background: transparent;
+  --p-tree-padding: 0;
+  --p-tree-indent: var(--space-3);
+  min-inline-size: 0;
+}
+
+.department-tree :deep(.p-tree-node-content) {
+  min-inline-size: 0;
+  min-block-size: var(--control-height);
+}
+
+.department-tree :deep(.p-tree-node-toggle-button) {
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+}
+
+.department-tree :deep(.p-tree-node-label),
+.department-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.department-tree :deep(.p-tree-node[aria-level="5"] .p-tree-node-children) {
+  padding-inline-start: 0;
+}
+
+.department-tree :deep(.p-tree-node:focus-visible > .p-tree-node-content) {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+</style>

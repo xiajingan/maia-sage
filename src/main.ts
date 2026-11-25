@@ -1,10 +1,13 @@
 import { createApp } from "vue";
+import PrimeVue from "primevue/config";
+import { maiaTheme } from "./ui/theme";
 import App from "./App.vue";
 import { loadRuntimeConfig } from "./config";
 import { businessReturnPath, createOidc } from "./auth/oidc";
 import { createMudApi } from "./api/mud";
 import { createSessionController } from "./auth/session";
 import WecomBindingForm from "./features/terminals/WecomBindingForm.vue";
+import NameResultNotice from "./features/contacts/NameResultNotice.vue";
 import {
   readTerminalBindingReturn,
   terminalBindingPath,
@@ -18,6 +21,14 @@ import {
 } from "./features/contacts/name-context";
 import "./styles/tokens.css";
 import "./styles/workspace.css";
+
+const styleNonce = document.querySelector<globalThis.HTMLMetaElement>(
+  'meta[property="csp-nonce"]',
+)?.nonce;
+const styleCsp =
+  styleNonce && /^[A-Za-z0-9_-]{24}$/.test(styleNonce)
+    ? { nonce: styleNonce }
+    : undefined;
 async function boot() {
   const bindingReturn = location.pathname === terminalBindingReturnPath;
   const binding = bindingReturn || location.pathname === terminalBindingPath;
@@ -29,10 +40,7 @@ async function boot() {
   const isNameResult = location.pathname === "/wecom/name-context-result";
   const nameReturn = isNameResult ? handleNameResult() : undefined;
   if (isNameResult && !nameReturn) {
-    const target = document.getElementById("app");
-    if (target)
-      target.textContent =
-        "姓名授权结果已返回。请回到原 Maia 窗口核对原操作；若已离开原会话，请先登录 Maia 再重新授权。";
+    createApp(NameResultNotice).mount("#app");
     return;
   }
   if (nameReturn) history.replaceState(null, "", nameReturn.returnPath);
@@ -47,7 +55,9 @@ async function boot() {
         api,
         returned: bindingReturn,
         authorization: bindingAuthorization,
-      }).mount("#app");
+      })
+        .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
+        .mount("#app");
       return;
     }
     const controller = createSessionController({
@@ -58,7 +68,9 @@ async function boot() {
       controller,
       api,
       wecomNamesEnabled: config.wecomNamesEnabled ?? false,
-    }).mount("#app");
+    })
+      .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
+      .mount("#app");
     window.addEventListener("pagehide", () => {
       prepareNameNavigation();
       controller.dispose();
@@ -82,7 +94,9 @@ async function boot() {
       if (controller.state.phase !== "authenticating") clearNameReturn();
     }
   } catch {
-    createApp(App, { bootError: true }).mount("#app");
+    createApp(App, { bootError: true })
+      .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
+      .mount("#app");
   }
 }
 void boot();

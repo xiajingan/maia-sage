@@ -480,7 +480,9 @@ try {
     await page.goto(origin + "/wecom/name-context-result?operationId=50");
     await finish();
     if (reject) {
-      await expect(page.getByText("企微姓名组件未能完成应用配置核验。")).toBeVisible();
+      await expect(
+        page.getByText("企微姓名组件未能完成应用配置核验。"),
+      ).toBeVisible();
       await expect(page.locator("ww-open-data")).toHaveCount(0);
     } else {
       await expect(page.locator("ww-open-data")).toHaveCount(1);
@@ -492,6 +494,21 @@ try {
         : ["agentConfig", "wwapp.initWwOpenData", "initJSSDK", "bind"],
     );
   }
+  const detached = await context.newPage();
+  await detached.goto(
+    origin + "/wecom/name-context-result?operationId=50&code=ignored#ignored",
+  );
+  await expect(
+    detached.getByRole("heading", { level: 1, name: "姓名授权已返回" }),
+  ).toBeVisible();
+  await expect(detached.getByRole("status")).toContainText(
+    "请回到原 Maia 窗口",
+  );
+  await expect(
+    detached.getByRole("link", { name: "返回 Maia" }),
+  ).toHaveAttribute("href", "/");
+  assert.equal(detached.url(), origin + "/wecom/name-context-result");
+  await detached.close();
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({

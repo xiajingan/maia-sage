@@ -1,0 +1,113 @@
+<script setup lang="ts">
+import type { GetTerminalResponse } from "maia-mud-client";
+import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
+
+defineProps<{
+  terminal: GetTerminalResponse;
+  current: boolean;
+  access: string;
+}>();
+const dateFormat = new Intl.DateTimeFormat("zh-CN", {
+  dateStyle: "medium",
+  timeStyle: "medium",
+});
+const date = (value: string) => dateFormat.format(new Date(value));
+</script>
+
+<template>
+  <dl class="terminal-detail-facts">
+    <div>
+      <dt>接入状态</dt>
+      <dd>{{ access }}</dd>
+    </div>
+    <div>
+      <dt>终端 ID</dt>
+      <dd>{{ terminal.terminalId }}</dd>
+    </div>
+    <div>
+      <dt>最后在线</dt>
+      <dd>
+        <time
+          v-if="terminal.lastSeenAt"
+          :datetime="terminal.lastSeenAt"
+        >
+          {{ date(terminal.lastSeenAt) }}
+        </time>
+        <template v-else>
+          待确认
+        </template>
+      </dd>
+    </div>
+    <div>
+      <dt>Celt 版本</dt>
+      <dd>{{ terminal.celtVersion ?? "待确认" }}</dd>
+      <dd
+        v-if="terminal.minimumCeltVersion"
+        class="muted"
+      >
+        最低 Celt 版本为 {{ terminal.minimumCeltVersion }}。
+      </dd>
+    </div>
+    <div>
+      <dt>Windows 版本</dt>
+      <dd>{{ terminal.windowsVersion ?? "待确认" }}</dd>
+    </div>
+    <div>
+      <dt>主屏分辨率</dt>
+      <dd v-if="terminal.resolution">
+        {{ terminal.resolution.width }} × {{ terminal.resolution.height }}
+        <p class="muted">
+          上报于 <time :datetime="terminal.resolution.observedAt">{{ date(terminal.resolution.observedAt) }}</time>
+        </p>
+      </dd>
+      <dd v-else>
+        未上报
+      </dd>
+    </div>
+    <TerminalReadinessFacts
+      :terminal="terminal"
+      :current="current"
+    />
+    <div>
+      <dt>本机能力</dt>
+      <dd v-if="terminal.capabilities.length">
+        <ul class="terminal-capabilities">
+          <li
+            v-for="capability in terminal.capabilities"
+            :key="capability"
+          >
+            {{ capability === "wecom.send_message" ? "发送文本消息" : capability }}
+          </li>
+        </ul>
+      </dd>
+      <dd v-else>
+        {{ terminal.connection === "unknown" ? "待确认" : "暂无已上报能力" }}
+      </dd>
+    </div>
+  </dl>
+  <section
+    v-if="terminal.access?.revocation"
+    class="terminal-audit"
+    aria-label="接入变更记录"
+  >
+    <h3>接入变更记录</h3>
+    <dl class="terminal-detail-facts">
+      <div>
+        <dt>解除时间</dt>
+        <dd>
+          <time :datetime="terminal.access.revocation.changedAt">
+            {{ date(terminal.access.revocation.changedAt) }}
+          </time>
+        </dd>
+      </div>
+      <div>
+        <dt>操作人 ID</dt>
+        <dd>{{ terminal.access.revocation.operatorUserId }}</dd>
+      </div>
+      <div class="terminal-audit-reason">
+        <dt>解除原因</dt>
+        <dd>{{ terminal.access.revocation.reason }}</dd>
+      </div>
+    </dl>
+  </section>
+</template>

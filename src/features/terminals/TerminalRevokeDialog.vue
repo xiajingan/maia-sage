@@ -73,7 +73,7 @@ onBeforeUnmount(() => dialog.value?.close());
         </button>
         <button
           type="submit"
-          class="primary"
+          class="terminal-danger-action"
           :disabled="!valid || !current"
         >
           确认解除接入
@@ -86,6 +86,8 @@ onBeforeUnmount(() => dialog.value?.close());
 <style scoped>
 .revoke-reason {
   min-height: var(--control-height);
+  min-inline-size: 0;
+  max-inline-size: 100%;
   padding: var(--space-2) var(--space-3);
   border: var(--line-thin) solid var(--color-line);
   border-radius: var(--radius-control);

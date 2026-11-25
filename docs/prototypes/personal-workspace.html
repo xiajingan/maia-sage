@@ -1,23 +1,27 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 个人工作空间 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */
 :root {
-  --color-page: #edf2f7;
+  --color-page: #f6f8fa;
   --color-surface: #ffffff;
-  --color-ink: #182f48;
-  --color-muted: #52677d;
-  --color-line: #cedae6;
+  --color-surface-muted: #f0f4f8;
+  --color-ink: #172b40;
+  --color-muted: #455a72;
+  --color-line: #d7e1eb;
   --color-action: #164f8a;
   --color-action-hover: #103e6e;
-  --color-soft: #e6eff8;
+  --color-soft: #eaf2fa;
+  --color-active-line: var(--color-action);
   --color-success: #236449;
+  --color-success-bg: #e8f4ed;
   --color-warning: #795010;
   --color-warning-bg: #fff5df;
   --color-danger: #973d43;
+  --color-danger-bg: #faecee;
   --font-body: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-heading: "Songti SC", "STSong", serif;
-  --text-small: 0.875rem;
-  --text-body: 1rem;
-  --text-section: 1.25rem;
-  --text-title: clamp(1.8rem, 4vw, 2.75rem);
+  --font-heading: var(--font-body);
+  --text-small: 0.8125rem;
+  --text-body: 0.875rem;
+  --text-section: 1rem;
+  --text-title: 1.5rem;
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 650;
@@ -38,15 +42,18 @@
   --focus-width: 3px;
   --focus-offset: 3px;
   --contacts-table-width: 54rem;
-  --content-width: 70rem;
-  --workspace-sidebar-width: 12rem;
+  --content-width: 100rem;
+  --workspace-sidebar-width: 12.5rem;
   --department-sidebar-width: 13rem;
-  --text-workspace-title: clamp(1.5rem, 2.5vw, 2.125rem);
+  --text-workspace-title: var(--text-title);
   --reading-width: 42rem;
-  --control-height: 2.75rem;
-  --header-height: 5rem;
-  --line-body: 1.7;
-  --line-heading: 1.25;
+  --control-height: 2.25rem;
+  --touch-target: 2.75rem;
+  --header-height: 3.25rem;
+  --resource-row-min: 3rem;
+  --resource-row-attention-min: 4rem;
+  --line-body: 1.57;
+  --line-heading: 1.33;
   --opacity-muted: 0.6;
   --z-skip: 10;
 }
@@ -68,7 +75,7 @@ a {
 }
 button {
   min-height: var(--control-height);
-  padding: var(--space-2) var(--space-5);
+  padding: var(--space-1) var(--space-3);
   border: var(--line-thin) solid var(--color-line);
   border-radius: var(--radius-control);
   background: var(--color-surface);
@@ -137,7 +144,7 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-1) var(--space-5);
 }
 .brand {
   font-size: var(--text-section);
@@ -147,20 +154,22 @@ p {
   gap: var(--space-3);
 }
 .brand-mark {
-  border: var(--line-thin) solid var(--color-action);
+  display: grid;
+  place-items: center;
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
   border-radius: var(--radius-control);
-  padding: var(--space-1) var(--space-3);
-  color: var(--color-action);
+  background: var(--color-action);
+  color: var(--color-surface);
 }
 main {
   max-width: var(--content-width);
   margin: auto;
-  padding: var(--space-7) var(--space-6) var(--space-8);
+  padding: var(--space-5) var(--space-5) var(--space-8);
+  min-width: 0;
 }
 .intro {
-  padding: var(--space-5) var(--space-0) var(--space-7);
-  border-left: var(--line-accent) solid var(--color-action);
-  padding-left: var(--space-5);
+  padding-block-end: var(--space-4);
 }
 .intro p {
   color: var(--color-muted);
@@ -185,7 +194,7 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-3) var(--space-4);
   border-bottom: var(--line-thin) solid var(--color-line);
 }
 .muted {
@@ -208,7 +217,7 @@ th {
 }
 th,
 td {
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-3) var(--space-4);
   border-bottom: var(--line-thin) solid var(--color-line);
   overflow-wrap: anywhere;
 }
@@ -227,7 +236,7 @@ tbody tr:last-child td {
   color: var(--color-success);
 }
 .notice {
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4);
   display: grid;
   gap: var(--space-4);
 }
@@ -242,9 +251,12 @@ tbody tr:last-child td {
   margin-top: var(--space-5);
 }
 .landing {
-  padding: var(--space-7);
+  max-width: var(--reading-width);
+  margin-inline: auto;
+  padding: var(--space-6);
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
 }
 .skeleton {
   min-height: var(--control-height);
@@ -257,13 +269,16 @@ tbody tr:last-child td {
   color: var(--color-muted);
   font-size: var(--text-small);
 }
+@media (max-width: 48rem), (pointer: coarse) {
+  :root { --control-height: var(--touch-target); }
+}
 @media (max-width: 40rem) {
   .topbar-inner {
-    padding: var(--space-3) var(--space-4);
+    padding-inline: var(--space-4);
     flex-wrap: wrap;
   }
   main {
-    padding: var(--space-6) var(--space-4);
+    padding: var(--space-4);
   }
   .intro {
     padding-bottom: var(--space-5);
@@ -271,7 +286,7 @@ tbody tr:last-child td {
   .panel-heading,
   .notice,
   .landing {
-    padding: var(--space-5);
+    padding: var(--space-4);
   }
   th,
   td {
@@ -302,9 +317,9 @@ tbody tr:last-child td {
   width: 100%;
   margin: 0;
 }
-.workspace-main { padding: var(--space-7) var(--space-6); }
+.workspace-main { padding: var(--space-5); }
 .workspace-layout .intro {
-  padding: var(--space-0) var(--space-0) var(--space-6);
+  padding: var(--space-0) var(--space-0) var(--space-4);
   border: 0;
 }
 .workspace-layout .intro h1 {
@@ -312,16 +327,24 @@ tbody tr:last-child td {
   font-size: var(--text-workspace-title);
 }
 .workspace-sidebar {
-  padding: var(--space-7) var(--space-4);
+  min-width: 0;
+  padding: var(--space-5) var(--space-3);
   border-inline-end: var(--line-thin) solid var(--color-line);
   background: var(--color-surface);
 }
 .workspace-context {
-  margin-block-end: var(--space-5);
+  margin-block-end: var(--space-4);
   padding-inline: var(--space-3);
   color: var(--color-ink);
   font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
+}
+.workspace-context small {
+  display: block;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-normal);
+  margin-block-end: var(--space-1);
 }
 .workspace-nav {
   display: grid;
@@ -331,8 +354,8 @@ tbody tr:last-child td {
   display: flex;
   align-items: center;
   min-height: var(--control-height);
-  padding: var(--space-2) var(--space-3);
-  border-inline-start: var(--line-accent) solid transparent;
+  padding: var(--space-1) var(--space-3);
+  border-inline-start: var(--focus-width) solid transparent;
   border-radius: var(--radius-control);
   color: var(--color-muted);
   text-decoration: none;
@@ -344,37 +367,79 @@ tbody tr:last-child td {
   color: var(--color-action);
 }
 .workspace-nav a[aria-current="page"] {
-  border-inline-start-color: var(--color-action);
+  border-inline-start-color: var(--color-active-line);
+  font-weight: var(--weight-strong);
 }
 @media (max-width: 48rem) {
-  .workspace-layout { grid-template-columns: minmax(0, 1fr); }
+  .workspace-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
   .workspace-sidebar {
     border-inline-end: 0;
     border-block-end: var(--line-thin) solid var(--color-line);
     padding: var(--space-3) var(--space-4);
   }
   .workspace-context { margin-block-end: var(--space-2); }
-  .workspace-nav { display: flex; }
+  .workspace-nav { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.25rem), 1fr)); }
   .workspace-nav a {
-    flex: 1 1 auto;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: center;
     padding-inline: var(--space-2);
     justify-content: center;
   }
 }
+.page-header { margin-block-end: var(--space-4); }
+.landing > .page-header { margin-block-end: 0; }
+.page-header-row,
+.page-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.page-header-row { justify-content: space-between; }
+.page-heading { min-width: 0; }
+.page-description { margin-block-start: var(--space-1); color: var(--color-muted); }
+.page-breadcrumb {
+  margin-block-end: var(--space-2);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.page-breadcrumb :is(a, button) { color: var(--color-action); }
+.status-text {
+  display: inline-block;
+  padding: var(--space-0) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+.status-text[data-tone="success"] { background: var(--color-success-bg); color: var(--color-success); }
+.status-text[data-tone="warning"] { background: var(--color-warning-bg); color: var(--color-warning); }
+.status-text[data-tone="danger"] { background: var(--color-danger-bg); color: var(--color-danger); }
+.status-text[data-tone="info"] { background: var(--color-soft); color: var(--color-action); }
 .app-settings {
   position: relative;
 }
 .app-settings > summary {
   color: var(--color-action);
   cursor: pointer;
-  padding: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  min-block-size: var(--control-height);
+  align-content: center;
 }
 .app-settings-menu {
   position: absolute;
   z-index: var(--z-skip);
   inset-inline-end: 0;
   width: max-content;
+  max-width: calc(100vw - var(--space-6));
+  border: var(--line-thin) solid var(--color-line);
   background: var(--color-surface);
   border-radius: var(--radius-control);
 }
@@ -523,8 +588,11 @@ tbody tr:last-child td {
   margin-top: var(--space-5);
 }
 .action-link {
-  display: inline-block;
-  padding: var(--space-2) var(--space-5);
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  max-inline-size: 100%;
+  padding: var(--space-1) var(--space-3);
   border: var(--line-thin) solid var(--color-line);
   border-radius: var(--radius-control);
   color: var(--color-action);
@@ -536,11 +604,13 @@ tbody tr:last-child td {
 }
 </style></head><body>
 <a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark" aria-hidden="true">M</span><span>Maia</span></div><button id="logout">退出登录</button></div></header>
-<main id="main" tabindex="-1"><label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="signed-out">未登录</option><option value="logout-pending">退出核实中</option><option value="logout-unknown">退出待核实</option></select></label><p class="footnote">原型使用示例账号，仅预览界面；真实登录请打开 Sage。</p><div id="view"></div></main>
+<main id="main" tabindex="-1"><label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="signed-out">未登录</option><option value="connecting">连接中</option><option value="logout-pending">退出核实中</option><option value="logout-unknown">退出待核实</option></select></label><p class="footnote">原型使用示例账号，仅预览界面；真实登录请打开 Sage。</p><div id="view"></div></main>
 <script>
 const selector=document.getElementById('state'),view=document.getElementById('view');
-const intro='<section class="intro"><h1>空间概览</h1></section>';
-const heading='<div class="panel-heading"><h2 id="members-title">空间成员</h2><button data-refresh>刷新成员</button></div>';
-function render(){let s=selector.value;document.getElementById('logout').hidden=!['ready','empty','loading','degraded','error'].includes(s);let content='';if(s==='ready')content='<div class="table-scroll"><table><thead><tr><th scope="col">成员</th><th scope="col">角色</th></tr></thead><tbody><tr><td><span class="member-name">lin</span><span class="self">本人</span></td><td class="role">管理者</td></tr></tbody></table></div>';if(s==='empty')content='<div class="notice"><h2>暂未读取到成员</h2><p>当前尚未读取到成员记录。刷新以核对当前空间。</p><div><button data-refresh>重新读取成员</button></div></div>';if(s==='loading')content='<div role="status" class="notice">正在确认工作空间与成员…</div><div class="skeleton" aria-hidden="true"></div>';if(s==='degraded')content='<div class="notice warning" role="status"><p>成员信息暂时不可用，工作空间资料仍可查看。</p><p class="muted">关联编号：ui-safe-request</p><div><button data-refresh>重新读取成员</button></div></div>';if(content){view.innerHTML='<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html" aria-current="page">空间概览</a><a href="terminals.html">终端</a><a href="wecom-onboarding.html">企业微信接入</a></nav></aside><div class="workspace-main">'+intro+'<section class="panel" aria-labelledby="members-title">'+heading+content+'</section></div></div>';}else{const copy={error:['暂时无法进入工作空间','暂时无法读取工作空间，请稍后重试。','重试读取'],forbidden:['无法访问此工作空间','当前账号已无权访问此工作空间。','使用其他账号登录'],'signed-out':['你的个人工作空间','登录后直接进入自己的空间，你是这里的唯一管理者。','登录或注册'],'logout-pending':['本机已退出','正在核实原会话已撤销…','重新登录'],'logout-unknown':['本机已退出','本机已退出，会话撤销待核实。请重试核实。','重试核实退出']}[s];view.innerHTML='<section class="panel landing"><h1>'+copy[0]+'</h1><p role="status">'+copy[1]+'</p><div><button class="primary" data-refresh>'+copy[2]+'</button></div></section>';}}
+function intro(s) {
+  return '<header class="page-header"><div class="page-header-row"><div class="page-heading"><h1>空间概览</h1></div><div class="page-actions"><button data-refresh '+(s==='loading'?'disabled':'')+'>'+(s==='degraded'?'重新读取成员':'刷新成员')+'</button></div></div></header>';
+}
+const heading='<div class="panel-heading"><h2 id="members-title">空间成员</h2></div>';
+function render(){let s=selector.value;document.getElementById('logout').hidden=!['ready','empty','loading','degraded','error'].includes(s);let content='';if(s==='ready')content='<div class="table-scroll"><table><thead><tr><th scope="col">成员</th><th scope="col">角色</th></tr></thead><tbody><tr><td><span class="member-name">lin</span><span class="self">本人</span></td><td><span class="status-text">管理者</span></td></tr></tbody></table></div>';if(s==='empty')content='<div class="notice"><h3>暂未读取到成员</h3><p>可刷新成员以再次核对。</p></div>';if(s==='loading')content='<div role="status" class="notice"><div><span class="status-text" data-tone="info">正在确认工作空间与成员…</span></div></div><div class="skeleton" aria-hidden="true"></div>';if(s==='degraded')content='<div class="notice warning" role="status"><p>成员信息暂时不可用，工作空间资料仍可查看。</p><p class="muted">关联编号：ui-safe-request</p></div>';if(content){view.innerHTML='<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html" aria-current="page">空间概览</a><a href="terminals.html">终端</a><a href="wecom-onboarding.html">企业微信接入</a></nav></aside><div class="workspace-main">'+intro(s)+'<section class="panel" aria-labelledby="members-title">'+heading+content+'</section></div></div>';}else{const copy={error:['暂时无法进入工作空间','暂时无法读取工作空间，请稍后重试。','重试读取'],forbidden:['无法访问此工作空间','当前账号已无权访问此工作空间。','使用其他账号登录'],connecting:['正在连接你的工作空间','正在安全验证登录身份…'],'signed-out':['你的个人工作空间','登录后直接进入自己的空间，你是这里的唯一管理者。','登录或注册'],'logout-pending':['本机已退出','正在核实原会话已撤销…','重新登录'],'logout-unknown':['本机已退出','本机已退出，会话撤销待核实。请重试核实。','重试核实退出']}[s];view.innerHTML='<section class="panel landing"><header class="page-header"><div class="page-header-row"><h1>'+copy[0]+'</h1></div></header><p role="'+(['error','forbidden'].includes(s)?'alert':'status')+'">'+copy[1]+'</p>'+(copy[2]?'<div><button class="primary" data-refresh>'+copy[2]+'</button></div>':'')+'</section>';}}
 selector.addEventListener('change',render);document.getElementById('logout').onclick=()=>{selector.value='signed-out';render()};if(location.hash==='#signed-out')selector.value='signed-out';view.addEventListener('click',event=>{if(event.target.hasAttribute('data-refresh')){selector.value='ready';render()}});render();
 </script></body></html>

@@ -5,6 +5,8 @@ import { BindingPageStartInputSchema } from "maia-mud-client/schemas";
 import type { CompleteTerminalBindingPageData } from "maia-mud-client";
 import type { TerminalBindingApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
+import PageHeader from "../../ui/PageHeader.vue";
+import StatusText from "../../ui/StatusText.vue";
 import { terminalBindingPath } from "./wecom-binding-route";
 
 const props = defineProps<{
@@ -75,7 +77,7 @@ async function finishAuthorization() {
     message.value =
       error instanceof ApiFailure &&
       [400, 401, 403, 404, 409, 410].includes(error.status)
-        ? invalidCode
+        ? "本轮绑定未完成，请回到原终端页面核对进度和绑定码。"
         : "本轮绑定结果待核实，请回到原终端页面查看进度。";
   } finally {
     if (!signal.aborted) busy.value = false;
@@ -96,18 +98,27 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <main id="main">
+  <main
+    id="main"
+    class="binding-page"
+  >
+    <PageHeader
+      title="账号绑定"
+      :description="
+        returned
+          ? undefined
+          : '输入本轮终端绑定码，使用当前企业微信账号完成核验。'
+      "
+    />
     <section
-      class="panel landing"
+      class="panel notice binding-panel"
       :aria-busy="busy"
     >
-      <h1>账号绑定</h1>
       <form
         v-if="!returned"
         class="binding-code-form"
         @submit.prevent="submit"
       >
-        <p>输入本轮终端绑定码，使用当前企业微信账号完成核验。</p>
         <label for="binding-code">绑定码</label>
         <input
           id="binding-code"
@@ -128,30 +139,45 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </form>
-      <p
+      <div
         v-if="busy"
         role="status"
       >
-        正在核验本轮绑定…
-      </p>
-      <p
-        v-else-if="status === 'completed'"
+        <StatusText
+          label="正在核验本轮绑定…"
+          tone="info"
+        />
+      </div>
+      <div
+        v-else-if="status"
+        class="binding-result"
         role="status"
       >
-        本轮绑定已完成。请回到原终端页面查看已绑定账号。
-      </p>
-      <p
-        v-else-if="status === 'waiting'"
-        role="status"
-      >
-        已提交，正在等待绑定结果。请回到原终端页面查看进度。
-      </p>
-      <p
+        <StatusText
+          :label="
+            status === 'completed'
+              ? '本轮绑定已完成'
+              : '已提交，正在等待绑定结果'
+          "
+          :tone="status === 'completed' ? 'success' : 'info'"
+        />
+        <p>
+          {{
+            status === "completed"
+              ? "请回到原终端页面查看已绑定账号。"
+              : "请回到原终端页面查看进度。"
+          }}
+        </p>
+      </div>
+      <div
         v-if="message"
         role="alert"
       >
-        {{ message }}
-      </p>
+        <StatusText
+          :label="message"
+          tone="warning"
+        />
+      </div>
       <div v-if="!busy">
         <a
           :href="returned ? terminalBindingPath : '/'"
@@ -165,16 +191,29 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.binding-page {
+  max-inline-size: var(--reading-width);
+}
+.binding-panel {
+  overflow-wrap: anywhere;
+}
+.binding-result {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
 .binding-code-form {
   display: grid;
   gap: var(--space-3);
-  max-width: var(--reading-width);
 }
 .binding-code-form input {
-  min-height: var(--control-height);
+  min-inline-size: 0;
+  min-height: var(--touch-target);
   padding: var(--space-2) var(--space-3);
   border: var(--line-thin) solid var(--color-line);
   border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-ink);
   font: inherit;
 }
 </style>

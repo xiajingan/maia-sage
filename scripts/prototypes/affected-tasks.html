@@ -10,7 +10,13 @@
   </div>
 </dialog>
 <div id="task-detail-view" hidden>
-  <section class="intro"><h1 tabindex="-1">任务详情</h1><button>返回终端</button></section>
+  <header class="page-header">
+    <div class="page-breadcrumb"><button data-back-task>返回终端</button></div>
+    <div class="page-header-row">
+      <h1 tabindex="-1">任务详情</h1>
+      <div class="page-actions"><button data-refresh-task>刷新任务详情</button></div>
+    </div>
+  </header>
   <section class="panel" aria-label="任务状态"><div id="task-detail-content" class="notice"></div></section>
 </div>
 <script>
@@ -36,7 +42,7 @@ const affectedTasks = (() => {
   }
   function renderDetail() {
     const unknown = taskId === '501';
-    byId('task-detail-content').innerHTML = '<div class="terminal-title"><h2>任务 '+taskId+'</h2><span class="pill">需要处理</span></div><section aria-label="待办"><h3>待办 '+(unknown ? '601' : '602')+'</h3><dl class="terminal-facts"><div><dt>待办状态</dt><dd>'+(unknown ? '结果未知' : '需要处理')+'</dd></div><div><dt>影响原因</dt><dd>'+(unknown ? '执行期间终端连接中断' : '终端不具备执行条件')+'</dd></div></dl></section>'+(unknown ? '<section aria-label="执行记录"><h3>执行记录 701</h3><dl class="terminal-facts"><div><dt>执行状态</dt><dd>结果未知</dd></div><div><dt>开始时间</dt><dd>'+seen+'</dd></div></dl></section>' : '<p>暂无执行记录。</p>')+'<div><button data-refresh-task>刷新任务详情</button></div>';
+    byId('task-detail-content').innerHTML = '<div class="terminal-title"><h2>任务 '+taskId+'</h2><span class="status-text" data-tone="warning">需要处理</span></div><section aria-label="待办"><h3>待办 '+(unknown ? '601' : '602')+'</h3><dl class="terminal-facts"><div><dt>待办状态</dt><dd>'+(unknown ? '结果未知' : '需要处理')+'</dd></div><div><dt>影响原因</dt><dd>'+(unknown ? '执行期间终端连接中断' : '终端不具备执行条件')+'</dd></div></dl></section>'+(unknown ? '<section aria-label="执行记录"><h3>执行记录 701</h3><dl class="terminal-facts"><div><dt>执行状态</dt><dd>结果未知</dd></div><div><dt>开始时间</dt><dd>'+seen+'</dd></div></dl></section><section aria-label="下一步"><h3>下一步</h3><p>可刷新任务详情，核对同一任务的执行结果。</p></section>' : '<p>暂无执行记录。</p>');
   }
   state.onchange = render;
   dialog.onclick = (event) => {
@@ -54,10 +60,10 @@ const affectedTasks = (() => {
       detail.querySelector('h1').focus();
     }
   };
-  detail.querySelector('.intro button').onclick = () => {
+  detail.querySelector('[data-back-task]').onclick = () => {
     detail.hidden = true;
     terminals.hidden = false;
-    byId('show-affected-tasks').focus();
+    byId('terminal-more-101')?.focus();
   };
   detail.onclick = (event) => { if (event.target.hasAttribute('data-refresh-task')) renderDetail() };
   return { open() { state.value = 'ready'; secondPage = false; render(); dialog.showModal(); } };

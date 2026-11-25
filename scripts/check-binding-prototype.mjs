@@ -101,6 +101,14 @@ try {
     ).toBeHidden();
     await submit.click();
     await expect(page.getByText("该码的原操作已绑定。")).toBeVisible();
+    // TC-SAGE-006 — the confirmed binding opens its account state view.
+    await button("查看账号状态").click();
+    await expect(page.getByRole("heading", { name: "企微账号状态" })).toBeFocused();
+    await expect(page.getByRole("region", { name: "下一步" })).toContainText(
+      "请到绑定终端重新登录此企微账号",
+    );
+    await button("返回终端").click();
+    await expect(page.getByRole("heading", { name: "终端", exact: true })).toBeVisible();
     assert.equal(page.url(), url);
   }
   assert.deepEqual(errors, []);
