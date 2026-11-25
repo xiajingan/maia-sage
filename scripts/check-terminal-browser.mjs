@@ -364,6 +364,10 @@ try {
       expiresAt: binding.expiresAt,
     },
   };
+  let activeQr = {
+    ...refused.loginQr,
+    expiresAt: await page.evaluate(() => new Date(Date.now() + 9000).toISOString()),
+  };
   await page.route(
     "**/api/mud/v1/terminals/101/binding-operations",
     (route) => {
@@ -393,7 +397,7 @@ try {
                 memberNamespace: "wecom.synthetic",
               },
             }
-          : { ...binding, loginQr: loginQrAvailable ? refused.loginQr : null },
+          : { ...binding, loginQr: loginQrAvailable ? activeQr : null },
       });
     },
   );
@@ -411,6 +415,21 @@ try {
   await expect.poll(() => bindingReads).toBe(1);
   await expect(loginQr).toBeVisible();
   await expect(bindingDialog).not.toContainText("已绑定企微账号");
+  await page.clock.fastForward(7000);
+  await expect(loginQr).toHaveCount(0);
+  await expect(bindingDialog).toContainText("二维码已过期");
+  assert.equal(bindingIssues.length, 1);
+  loginQrAvailable = false;
+  await bindingDialog.getByRole("button", { name: "关闭" }).click();
+  await card("101").getByRole("button", { name: "绑定企微账号" }).click();
+  await expect.poll(() => bindingIssues.length).toBe(2);
+  await expect(bindingDialog).toContainText("正在等待终端返回登录二维码");
+  await page.clock.fastForward(21_000);
+  await expect(bindingDialog).toContainText("暂未收到终端的登录二维码");
+  activeQr = { ...refused.loginQr };
+  loginQrAvailable = true;
+  await page.clock.fastForward(3000);
+  await expect(loginQr).toBeVisible();
   verified = true;
   await expect(
     bindingDialog.getByRole("button", { name: "取消绑定" }),
@@ -431,6 +450,7 @@ try {
   await expect.poll(() => bindingIssues).toEqual([
     { instanceId: "20" },
     { instanceId: "20" },
+    { instanceId: "20" },
   ]);
   await expect(loginQr).toBeVisible();
   await page.clock.fastForward(3000);
@@ -445,7 +465,7 @@ try {
   const issueBinding = bindingDialog.getByRole("button", { name: "发起绑定" });
   await expect(instanceSelect).toHaveValue("");
   await expect(issueBinding).toBeDisabled();
-  assert.equal(bindingIssues.length, 2);
+  assert.equal(bindingIssues.length, 3);
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
 
   instanceNextCursor = null;
@@ -460,7 +480,7 @@ try {
   await expect(issueBinding).toBeDisabled();
   await instanceSelect.selectOption("21");
   await expect(issueBinding).toBeEnabled();
-  assert.equal(bindingIssues.length, 2);
+  assert.equal(bindingIssues.length, 3);
   await issueBinding.click();
   await expect.poll(() => bindingIssues.at(-1)).toEqual({ instanceId: "21" });
   await expect(bindingDialog.getByRole("alert")).toContainText("当前无法发起绑定");

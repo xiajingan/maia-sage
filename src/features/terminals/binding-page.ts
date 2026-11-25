@@ -4,6 +4,7 @@ import type { TerminalBindingApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 
 const POLL_INTERVAL_MS = 3000;
+const QR_WAIT_MS = 20_000;
 const MAX_POLLS = 120;
 type Operation = IssueTerminalBindingOperationResponse;
 
@@ -17,17 +18,22 @@ export function createBindingPage(
   const operation = shallowRef<Operation>();
   const busy = ref(false);
   const qr = ref<string>();
+  const qrStatus = ref<"waiting" | "expired" | "timedOut">("waiting");
   const message = ref("");
   const denied = ref(false);
   const pendingInstanceId = ref<string>();
   let poll: ReturnType<typeof setTimeout> | undefined;
   let qrExpiry: ReturnType<typeof setTimeout> | undefined;
+  let qrWait: ReturnType<typeof setTimeout> | undefined;
+  let qrOperationId: string | undefined;
+  let qrDeadline: number | undefined;
   let remaining = MAX_POLLS;
 
   function clear() {
     lifetime.abort();
     clearTimeout(poll);
     clearTimeout(qrExpiry);
+    clearTimeout(qrWait);
     operation.value = undefined;
     qr.value = undefined;
     pendingInstanceId.value = undefined;
@@ -37,19 +43,37 @@ export function createBindingPage(
   function schedule(op: Operation) {
     clearTimeout(qrExpiry);
     qr.value = undefined;
+    if (qrOperationId !== op.operationId || op.phase !== "awaiting_member") {
+      clearTimeout(qrWait);
+      qrWait = undefined;
+      qrDeadline = undefined;
+      qrStatus.value = "waiting";
+      qrOperationId = op.operationId;
+    }
     if (op.phase !== "awaiting_member") return;
     const untilExpiry = Date.parse(op.expiresAt) - Date.now();
     const untilQrExpiry = op.loginQr
       ? Date.parse(op.loginQr.expiresAt) - Date.now()
       : 0;
     if (op.loginQr && untilQrExpiry > 0 && untilExpiry > 0) {
+      clearTimeout(qrWait);
+      qrWait = undefined;
+      qrStatus.value = "waiting";
+      qrDeadline = Math.min(Date.parse(op.loginQr.expiresAt), Date.parse(op.expiresAt));
       qr.value = op.loginQr.imageDataUrl;
       qrExpiry = setTimeout(
         () => {
           qr.value = undefined;
+          qrStatus.value = "expired";
         },
         Math.min(untilQrExpiry, untilExpiry),
       );
+    } else if (qrDeadline !== undefined && qrDeadline <= Date.now()) {
+      qrStatus.value = "expired";
+    } else if (qrDeadline === undefined && qrStatus.value === "waiting" && !qrWait) {
+      qrWait = setTimeout(() => {
+        qrStatus.value = "timedOut";
+      }, QR_WAIT_MS);
     }
     if (remaining <= 0 || untilExpiry < 0) {
       message.value = "自动检查已暂停，请核对本轮绑定结果。";
@@ -179,6 +203,7 @@ export function createBindingPage(
     operation,
     busy,
     qr,
+    qrStatus,
     message,
     denied,
     pendingInstanceId,

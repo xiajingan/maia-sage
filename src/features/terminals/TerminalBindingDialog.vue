@@ -43,6 +43,7 @@ const {
   operation,
   busy,
   qr,
+  qrStatus,
   message,
   denied,
   pendingInstanceId,
@@ -190,7 +191,11 @@ onBeforeUnmount(() => {
           {{
             qr
               ? "等待本轮成员核验。绑定结果会自动更新。"
-              : "正在等待终端返回登录二维码或本轮成员核验结果。页面会自动更新。"
+              : qrStatus === "expired"
+                ? "二维码已过期。如尚未扫码，请关闭并重新打开绑定窗口获取新码。"
+                : qrStatus === "timedOut"
+                  ? "暂未收到终端的登录二维码。可关闭窗口后重新打开。"
+                  : "正在等待终端返回登录二维码或本轮成员核验结果。页面会自动更新。"
           }}
         </p>
         <template v-if="qr">
