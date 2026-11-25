@@ -306,34 +306,35 @@ try {
   ).toHaveCount(0);
   await expect(card("106")).toContainText("运行情况待确认");
   await expect(card("103")).toContainText("不能执行任务");
+  const instance = {
+    instanceId: "20",
+    workspaceId: "1",
+    corporationId: "synthetic-corporation",
+    status: "active",
+    authorizationVersion: "1",
+    scopeVersion: "1",
+    rowVersion: "1",
+    installation: "completed",
+    sync: "running",
+    archive: "not_enabled",
+    terminal: "not_configured",
+    scope: {
+      authority: "member",
+      basis: "member_self",
+      member: null,
+      completeness: "verified",
+      lastTrustedAt: 1800000000000,
+    },
+  };
+  let instanceChoices = [instance];
+  let instanceNextCursor = null;
   await page.route(
     "**/api/mud/v1/workspaces/1/channel-app-instances",
     (route) =>
       route.fulfill({
         json: {
-          items: [
-            {
-              instanceId: "20",
-              workspaceId: "1",
-              corporationId: "synthetic-corporation",
-              status: "active",
-              authorizationVersion: "1",
-              scopeVersion: "1",
-              rowVersion: "1",
-              installation: "completed",
-              sync: "running",
-              archive: "not_enabled",
-              terminal: "not_configured",
-              scope: {
-                authority: "member",
-                basis: "member_self",
-                member: null,
-                completeness: "verified",
-                lastTrustedAt: 1800000000000,
-              },
-            },
-          ],
-          nextCursor: null,
+          items: instanceChoices,
+          nextCursor: instanceNextCursor,
         },
       }),
   );
@@ -350,8 +351,10 @@ try {
     safeReason: null,
   };
   let verified = false;
+  let loginQrAvailable = false;
   let refuseBinding = false;
   let bindingReads = 0;
+  const bindingIssues = [];
   const refused = {
     ...binding,
     operationId: "121",
@@ -367,7 +370,9 @@ try {
         route.request().headers().authorization,
         "Bearer browser-fixture",
       );
-      assert.deepEqual(route.request().postDataJSON(), { instanceId: "20" });
+      bindingIssues.push(route.request().postDataJSON());
+      if (bindingIssues.at(-1).instanceId === "21")
+        return route.fulfill({ status: 409, json: {} });
       return route.fulfill({ json: refuseBinding ? refused : binding });
     },
   );
@@ -387,16 +392,22 @@ try {
                 memberNamespace: "wecom.synthetic",
               },
             }
-          : binding,
+          : { ...binding, loginQr: loginQrAvailable ? refused.loginQr : null },
       });
     },
   );
   await card("101").getByRole("button", { name: "绑定企微账号" }).click();
   const bindingDialog = page.getByRole("dialog", { name: /企微账号绑定/ });
-  await bindingDialog.getByRole("button", { name: "发起绑定" }).click();
-  await expect(bindingDialog).toContainText("等待本轮成员核验");
+  const loginQr = bindingDialog.getByRole("img", {
+    name: /本轮企业微信登录二维码/,
+  });
+  await expect.poll(() => bindingIssues).toEqual([{ instanceId: "20" }]);
+  await expect(bindingDialog).toContainText("正在等待终端返回登录二维码");
+  await expect(loginQr).toHaveCount(0);
+  loginQrAvailable = true;
   await page.clock.fastForward(3000);
   await expect.poll(() => bindingReads).toBe(1);
+  await expect(loginQr).toBeVisible();
   await expect(bindingDialog).not.toContainText("已绑定企微账号");
   verified = true;
   await expect(
@@ -414,12 +425,41 @@ try {
   );
   refuseBinding = true;
   await card("101").getByRole("button", { name: "绑定企微账号" }).click();
-  await bindingDialog.getByRole("button", { name: "发起绑定" }).click();
-  await expect(bindingDialog.getByRole("img", { name: /本轮企业微信登录二维码/ })).toBeVisible();
+  await expect.poll(() => bindingIssues).toEqual([
+    { instanceId: "20" },
+    { instanceId: "20" },
+  ]);
+  await expect(loginQr).toBeVisible();
   await page.clock.fastForward(3000);
   await expect(bindingDialog).toContainText("终端无法确认账号绑定页留在企业微信内");
-  await expect(bindingDialog.getByRole("img", { name: /本轮企业微信登录二维码/ })).toHaveCount(0);
+  await expect(loginQr).toHaveCount(0);
   await expect(bindingDialog.getByRole("button", { name: "取消绑定" })).toHaveCount(0);
+  await bindingDialog.getByRole("button", { name: "关闭" }).click();
+
+  instanceNextCursor = "next-instance-page";
+  await card("101").getByRole("button", { name: "绑定企微账号" }).click();
+  const instanceSelect = bindingDialog.getByRole("combobox", { name: "企业微信实例" });
+  const issueBinding = bindingDialog.getByRole("button", { name: "发起绑定" });
+  await expect(instanceSelect).toHaveValue("");
+  await expect(issueBinding).toBeDisabled();
+  assert.equal(bindingIssues.length, 2);
+  await bindingDialog.getByRole("button", { name: "关闭" }).click();
+
+  instanceNextCursor = null;
+  instanceChoices = [
+    instance,
+    { ...instance, instanceId: "21", corporationId: "another-corporation" },
+  ];
+  await card("101").getByRole("button", { name: "绑定企微账号" }).click();
+  await expect(instanceSelect).toHaveValue("");
+  await expect(issueBinding).toBeDisabled();
+  await instanceSelect.selectOption("21");
+  await expect(issueBinding).toBeEnabled();
+  assert.equal(bindingIssues.length, 2);
+  await issueBinding.click();
+  await expect.poll(() => bindingIssues.at(-1)).toEqual({ instanceId: "21" });
+  await expect(bindingDialog.getByRole("alert")).toContainText("当前无法发起绑定");
+  await expect(issueBinding).toBeEnabled();
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
   await expect(card("103")).toContainText("最低 Celt 版本为 0.2.0");
   await expect(card("104").getByText("待确认").first()).toBeVisible();

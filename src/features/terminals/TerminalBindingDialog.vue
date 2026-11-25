@@ -32,6 +32,7 @@ const loadingInstances = ref(false);
 const listError = ref(false);
 const instanceCursor = ref<string>();
 const selected = ref("");
+let initialListPending = true;
 const selectable = computed(
   () =>
     instances.value?.items.filter(
@@ -75,10 +76,15 @@ async function loadInstances(cursor?: string) {
     const result = await props.controller.withAccess(signal, (token) =>
       props.api.listChannelAppInstances(token, workspace, cursor, signal),
     );
-    if (!signal.aborted) {
+    if (!signal.aborted && result) {
       instances.value = result;
-      if (selectable.value.length === 1 && !cursor && !result?.nextCursor)
+      const firstList = initialListPending;
+      initialListPending = false;
+      if (selectable.value.length === 1 && !cursor && result.nextCursor === null) {
         selected.value = selectable.value[0]!.instanceId;
+        if (firstList && props.terminal.connection === "online")
+          void issue(selected.value);
+      }
     }
   } catch {
     if (!signal.aborted) listError.value = true;
@@ -121,7 +127,7 @@ onBeforeUnmount(() => {
         v-if="busy && !operation"
         role="status"
       >
-        正在核对绑定请求…
+        正在请求终端的企微登录二维码…
       </p>
       <p
         v-if="message"
@@ -172,7 +178,11 @@ onBeforeUnmount(() => {
       </template>
       <template v-else-if="operation?.phase === 'awaiting_member'">
         <p role="status">
-          等待本轮成员核验。绑定结果会自动更新。
+          {{
+            qr
+              ? "等待本轮成员核验。绑定结果会自动更新。"
+              : "正在等待终端返回登录二维码或本轮成员核验结果。页面会自动更新。"
+          }}
         </p>
         <template v-if="qr">
           <p>请使用手机企业微信扫描该终端的登录二维码。</p>
