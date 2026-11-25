@@ -6,6 +6,8 @@ export const impactReason = {
   lease_expired: "执行租约已过期",
   session_lost: "执行期间终端连接中断",
   device_unknown: "终端无法确认执行结果",
+  terminal_paused: "终端已暂停",
+  terminal_revoked: "终端已解除接入",
 } satisfies Record<
   ListAffectedFixedTasksResponse["items"][number]["reason"],
   string

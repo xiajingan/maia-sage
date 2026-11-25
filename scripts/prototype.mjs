@@ -34,12 +34,13 @@ const affectedTasksPrototype = readFileSync(
 );
 const terminals = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 终端 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */
 ${tokens}
-${css}</style></head><body>
+${css}
+#revoke-reason { min-height: var(--control-height); padding: var(--space-2) var(--space-3); border: var(--line-thin) solid var(--color-line); border-radius: var(--radius-control); font: inherit; }</style></head><body>
 <a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark" aria-hidden="true">M</span><span>Maia</span></div><button id="logout">退出登录</button></div></header>
 <div class="workspace-layout">${sidebar(1)}<main id="main" tabindex="-1">
 <div id="terminal-overview">
 <section class="intro"><h1>终端</h1><p>接入装有 Celt 的 Windows 电脑，查看连接、版本和本机能力。</p></section>
-<p class="footnote">原型仅展示示例数据。 <label>预览状态 <select id="state"><option value="ready">在线</option><option value="mixed">个人与沙箱终端</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
+<p class="footnote">原型仅展示示例数据。 <label>预览状态 <select id="state"><option value="ready">在线</option><option value="access-paused">接入已暂停</option><option value="access-revoked">已解除接入</option><option value="access-use">仅有使用权</option><option value="access-unknown">接入变更结果未知</option><option value="access-conflict">接入状态冲突</option><option value="access-unavailable">解除暂未完成</option><option value="mixed">个人与沙箱终端</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
 <section class="panel" aria-labelledby="terminals-title">
 <div class="panel-heading terminal-heading"><h2 id="terminals-title">已接入终端</h2><button class="primary" id="add">添加终端</button></div>
 <div id="view"></div><div class="notice terminal-actions"><button id="refresh">刷新终端</button></div>
@@ -49,18 +50,39 @@ ${terminalBinding}
 <dialog id="dialog" class="panel terminal-dialog" aria-labelledby="terminal-dialog-title"><div class="notice">
 <h2 id="terminal-dialog-title">添加终端</h2><p>在要接入的 Windows 电脑上下载并解压专属安装包，运行 Install-Celt.exe。安装后启动 Celt，电脑会自动登记到当前工作空间。</p><div id="installer-download"></div>
 <div class="terminal-actions"><button id="close" autofocus>关闭</button><button class="primary" id="get-installer">下载专属安装包</button></div></div></dialog>
+<dialog id="revoke-dialog" class="panel terminal-dialog" aria-labelledby="revoke-title">
+  <form id="revoke-form" class="notice">
+    <h2 id="revoke-title">解除终端接入</h2>
+    <p>终端：前台电脑（ID 101）</p>
+    <p>解除后此终端的客户端将失效，已绑定的账号会解绑。再次接入须重新下载并安装专属客户端。</p>
+    <label for="revoke-reason">解除原因</label>
+    <input id="revoke-reason" maxlength="256" required>
+    <div class="terminal-actions"><button type="button" id="cancel-revoke" autofocus>取消</button><button class="primary" id="confirm-revoke" disabled>确认解除接入</button></div>
+  </form>
+</dialog>
 <script>
 const byId=(id)=>document.getElementById(id);
 const seen='<time datetime="2026-11-05T08:00:00.000Z">2026年11月5日 16:00:00</time>';
+let auditReason='电脑丢失';
 function card(state, sandbox=false){
-  const unknown=state==='unknown', offline=state==='offline', low=state==='low';
-  const previous=offline||['paused','degraded'].includes(byId('state').value);
+  const revoked=state==='access-revoked', paused=['access-paused','access-conflict','access-unavailable'].includes(state);
+  const unknown=state==='unknown', offline=state==='offline'||revoked, low=state==='low';
+  const previous=offline||paused||['paused','degraded'].includes(byId('state').value);
   const runtime=unknown||low?'未上报':(previous?'运行情况待确认<p class="muted">上次检查 ':'通过<p class="muted">检查时间 ')+seen+'</p>';
   const config=unknown||low?'未上报':(previous?'配置状态待确认':'待应用')+'<p class="muted">期望第 3 版，发布于 '+seen+'</p><p class="muted">最近应用第 2 版，应用于 '+seen+'</p>';
-  const facts=[['终端类型',sandbox?'沙箱终端':'个人终端'],['终端 ID',sandbox?'102':'101'],['连接状态',unknown?'待确认':offline?'离线':'在线'],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':low?'0.1.0':'0.2.0'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
-  const warning=offline||low?'<p class="notice warning terminal-eligibility">当前不能执行任务。最低 Celt 版本为 0.2.0。</p>':'';
+  const facts=[['接入状态','<span class="pill">'+(revoked?'已解除接入':paused?'已暂停':'已激活')+'</span>'],['终端类型',sandbox?'沙箱终端':'个人终端'],['终端 ID',sandbox?'102':'101'],['连接状态',unknown?'待确认':offline?'离线':'在线'],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':low?'0.1.0':'0.2.0'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
+  const warning=offline||low||paused?'<p class="notice warning terminal-eligibility">当前不能执行任务。'+(revoked||paused?'':'最低 Celt 版本为 0.2.0。')+'</p>':'';
   const bindingAction = (state==='ready' && byId('state').value==='ready' && !terminalBinding.active ? '<button id="start-binding">绑定企微账号</button>' : '');
-  return '<article class="terminal-card" data-terminal-id="'+(sandbox?'102':'101')+'"><div class="terminal-title"><h3>前台电脑</h3><span class="pill">已激活</span></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+(sandbox?'':'<div class="actions">'+bindingAction+'<button id="show-affected-tasks">查看受影响任务</button></div>')+'</article>';
+  const unknownAccess=state==='access-unknown';
+  const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
+  const messages={
+    'access-unknown':'接入变更结果未知，请核对当前终端状态。',
+    'access-conflict':'接入状态已变化，已核对当前状态。',
+    'access-unavailable':'本次操作暂未完成，请稍后重试。',
+  };
+  const accessNotice=messages[state]?'<p class="notice" role="status">'+messages[state]+'</p>':'';
+  const history=revoked?'<p class="notice">如需重新接入，请从「添加终端」重新下载并安装专属客户端。</p><div class="table-scroll"><table aria-label="接入变更记录"><thead><tr><th scope="col">解除时间</th><th scope="col">操作人 ID</th><th scope="col">解除原因</th></tr></thead><tbody><tr><td>'+seen+'</td><td>2</td><td id="audit-reason"></td></tr></tbody></table></div>':'';
+  return '<article class="terminal-card" data-terminal-id="'+(sandbox?'102':'101')+'"><div class="terminal-title"><h3>前台电脑</h3></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+history+accessNotice+(sandbox?'':'<div class="actions">'+accessActions+(unknownAccess?'<button data-access="check">核对接入状态</button>':'')+bindingAction+'<button id="show-affected-tasks">查看受影响任务</button></div>')+'</article>';
 }
 function render(){
   const state=byId('state').value;
@@ -74,6 +96,7 @@ function render(){
     paused:list(card('ready'))+'<p class="notice muted" role="status">自动刷新已暂停，当前显示上次读取的状态。可手动刷新终端。</p>',
   };
   byId('view').innerHTML=views[state]??list(card(state));
+  if(byId('audit-reason')) byId('audit-reason').textContent=auditReason;
   byId('refresh').disabled=state==='loading';
 }
 let expiry;
@@ -89,7 +112,27 @@ byId('dialog').onclose=()=>{clearTimeout(expiry);byId('installer-download').text
 byId('close').onclick=()=>byId('dialog').close();
 byId('get-installer').onclick=previewDownload;
 byId('refresh').onclick=()=>{byId('state').value='ready';render()};
-byId('view').addEventListener('click',(event)=>{if(event.target.id==='show-affected-tasks')affectedTasks.open()});
+byId('view').addEventListener('click',(event)=>{
+  if(event.target.id==='show-affected-tasks') affectedTasks.open();
+  const action=event.target.dataset.access;
+  if(action==='revoke') byId('revoke-dialog').showModal();
+  if(action==='pause'||action==='resume'||action==='check'){
+    byId('state').value=action==='resume'?'ready':'access-paused';
+    render();
+  }
+});
+byId('cancel-revoke').onclick=()=>byId('revoke-dialog').close();
+byId('revoke-dialog').onclose=()=>{byId('revoke-form').reset();byId('confirm-revoke').disabled=true};
+byId('revoke-reason').oninput=(event)=>{byId('confirm-revoke').disabled=!event.target.value.trim()};
+byId('revoke-form').onsubmit=(event)=>{
+  event.preventDefault();
+  const reason=byId('revoke-reason').value.trim();
+  if(!reason) return;
+  auditReason=reason;
+  byId('revoke-dialog').close();
+  byId('state').value='access-revoked';
+  render();
+};
 byId('logout').onclick=()=>{location.href='personal-workspace.html#signed-out'};
 render();
 </script>${affectedTasksPrototype}</main></div></body></html>`;

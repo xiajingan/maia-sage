@@ -1,4 +1,4 @@
-// TC-SAGE-006 — Chrome 与生成客户端，业务回答由受控的浏览器路由提供。
+// TC-SAGE-006 TC-SAGE-007 — Chrome 与生成客户端，业务回答由受控的浏览器路由提供。
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 
@@ -21,7 +21,7 @@ export async function checkAffectedTasks({
   const unknownTask = {
     taskId: "501",
     status: "needs_attention",
-    todo: { todoId: "601", status: "outcome_unknown", reason: "session_lost" },
+    todo: { todoId: "601", status: "outcome_unknown", reason: "terminal_revoked" },
     execution: {
       executionId: "701",
       status: "outcome_unknown",
@@ -52,7 +52,7 @@ export async function checkAffectedTasks({
           items: [
             second
               ? { taskId: "502", todoId: "602", reason: "eligibility_lost" }
-              : { taskId: "501", todoId: "601", reason: "session_lost" },
+              : { taskId: "501", todoId: "601", reason: "terminal_revoked" },
           ],
           total: 2,
           nextTodoId: second ? null : "601",
@@ -61,6 +61,13 @@ export async function checkAffectedTasks({
     }
     assert.equal(request.method(), "GET");
     detailReads.push(resource);
+    if (resource === "503")
+      return route.fulfill({ json: {
+        taskId: "503",
+        status: "queued",
+        todo: { todoId: "603", status: "queued", reason: "terminal_paused" },
+        execution: null,
+      } });
     if (denyTask || resource !== "501")
       return route.fulfill({ status: 404, json: { code: "NOT_FOUND" } });
     return route.fulfill({ json: unknownTask });
@@ -116,6 +123,7 @@ export async function checkAffectedTasks({
   await expect(page).toHaveURL(`${origin}/workspaces/1/fixed-tasks/501`);
   await expect(page.getByRole("heading", { name: "任务详情" })).toBeFocused();
   await expect(page.getByText("结果未知", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("终端已解除接入", { exact: true })).toBeVisible();
   await expect(
     page.locator(`time[datetime="${unknownTask.execution.startedAt}"]`),
   ).toBeVisible();
@@ -149,4 +157,7 @@ export async function checkAffectedTasks({
   await expect(page.getByRole("alert")).toHaveText("当前无法查看此任务。");
   await expect(page.getByText("结果未知", { exact: true })).toHaveCount(0);
   assert.deepEqual(detailReads, ["501", "501", "501", "501"]);
+  await page.goto(`${origin}/workspaces/1/fixed-tasks/503`);
+  await expect(page.getByText("等待终端：终端已暂停", { exact: true })).toBeVisible();
+  assert.equal(detailReads.at(-1), "503");
 }

@@ -12,20 +12,30 @@ import type {
   AccountReadinessApi,
   FixedTaskApi,
   NameApi,
+  TerminalAccessApi,
   TerminalBindingApi,
   WecomApi,
 } from "../../api/mud";
+import type { ChangeTerminalAccessData, GetTerminalResponse } from "maia-mud-client";
 import AffectedTasksDialog from "../tasks/AffectedTasksDialog.vue";
 import { createTerminalPage } from "./terminal-page";
 import TerminalBindingDialog from "./TerminalBindingDialog.vue";
 import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
+import TerminalRevokeDialog from "./TerminalRevokeDialog.vue";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
-  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi & AccountReadinessApi>;
+  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi & AccountReadinessApi & TerminalAccessApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const emit = defineEmits<{ openTask: [taskId: string]; openAccount: [accountId: string] }>();
+const { getTerminal, changeTerminalAccess } = props.api ?? {};
+const accessApi = getTerminal && changeTerminalAccess ? {
+  get: (id: string, signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => getTerminal(token, id, signal)),
+  change: (id: string, input: ChangeTerminalAccessData["body"], signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => changeTerminalAccess(token, id, input, signal)),
+} : undefined;
 const {
   result,
   loading,
@@ -33,6 +43,12 @@ const {
   pollingPaused,
   cursor,
   refresh,
+  accessNotices,
+  inaccessible,
+  canChangeAccess,
+  changeAccess,
+  checkAccess,
+  clearAccess,
   installerExpiresAt,
   installerError,
   installerExpired,
@@ -40,9 +56,41 @@ const {
   issue,
   closeInstaller,
   dispose,
-} = createTerminalPage(props.controller);
+} = createTerminalPage(props.controller, accessApi);
 const dialog = useTemplateRef("dialog");
 const connection = { online: "在线", offline: "离线", unknown: "待确认" };
+const accessAction = { pause: "暂停接入", resume: "恢复接入", revoke: "解除接入" };
+const accessStatus = { registered: "已激活", paused: "已暂停", revoked: "已解除接入" };
+const accessMessage = {
+  submitting: "正在提交接入变更…",
+  checking: {
+    unknown: "接入变更结果未知，正在核对当前终端状态…",
+    conflict: "接入状态已变化，正在核对当前状态…",
+    denied: "正在核对当前接入管理权限…",
+  },
+  updated: "接入状态已更新。",
+  failed: "本次操作暂未完成，请稍后重试。",
+  checked: {
+    unknown: "已核对当前终端接入状态。",
+    conflict: "接入状态已变化，已核对当前状态。",
+    denied: "已失去接入管理权限，请核对当前权限。",
+  },
+  unverified: {
+    unknown: "接入变更结果未知，请核对当前终端状态。",
+    conflict: "接入状态已变化，暂时无法读取当前状态。",
+    denied: "无法确认当前接入管理权限，请核对终端状态。",
+  },
+};
+type AccessAction = ChangeTerminalAccessData["body"]["action"];
+type RevokeInput = Extract<ChangeTerminalAccessData["body"], { action: "revoke" }>;
+const accessState = (terminal: GetTerminalResponse) =>
+  terminal.access?.state ?? terminal.readiness?.registration ?? "registered";
+const revoked = (terminal: GetTerminalResponse) => accessState(terminal) === "revoked";
+function noticeText(notice: NonNullable<ReturnType<typeof accessNotices.get>>) {
+  if (notice.phase === "checking" || notice.phase === "checked" || notice.phase === "unverified")
+    return accessMessage[notice.phase][notice.reason ?? "unknown"];
+  return accessMessage[notice.phase];
+}
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "medium",
   timeStyle: "medium",
@@ -56,7 +104,7 @@ const affectedTerminal = computed(() =>
 );
 const bindingTerminal = computed(() =>
   result.value?.items.find((item) =>
-    item.terminalId === bindingTerminalId.value && item.readiness?.registration !== "revoked",
+    item.terminalId === bindingTerminalId.value && !revoked(item),
   ),
 );
 const bindingApi = computed(() => {
@@ -72,12 +120,49 @@ watch(
   () => {
     bindingTerminalId.value = undefined;
     affectedTerminalId.value = undefined;
+    revokeTarget.value = undefined;
+    clearAccess();
   },
   { flush: "sync" },
 );
 watch(affectedTerminal, (terminal) => {
   if (!terminal) affectedTerminalId.value = undefined;
 });
+
+const revokeTarget = ref<{ terminalId: string; hostname: string; version: number }>();
+const revokeCurrent = computed(() =>
+  !!revokeTarget.value && canChangeAccess(revokeTarget.value.terminalId, {
+    action: "revoke",
+    expectedVersion: revokeTarget.value.version,
+  }),
+);
+watch(result, (page) => {
+  const id = revokeTarget.value?.terminalId;
+  if (id && !page?.items.some((terminal) => terminal.terminalId === id))
+    revokeTarget.value = undefined;
+});
+
+function act(terminal: GetTerminalResponse, action: AccessAction) {
+  if (!terminal.access) return;
+  const expectedVersion = terminal.access.version;
+  if (!canChangeAccess(terminal.terminalId, { action, expectedVersion })) return;
+  if (action !== "revoke") {
+    void changeAccess(terminal.terminalId, { action, expectedVersion });
+    return;
+  }
+  revokeTarget.value = {
+    terminalId: terminal.terminalId,
+    hostname: terminal.hostname,
+    version: expectedVersion,
+  };
+}
+
+function confirmRevoke(input: RevokeInput) {
+  const id = revokeTarget.value?.terminalId;
+  if (!id || !revokeCurrent.value) return;
+  revokeTarget.value = undefined;
+  void changeAccess(id, input);
+}
 
 function addTerminal() {
   dialog.value?.showModal();
@@ -157,6 +242,19 @@ onBeforeUnmount(dispose);
       </p>
     </div>
     <div
+      v-if="inaccessible"
+      class="notice warning"
+      role="alert"
+    >
+      <p>当前无法查看该终端，请核对权限。</p>
+      <p
+        v-if="inaccessible.requestId"
+        class="muted"
+      >
+        关联编号：{{ inaccessible.requestId }}
+      </p>
+    </div>
+    <div
       v-if="result?.items.length"
       class="terminal-list"
     >
@@ -168,11 +266,12 @@ onBeforeUnmount(dispose);
       >
         <div class="terminal-title">
           <h3>{{ terminal.hostname }}</h3>
-          <span class="pill">{{
-            terminal.readiness?.registration === "revoked" ? "已撤销" : "已激活"
-          }}</span>
         </div>
         <dl class="terminal-facts">
+          <div>
+            <dt>接入状态</dt>
+            <dd><span class="pill">{{ accessStatus[accessState(terminal)] }}</span></dd>
+          </div>
           <div>
             <dt>终端类型</dt>
             <dd>
@@ -250,24 +349,87 @@ onBeforeUnmount(dispose);
         </dl>
         <p
           v-if="
-            terminal.readiness?.registration === 'revoked' ||
+            accessState(terminal) === 'paused' || revoked(terminal) ||
               (terminal.connection !== 'unknown' && !terminal.eligible)
           "
           class="notice warning terminal-eligibility"
         >
-          当前不能执行任务。<template v-if="terminal.minimumCeltVersion">
+          当前不能执行任务。<template
+            v-if="terminal.minimumCeltVersion && accessState(terminal) === 'registered'"
+          >
             最低 Celt 版本为 {{ terminal.minimumCeltVersion }}。
           </template>
         </p>
+        <template v-if="revoked(terminal)">
+          <p class="notice">
+            如需重新接入，请从「添加终端」重新下载并安装专属客户端。
+          </p>
+          <div
+            v-if="terminal.access?.revocation"
+            class="table-scroll"
+          >
+            <table aria-label="接入变更记录">
+              <thead>
+                <tr>
+                  <th scope="col">
+                    解除时间
+                  </th>
+                  <th scope="col">
+                    操作人 ID
+                  </th>
+                  <th scope="col">
+                    解除原因
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <time :datetime="terminal.access.revocation.changedAt">{{
+                      dateFormat.format(new Date(terminal.access.revocation.changedAt))
+                    }}</time>
+                  </td>
+                  <td>{{ terminal.access.revocation.operatorUserId }}</td>
+                  <td>{{ terminal.access.revocation.reason }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
         <div
-          v-if="
-            api?.listAffectedFixedTasks ||
-              (bindingApi && terminal.readiness?.registration !== 'revoked')
-          "
-          class="actions"
+          v-if="accessNotices.get(terminal.terminalId)"
+          class="notice"
+          role="status"
         >
+          <p>{{ noticeText(accessNotices.get(terminal.terminalId)!) }}</p>
+          <p
+            v-if="accessNotices.get(terminal.terminalId)?.requestId"
+            class="muted"
+          >
+            关联编号：{{ accessNotices.get(terminal.terminalId)?.requestId }}
+          </p>
+        </div>
+        <div class="actions">
+          <template v-if="accessApi && terminal.access && !revoked(terminal)">
+            <button
+              v-for="action in terminal.access.allowedActions"
+              :key="action"
+              :disabled="!canChangeAccess(terminal.terminalId, {
+                action, expectedVersion: terminal.access.version,
+              })"
+              @click="act(terminal, action)"
+            >
+              {{ accessAction[action] }}
+            </button>
+          </template>
           <button
-            v-if="bindingApi && terminal.readiness?.registration !== 'revoked'"
+            v-if="accessNotices.get(terminal.terminalId)?.phase === 'unverified'"
+            @click="checkAccess(terminal.terminalId)"
+          >
+            核对接入状态
+          </button>
+          <button
+            v-if="bindingApi && !revoked(terminal)"
             @click="bindingTerminalId = terminal.terminalId"
           >
             绑定企微账号
@@ -348,6 +510,14 @@ onBeforeUnmount(dispose);
     :scope-label="affectedTerminal.hostname"
     @open-task="emit('openTask', $event)"
     @close="affectedTerminalId = undefined"
+  />
+
+  <TerminalRevokeDialog
+    v-if="revokeTarget"
+    :target="revokeTarget"
+    :current="revokeCurrent"
+    @confirm="confirmRevoke"
+    @close="revokeTarget = undefined"
   />
 
   <dialog

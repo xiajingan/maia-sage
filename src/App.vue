@@ -8,6 +8,7 @@ import type {
   TerminalBindingApi,
   FixedTaskApi,
   AccountReadinessApi,
+  TerminalAccessApi,
 } from "./api/mud";
 import WecomWorkspace from "./features/wecom/WecomWorkspace.vue";
 import WecomInstanceWorkspace from "./features/wecom/WecomInstanceWorkspace.vue";
@@ -21,7 +22,7 @@ import { terminalBindingPath } from "./features/terminals/wecom-binding-route";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & TerminalAccessApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(

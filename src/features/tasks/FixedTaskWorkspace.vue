@@ -102,7 +102,13 @@ onMounted(() => {
             </div>
             <div v-if="result.todo.reason">
               <dt>影响原因</dt>
-              <dd>{{ impactReason[result.todo.reason] }}</dd>
+              <dd>
+                {{
+                  result.todo.reason === "terminal_paused" && result.todo.status === "queued"
+                    ? "等待终端：" + impactReason.terminal_paused
+                    : impactReason[result.todo.reason]
+                }}
+              </dd>
             </div>
           </dl>
         </section>

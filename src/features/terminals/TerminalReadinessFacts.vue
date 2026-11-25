@@ -5,13 +5,14 @@ import type { ListTerminalsResponse } from "maia-mud-client";
 type Terminal = ListTerminalsResponse["items"][number];
 const props = defineProps<{ terminal: Terminal; current: boolean }>();
 const readiness = computed(() => props.terminal.readiness);
+const registration = computed(() => props.terminal.access?.state ?? readiness.value?.registration);
 const runtime = computed(() => readiness.value?.runtime);
 const config = computed(() => readiness.value?.configuration);
 const runtimeCurrent = computed(
   () =>
     props.current &&
     props.terminal.connection === "online" &&
-    readiness.value?.registration === "registered",
+    registration.value === "registered",
 );
 const runtimeStatus = computed(() => {
   if (!runtime.value || runtime.value.state === "unreported") return "未上报";
@@ -21,7 +22,7 @@ const runtimeStatus = computed(() => {
 });
 const configurationStatus = computed(() => {
   if (!config.value || config.value.state === "unreported") return "未上报";
-  if (!props.current || readiness.value?.registration === "revoked")
+  if (!props.current || registration.value === "revoked")
     return "配置状态待确认";
   return { pending: "待应用", applied: "已应用", unknown: "配置状态待确认" }[
     config.value.state

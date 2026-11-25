@@ -54,6 +54,11 @@ import {
   listMembers,
   downloadTerminalInstaller,
   listTerminals,
+  getTerminal,
+  changeTerminalAccess,
+  type GetTerminalResponse,
+  type ChangeTerminalAccessData,
+  type ChangeTerminalAccessResponse,
   listAffectedFixedTasks,
   getFixedTask,
   type ListAffectedFixedTasksData,
@@ -93,6 +98,8 @@ import {
   ErrorViewSchema,
   TerminalErrorViewSchema,
   TerminalPageSchema,
+  TerminalViewSchema,
+  TerminalAccessViewSchema,
   AffectedTaskResponseSchema,
   FixedTaskDetailResponseSchema,
   BindingOperationViewSchema,
@@ -105,6 +112,10 @@ import { ApiFailure, LOGOUT_TIMEOUT_MS, type Api } from "../auth/session";
 // Carries only the validated transport distinction needed for legacy route discovery.
 export class MudNotFound extends ApiFailure {}
 const REQUEST_TIMEOUT_MS = 10_000;
+const terminalReadHeaders = {
+  "x-maia-terminal-details": "1",
+  "x-maia-terminal-access": "1",
+} as const;
 
 function requestSignal(signal: AbortSignal) {
   return AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
@@ -261,9 +272,22 @@ export interface AccountReadinessApi {
     token: string, accountId: string, signal: AbortSignal,
   ): Promise<GetAccountReadinessResponse>;
 }
+export interface TerminalAccessApi {
+  getTerminal(
+    token: string,
+    terminalId: string,
+    signal: AbortSignal,
+  ): Promise<GetTerminalResponse>;
+  changeTerminalAccess(
+    token: string,
+    terminalId: string,
+    body: ChangeTerminalAccessData["body"],
+    signal: AbortSignal,
+  ): Promise<ChangeTerminalAccessResponse>;
+}
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi {
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & TerminalAccessApi {
   const client = createClient({ baseUrl });
   function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -272,6 +296,7 @@ export function createMudApi(
   ) {
     if (!result.response?.ok) {
       const error = result.error;
+      const validated = Check(errorSchema, error) ? error : undefined;
       const Failure =
         result.response?.status === 404 &&
         Check(ErrorViewSchema, error) &&
@@ -280,8 +305,9 @@ export function createMudApi(
           : ApiFailure;
       throw new Failure(
         result.response?.status ?? 0,
-        Check(errorSchema, error) ? error.requestId : undefined,
+        validated?.requestId,
         Check(ErrorViewSchema, error) ? error.recovery : undefined,
+        validated?.code,
       );
     }
     return result.response;
@@ -595,11 +621,41 @@ export function createMudApi(
           client,
           auth: token,
           query: { limit: 20, cursor },
-          headers: { "x-maia-terminal-details": "1" },
+          headers: terminalReadHeaders,
           cache: "no-store",
           signal: requestSignal(signal),
         }),
         TerminalPageSchema,
+        TerminalErrorViewSchema,
+      );
+    },
+    async getTerminal(token, terminalId, signal) {
+      const detail = read<GetTerminalResponse>(
+        await getTerminal({
+          client,
+          auth: token,
+          path: { terminalId },
+          headers: terminalReadHeaders,
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        TerminalViewSchema,
+        TerminalErrorViewSchema,
+      );
+      if (detail.terminalId !== terminalId) throw new ApiFailure(0);
+      return detail;
+    },
+    async changeTerminalAccess(token, terminalId, body, signal) {
+      return read<ChangeTerminalAccessResponse>(
+        await changeTerminalAccess({
+          client,
+          auth: token,
+          path: { terminalId },
+          body,
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        TerminalAccessViewSchema,
         TerminalErrorViewSchema,
       );
     },

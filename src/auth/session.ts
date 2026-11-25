@@ -66,6 +66,7 @@ export class ApiFailure extends Error {
     public status: number,
     public requestId?: string,
     public recovery?: string,
+    public code?: string,
   ) {
     super("请求未完成");
   }

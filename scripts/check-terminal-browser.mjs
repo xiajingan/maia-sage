@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
 import { checkAffectedTasks } from "./check-affected-tasks.mjs";
+import { checkTerminalAccess } from "./check-terminal-access.mjs";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-terminal-browser-"));
 const server = createServer(async (request, response) => {
@@ -113,6 +114,7 @@ try {
   );
   await page.route("**/api/mud/v1/terminals?*", async (route) => {
     assert.equal(route.request().headers()["x-maia-terminal-details"], "1");
+    assert.equal(route.request().headers()["x-maia-terminal-access"], "1");
     listReads++;
     await waitingForList;
     if (failed)
@@ -319,7 +321,7 @@ try {
     card("102").locator(`time[datetime="${observedAt}"]`),
   ).toBeVisible();
   await expect(card("104")).toContainText("未上报");
-  await expect(card("105")).toContainText("已撤销");
+  await expect(card("105").getByText("已解除接入", { exact: true })).toBeVisible();
   await expect(
     card("105").getByRole("button", { name: "绑定企微账号" }),
   ).toHaveCount(0);
@@ -546,6 +548,7 @@ try {
       );
     },
   });
+  await checkTerminalAccess({ page, card, sample, setTerminals: (items) => { list = items; } });
   // TC-SAGE-006. The account route uses only its independently authorized view.
   let accountReads = 0;
   let accountRevoked = false;
@@ -577,7 +580,7 @@ try {
   assert.equal(accountReads, 2);
   assert.deepEqual(errors, []);
   console.log(
-    `Chrome ${browser.version()} 终端页面、执行观测、受影响任务、企微绑定双入口、专属安装包、键盘与移动布局通过`,
+    `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微绑定双入口、专属安装包、键盘与移动布局通过`,
   );
 } finally {
   await browser?.close();
