@@ -989,9 +989,11 @@ try {
   await expect(accountsPage.getByRole("heading", { name: "合成成员乙" })).toBeVisible();
   await accountsPage.getByRole("link", { name: "终端", exact: true }).click();
   await accountsPage.getByRole("button", { name: "详情", exact: true }).click();
-  await expect(accountsPage.getByRole("definition").filter({
+  const terminalName = accountsPage.getByRole("definition").filter({
     has: accountsPage.locator("ww-open-data"),
-  })).toMatchAriaSnapshot("- definition: 合成成员甲");
+  });
+  await expect(terminalName).toBeVisible();
+  await expect.poll(() => terminalName.ariaSnapshot()).toContain("合成成员甲");
   await expect(accountsPage.getByRole("button", { name: "绑定企微账号" })).toHaveCount(0);
   assert.deepEqual(accountNames, [
     { pageKey: "accounts", accountIds: ["125", "126"] },

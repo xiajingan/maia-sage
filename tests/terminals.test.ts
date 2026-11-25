@@ -234,6 +234,39 @@ test("轮询达到上限后停止，页面离开时丢弃旧列表", async () =>
   expect(vi.getTimerCount()).toBe(0);
 });
 
+// TC-SAGE-008
+test("绑定完成时丢弃在途的旧终端列表并立即重新读取", async () => {
+  type List = NonNullable<Awaited<ReturnType<ReturnType<typeof createSessionController>["listTerminals"]>>>;
+  const terminal = {
+    terminalId: "101", hostname: "前台电脑", connection: "online" as const,
+    lastSeenAt: null, celtVersion: null, windowsVersion: null,
+    capabilities: [], minimumCeltVersion: null, eligible: false,
+  };
+  let finish!: (result: List) => void;
+  const oldList = new Promise<List>((resolve) => { finish = resolve; });
+  const fresh: List = {
+    items: [{ ...terminal, binding: { state: "bound", channel: "wecom", accountId: "125" } }],
+    nextCursor: null,
+  };
+  const listTerminals = vi.fn<() => Promise<List>>()
+    .mockReturnValueOnce(oldList)
+    .mockResolvedValueOnce(fresh);
+  const page = createTerminalPage({
+    listTerminals,
+    downloadTerminalInstaller: async () => undefined,
+  });
+  try {
+    const first = page.refresh();
+    page.bindingCompleted();
+    finish({ items: [{ ...terminal, binding: { state: "unbound" } }], nextCursor: null });
+    await first;
+    expect(listTerminals).toHaveBeenCalledTimes(2);
+    expect(page.result.value).toEqual(fresh);
+  } finally {
+    page.dispose();
+  }
+});
+
 // TC-SAGE-002
 test("下载重启已暂停的查询，直到登记期限后仍可看到刚接入的终端", async () => {
   vi.useFakeTimers();

@@ -156,6 +156,16 @@ test("新版 Android 企微通过官方 SDK 核验应用签名并挂载姓名组
   })).resolves.toMatchObject({ stage: "reload_required" });
   expect(bridge).toHaveBeenCalledTimes(2);
   expect(nativeOpenData.bind).toHaveBeenCalledTimes(2);
+  const nextPage = { ...config, pageUrl: "https://sage.example.test/workspaces/1/accounts" };
+  Object.assign(globalThis.location, { href: nextPage.pageUrl });
+  await expect(bindNames(nextPage, {
+    elements: [f.element],
+    signal: new AbortController().signal,
+  })).resolves.toMatchObject({ stage: "bound" });
+  expect(bridge.mock.calls.map(([method]) => method)).toEqual([
+    "agentConfig", "wwapp.initWwOpenData", "agentConfig",
+  ]);
+  expect(append).toHaveBeenCalledTimes(1);
 });
 
 test("component_expired_or_wrong_corp 过期或不匹配企业不得绑定", async () => {

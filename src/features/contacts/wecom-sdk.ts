@@ -165,8 +165,8 @@ function matchesNameReference(input: NameComponentConfig, element: Element) {
 // config/agentConfig must reload before reusing that global SDK for another scope.
 let initializing: Promise<void> | undefined;
 let uncertain = false;
-let nativeRegistrationStarted = false;
-let nativeRegistration: { scope: string; openData: OpenData } | undefined;
+let nativeScriptLoaded = false;
+let nativeRegistration: { pageUrl: string; scope: string; openData: OpenData } | undefined;
 export async function bindNames(
   input: NameComponentConfig,
   binding: NameBinding,
@@ -290,13 +290,15 @@ export async function bindNames(
       if (nativeRegistration?.scope === scope) {
         openData = nativeRegistration.openData;
       } else {
-        // The native SDK caches registration by URL. Reuse it only for the exact
-        // document and application after Mud revalidates the current references.
-        if (nativeRegistrationStarted) return report("reload_required");
+        // The provider invalidates its configuration task on URL change. A
+        // different application at the same URL still requires a new document.
+        if (nativeRegistration?.pageUrl === input.pageUrl) return report("reload_required");
         const sdk = await import("@wecom/jssdk");
-        await loadScript(scripts[1]);
+        if (!nativeScriptLoaded) {
+          await loadScript(scripts[1]);
+          nativeScriptLoaded = true;
+        }
         await step("agentConfig", ({ success, fail }) => {
-          nativeRegistrationStarted = true;
           sdk.register({
             corpId: input.corpId,
             agentId: input.agentId,
@@ -313,7 +315,7 @@ export async function bindNames(
           void sdk.initOpenData().then(success, fail);
         });
         openData = readOpenData();
-        if (openData) nativeRegistration = { scope, openData };
+        if (openData) nativeRegistration = { pageUrl: input.pageUrl, scope, openData };
       }
     } else {
       const sdk = binding.sdk ?? (await loadWecomSdk());
