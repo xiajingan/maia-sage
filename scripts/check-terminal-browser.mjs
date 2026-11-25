@@ -310,6 +310,7 @@ try {
     instanceId: "20",
     workspaceId: "1",
     corporationId: "synthetic-corporation",
+    corporationName: "青禾科技",
     status: "active",
     authorizationVersion: "1",
     scopeVersion: "1",
@@ -403,6 +404,7 @@ try {
   });
   await expect.poll(() => bindingIssues).toEqual([{ instanceId: "20" }]);
   await expect(bindingDialog).toContainText("正在等待终端返回登录二维码");
+  await expect(bindingDialog).toContainText("青禾科技");
   await expect(loginQr).toHaveCount(0);
   loginQrAvailable = true;
   await page.clock.fastForward(3000);
@@ -415,7 +417,8 @@ try {
   ).toBeEnabled();
   await page.clock.fastForward(3000);
   await expect(bindingDialog).toContainText("verified-employee");
-  await expect(bindingDialog).toContainText("synthetic-corporation");
+  await expect(bindingDialog).toContainText("青禾科技");
+  await expect(bindingDialog).not.toContainText("synthetic-corporation");
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
   await expect(bindingDialog).toHaveCount(0);
   await page.route("**/api/mud/v1/terminals/101/binding-operations/121", (route) =>
@@ -438,7 +441,7 @@ try {
 
   instanceNextCursor = "next-instance-page";
   await card("101").getByRole("button", { name: "绑定企微账号" }).click();
-  const instanceSelect = bindingDialog.getByRole("combobox", { name: "企业微信实例" });
+  const instanceSelect = bindingDialog.getByRole("combobox", { name: "绑定企业" });
   const issueBinding = bindingDialog.getByRole("button", { name: "发起绑定" });
   await expect(instanceSelect).toHaveValue("");
   await expect(issueBinding).toBeDisabled();
@@ -448,10 +451,12 @@ try {
   instanceNextCursor = null;
   instanceChoices = [
     instance,
-    { ...instance, instanceId: "21", corporationId: "another-corporation" },
+    { ...instance, instanceId: "21", corporationId: "another-corporation", corporationName: undefined },
   ];
   await card("101").getByRole("button", { name: "绑定企微账号" }).click();
   await expect(instanceSelect).toHaveValue("");
+  await expect(instanceSelect.getByRole("option", { name: "青禾科技" })).toHaveAttribute("value", "20");
+  await expect(instanceSelect.getByRole("option", { name: "企业名称暂不可用" })).toHaveAttribute("value", "21");
   await expect(issueBinding).toBeDisabled();
   await instanceSelect.selectOption("21");
   await expect(issueBinding).toBeEnabled();

@@ -22,6 +22,8 @@ story: US-011, US-012
 
 - [tests/terminal-binding.test.ts](../../tests/terminal-binding.test.ts) 检查回跳输入、生成客户端页面凭据以及绑定轮次与离页隔离。
 - [scripts/check-terminal-browser.mjs](../../scripts/check-terminal-browser.mjs) 通过 `pnpm check:terminal-browser` 在 Chrome 注入合成回答，验证绑定入口、真实表单、等待后自动完成以及执行状态呈现。
+
+绑定企业下拉、扫码等待和绑定完成显示企业名称。名称缺失时显示「企业名称暂不可用」。选择后提交对应的实例 ID，界面企业标签与请求中的实例一致。
 - [scripts/check-binding-prototype.mjs](../../scripts/check-binding-prototype.mjs) 通过 `pnpm check:binding-prototype` 检查终端交互原型和两种入口的可访问名称。
 
 ## 证据边界

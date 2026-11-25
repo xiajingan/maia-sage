@@ -51,6 +51,14 @@ const {
   cancel,
   dispose,
 } = createBindingPage(props.api, props.controller, props.terminal.terminalId);
+function enterpriseName(name?: string) {
+  return name?.trim() || "企业名称暂不可用";
+}
+const currentEnterprise = computed(() =>
+  enterpriseName(selectable.value.find(({ instanceId }) =>
+    instanceId === operation.value?.instanceId,
+  )?.corporationName),
+);
 const bindingReason = {
   authorization_lost: "当前授权已失效，请核对终端和企业微信实例的权限。",
   device_session_changed: "终端的连接会话已变化，请重新发起绑定。",
@@ -141,8 +149,8 @@ onBeforeUnmount(() => {
         </h3>
         <dl class="terminal-facts">
           <div>
-            <dt>企业标识</dt>
-            <dd>{{ operation.account.corporationId }}</dd>
+            <dt>绑定企业</dt>
+            <dd>{{ currentEnterprise }}</dd>
           </div>
           <div>
             <dt>企微成员标识</dt>
@@ -177,6 +185,7 @@ onBeforeUnmount(() => {
         </button>
       </template>
       <template v-else-if="operation?.phase === 'awaiting_member'">
+        <p>绑定企业 · {{ currentEnterprise }}</p>
         <p role="status">
           {{
             qr
@@ -273,7 +282,7 @@ onBeforeUnmount(() => {
             class="terminal-actions"
             @submit.prevent="issue(selected)"
           >
-            <label for="terminal-binding-instance">企业微信实例</label>
+            <label for="terminal-binding-instance">绑定企业</label>
             <select
               id="terminal-binding-instance"
               v-model="selected"
@@ -283,14 +292,14 @@ onBeforeUnmount(() => {
                 disabled
                 value=""
               >
-                请选择
+                请选择企业
               </option>
               <option
                 v-for="instance in selectable"
                 :key="instance.instanceId"
                 :value="instance.instanceId"
               >
-                {{ instance.corporationId ?? `实例 ${instance.instanceId}` }}
+                {{ enterpriseName(instance.corporationName) }}
               </option>
             </select>
             <button
