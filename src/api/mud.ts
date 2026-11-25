@@ -156,7 +156,8 @@ async function readInstaller(
   const length = header && /^\d+$/.test(header) ? Number(header) : NaN;
   const expiresAt = response.headers.get("Maia-Enrollment-Expires");
   const expiry = expiresAt ? Date.parse(expiresAt) : NaN;
-  if (response.headers.get("Content-Type")?.toLowerCase() !== "application/zip" || !response.body ||
+  if (response.status !== 200 || response.headers.has("Content-Range") ||
+      response.headers.get("Content-Type")?.toLowerCase() !== "application/zip" || !response.body ||
       !Number.isFinite(length) || length < 22 || length > MAX_INSTALLER_BYTES ||
       !expiresAt || !Number.isFinite(expiry)) throw new ApiFailure(0);
   if (expiry <= Date.now()) throw new TerminalInstallerExpired();

@@ -171,7 +171,8 @@ function addTerminal() {
 
 async function downloadInstaller() {
   const archive = await issue();
-  if (!archive || !dialog.value?.open) return;
+  const expiresAt = installerExpiresAt.value;
+  if (!archive || !dialog.value?.open || !expiresAt || Date.parse(expiresAt) <= Date.now()) return;
   const url = globalThis.URL.createObjectURL(archive);
   const link = globalThis.document.createElement("a");
   link.href = url;

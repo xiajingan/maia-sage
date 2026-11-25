@@ -102,6 +102,22 @@ test.each([27, 29])("拒绝实际体积为 %i 字节的不完整或超长专属 
 });
 
 // TC-SAGE-002
+test.each([200, 206])("拒绝 HTTP %i 中声明的专属 ZIP 部分响应", async (status) => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(new Uint8Array(28), {
+    status,
+    headers: {
+      "Content-Type": "application/zip",
+      "Content-Length": "28",
+      "Content-Range": "bytes 0-27/56",
+      "Maia-Enrollment-Expires": new Date(Date.now() + 60_000).toISOString(),
+    },
+  }));
+  await expect(createMudApi("https://localhost").downloadTerminalInstaller(
+    "access", new AbortController().signal,
+  )).rejects.toBeInstanceOf(ApiFailure);
+});
+
+// TC-SAGE-002
 test("专属 ZIP 在传输中到期时取消下载", async () => {
   vi.useFakeTimers();
   const { controller, cancel } = installerResponse(28, 500);
