@@ -100,7 +100,7 @@ export async function checkTerminalAccess({ page, card, sample, setTerminals }) 
   const confirm = revoke.getByRole("button", { name: "确认解除接入" });
   await trigger("解除接入").click();
   await expect(revoke).toContainText("前台电脑");
-  await expect(revoke).toContainText("重新下载并安装专属客户端");
+  await expect(revoke).toContainText("重新下载新版专属 ZIP，解压后双击 Celt.exe");
   await expect(revoke.getByRole("button", { name: "取消", exact: true })).toBeFocused();
   await expect(confirm).toBeDisabled();
   await reason.fill("电脑丢失");
@@ -159,7 +159,7 @@ export async function checkTerminalAccess({ page, card, sample, setTerminals }) 
   await expect(audit.getByRole("cell", { name: "电脑丢失" })).toBeVisible();
   await expect(audit.getByRole("cell", { name: "2", exact: true })).toBeVisible();
   await expect(audit.locator("time")).toHaveAttribute("datetime", "2026-11-05T08:12:00.000Z");
-  await expect(terminal).toContainText("从「添加终端」重新下载并安装专属客户端");
+  await expect(terminal).toContainText("从「添加终端」重新下载新版专属 ZIP，解压后双击 Celt.exe");
   await expect(terminal.getByRole("button", { name: /^(暂停|恢复|解除)接入$|^绑定企微账号$/ })).toHaveCount(0);
   assert.deepEqual(writes.at(-1), {
     action: "revoke", expectedVersion: 4, confirmed: true, reason: "电脑丢失",

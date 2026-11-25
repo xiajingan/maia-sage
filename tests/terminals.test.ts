@@ -31,7 +31,7 @@ test("生成客户端发送空 JSON 和 Bearer，拒绝不符合契约的响应"
 });
 
 // TC-SAGE-002
-test("关闭、过期和离开清除安装包状态，迟到的下载不能恢复显示", async () => {
+test("关闭、过期和离开清除专属 ZIP 下载状态，迟到的下载不能恢复显示", async () => {
   vi.useFakeTimers();
   const result = {
     archive: new Blob(["sample"], { type: "application/zip" }),

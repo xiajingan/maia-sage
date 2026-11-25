@@ -130,7 +130,7 @@ try {
       },
     });
   });
-  const archive = Buffer.from("synthetic Celt installation archive");
+  const archive = Buffer.from("synthetic Celt ZIP archive");
   let expiresAt;
   let issuanceCount = 0;
   await page.route("**/api/mud/v1/terminal-installers", (route) => {
@@ -216,17 +216,23 @@ try {
   await add.focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "添加终端" });
+  const downloadZip = dialog.getByRole("button", { name: "下载专属 ZIP", exact: true });
   await expect(button("关闭")).toBeFocused();
+  await expect(dialog).toContainText("Windows 电脑上下载专属 ZIP，解压到要保留的文件夹");
+  await expect(dialog).toContainText("双击解压目录里的 Celt.exe，电脑会自动登记到当前工作空间");
+  await expect(dialog).toContainText("以后也从这个目录启动 Celt.exe");
   assert.equal(issuanceCount, 0);
-  async function checkDownload(label) {
+  async function checkDownload() {
     const pending = page.waitForEvent("download");
-    await button(label).click();
+    await downloadZip.click();
     const download = await pending;
     assert.equal(download.suggestedFilename(), "Celt-Windows.zip");
     assert.deepEqual(await readFile(await download.path()), archive);
     await expect(dialog.locator("time")).toHaveAttribute("datetime", expiresAt);
+    await expect(dialog).toContainText("前双击 Celt.exe 完成登记");
+    await expect(downloadZip).toBeEnabled();
   }
-  await checkDownload("下载专属安装包");
+  await checkDownload();
   assert.deepEqual(
     await page.evaluate(() => [localStorage.length, sessionStorage.length]),
     [0, 0],
@@ -243,13 +249,13 @@ try {
   list = [];
 
   await add.click();
-  await checkDownload("下载专属安装包");
+  await checkDownload();
   await page.clock.fastForward(121000);
-  await expect(dialog.getByRole("alert")).toContainText("安装包已过期");
+  await expect(dialog.getByRole("alert")).toContainText("专属 ZIP 已过期，请重新下载。");
   expiresAt = await page.evaluate(() =>
     new Date(Date.now() + 120000).toISOString(),
   );
-  await checkDownload("重新下载");
+  await checkDownload();
   await button("关闭").click();
   assert.equal(issuanceCount, 3);
 
@@ -580,7 +586,7 @@ try {
   assert.equal(accountReads, 2);
   assert.deepEqual(errors, []);
   console.log(
-    `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微绑定双入口、专属安装包、键盘与移动布局通过`,
+    `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微绑定双入口、专属 ZIP、键盘与移动布局通过`,
   );
 } finally {
   await browser?.close();

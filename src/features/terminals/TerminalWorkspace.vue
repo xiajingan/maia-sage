@@ -193,7 +193,7 @@ onBeforeUnmount(dispose);
 <template>
   <section class="intro">
     <h1>终端</h1>
-    <p>接入装有 Celt 的 Windows 电脑，查看连接、版本和本机能力。</p>
+    <p>通过 Celt 接入 Windows 电脑，查看连接、版本和本机能力。</p>
   </section>
   <section
     class="panel"
@@ -362,7 +362,7 @@ onBeforeUnmount(dispose);
         </p>
         <template v-if="revoked(terminal)">
           <p class="notice">
-            如需重新接入，请从「添加终端」重新下载并安装专属客户端。
+            如需重新接入，请从「添加终端」重新下载新版专属 ZIP，解压后双击 Celt.exe。
           </p>
           <div
             v-if="terminal.access?.revocation"
@@ -530,12 +530,12 @@ onBeforeUnmount(dispose);
       <h2 id="terminal-dialog-title">
         添加终端
       </h2>
-      <p>在要接入的 Windows 电脑上下载并解压专属安装包，运行 Install-Celt.exe。安装后启动 Celt，电脑会自动登记到当前工作空间。</p>
+      <p>在要接入的 Windows 电脑上下载专属 ZIP，解压到要保留的文件夹。双击解压目录里的 Celt.exe，电脑会自动登记到当前工作空间。以后也从这个目录启动 Celt.exe。</p>
       <p
         v-if="issuing"
         role="status"
       >
-        正在下载专属安装包…
+        正在下载专属 ZIP…
       </p>
       <template v-if="installerExpiresAt">
         <p>
@@ -543,10 +543,10 @@ onBeforeUnmount(dispose);
           <time :datetime="installerExpiresAt">{{
             dateFormat.format(new Date(installerExpiresAt))
           }}</time>
-          前启动 Celt 完成登记。
+          前双击 Celt.exe 完成登记。
         </p>
         <p class="muted">
-          此安装包只用于接入你的个人终端，请勿转发。
+          此 ZIP 只用于接入你的个人终端，请勿转发。
         </p>
       </template>
       <div
@@ -556,8 +556,8 @@ onBeforeUnmount(dispose);
         <p>
           {{
             installerExpired
-              ? "安装包已过期，请重新下载。"
-              : "暂时无法下载安装包，请重试。"
+              ? "专属 ZIP 已过期，请重新下载。"
+              : "暂时无法下载专属 ZIP，请重试。"
           }}
         </p>
         <p
@@ -579,7 +579,7 @@ onBeforeUnmount(dispose);
           :disabled="issuing"
           @click="downloadInstaller"
         >
-          {{ installerExpiresAt || installerExpired ? "重新下载" : "下载专属安装包" }}
+          下载专属 ZIP
         </button>
       </div>
     </div>

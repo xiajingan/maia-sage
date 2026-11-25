@@ -43,7 +43,7 @@ onBeforeUnmount(() => dialog.value?.close());
         解除终端接入
       </h2>
       <p>终端：{{ target.hostname }}（ID {{ target.terminalId }}）</p>
-      <p>解除后此终端的客户端将失效，已绑定的账号会解绑。再次接入须重新下载并安装专属客户端。</p>
+      <p>解除后此终端的客户端将失效，已绑定的账号会解绑。再次接入时，请从「添加终端」重新下载新版专属 ZIP，解压后双击 Celt.exe。</p>
       <label for="terminal-revoke-reason">解除原因</label>
       <input
         id="terminal-revoke-reason"
