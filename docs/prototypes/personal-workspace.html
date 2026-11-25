@@ -1,6 +1,7 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 个人工作空间 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */
 :root {
   --color-page: #f6f8fa;
+  --color-workspace-chrome: #edf1f4;
   --color-surface: #ffffff;
   --color-surface-muted: #f0f4f8;
   --color-ink: #172b40;
@@ -305,12 +306,32 @@ tbody tr:last-child td {
   align-items: center;
   gap: var(--space-3);
 }
+:is(body, #app):has(> .topbar + .workspace-layout) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+}
+.topbar:has(+ .workspace-layout) {
+  position: relative;
+  background: var(--color-workspace-chrome);
+  border-block-end: 0;
+}
+.topbar:has(+ .workspace-layout) .topbar-inner {
+  max-width: none;
+}
+.topbar:has(+ .workspace-layout)::after {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: var(--workspace-sidebar-width) 0;
+  border-block-end: var(--line-thin) solid var(--color-line);
+  pointer-events: none;
+  content: "";
+}
 .workspace-layout {
   display: grid;
+  flex: 1;
   grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
-  max-width: var(--content-width);
-  min-height: calc(100vh - var(--header-height));
-  margin-inline: auto;
 }
 .workspace-layout > main, .workspace-main {
   min-width: 0;
@@ -330,7 +351,7 @@ tbody tr:last-child td {
   min-width: 0;
   padding: var(--space-5) var(--space-3);
   border-inline-end: var(--line-thin) solid var(--color-line);
-  background: var(--color-surface);
+  background: var(--color-workspace-chrome);
 }
 .workspace-context {
   margin-block-end: var(--space-4);
@@ -371,6 +392,9 @@ tbody tr:last-child td {
   font-weight: var(--weight-strong);
 }
 @media (max-width: 48rem) {
+  .topbar:has(+ .workspace-layout)::after {
+    display: none;
+  }
   .workspace-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
@@ -381,8 +405,12 @@ tbody tr:last-child td {
     padding: var(--space-3) var(--space-4);
   }
   .workspace-context { margin-block-end: var(--space-2); }
-  .workspace-nav { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.25rem), 1fr)); }
+  .workspace-nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
   .workspace-nav a {
+    flex: auto;
     min-width: 0;
     overflow-wrap: anywhere;
     text-align: center;
@@ -611,6 +639,6 @@ function intro(s) {
   return '<header class="page-header"><div class="page-header-row"><div class="page-heading"><h1>空间概览</h1></div><div class="page-actions"><button data-refresh '+(s==='loading'?'disabled':'')+'>'+(s==='degraded'?'重新读取成员':'刷新成员')+'</button></div></div></header>';
 }
 const heading='<div class="panel-heading"><h2 id="members-title">空间成员</h2></div>';
-function render(){let s=selector.value;document.getElementById('logout').hidden=!['ready','empty','loading','degraded','error'].includes(s);let content='';if(s==='ready')content='<div class="table-scroll"><table><thead><tr><th scope="col">成员</th><th scope="col">角色</th></tr></thead><tbody><tr><td><span class="member-name">lin</span><span class="self">本人</span></td><td><span class="status-text">管理者</span></td></tr></tbody></table></div>';if(s==='empty')content='<div class="notice"><h3>暂未读取到成员</h3><p>可刷新成员以再次核对。</p></div>';if(s==='loading')content='<div role="status" class="notice"><div><span class="status-text" data-tone="info">正在确认工作空间与成员…</span></div></div><div class="skeleton" aria-hidden="true"></div>';if(s==='degraded')content='<div class="notice warning" role="status"><p>成员信息暂时不可用，工作空间资料仍可查看。</p><p class="muted">关联编号：ui-safe-request</p></div>';if(content){view.innerHTML='<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html" aria-current="page">空间概览</a><a href="terminals.html">终端</a><a href="wecom-onboarding.html">企业微信接入</a></nav></aside><div class="workspace-main">'+intro(s)+'<section class="panel" aria-labelledby="members-title">'+heading+content+'</section></div></div>';}else{const copy={error:['暂时无法进入工作空间','暂时无法读取工作空间，请稍后重试。','重试读取'],forbidden:['无法访问此工作空间','当前账号已无权访问此工作空间。','使用其他账号登录'],connecting:['正在连接你的工作空间','正在安全验证登录身份…'],'signed-out':['你的个人工作空间','登录后直接进入自己的空间，你是这里的唯一管理者。','登录或注册'],'logout-pending':['本机已退出','正在核实原会话已撤销…','重新登录'],'logout-unknown':['本机已退出','本机已退出，会话撤销待核实。请重试核实。','重试核实退出']}[s];view.innerHTML='<section class="panel landing"><header class="page-header"><div class="page-header-row"><h1>'+copy[0]+'</h1></div></header><p role="'+(['error','forbidden'].includes(s)?'alert':'status')+'">'+copy[1]+'</p>'+(copy[2]?'<div><button class="primary" data-refresh>'+copy[2]+'</button></div>':'')+'</section>';}}
+function render(){let s=selector.value;document.getElementById('logout').hidden=!['ready','empty','loading','degraded','error'].includes(s);let content='';if(s==='ready')content='<div class="table-scroll"><table><thead><tr><th scope="col">成员</th><th scope="col">角色</th></tr></thead><tbody><tr><td><span class="member-name">lin</span><span class="self">本人</span></td><td><span class="status-text">管理者</span></td></tr></tbody></table></div>';if(s==='empty')content='<div class="notice"><h3>暂未读取到成员</h3><p>可刷新成员以再次核对。</p></div>';if(s==='loading')content='<div role="status" class="notice"><div><span class="status-text" data-tone="info">正在确认工作空间与成员…</span></div></div><div class="skeleton" aria-hidden="true"></div>';if(s==='degraded')content='<div class="notice warning" role="status"><p>成员信息暂时不可用，工作空间资料仍可查看。</p><p class="muted">关联编号：ui-safe-request</p></div>';if(content){view.innerHTML='<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html" aria-current="page">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a></nav></aside><div class="workspace-main">'+intro(s)+'<section class="panel" aria-labelledby="members-title">'+heading+content+'</section></div></div>';}else{const copy={error:['暂时无法进入工作空间','暂时无法读取工作空间，请稍后重试。','重试读取'],forbidden:['无法访问此工作空间','当前账号已无权访问此工作空间。','使用其他账号登录'],connecting:['正在连接你的工作空间','正在安全验证登录身份…'],'signed-out':['你的个人工作空间','登录后直接进入自己的空间，你是这里的唯一管理者。','登录或注册'],'logout-pending':['本机已退出','正在核实原会话已撤销…','重新登录'],'logout-unknown':['本机已退出','本机已退出，会话撤销待核实。请重试核实。','重试核实退出']}[s];view.innerHTML='<section class="panel landing"><header class="page-header"><div class="page-header-row"><h1>'+copy[0]+'</h1></div></header><p role="'+(['error','forbidden'].includes(s)?'alert':'status')+'">'+copy[1]+'</p>'+(copy[2]?'<div><button class="primary" data-refresh>'+copy[2]+'</button></div>':'')+'</section>';}}
 selector.addEventListener('change',render);document.getElementById('logout').onclick=()=>{selector.value='signed-out';render()};if(location.hash==='#signed-out')selector.value='signed-out';view.addEventListener('click',event=>{if(event.target.hasAttribute('data-refresh')){selector.value='ready';render()}});render();
 </script></body></html>

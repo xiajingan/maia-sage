@@ -82,7 +82,7 @@ onBeforeUnmount(() => {
   >
     <template #breadcrumb>
       <Button
-        label="返回企业微信接入"
+        label="返回工作环境"
         text
         @click="$emit('back')"
       />

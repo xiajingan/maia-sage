@@ -45,6 +45,7 @@ export function createTerminalPage(
   let enrollmentDeadline = 0;
   let enrollmentReads = 0;
   let listRevision = 0;
+  let bindingRefreshQueued = false;
   const accessNotices = shallowReactive(new Map<string, AccessNotice>());
   const accessRequests = shallowReactive(new Map<string, AbortController>());
   const inaccessible = shallowRef<{ requestId?: string }>();
@@ -83,7 +84,13 @@ export function createTerminalPage(
       };
     } finally {
       loading.value = false;
-      schedule();
+      if (bindingRefreshQueued) {
+        bindingRefreshQueued = false;
+        remaining = MAX_POLLS;
+        void read();
+      } else {
+        schedule();
+      }
     }
   }
 
@@ -99,6 +106,15 @@ export function createTerminalPage(
     }
     remaining = MAX_POLLS;
     await read();
+  }
+
+  function bindingCompleted() {
+    if (!loading.value) {
+      void refresh();
+      return;
+    }
+    listRevision++;
+    bindingRefreshQueued = true;
   }
 
   const findTerminal = (id: string) =>
@@ -311,6 +327,7 @@ export function createTerminalPage(
     pollingPaused,
     cursor,
     refresh,
+    bindingCompleted,
     accessNotices,
     inaccessible,
     canChangeAccess,

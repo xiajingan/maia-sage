@@ -2,10 +2,11 @@ import type {
   GetNameComponentConfigResponse,
   GetBoundNameComponentConfigResponse,
   GetTerminalBindingNameConfigResponse,
+  GetWorkAccountNameConfigResponse,
 } from "maia-mud-client";
 export type NameComponentConfig =
   GetNameComponentConfigResponse | GetBoundNameComponentConfigResponse |
-  GetTerminalBindingNameConfigResponse;
+  GetTerminalBindingNameConfigResponse | GetWorkAccountNameConfigResponse;
 type NameSetupStep = "load" | "config" | "agentConfig" | "checkSession";
 type ConfigRejection = "signature" | "domain" | "permission" | "rejected";
 export type NameRenderStatus = {
@@ -35,7 +36,7 @@ interface Wx {
     signature: string;
     jsApiList: string[];
   }): void;
-  ready(callback: () => void): void;
+  ready(callback: (value?: unknown) => void): void;
   error(callback: (response?: unknown) => void): void;
   agentConfig(
     input: Callbacks & {
@@ -51,8 +52,8 @@ interface Wx {
 interface OpenData {
   bind(element: Element): void;
   checkSession?(input: Callbacks): void;
-  on?(event: "error" | "update", callback: () => void): void;
-  off?(event: "error" | "update", callback: () => void): void;
+  on?(event: "error" | "update", callback: (value?: unknown) => void): void;
+  off?(event: "error" | "update", callback: (value?: unknown) => void): void;
 }
 export interface WecomSdk {
   wx: Wx;
@@ -94,7 +95,10 @@ export function loadWecomSdk(): Promise<WecomSdk> {
     if (!globals.wx || typeof globals.wx.agentConfig !== "function")
       throw new Error("load");
     return { wx: globals.wx, openData: () => globals.WWOpenData };
-  })());
+  })().catch((error: unknown) => {
+    loaded = undefined;
+    throw error;
+  }));
 }
 function usesNativeAndroidOpenData() {
   const ua = globalThis.navigator?.userAgent ?? "";
@@ -159,9 +163,10 @@ function matchesNameReference(input: NameComponentConfig, element: Element) {
 }
 // wx has global callbacks without an unregister API. Serialize init; an interrupted
 // config/agentConfig must reload before reusing that global SDK for another scope.
-let initializing = false;
+let initializing: Promise<void> | undefined;
 let uncertain = false;
 let nativeRegistrationStarted = false;
+let nativeRegistration: { scope: string; openData: OpenData } | undefined;
 export async function bindNames(
   input: NameComponentConfig,
   binding: NameBinding,
@@ -171,6 +176,7 @@ export async function bindNames(
   let stage: NameRenderStatus["stage"] = "load";
   let stepInProgress: NonNullable<NameRenderStatus["failedAt"]> = "load";
   let configRejection: ConfigRejection | undefined;
+  let providerSetupDispatched = false;
   const report = (
     next: NameRenderStatus["stage"],
     failedAt?: NameRenderStatus["failedAt"],
@@ -192,7 +198,11 @@ export async function bindNames(
     return status;
   };
   if (signal.aborted) return { stage: "cancelled", realNameVerified: false };
-  if (uncertain || initializing) return report("reload_required");
+  while (initializing && !signal.aborted) await initializing;
+  if (signal.aborted) return { stage: "cancelled", realNameVerified: false };
+  if (uncertain) return report("reload_required");
+  const memberHost = input.environment === "member" ||
+    ("source" in input && /wxwork/i.test(globalThis.navigator?.userAgent ?? ""));
   let retired = false;
   const current = () =>
     !retired &&
@@ -205,6 +215,7 @@ export async function bindNames(
     return report("invalid");
   let openData: OpenData | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
+  const bound = new WeakSet<Element>();
   const update = () => {
     if (retired || signal.aborted) return;
     if (current()) report("update");
@@ -213,7 +224,9 @@ export async function bindNames(
       cleanup();
     }
   };
-  const error = () => {
+  const error = (value?: unknown) => {
+    if (value && typeof value === "object" && "element" in value &&
+        value.element && !bound.has(value.element as Element)) return;
     if (!signal.aborted && !retired) report("error", "bind");
     cleanup();
   };
@@ -256,6 +269,7 @@ export async function bindNames(
       );
       signal.addEventListener("abort", cancel, { once: true });
       try {
+        providerSetupDispatched = next === "config" || next === "agentConfig";
         start({ success: () => finish(), fail: () => finish(failureReason) });
       } catch {
         finish("error");
@@ -263,40 +277,47 @@ export async function bindNames(
     });
     if (!current()) throw new Error(signal.aborted ? "cancelled" : "expired");
   }
-  initializing = true;
+  let finishSetup!: () => void;
+  initializing = new Promise<void>((resolve) => { finishSetup = resolve; });
   try {
     report("load");
     if (
       !binding.sdk &&
-      input.environment === "member" &&
+      memberHost &&
       usesNativeAndroidOpenData()
     ) {
-      // The official SDK caches agent configuration by URL, even if register
-      // receives a new signature for that URL. A fresh document clears the cache.
-      if (nativeRegistrationStarted) return report("reload_required");
-      const sdk = await import("@wecom/jssdk");
-      await loadScript(scripts[1]);
-      await step("agentConfig", ({ success, fail }) => {
-        nativeRegistrationStarted = true;
-        sdk.register({
-          corpId: input.corpId,
-          agentId: input.agentId,
-          onAgentConfigFail: handleDetachedRegistrationFailure,
-          getAgentConfigSignature: (url) => {
-            if (!current() || url !== input.pageUrl) throw new Error("invalid");
-            return {
-              timestamp: input.timestamp,
-              nonceStr: input.nonceStr,
-              signature: input.agentSignature,
-            };
-          },
+      const scope = JSON.stringify([input.pageUrl, input.instanceId, input.corpId, input.agentId]);
+      if (nativeRegistration?.scope === scope) {
+        openData = nativeRegistration.openData;
+      } else {
+        // The native SDK caches registration by URL. Reuse it only for the exact
+        // document and application after Mud revalidates the current references.
+        if (nativeRegistrationStarted) return report("reload_required");
+        const sdk = await import("@wecom/jssdk");
+        await loadScript(scripts[1]);
+        await step("agentConfig", ({ success, fail }) => {
+          nativeRegistrationStarted = true;
+          sdk.register({
+            corpId: input.corpId,
+            agentId: input.agentId,
+            onAgentConfigFail: handleDetachedRegistrationFailure,
+            getAgentConfigSignature: (url) => {
+              if (!current() || url !== input.pageUrl) throw new Error("invalid");
+              return {
+                timestamp: input.timestamp,
+                nonceStr: input.nonceStr,
+                signature: input.agentSignature,
+              };
+            },
+          });
+          void sdk.initOpenData().then(success, fail);
         });
-        void sdk.initOpenData().then(success, fail);
-      });
-      openData = readOpenData();
+        openData = readOpenData();
+        if (openData) nativeRegistration = { scope, openData };
+      }
     } else {
       const sdk = binding.sdk ?? (await loadWecomSdk());
-      if (input.environment === "member")
+      if (memberHost)
         await step("config", (callbacks) => {
           sdk.wx.config({
             beta: true,
@@ -329,7 +350,7 @@ export async function bindNames(
     stepInProgress = "bind";
     if (!openData || typeof openData.bind !== "function")
       throw new Error("error");
-    if (openData.checkSession || "source" in input)
+    if (openData.checkSession || ("source" in input && !memberHost))
       await step(
         "checkSession",
         (callbacks) => {
@@ -358,11 +379,10 @@ export async function bindNames(
     if (!current()) throw new Error(signal.aborted ? "cancelled" : "expired");
     if (elements.some((element) => !matchesNameReference(input, element)))
       throw new Error("error");
-    const bound = new WeakSet<Element>();
     for (const element of elements) {
       if (!current()) break;
-      openData.bind(element);
       bound.add(element);
+      openData.bind(element);
     }
     if (current() && input.pageKey === "instance_contacts" && binding.unmount) {
       // Tree children mount on expansion. Reuse the verified SDK session and grant.
@@ -383,7 +403,7 @@ export async function bindNames(
     }
     return retired ? { stage, realNameVerified: false } : report("bound");
   } catch (failure) {
-    const interruptedGlobal = ["load", "config", "agentConfig"].includes(stage);
+    const interruptedGlobal = providerSetupDispatched;
     if (interruptedGlobal) uncertain = true;
     cleanup();
     const reason = failure instanceof Error ? failure.message : "error";
@@ -397,6 +417,7 @@ export async function bindNames(
       stepInProgress,
     );
   } finally {
-    initializing = false;
+    initializing = undefined;
+    finishSetup();
   }
 }

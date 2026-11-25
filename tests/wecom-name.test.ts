@@ -147,11 +147,15 @@ test("新版 Android 企微通过官方 SDK 核验应用签名并挂载姓名组
     signal: new AbortController().signal,
   });
   await expect(nextBinding).resolves.toEqual({
-    stage: "reload_required",
+    stage: "bound",
     realNameVerified: false,
   });
+  await expect(bindNames({ ...refreshedConfig, instanceId: "999" }, {
+    elements: [f.element],
+    signal: new AbortController().signal,
+  })).resolves.toMatchObject({ stage: "reload_required" });
   expect(bridge).toHaveBeenCalledTimes(2);
-  expect(nativeOpenData.bind).toHaveBeenCalledTimes(1);
+  expect(nativeOpenData.bind).toHaveBeenCalledTimes(2);
 });
 
 test("component_expired_or_wrong_corp 过期或不匹配企业不得绑定", async () => {

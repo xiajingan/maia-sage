@@ -193,17 +193,15 @@ export function createWecomPage({
       return;
     return state.instances?.items;
   }
-  function hasVerifiedActiveInstances(
+  function hasVerifiedActiveInstallation(
     items: ReturnType<typeof confirmedInstances>,
   ) {
-    return Boolean(
-      items?.length &&
-      items.every(
-        (item) =>
-          item.workspaceId === bound?.rootWorkspace.id &&
-          item.status === "active" &&
-          item.scope.completeness === "verified",
-      ),
+    const installation = items?.length === 1 ? items[0] : undefined;
+    return (
+      installation !== undefined &&
+      installation.workspaceId === bound?.rootWorkspace.id &&
+      installation.status === "active" &&
+      installation.scope.completeness === "verified"
     );
   }
   function canStartInstallation() {
@@ -213,7 +211,7 @@ export function createWecomPage({
       allowed() &&
       bound?.membership.role === "manager" &&
       state.operationId !== state.retrySourceId &&
-      hasVerifiedActiveInstances(instances)
+      hasVerifiedActiveInstallation(instances)
     );
   }
   function permitsExpiredRetry(
@@ -248,7 +246,7 @@ export function createWecomPage({
     const instances = confirmedInstances();
     if (instances?.length === 0) return true;
     return (
-      hasVerifiedActiveInstances(instances) &&
+      hasVerifiedActiveInstallation(instances) &&
       state.kind === "install" &&
       permitsExpiredRetry(op, state.source)
     );
@@ -273,7 +271,7 @@ export function createWecomPage({
       state.message = "当前无权访问此企微接入，请核对工作空间与权限。";
       return;
     }
-    if (list) state.listError = "暂时无法读取企微实例，请重试。";
+    if (list) state.listError = "暂时无法读取安装状态，请重试。";
     else
       state.message = state.operationId
         ? "结果待核实，请查询原操作。"
@@ -912,7 +910,7 @@ export function createWecomPage({
           state.operation = undefined;
           state.operationId = undefined;
           missingSavedOperation = undefined;
-          state.message = "原接入记录已不可访问，已返回当前空间的接入列表。";
+          state.message = "原接入记录已不可访问，已返回当前工作环境。";
           try {
             storage?.removeItem(STORAGE_KEY);
           } catch {

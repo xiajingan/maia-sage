@@ -59,7 +59,7 @@ const server = createServer(async (request, response) => {
       "/home",
       "/wecom/terminal-binding",
       "/wecom/terminal-binding/return",
-    ].includes(path) || /^\/workspaces\/[1-9]\d*\/(?:fixed-tasks\/[1-9]\d*|accounts\/[1-9]\d*\/readiness)$/.test(path)
+    ].includes(path) || /^\/workspaces\/[1-9]\d*\/(?:fixed-tasks\/[1-9]\d*|accounts(?:\/[1-9]\d*\/readiness)?)$/.test(path)
   ) {
     const nonce = randomBytes(18).toString("base64url");
     response.writeHead(200, {
@@ -126,6 +126,7 @@ try {
     capabilities: ["wecom.send_message"],
     minimumCeltVersion: "0.2.0",
     eligible: true,
+    binding: { state: "unbound" },
   };
   const observedAt = "2026-11-05T07:59:00.000Z";
   const readiness = {
@@ -651,11 +652,11 @@ try {
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   const account = page.getByRole("region", { name: "账号状态" });
   await expect(page.getByRole("heading", { name: "企微账号状态" })).toBeFocused();
-  await expect(account.getByRole("heading", { name: "账号 125" })).toBeVisible();
+  await expect(account.getByRole("heading", { name: "企微账号", exact: true })).toBeVisible();
   await expect(account).toContainText(boundTerminalName);
   await expect(account).toContainText("当前账号未登录，暂不能发送");
   await expect(account.getByRole("region", { name: "下一步" })).toContainText("请到绑定终端重新登录此企微账号");
-  await expect(button("返回终端")).toBeVisible();
+  await expect(button("返回账号")).toBeVisible();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= globalThis.innerWidth));
   await expect(account).not.toContainText("配置");
   await expect(account.getByRole("link", { name: /终端/ })).toHaveCount(0);
@@ -666,6 +667,34 @@ try {
   await page.goto(`${origin}/workspaces/99/accounts/125/readiness`);
   await expect(account).toContainText("当前无法查看此账号");
   assert.equal(accountReads, 2);
+  // TC-SAGE-009 — Account first-use, durable Account after unbinding and bound badge.
+  let accountItems = [];
+  await page.route("**/api/mud/v1/accounts", (route) =>
+    route.fulfill({ json: { items: accountItems, nextCursor: null } }),
+  );
+  await page.goto(`${origin}/workspaces/1/accounts`);
+  await expect(page.getByRole("heading", { name: "还没有工作账号" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "账号", exact: true })).toHaveAttribute("aria-current", "page");
+  await button("选择终端").click();
+  await expect(page.getByRole("heading", { name: "终端", exact: true })).toBeVisible();
+  list = [
+    { ...sample, binding: { state: "bound", channel: "wecom", accountId: "125" }},
+    { ...sample, terminalId: "102", binding: { state: "bound", channel: "wecom", accountId: null }},
+  ];
+  await button("刷新终端").click();
+  await expect(card("101").getByText("已绑定", { exact: true })).toBeVisible();
+  await expect(card("101").getByText("企业微信", { exact: true })).toBeVisible();
+  await expect(card("101").getByRole("button", { name: "绑定企微账号" })).toHaveCount(0);
+  await showDetails("102");
+  await expect(card("102")).toContainText("已绑定，当前无权查看姓名");
+  accountItems = [
+    { accountId: "125", channel: "wecom", terminal: { name: "前台电脑" }},
+    { accountId: "126", channel: "wecom", terminal: null },
+  ];
+  await page.getByRole("link", { name: "账号", exact: true }).click();
+  await expect(page.getByText("已绑定终端", { exact: true })).toBeVisible();
+  await expect(page.getByText("未绑定终端", { exact: true })).toBeVisible();
+  await expect(page.getByText("还没有工作账号")).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
     `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微绑定双入口、专属 ZIP、键盘与移动布局通过`,

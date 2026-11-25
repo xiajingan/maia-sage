@@ -245,12 +245,32 @@ tbody tr:last-child td {
   align-items: center;
   gap: var(--space-3);
 }
+:is(body, #app):has(> .topbar + .workspace-layout) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+}
+.topbar:has(+ .workspace-layout) {
+  position: relative;
+  background: var(--color-workspace-chrome);
+  border-block-end: 0;
+}
+.topbar:has(+ .workspace-layout) .topbar-inner {
+  max-width: none;
+}
+.topbar:has(+ .workspace-layout)::after {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: var(--workspace-sidebar-width) 0;
+  border-block-end: var(--line-thin) solid var(--color-line);
+  pointer-events: none;
+  content: "";
+}
 .workspace-layout {
   display: grid;
+  flex: 1;
   grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
-  max-width: var(--content-width);
-  min-height: calc(100vh - var(--header-height));
-  margin-inline: auto;
 }
 .workspace-layout > main, .workspace-main {
   min-width: 0;
@@ -270,7 +290,7 @@ tbody tr:last-child td {
   min-width: 0;
   padding: var(--space-5) var(--space-3);
   border-inline-end: var(--line-thin) solid var(--color-line);
-  background: var(--color-surface);
+  background: var(--color-workspace-chrome);
 }
 .workspace-context {
   margin-block-end: var(--space-4);
@@ -311,6 +331,9 @@ tbody tr:last-child td {
   font-weight: var(--weight-strong);
 }
 @media (max-width: 48rem) {
+  .topbar:has(+ .workspace-layout)::after {
+    display: none;
+  }
   .workspace-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
@@ -321,8 +344,12 @@ tbody tr:last-child td {
     padding: var(--space-3) var(--space-4);
   }
   .workspace-context { margin-block-end: var(--space-2); }
-  .workspace-nav { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.25rem), 1fr)); }
+  .workspace-nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
   .workspace-nav a {
+    flex: auto;
     min-width: 0;
     overflow-wrap: anywhere;
     text-align: center;

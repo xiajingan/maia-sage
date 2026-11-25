@@ -5,15 +5,17 @@ import {
   onMounted,
   ref,
   shallowRef,
+  watch,
   useTemplateRef,
 } from "vue";
 import type {
   ListChannelAppInstancesResponse,
   ListTerminalsResponse,
 } from "maia-mud-client";
-import type { NameApi, TerminalBindingApi, WecomApi } from "../../api/mud";
+import type { AccountResourceApi, NameApi, TerminalBindingApi, WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { createBindingPage } from "./binding-page";
+import WorkAccountName from "../contacts/WorkAccountName.vue";
 import TerminalBoundName from "./TerminalBoundName.vue";
 
 const props = defineProps<{
@@ -21,9 +23,10 @@ const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
   terminal: ListTerminalsResponse["items"][number];
   getBoundName?: NameApi["getTerminalBindingNameConfig"];
+  getAccountName?: AccountResourceApi["getWorkAccountNameConfig"];
   accountReadinessAvailable?: boolean;
 }>();
-defineEmits<{ close: []; openAccount: [accountId: string] }>();
+const emit = defineEmits<{ close: []; openAccount: [accountId: string]; bound: [] }>();
 const dialog = useTemplateRef("dialog");
 const workspace = props.controller.state.session?.rootWorkspace.id;
 const lifetime = new globalThis.AbortController();
@@ -52,6 +55,10 @@ const {
   cancel,
   dispose,
 } = createBindingPage(props.api, props.controller, props.terminal.terminalId);
+watch(
+  () => operation.value?.phase,
+  (phase) => { if (phase === "completed") emit("bound"); },
+);
 function enterpriseName(name?: string) {
   return name?.trim() || "企业名称暂不可用";
 }
@@ -160,8 +167,16 @@ onBeforeUnmount(() => {
           <div>
             <dt>姓名</dt>
             <dd>
+              <WorkAccountName
+                v-if="getAccountName"
+                :key="operation.account.accountId"
+                :get-config="getAccountName"
+                :controller="controller"
+                :terminal-id="terminal.terminalId"
+                :account-id="operation.account.accountId"
+              />
               <TerminalBoundName
-                v-if="getBoundName"
+                v-else-if="getBoundName"
                 :key="operation.operationId"
                 :get-config="getBoundName"
                 :controller="controller"

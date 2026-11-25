@@ -16,6 +16,11 @@ import {
   getNameComponentConfig,
   getBoundNameComponentConfig,
   getTerminalBindingNameConfig,
+  getWorkAccountNameConfig,
+  type GetWorkAccountNameConfigData,
+  type GetWorkAccountNameConfigResponse,
+  listAccounts,
+  type ListAccountsResponse,
   getAccountReadiness,
   type GetAccountReadinessResponse,
   type GetTerminalBindingNameConfigResponse,
@@ -83,6 +88,8 @@ import {
   NameComponentConfigSchema,
   BoundNameComponentConfigSchema,
   TerminalBindingNameConfigSchema,
+  WorkAccountNameConfigSchema,
+  AccountPageSchema,
   AccountReadinessViewSchema,
   InstallViewSchema,
   InstallRecoveryViewSchema,
@@ -337,6 +344,13 @@ export interface FixedTaskApi {
     signal: AbortSignal,
   ): Promise<GetFixedTaskResponse>;
 }
+export interface AccountResourceApi {
+  listAccounts(token: string, cursor: string | undefined, signal: AbortSignal):
+    Promise<ListAccountsResponse>;
+  getWorkAccountNameConfig(
+    token: string, body: GetWorkAccountNameConfigData["body"], signal: AbortSignal,
+  ): Promise<GetWorkAccountNameConfigResponse>;
+}
 export interface AccountReadinessApi {
   getAccountReadiness(
     token: string, accountId: string, signal: AbortSignal,
@@ -357,7 +371,7 @@ export interface TerminalAccessApi {
 }
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & TerminalAccessApi {
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi {
   const client = createClient({ baseUrl });
   function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -506,6 +520,24 @@ export function createMudApi(
           cache: "no-store", credentials: "same-origin", signal: requestSignal(signal),
         }),
         TerminalBindingNameConfigSchema,
+      );
+    },
+    async listAccounts(token, cursor, signal) {
+      return read<ListAccountsResponse>(
+        await listAccounts({
+          client, auth: token, query: cursor ? { cursor } : undefined,
+          cache: "no-store", signal: requestSignal(signal),
+        }),
+        AccountPageSchema,
+      );
+    },
+    async getWorkAccountNameConfig(token, body, signal) {
+      return read<GetWorkAccountNameConfigResponse>(
+        await getWorkAccountNameConfig({
+          client, auth: token, body, cache: "no-store",
+          credentials: "same-origin", signal: requestSignal(signal),
+        }),
+        WorkAccountNameConfigSchema,
       );
     },
     async getAccountReadiness(token, accountId, signal) {

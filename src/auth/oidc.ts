@@ -37,7 +37,7 @@ export function businessReturnPath(
     if (["/", "/home", "/terminals"].includes(url.pathname))
       return url.pathname;
     const route =
-      /^\/workspaces\/([^/]+)\/(?:wecom(?:\/(?:install-operations|instances)\/([^/]+))?|channel-app-instances\/([^/]+)\/contacts|fixed-tasks\/([^/]+)|accounts\/([^/]+)\/readiness)$/.exec(
+      /^\/workspaces\/([^/]+)\/(?:wecom(?:\/(?:install-operations|instances)\/([^/]+))?|channel-app-instances\/([^/]+)\/contacts|fixed-tasks\/([^/]+)|accounts(?:\/([^/]+)\/readiness)?)$/.exec(
         url.pathname,
       );
     if (

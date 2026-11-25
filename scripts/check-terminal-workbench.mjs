@@ -30,6 +30,32 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
     await expect(row(terminal.terminalId).getByText("运行检查通过", { exact: true })).toBeInViewport();
     assert((await row(terminal.terminalId).boundingBox()).height <= 64);
   }
+  for (const width of [1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const frame = await page.evaluate(() => {
+      const topbar = document.querySelector(".topbar");
+      const sidebar = document.querySelector(".workspace-sidebar");
+      const header = topbar.getBoundingClientRect();
+      const rail = sidebar.getBoundingClientRect();
+      return {
+        topbarLeft: header.left,
+        railLeft: rail.left,
+        railTop: rail.top,
+        topbarBottom: header.bottom,
+        railBottom: rail.bottom,
+        sharedSurface: globalThis.getComputedStyle(topbar).backgroundColor ===
+          globalThis.getComputedStyle(sidebar).backgroundColor,
+        contrastsWithPage: globalThis.getComputedStyle(sidebar).backgroundColor !==
+          globalThis.getComputedStyle(document.body).backgroundColor,
+      };
+    });
+    assert.equal(frame.topbarLeft, 0);
+    assert.equal(frame.railLeft, 0);
+    assert.equal(frame.railTop, frame.topbarBottom);
+    assert.equal(frame.railBottom, 900);
+    assert(frame.sharedSurface && frame.contrastsWithPage);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(row("101")).not.toContainText(/可执行|已就绪|终端 ID|1920 × 1080|Celt 版本/);
   const detail = row("101").getByRole("button", { name: "详情" });
   await detail.click();
@@ -70,6 +96,12 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   }]);
   await page.setViewportSize({ width: 375, height: 812 });
   await refresh();
+  const narrowNav = page.getByRole("navigation", { name: "工作空间" });
+  assert(await narrowNav.getByRole("link").evaluateAll((links) => links.every((link) =>
+    link.getBoundingClientRect().height >= 44,
+  )));
+  await expect(narrowNav.getByRole("link", { name: "终端", exact: true }))
+    .toHaveAttribute("aria-current", "page");
   await expect(row("102").getByRole("heading", { name: longName })).toBeVisible();
   await expect(row("102").getByText(longReason, { exact: true })).toBeVisible();
   await expect(row("102").getByText("已解除接入", { exact: true }).first()).toBeVisible();

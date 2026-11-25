@@ -13,6 +13,7 @@ import type {
   AccountReadinessApi,
   FixedTaskApi,
   NameApi,
+  AccountResourceApi,
   TerminalAccessApi,
   TerminalBindingApi,
   WecomApi,
@@ -31,7 +32,7 @@ import "./terminal-list.css";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
-  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi & AccountReadinessApi & TerminalAccessApi>;
+  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const emit = defineEmits<{ openTask: [taskId: string]; openAccount: [accountId: string] }>();
@@ -49,6 +50,7 @@ const {
   pollingPaused,
   cursor,
   refresh,
+  bindingCompleted,
   accessNotices,
   inaccessible,
   canChangeAccess,
@@ -187,6 +189,10 @@ watch(
 watch(affectedTerminal, (terminal) => {
   if (!terminal && affectedTerminalId.value) closeAffected();
 });
+function closeBinding() {
+  bindingTerminalId.value = undefined;
+  restoreRowFocus();
+}
 watch(bindingTerminal, (terminal) => {
   if (!terminal && bindingTerminalId.value) {
     bindingTerminalId.value = undefined;
@@ -432,8 +438,18 @@ onBeforeUnmount(dispose);
                 </p>
               </div>
               <div class="terminal-record-actions">
+                <span
+                  v-if="terminal.binding?.state === 'bound'"
+                  class="terminal-record-kind"
+                >
+                  <StatusText
+                    label="已绑定"
+                    tone="success"
+                  />
+                  <span>企业微信</span>
+                </span>
                 <button
-                  v-if="bindingApi && !revoked(terminal)"
+                  v-else-if="bindingApi && !revoked(terminal) && terminal.binding?.state === 'unbound'"
                   type="button"
                   class="terminal-bind-action"
                   :aria-describedby="`terminal-name-${terminal.terminalId}`"
@@ -488,6 +504,8 @@ onBeforeUnmount(dispose);
                 :terminal="terminal"
                 :current="current"
                 :access="status.access"
+                :controller="controller"
+                :get-name-config="wecomNamesEnabled ? api?.getWorkAccountNameConfig : undefined"
               />
             </div>
           </article>
@@ -538,9 +556,11 @@ onBeforeUnmount(dispose);
     :api="bindingApi"
     :controller="controller"
     :get-bound-name="wecomNamesEnabled ? api?.getTerminalBindingNameConfig : undefined"
+    :get-account-name="wecomNamesEnabled ? api?.getWorkAccountNameConfig : undefined"
     :account-readiness-available="typeof api?.getAccountReadiness === 'function'"
     @open-account="emit('openAccount', $event)"
-    @close="bindingTerminalId = undefined"
+    @bound="bindingCompleted"
+    @close="closeBinding"
   />
 
   <AffectedTasksDialog

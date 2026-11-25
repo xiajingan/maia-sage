@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import type { GetTerminalResponse } from "maia-mud-client";
+import type { AccountResourceApi } from "../../api/mud";
+import type { createSessionController } from "../../auth/session";
+import WorkAccountName from "../contacts/WorkAccountName.vue";
 import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
 
 defineProps<{
   terminal: GetTerminalResponse;
   current: boolean;
   access: string;
+  controller: ReturnType<typeof createSessionController>;
+  getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
 }>();
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "medium",
@@ -19,6 +24,21 @@ const date = (value: string) => dateFormat.format(new Date(value));
     <div>
       <dt>接入状态</dt>
       <dd>{{ access }}</dd>
+    </div>
+    <div v-if="terminal.binding?.state === 'bound'">
+      <dt>企微账号</dt>
+      <dd v-if="terminal.binding.accountId">
+        <WorkAccountName
+          :key="terminal.binding.accountId"
+          :controller="controller"
+          :account-id="terminal.binding.accountId"
+          :terminal-id="terminal.terminalId"
+          :get-config="getNameConfig"
+        />
+      </dd>
+      <dd v-else>
+        已绑定，当前无权查看姓名
+      </dd>
     </div>
     <div>
       <dt>终端 ID</dt>

@@ -63,7 +63,8 @@ const useBoundNames = computed(() =>
   Boolean(
     state.page?.currentUserWecomBound &&
     props.api.getBoundNameComponentConfig &&
-    !/MicroMessenger/i.test(globalThis.navigator.userAgent),
+    (!/MicroMessenger/i.test(globalThis.navigator.userAgent) ||
+      /wxwork/i.test(globalThis.navigator.userAgent)),
   ),
 );
 const namesMounted = ref(false),
@@ -514,14 +515,14 @@ onBeforeUnmount(dispose);
                   : "正在准备官方姓名组件…"
             }}
           </p>
+          <p v-if="useBoundNames && ['browser_session_unavailable', 'reload_required'].includes(nameStage ?? '')">
+            请从企业微信管理端打开智能待办应用的业务设置，再返回此页重试。
+          </p>
           <div class="terminal-actions">
             <button
               v-if="
                 !names.state.operation &&
-                  (!useBoundNames ||
-                    (!names.state.busy &&
-                      (!names.state.config ||
-                        nameStage === 'browser_session_unavailable')))
+                  (!useBoundNames || names.state.pendingCreate)
               "
               :disabled="names.state.busy || names.state.blocked"
               @click="authorizeNames"
@@ -529,6 +530,13 @@ onBeforeUnmount(dispose);
               {{
                 names.state.pendingCreate ? "核对原姓名发起请求" : "授权姓名展示"
               }}
+            </button>
+            <button
+              v-if="useBoundNames && !names.state.operation && !names.state.pendingCreate && !['reload_required', 'timeout'].includes(nameStage ?? '')"
+              :disabled="names.state.busy"
+              @click="names.loadBoundConfig()"
+            >
+              重试姓名
             </button>
             <button
               v-if="names.state.pendingCreate"
@@ -637,7 +645,7 @@ onBeforeUnmount(dispose);
                       :active="namesMounted"
                       :reference="
                         names?.state.config?.references.find(
-                          (reference) => reference.contactId === contact.id,
+                          (reference) => 'contactId' in reference && reference.contactId === contact.id,
                         )
                       "
                       :corp-id="names?.state.config?.corpId"

@@ -2,17 +2,20 @@
 import Button from "primevue/button";
 import { computed, onMounted } from "vue";
 import type { GetAccountReadinessResponse } from "maia-mud-client";
-import type { AccountReadinessApi } from "../../api/mud";
+import type { AccountReadinessApi, AccountResourceApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
+import WorkAccountName from "../contacts/WorkAccountName.vue";
 
 const props = defineProps<{
   getAccount: AccountReadinessApi["getAccountReadiness"];
   controller: ReturnType<typeof createSessionController>;
   workspaceId: string;
   accountId: string;
+  getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
+  accountsAvailable?: boolean;
 }>();
 const emit = defineEmits<{ back: [] }>();
 const { result, busy, failure, read } =
@@ -87,7 +90,7 @@ onMounted(() => void load());
   >
     <template #breadcrumb>
       <Button
-        label="返回终端"
+        :label="accountsAvailable ? '返回账号' : '返回终端'"
         text
         @click="emit('back')"
       />
@@ -129,13 +132,23 @@ onMounted(() => void load());
       </div>
       <template v-else-if="result">
         <div class="terminal-title">
-          <h2>账号 {{ result.accountId }}</h2>
+          <h2>企微账号</h2>
           <StatusText
             :label="result.terminal ? '已绑定终端' : '未绑定终端'"
             :tone="result.terminal ? 'success' : 'neutral'"
           />
         </div>
         <dl class="terminal-facts">
+          <div v-if="getNameConfig">
+            <dt>姓名</dt>
+            <dd>
+              <WorkAccountName
+                :controller="controller"
+                :account-id="accountId"
+                :get-config="getNameConfig"
+              />
+            </dd>
+          </div>
           <div v-if="result.terminal">
             <dt>绑定终端</dt>
             <dd>{{ result.terminal.name }}</dd>

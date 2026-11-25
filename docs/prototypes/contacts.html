@@ -1,5 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 内部联系人 · 交互原型</title><style>:root {
   --color-page: #f6f8fa;
+  --color-workspace-chrome: #edf1f4;
   --color-surface: #ffffff;
   --color-surface-muted: #f0f4f8;
   --color-ink: #172b40;
@@ -304,12 +305,32 @@ tbody tr:last-child td {
   align-items: center;
   gap: var(--space-3);
 }
+:is(body, #app):has(> .topbar + .workspace-layout) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+}
+.topbar:has(+ .workspace-layout) {
+  position: relative;
+  background: var(--color-workspace-chrome);
+  border-block-end: 0;
+}
+.topbar:has(+ .workspace-layout) .topbar-inner {
+  max-width: none;
+}
+.topbar:has(+ .workspace-layout)::after {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: var(--workspace-sidebar-width) 0;
+  border-block-end: var(--line-thin) solid var(--color-line);
+  pointer-events: none;
+  content: "";
+}
 .workspace-layout {
   display: grid;
+  flex: 1;
   grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
-  max-width: var(--content-width);
-  min-height: calc(100vh - var(--header-height));
-  margin-inline: auto;
 }
 .workspace-layout > main, .workspace-main {
   min-width: 0;
@@ -329,7 +350,7 @@ tbody tr:last-child td {
   min-width: 0;
   padding: var(--space-5) var(--space-3);
   border-inline-end: var(--line-thin) solid var(--color-line);
-  background: var(--color-surface);
+  background: var(--color-workspace-chrome);
 }
 .workspace-context {
   margin-block-end: var(--space-4);
@@ -370,6 +391,9 @@ tbody tr:last-child td {
   font-weight: var(--weight-strong);
 }
 @media (max-width: 48rem) {
+  .topbar:has(+ .workspace-layout)::after {
+    display: none;
+  }
   .workspace-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
@@ -380,8 +404,12 @@ tbody tr:last-child td {
     padding: var(--space-3) var(--space-4);
   }
   .workspace-context { margin-block-end: var(--space-2); }
-  .workspace-nav { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.25rem), 1fr)); }
+  .workspace-nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
   .workspace-nav a {
+    flex: auto;
     min-width: 0;
     overflow-wrap: anywhere;
     text-align: center;
@@ -609,7 +637,7 @@ tbody tr:last-child td {
 .contact-directory-layout:has(.department-filter:not([hidden])){border-block-start:0}
 .contact-directory-results .contacts-table{table-layout:fixed}
 .department-filter h2{margin:0 var(--space-2) var(--space-2)}
-.directory-maintenance>summary{cursor:pointer;padding:var(--space-3) var(--space-5);color:var(--color-action)}</style></head><body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark">M</span>Maia</div><a class="action-link" href="personal-workspace.html#signed-out">退出登录</a></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="wecom-onboarding.html" aria-current="page">企业微信接入</a></nav></aside><main id="main"><header class="page-header"><div class="page-breadcrumb directory-parent"><a class="directory-return" href="wecom-onboarding.html#instance-20">返回青禾科技</a><span id="installation" class="status-text" data-tone="success">已接入</span></div><div class="page-header-row"><div class="page-heading"><h1>内部联系人</h1></div><div class="page-actions"><button id="refresh" type="button">刷新联系人</button></div></div></header><p class="footnote">合成数据原型，不证明官方姓名展示。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="pending">范围待核对</option><option value="forbidden">无权</option><option value="name-bound">官方组件已绑定</option><option value="name-loading">姓名准备中</option><option value="name-error">姓名加载失败</option><option value="name-expired">姓名授权过期</option><option value="name-configuration">登录授权未配置</option><option value="name-reload">姓名刷新恢复</option><option value="name-pending">姓名发起结果未知</option><option value="name-pending-blocked">姓名核对引用不可用</option></select></label></p><section class="panel feature-section contact-directory" aria-label="授权范围内的员工"><div class="contact-directory-layout"><aside id="departments" class="department-filter" aria-labelledby="departments-title"><h2 id="departments-title">按部门筛选</h2><ul class="department-options" role="tree" aria-label="授权部门"><li role="treeitem" tabindex="0" aria-level="1" data-department=""><span class="department-toggle" aria-hidden="true"></span><span class="department-label">全部授权人员</span></li><li role="treeitem" tabindex="-1" aria-level="1" aria-expanded="false" data-department="16"><span class="department-toggle" aria-hidden="true"><span class="department-chevron"></span></span><span class="department-label"></span></li><li role="treeitem" tabindex="-1" aria-level="2" data-department="17" style="--department-depth:1" hidden><span class="department-toggle" aria-hidden="true"></span><span class="department-label"></span></li><li role="treeitem" tabindex="-1" aria-level="2" data-department="18" style="--department-depth:1" hidden><span class="department-toggle" aria-hidden="true"></span><span class="department-label"></span></li></ul></aside><div class="contact-directory-results"><div id="view"></div><div id="names"></div></div></div></section><details id="maintenance" class="panel feature-section directory-maintenance"><summary>维护与同步</summary><div id="sync"></div></details></main></div><script>
+.directory-maintenance>summary{cursor:pointer;padding:var(--space-3) var(--space-5);color:var(--color-action)}</style></head><body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark">M</span>Maia</div><a class="action-link" href="personal-workspace.html#signed-out">退出登录</a></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html" aria-current="page">工作环境</a></nav></aside><main id="main"><header class="page-header"><div class="page-breadcrumb directory-parent"><a class="directory-return" href="wecom-onboarding.html#instance-20">返回青禾科技</a><span id="installation" class="status-text" data-tone="success">已接入</span></div><div class="page-header-row"><div class="page-heading"><h1>内部联系人</h1></div><div class="page-actions"><button id="refresh" type="button">刷新联系人</button></div></div></header><p class="footnote">合成数据原型，不证明官方姓名展示。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="pending">范围待核对</option><option value="forbidden">无权</option><option value="name-bound">官方组件已绑定</option><option value="name-loading">姓名准备中</option><option value="name-error">姓名加载失败</option><option value="name-expired">姓名授权过期</option><option value="name-configuration">登录授权未配置</option><option value="name-reload">姓名刷新恢复</option><option value="name-pending">姓名发起结果未知</option><option value="name-pending-blocked">姓名核对引用不可用</option></select></label></p><section class="panel feature-section contact-directory" aria-label="授权范围内的员工"><div class="contact-directory-layout"><aside id="departments" class="department-filter" aria-labelledby="departments-title"><h2 id="departments-title">按部门筛选</h2><ul class="department-options" role="tree" aria-label="授权部门"><li role="treeitem" tabindex="0" aria-level="1" data-department=""><span class="department-toggle" aria-hidden="true"></span><span class="department-label">全部授权人员</span></li><li role="treeitem" tabindex="-1" aria-level="1" aria-expanded="false" data-department="16"><span class="department-toggle" aria-hidden="true"><span class="department-chevron"></span></span><span class="department-label"></span></li><li role="treeitem" tabindex="-1" aria-level="2" data-department="17" style="--department-depth:1" hidden><span class="department-toggle" aria-hidden="true"></span><span class="department-label"></span></li><li role="treeitem" tabindex="-1" aria-level="2" data-department="18" style="--department-depth:1" hidden><span class="department-toggle" aria-hidden="true"></span><span class="department-label"></span></li></ul></aside><div class="contact-directory-results"><div id="view"></div><div id="names"></div></div></div></section><details id="maintenance" class="panel feature-section directory-maintenance"><summary>维护与同步</summary><div id="sync"></div></details></main></div><script>
 const selector=document.getElementById('state'),view=document.getElementById('view'),sync=document.getElementById('sync'),names=document.getElementById('names'),departments=document.getElementById('departments');
 let selectedDepartment='';
 const departmentButtons=[...departments.querySelectorAll('[data-department]')];

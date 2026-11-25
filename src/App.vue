@@ -8,6 +8,7 @@ import type {
   TerminalBindingApi,
   FixedTaskApi,
   AccountReadinessApi,
+  AccountResourceApi,
   TerminalAccessApi,
 } from "./api/mud";
 import WecomWorkspace from "./features/wecom/WecomWorkspace.vue";
@@ -15,6 +16,7 @@ import WecomInstanceWorkspace from "./features/wecom/WecomInstanceWorkspace.vue"
 import ContactWorkspace from "./features/contacts/ContactWorkspace.vue";
 import PersonalWorkspace from "./features/governance/PersonalWorkspace.vue";
 import TerminalWorkspace from "./features/terminals/TerminalWorkspace.vue";
+import AccountWorkspace from "./features/accounts/AccountWorkspace.vue";
 import AccountReadinessWorkspace from "./features/terminals/AccountReadinessWorkspace.vue";
 import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
 import { fixedTaskPath } from "./features/tasks/fixed-task-read";
@@ -23,7 +25,7 @@ import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & TerminalAccessApi>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(
@@ -51,6 +53,9 @@ const fixedTaskRoute = computed(() =>
 const accountRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/accounts\/([1-9]\d*)\/readiness$/.exec(path.value),
 );
+const accountsRoute = computed(() =>
+  /^\/workspaces\/([1-9]\d*)\/accounts$/.exec(path.value),
+);
 function signIn() {
   clearNameReturn();
   void props.controller?.signIn();
@@ -70,10 +75,10 @@ function followWorkspace(event: globalThis.MouseEvent, target: string) {
 }
 function normalizeBusinessUrl() {
   if (
-    (contactsRoute.value ||
+    (path.value === "/terminals" || contactsRoute.value ||
       installRoute.value ||
       wecomInstanceRoute.value ||
-      fixedTaskRoute.value || accountRoute.value) &&
+      fixedTaskRoute.value || accountRoute.value || accountsRoute.value) &&
     (globalThis.location.search || globalThis.location.hash)
   )
     globalThis.history.replaceState(null, "", globalThis.location.pathname);
@@ -98,6 +103,9 @@ onBeforeUnmount(() => {
 });
 function wecomPath() {
   return `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/wecom`;
+}
+function accountsPath() {
+  return `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/accounts`;
 }
 function operationPath(id: string) {
   const target = `${wecomPath()}/install-operations/${id}`;
@@ -197,15 +205,21 @@ watch(
         >空间概览</a>
         <a
           href="/terminals"
-          :aria-current="path === '/terminals' || fixedTaskRoute || accountRoute ? 'page' : undefined"
+          :aria-current="path === '/terminals' || fixedTaskRoute ? 'page' : undefined"
           @click="followWorkspace($event, '/terminals')"
         >终端</a>
+        <a
+          v-if="api?.listAccounts"
+          :href="accountsPath()"
+          :aria-current="accountsRoute || accountRoute ? 'page' : undefined"
+          @click="followWorkspace($event, accountsPath())"
+        >账号</a>
         <a
           v-if="api"
           :href="wecomPath()"
           :aria-current="wecomRoute || contactsRoute ? 'page' : undefined"
           @click="followWorkspace($event, wecomPath())"
-        >企业微信接入</a>
+        >工作环境</a>
       </nav>
     </aside>
     <main
@@ -271,6 +285,16 @@ watch(
           :task-id="fixedTaskRoute[2]!"
           @back="navigate('/terminals')"
         />
+        <AccountWorkspace
+          v-else-if="accountsRoute && api?.listAccounts && controller.state.session"
+          :key="path"
+          :controller="controller"
+          :workspace-id="accountsRoute[1]!"
+          :list-accounts="api.listAccounts"
+          :get-name-config="wecomNamesEnabled ? api.getWorkAccountNameConfig : undefined"
+          @terminals="navigate('/terminals')"
+          @open-account="openAccount"
+        />
         <AccountReadinessWorkspace
           v-else-if="accountRoute && api?.getAccountReadiness && controller.state.session"
           :key="path"
@@ -278,7 +302,9 @@ watch(
           :get-account="api.getAccountReadiness"
           :workspace-id="accountRoute[1]!"
           :account-id="accountRoute[2]!"
-          @back="navigate('/terminals')"
+          :get-name-config="wecomNamesEnabled ? api.getWorkAccountNameConfig : undefined"
+          :accounts-available="typeof api.listAccounts === 'function'"
+          @back="navigate(api.listAccounts ? accountsPath() : '/terminals')"
         />
         <PersonalWorkspace
           v-else-if="

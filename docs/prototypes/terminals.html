@@ -1,6 +1,7 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 终端 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */
 :root {
   --color-page: #f6f8fa;
+  --color-workspace-chrome: #edf1f4;
   --color-surface: #ffffff;
   --color-surface-muted: #f0f4f8;
   --color-ink: #172b40;
@@ -305,12 +306,32 @@ tbody tr:last-child td {
   align-items: center;
   gap: var(--space-3);
 }
+:is(body, #app):has(> .topbar + .workspace-layout) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+}
+.topbar:has(+ .workspace-layout) {
+  position: relative;
+  background: var(--color-workspace-chrome);
+  border-block-end: 0;
+}
+.topbar:has(+ .workspace-layout) .topbar-inner {
+  max-width: none;
+}
+.topbar:has(+ .workspace-layout)::after {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: var(--workspace-sidebar-width) 0;
+  border-block-end: var(--line-thin) solid var(--color-line);
+  pointer-events: none;
+  content: "";
+}
 .workspace-layout {
   display: grid;
+  flex: 1;
   grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
-  max-width: var(--content-width);
-  min-height: calc(100vh - var(--header-height));
-  margin-inline: auto;
 }
 .workspace-layout > main, .workspace-main {
   min-width: 0;
@@ -330,7 +351,7 @@ tbody tr:last-child td {
   min-width: 0;
   padding: var(--space-5) var(--space-3);
   border-inline-end: var(--line-thin) solid var(--color-line);
-  background: var(--color-surface);
+  background: var(--color-workspace-chrome);
 }
 .workspace-context {
   margin-block-end: var(--space-4);
@@ -371,6 +392,9 @@ tbody tr:last-child td {
   font-weight: var(--weight-strong);
 }
 @media (max-width: 48rem) {
+  .topbar:has(+ .workspace-layout)::after {
+    display: none;
+  }
   .workspace-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
@@ -381,8 +405,12 @@ tbody tr:last-child td {
     padding: var(--space-3) var(--space-4);
   }
   .workspace-context { margin-block-end: var(--space-2); }
-  .workspace-nav { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.25rem), 1fr)); }
+  .workspace-nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
   .workspace-nav a {
+    flex: auto;
     min-width: 0;
     overflow-wrap: anywhere;
     text-align: center;
@@ -847,7 +875,7 @@ tbody tr:last-child td {
 .preview-menu button { display: block; inline-size: 100%; text-align: start; }
 .preview-menu button + button { margin-block-start: var(--space-1); }</style></head><body>
 <a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark" aria-hidden="true">M</span><span>Maia</span></div><button id="logout">退出登录</button></div></header>
-<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html" aria-current="page">终端</a><a href="wecom-onboarding.html">企业微信接入</a></nav></aside><main id="main" tabindex="-1">
+<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html" aria-current="page">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a></nav></aside><main id="main" tabindex="-1">
 <div id="terminal-overview">
 <header class="page-header"><div class="page-header-row"><h1 id="terminal-page-title">终端</h1><div class="page-actions"><button class="primary" id="add">添加终端</button></div></div></header>
 <section class="panel terminal-collection" aria-labelledby="terminal-page-title">
@@ -1127,7 +1155,7 @@ function record(id, name, state, sandbox=false) {
   const access=revoked?'已解除接入':paused?'已暂停':'已激活';
   const config=unknown||state==='low'?'未上报':(previous?'配置状态待确认':'待应用')+'<p class="muted">期望第 3 版，发布于 '+seen+'</p><p class="muted">最近应用第 2 版，应用于 '+seen+'</p>';
   const facts=[['接入状态',access],['终端 ID',id],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':(state==='low'?'0.1.0':'0.2.0')+'<p class="muted">最低 Celt 版本为 0.2.0。</p>'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime+(unknown?'':'<p class="muted">'+(previous?'上次检查 ':'检查时间 ')+seen+'</p>')],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
-  const binding=!revoked && id==='101' && !terminalBinding.active ? '<button id="start-binding" class="terminal-bind-action">绑定企微账号</button>' : '';
+  const binding=terminalBinding.active && id==='101' ? '<span class="terminal-record-kind"><span class="status-text" data-tone="success">已绑定</span>企业微信</span>' : !revoked && id==='101' ? '<button id="start-binding" class="terminal-bind-action">绑定企微账号</button>' : '';
   const unknownAccess=state==='access-unknown';
   const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
   const menu='<div class="preview-menu-anchor"><button id="terminal-more-'+id+'" data-menu="'+id+'" aria-expanded="false" aria-controls="preview-menu-'+id+'">更多</button><div class="panel preview-menu" id="preview-menu-'+id+'" hidden>'+accessActions+'<button '+(id==='101'?'id="show-affected-tasks"':'')+' data-affected>查看受影响任务</button></div></div>';

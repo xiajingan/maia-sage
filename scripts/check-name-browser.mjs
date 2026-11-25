@@ -589,7 +589,7 @@ try {
       await expect(page.locator("ww-open-data")).toHaveCount(0);
     }
     if (next === "sdk-error") {
-      await expect(button("刷新页面恢复姓名展示")).toBeVisible();
+      await expect(button("核对原姓名授权")).toBeVisible();
       await expect(page.locator("ww-open-data")).toHaveCount(0);
     }
     if (next === "expires") {
@@ -633,7 +633,7 @@ try {
       );
     } else if (scenario === "bound-denied") {
       await expect(
-        fresh.getByRole("button", { name: "授权姓名展示" }),
+        fresh.getByRole("button", { name: "重试姓名" }),
       ).toBeEnabled();
       await expect(fresh.getByText("请核对当前浏览器的企微企业")).toBeVisible();
       await expect(fresh.locator("ww-open-data")).toHaveCount(0);
@@ -887,7 +887,7 @@ try {
   await expect(district).toHaveAttribute("aria-selected", "true");
   await expect(district).toBeFocused();
   const nav = directory.getByRole("navigation", { name: "工作空间" });
-  await expect(nav.getByRole("link", { name: "企业微信接入" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "工作环境" })).toHaveAttribute("aria-current", "page");
   await directory.setViewportSize({ width: 1280, height: 850 });
   assert.ok((await nav.boundingBox()).x < (await directory.getByRole("main").boundingBox()).x);
   await directory.setViewportSize({ width: 375, height: 812 });
@@ -946,6 +946,58 @@ try {
     path: "/tmp/maia-sage-t8-synthetic/names-prototype.png",
     fullPage: true,
   });
+  // The two resource pages use the same SDK and check the provider session.
+  mode = "bound-active";
+  const accountsPage = await context.newPage();
+  const accountNames = [];
+  const resourceTerminal = {
+    terminalId: "101", hostname: "前台电脑", connection: "online",
+    lastSeenAt: null, celtVersion: null, windowsVersion: null, capabilities: [],
+    minimumCeltVersion: null, eligible: false,
+    binding: { state: "bound", channel: "wecom", accountId: "125" },
+  };
+  await accountsPage.route("**/api/mud/v1/terminals?*", (route) =>
+    route.fulfill({ json: { items: [resourceTerminal], nextCursor: null } }),
+  );
+  await accountsPage.route("**/api/mud/v1/accounts", (route) =>
+    route.fulfill({ json: { items: [
+      { accountId: "125", channel: "wecom", terminal: { name: "前台电脑" }},
+      { accountId: "126", channel: "wecom", terminal: null },
+    ], nextCursor: null } }),
+  );
+  await accountsPage.route("**/api/mud/v1/work-account-name-config", (route) => {
+    const body = route.request().postDataJSON();
+    accountNames.push(body);
+    const ids = body.pageKey === "accounts" ? body.accountIds : [body.accountId];
+    return route.fulfill({ json: {
+      pageKey: body.pageKey,
+      pageUrl: origin + (body.pageKey === "accounts" ? "/workspaces/1/accounts" : "/terminals"),
+      source: "installation_binding", environment: "web",
+      instanceId: "20", scopeVersion: "1", corpId: "synthetic-corp", agentId: "300",
+      timestamp: Math.floor(Date.now() / 1000), nonceStr: "1".repeat(32),
+      corpSignature: "a".repeat(40), agentSignature: "b".repeat(40),
+      expiresAt: Date.now() + 60000,
+      references: ids.map((accountId) => ({
+        accountId, userId: accountId === "125" ? "synthetic-userid" : "synthetic-userid-b",
+        type: "userName",
+      })),
+      nextCursor: null,
+    } });
+  });
+  await accountsPage.goto(origin + "/workspaces/1/accounts");
+  await expect(accountsPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
+  await expect(accountsPage.getByRole("heading", { name: "合成成员乙" })).toBeVisible();
+  await accountsPage.getByRole("link", { name: "终端", exact: true }).click();
+  await accountsPage.getByRole("button", { name: "详情", exact: true }).click();
+  await expect(accountsPage.getByRole("definition").filter({
+    has: accountsPage.locator("ww-open-data"),
+  })).toMatchAriaSnapshot("- definition: 合成成员甲");
+  await expect(accountsPage.getByRole("button", { name: "绑定企微账号" })).toHaveCount(0);
+  assert.deepEqual(accountNames, [
+    { pageKey: "accounts", accountIds: ["125", "126"] },
+    { pageKey: "terminal_binding", accountId: "125", terminalId: "101" },
+  ]);
+  await accountsPage.close();
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({

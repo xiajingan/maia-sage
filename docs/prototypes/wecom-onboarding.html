@@ -1,5 +1,6 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 企微接入 · 交互原型</title><style>:root {
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 工作环境 · 交互原型</title><style>:root {
   --color-page: #f6f8fa;
+  --color-workspace-chrome: #edf1f4;
   --color-surface: #ffffff;
   --color-surface-muted: #f0f4f8;
   --color-ink: #172b40;
@@ -304,12 +305,32 @@ tbody tr:last-child td {
   align-items: center;
   gap: var(--space-3);
 }
+:is(body, #app):has(> .topbar + .workspace-layout) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+}
+.topbar:has(+ .workspace-layout) {
+  position: relative;
+  background: var(--color-workspace-chrome);
+  border-block-end: 0;
+}
+.topbar:has(+ .workspace-layout) .topbar-inner {
+  max-width: none;
+}
+.topbar:has(+ .workspace-layout)::after {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: var(--workspace-sidebar-width) 0;
+  border-block-end: var(--line-thin) solid var(--color-line);
+  pointer-events: none;
+  content: "";
+}
 .workspace-layout {
   display: grid;
+  flex: 1;
   grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
-  max-width: var(--content-width);
-  min-height: calc(100vh - var(--header-height));
-  margin-inline: auto;
 }
 .workspace-layout > main, .workspace-main {
   min-width: 0;
@@ -329,7 +350,7 @@ tbody tr:last-child td {
   min-width: 0;
   padding: var(--space-5) var(--space-3);
   border-inline-end: var(--line-thin) solid var(--color-line);
-  background: var(--color-surface);
+  background: var(--color-workspace-chrome);
 }
 .workspace-context {
   margin-block-end: var(--space-4);
@@ -370,6 +391,9 @@ tbody tr:last-child td {
   font-weight: var(--weight-strong);
 }
 @media (max-width: 48rem) {
+  .topbar:has(+ .workspace-layout)::after {
+    display: none;
+  }
   .workspace-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
@@ -380,8 +404,12 @@ tbody tr:last-child td {
     padding: var(--space-3) var(--space-4);
   }
   .workspace-context { margin-block-end: var(--space-2); }
-  .workspace-nav { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.25rem), 1fr)); }
+  .workspace-nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
   .workspace-nav a {
+    flex: auto;
     min-width: 0;
     overflow-wrap: anywhere;
     text-align: center;
@@ -601,10 +629,10 @@ tbody tr:last-child td {
 .contacts-table {
   min-width: var(--contacts-table-width);
 }
-</style></head><body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark">M</span>Maia</div><a href="personal-workspace.html">个人工作空间</a></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="wecom-onboarding.html" aria-current="page">企业微信接入</a></nav></aside><main id="main"><div id="wecom-entry"><header class="page-header"><div class="page-header-row"><div class="page-heading"><h1>企业微信接入</h1></div><div class="page-actions"><button id="refresh">刷新实例</button></div></div></header><p class="footnote">合成数据原型，不代表真实安装通过；复制按钮仅演示失败后的手工传递。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="member-scan">等待成员扫码</option><option value="member-completed">本次接入已完成</option><option value="member-expired">本次接入已过期</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="unknown">结果未知</option><option value="administrator">独立管理员身份核验</option><option value="recovery-source">已保存结果可恢复</option><option value="recovery-expired">本轮恢复过期</option><option value="source-expired">已保存结果不可核验</option><option value="copy-failed">复制失败</option><option value="recovery-unknown">核验发起结果未知</option></select></label></p><section id="instances-panel" class="panel feature-section" aria-labelledby="instances-title"><div class="panel-heading"><h2 id="instances-title">已接入的企业</h2></div><div id="instances"></div></section><section id="install-panel" class="panel feature-section" aria-labelledby="install-title"><div class="panel-heading"><h2 id="install-title">本次接入</h2></div><div id="operation" class="notice"></div></section></div>
+</style></head><body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark">M</span>Maia</div><a href="personal-workspace.html">个人工作空间</a></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html" aria-current="page">工作环境</a></nav></aside><main id="main"><div id="wecom-entry"><header class="page-header"><div class="page-header-row"><div class="page-heading"><h1>工作环境</h1></div><div class="page-actions"><button id="refresh">刷新安装状态</button></div></div></header><p class="footnote">合成数据原型，不代表真实安装通过；复制按钮仅演示失败后的手工传递。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="member-scan">等待成员扫码</option><option value="member-completed">本次接入已完成</option><option value="member-expired">本次接入已过期</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="unknown">结果未知</option><option value="administrator">独立管理员身份核验</option><option value="recovery-source">已保存结果可恢复</option><option value="recovery-expired">本轮恢复过期</option><option value="source-expired">已保存结果不可核验</option><option value="copy-failed">复制失败</option><option value="recovery-unknown">核验发起结果未知</option></select></label></p><section id="instances-panel" class="panel feature-section" aria-labelledby="instances-title"><div class="panel-heading"><h2 id="instances-title">已接入的企业</h2></div><div id="instances"></div></section><section id="install-panel" class="panel feature-section" aria-labelledby="install-title"><div class="panel-heading"><h2 id="install-title">本次接入</h2></div><div id="operation" class="notice"></div></section></div>
 <div id="wecom-details" hidden>
   <header class="page-header">
-    <div class="page-breadcrumb"><a href="#entry">返回企业微信接入</a></div>
+    <div class="page-breadcrumb"><a href="#entry">返回工作环境</a></div>
     <div class="page-header-row">
       <div class="page-heading"><h1 tabindex="-1">企业微信接入详情</h1></div>
       <div class="page-actions"><a class="action-link primary" href="contacts.html">查看内部联系人</a></div>
@@ -618,8 +646,8 @@ tbody tr:last-child td {
   </section>
 </div></main></div><script>
 const selector=document.getElementById('state'),operation=document.getElementById('operation'),instances=document.getElementById('instances');
-const card='<div class="terminal-list"><article class="terminal-card"><div class="terminal-title"><h3>青禾科技</h3><span class="status-text" data-tone="success">已接入</span></div><dl class="terminal-facts"><div><dt>通讯录</dt><dd>正在同步</dd></div><div><dt>授权范围</dt><dd>范围待核对</dd></div><div><dt>最近可信时间</dt><dd>2026年11月15日 10:00</dd></div></dl><div class="actions"><a class="action-link primary" href="contacts.html">查看内部联系人</a></div></article></div>';
-function render(){const s=selector.value;document.getElementById('install-panel').hidden=['ready','loading','error','degraded'].includes(s);document.getElementById('instances-panel').hidden=['empty','member-scan','member-expired','forbidden'].includes(s);document.getElementById('refresh').hidden=document.getElementById('instances-panel').hidden;document.getElementById('refresh').textContent=['error','degraded'].includes(s)?'重试读取实例':'刷新实例';document.getElementById('install-title').textContent=s==='empty'?'企业微信尚未接入':s==='forbidden'?'无法访问此接入':'本次接入';operation.innerHTML=s==='empty'?'<p>使用成员扫码，或由企业管理员授权。</p><div class="terminal-actions"><button class="primary" data-member-start>成员扫码接入</button><button data-start>管理员接入</button></div>':s==='member-scan'?'<h3><span class="status-text" data-tone="info">等待企微授权</span></h3><p>用手机企业微信扫码并确认授权。本页会自动检查接入进展。</p><p class="activation-code">成员授权二维码（示意）</p><div class="terminal-actions"><a class="action-link" href="#operation">在企业微信内继续授权</a><button data-member-complete>模拟成员授权完成</button></div>':s==='member-expired'?'<h3><span class="status-text" data-tone="warning">本次接入已过期</span></h3><button data-member-start>重新授权</button>':s==='loading'?'<p role="status">正在核对本次接入…</p><div class="skeleton"></div>':s==='forbidden'?'<p role="alert">当前无权访问此企微接入，请核对工作空间与权限。</p>':s==='recovery-source'||s==='recovery-expired'?'<h3><span class="status-text" data-tone="warning">接入操作已过期</span></h3><p>只重新核验管理员身份，不会重新安装。</p><div><button data-recover>'+ (s==='recovery-expired'?'重新核验管理员身份':'使用已保存结果重新核验管理员身份') +'</button><button data-query>查询原操作</button></div>':s==='source-expired'?'<h3><span class="status-text" data-tone="warning">接入操作已过期</span></h3><p>已保存结果已不可核验，请重新取得可信授权。</p><button data-query>查询原操作</button>':s==='recovery-unknown'?'<p>结果待核实，请先核对原核验请求。</p><button data-query>核对原核验请求</button>':s==='administrator'||s==='copy-failed'?'<h3><span class="status-text" data-tone="warning">接入待核对</span></h3><p>应用授权已收到，还需在本次操作中核验企业管理员身份。</p><div class="terminal-actions"><button data-copy>复制管理员身份核验链接</button><a class="action-link" href="https://synthetic.example/recovery-identity" target="_blank" rel="noopener noreferrer">核验管理员身份</a><button data-query>查询原操作</button></div><p>保留此电脑页面与当前 Maia 登录；把此链接交给本次企业管理员，在手机企业微信内打开完成身份核验，无需在手机登录 Maia。完成后回到此电脑查询原操作。</p>'+(s==='copy-failed'?'<p role="status">复制失败，请选择下方只读链接手工复制。</p><label>管理员身份核验链接（只读）<input readonly value="https://synthetic.example/recovery-identity"></label>':'')+'':s==='unknown'||s==='error'?'<h3><span class="status-text" data-tone="warning">接入待核对</span></h3><p role="status">结果待核实，请查询原操作。</p><div><button data-query>查询原操作</button></div>':'<h3><span class="status-text" data-tone="success">企业微信已接入</span></h3>';instances.innerHTML=s==='forbidden'?'':s==='loading'?'<div class="skeleton"></div>':['empty','member-scan','member-expired'].includes(s)?'':s==='error'?'<p class="notice warning" role="alert">暂时无法读取企微实例，请重试。</p>':(s==='degraded'?'<p class="notice warning">暂时无法读取企微实例，当前保留上次读取的实例状态。</p>':'')+card;document.getElementById('refresh').disabled=s==='loading'||s==='forbidden';}
+const card='<div class="terminal-list"><article class="terminal-card"><div class="terminal-title"><h3>企业微信 · 青禾科技</h3><span class="status-text" data-tone="success">已安装</span></div><dl class="terminal-facts"><div><dt>通讯录</dt><dd>正在同步</dd></div><div><dt>授权范围</dt><dd>范围待核对</dd></div><div><dt>最近可信时间</dt><dd>2026年11月15日 10:00</dd></div></dl><div class="actions"><a class="action-link primary" href="contacts.html">查看内部联系人</a></div></article></div>';
+function render(){const s=selector.value;document.getElementById('install-panel').hidden=['ready','loading','error','degraded'].includes(s);document.getElementById('instances-panel').hidden=['empty','member-scan','member-expired','forbidden'].includes(s);document.getElementById('refresh').hidden=document.getElementById('instances-panel').hidden;document.getElementById('refresh').textContent=['error','degraded'].includes(s)?'重试读取安装状态':'刷新安装状态';document.getElementById('install-title').textContent=s==='empty'?'智能待办应用 · 未安装':s==='forbidden'?'无法访问此接入':'本次接入';operation.innerHTML=s==='empty'?'<p>使用成员扫码，或由企业管理员授权。</p><div class="terminal-actions"><button class="primary" data-member-start>成员扫码接入</button><button data-start>管理员接入</button></div>':s==='member-scan'?'<h3><span class="status-text" data-tone="info">等待企微授权</span></h3><p>用手机企业微信扫码并确认授权。本页会自动检查接入进展。</p><p class="activation-code">成员授权二维码（示意）</p><div class="terminal-actions"><a class="action-link" href="#operation">在企业微信内继续授权</a><button data-member-complete>模拟成员授权完成</button></div>':s==='member-expired'?'<h3><span class="status-text" data-tone="warning">本次接入已过期</span></h3><button data-member-start>重新授权</button>':s==='loading'?'<p role="status">正在核对本次接入…</p><div class="skeleton"></div>':s==='forbidden'?'<p role="alert">当前无权访问此企微接入，请核对工作空间与权限。</p>':s==='recovery-source'||s==='recovery-expired'?'<h3><span class="status-text" data-tone="warning">接入操作已过期</span></h3><p>只重新核验管理员身份，不会重新安装。</p><div><button data-recover>'+ (s==='recovery-expired'?'重新核验管理员身份':'使用已保存结果重新核验管理员身份') +'</button><button data-query>查询原操作</button></div>':s==='source-expired'?'<h3><span class="status-text" data-tone="warning">接入操作已过期</span></h3><p>已保存结果已不可核验，请重新取得可信授权。</p><button data-query>查询原操作</button>':s==='recovery-unknown'?'<p>结果待核实，请先核对原核验请求。</p><button data-query>核对原核验请求</button>':s==='administrator'||s==='copy-failed'?'<h3><span class="status-text" data-tone="warning">接入待核对</span></h3><p>应用授权已收到，还需在本次操作中核验企业管理员身份。</p><div class="terminal-actions"><button data-copy>复制管理员身份核验链接</button><a class="action-link" href="https://synthetic.example/recovery-identity" target="_blank" rel="noopener noreferrer">核验管理员身份</a><button data-query>查询原操作</button></div><p>保留此电脑页面与当前 Maia 登录；把此链接交给本次企业管理员，在手机企业微信内打开完成身份核验，无需在手机登录 Maia。完成后回到此电脑查询原操作。</p>'+(s==='copy-failed'?'<p role="status">复制失败，请选择下方只读链接手工复制。</p><label>管理员身份核验链接（只读）<input readonly value="https://synthetic.example/recovery-identity"></label>':'')+'':s==='unknown'||s==='error'?'<h3><span class="status-text" data-tone="warning">接入待核对</span></h3><p role="status">结果待核实，请查询原操作。</p><div><button data-query>查询原操作</button></div>':'<h3><span class="status-text" data-tone="success">企业微信已接入</span></h3>';instances.innerHTML=s==='forbidden'?'':s==='loading'?'<div class="skeleton"></div>':['empty','member-scan','member-expired'].includes(s)?'':s==='error'?'<p class="notice warning" role="alert">暂时无法读取企微实例，请重试。</p>':(s==='degraded'?'<p class="notice warning">暂时无法读取企微实例，当前保留上次读取的实例状态。</p>':'')+card;document.getElementById('refresh').disabled=s==='loading'||s==='forbidden';}
 function showRoute() {
   const detail=document.getElementById('wecom-details');
   detail.hidden=location.hash!=='#instance-20';

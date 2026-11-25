@@ -14,10 +14,7 @@ import type { createSessionController } from "../../auth/session";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { createWecomPage } from "./wecom-page";
-import {
-  corporationLabel,
-  hasConfirmedWecomInstallation,
-} from "./corporation-label";
+import { hasConfirmedWecomInstallation } from "./corporation-label";
 import { installationStatus, syncLabels } from "./wecom-status";
 const props = defineProps<{
   api: WecomApi;
@@ -43,15 +40,14 @@ const inWorkspace = computed(
   () => props.session.state.session?.rootWorkspace.id === props.workspaceId,
 );
 const canStartInstallation = computed(page.canStartInstallation);
-const showInstances = computed(
+const showInstallChoices = computed(
   () =>
-    !canStartInstallation.value ||
-    Boolean(state.instances?.items.length) ||
-    state.operation?.phase === "completed",
+    canStartInstallation.value &&
+    !state.operationId &&
+    !state.unknownStart,
 );
 const showInstallationPanel = computed(
   () =>
-    canStartInstallation.value ||
     state.busy ||
     Boolean(state.operationId || state.unknownStart || state.message),
 );
@@ -134,13 +130,41 @@ const canRecover = computed(
     (state.operation?.nextAction === "recover" ||
       state.source?.nextAction === "recover"),
 );
-const onlyInstance = computed(() =>
-  !state.instanceCursor &&
-  !state.instances?.nextCursor &&
-  state.instances?.items.length === 1
-    ? state.instances.items[0]
-    : undefined,
+const currentInstallation = computed(() => {
+  if (state.instanceCursor || state.instances?.nextCursor) return undefined;
+  const items = state.instances?.items;
+  if (items?.length === 1) return items[0];
+  const current = items?.filter(({ status }) => status !== "disabled");
+  return current?.length === 1 ? current[0] : undefined;
+});
+const needsInstallationReview = computed(
+  () =>
+    !currentInstallation.value &&
+    Boolean(
+      state.instances?.nextCursor ||
+        state.instances?.items.length ||
+        (state.instances && state.operation?.phase === "completed"),
+    ),
 );
+const appStatus = computed(() => {
+  const installation = currentInstallation.value;
+  if (installation)
+    return hasConfirmedWecomInstallation(installation)
+      ? ({ label: "已安装", tone: "success" } as const)
+      : installationStatus(installation);
+  if (state.listError) return { label: "状态暂不可用", tone: "warning" } as const;
+  if (needsInstallationReview.value)
+    return { label: "待核对", tone: "warning" } as const;
+  if (!state.instances) return { label: "正在读取安装状态…", tone: "info" } as const;
+  if (
+    state.busy ||
+    state.unknownStart ||
+    state.operation?.phase === "awaiting_authorization" ||
+    state.operation?.phase === "awaiting_verification"
+  )
+    return { label: "安装待完成", tone: "info" } as const;
+  return { label: "未安装", tone: "neutral" } as const;
+});
 const showOperationCheck = computed(
   () =>
     !state.memberTracking ||
@@ -173,17 +197,17 @@ onMounted(() => resumeRoute(props.operationId));
 onBeforeUnmount(page.dispose);
 </script>
 <template>
-  <PageHeader title="企业微信接入">
+  <PageHeader title="工作环境">
     <template
-      v-if="inWorkspace && !state.forbidden && showInstances"
+      v-if="inWorkspace && !state.forbidden"
       #actions
     >
       <Button
-        :label="state.listError ? '重试读取实例' : '刷新实例'"
+        :label="state.listError ? '重试读取状态' : '刷新安装状态'"
         severity="secondary"
         outlined
         :disabled="state.listBusy || state.busy"
-        @click="page.refreshInstances()"
+        @click="page.refreshInstances('')"
       />
     </template>
   </PageHeader>
@@ -197,145 +221,122 @@ onBeforeUnmount(page.dispose);
   </section>
   <template v-else>
     <section
-      v-if="showInstances"
-      class="panel wecom-instances"
-      aria-labelledby="instances-title"
+      class="panel wecom-environment"
+      aria-labelledby="environment-app-title"
       :aria-busy="state.listBusy"
+      :data-instance-id="currentInstallation?.instanceId"
     >
-      <div class="panel-heading terminal-heading">
-        <h2 id="instances-title">
-          {{
-            onlyInstance && hasConfirmedWecomInstallation(onlyInstance)
-              ? "已接入的企业"
-              : "企业微信实例"
-          }}
-        </h2>
+      <div class="panel-heading">
+        <div>
+          <p class="muted">
+            企业微信
+          </p>
+          <h2 id="environment-app-title">
+            智能待办应用
+          </h2>
+        </div>
+        <StatusText v-bind="appStatus" />
       </div>
-      <div
-        v-if="state.listBusy && !state.instances"
-        class="notice"
-        role="status"
-      >
-        <StatusText
-          label="正在读取企微实例…"
-          tone="info"
-        />
-      </div>
-      <div
-        v-if="state.listBusy && !state.instances"
-        class="skeleton"
-        aria-hidden="true"
-      />
       <p
         v-if="state.listError"
         class="notice warning"
         role="alert"
       >
-        {{ state.listError
-        }}{{ state.instances ? " 当前保留上次读取的实例状态。" : "" }}
+        {{ state.listError }}{{ currentInstallation ? " 当前保留上次读取的安装状态。" : "" }}
+      </p>
+      <p
+        v-else-if="needsInstallationReview"
+        class="notice warning"
+        role="alert"
+      >
+        无法确认当前安装。请刷新状态，若仍待核对，请联系管理员。
       </p>
       <div
-        v-if="state.instances?.items.length"
-        class="terminal-list"
+        v-else-if="state.listBusy && !state.instances"
+        class="notice"
+        aria-hidden="true"
       >
-        <article
-          v-for="instance in state.instances.items"
-          :key="instance.instanceId"
-          class="terminal-card"
-          :data-instance-id="instance.instanceId"
-        >
-          <div class="terminal-title">
-            <h3>
-              {{ corporationLabel(instance) }}
-            </h3>
-            <StatusText v-bind="installationStatus(instance)" />
-          </div>
-          <dl class="terminal-facts">
-            <div v-if="!onlyInstance && instance.corporationId">
-              <dt>实例编号</dt>
-              <dd>{{ instance.instanceId }}</dd>
-            </div>
-            <div v-if="instance.currentUserWecomBound !== undefined">
-              <dt>我的企微身份</dt>
-              <dd>
-                {{ instance.currentUserWecomBound ? "已绑定" : "未确认绑定" }}
-              </dd>
-            </div>
-            <div>
-              <dt>通讯录</dt>
-              <dd>{{ syncLabels[instance.sync] }}</dd>
-            </div>
-            <div>
-              <dt>授权范围</dt>
-              <dd>
-                {{
-                  instance.scope.completeness === "verified"
-                    ? "当前范围已核实"
-                    : "范围待核对"
-                }}
-              </dd>
-            </div>
-            <div>
-              <dt>最近可信时间</dt>
-              <dd>
-                {{
-                  instance.scope.lastTrustedAt
-                    ? new Date(instance.scope.lastTrustedAt).toLocaleString(
-                      "zh-CN",
-                    )
-                    : "尚未建立可信记录"
-                }}
-              </dd>
-            </div>
-          </dl>
-          <div class="actions">
-            <Button
-              v-if="onlyInstance"
-              label="查看内部联系人"
-              @click="emit('contacts', instance.instanceId)"
-            />
-            <Button
-              v-else
-              label="查看接入详情"
-              severity="secondary"
-              outlined
-              @click="emit('instance', instance.instanceId)"
-            />
-          </div>
-        </article>
+        <div class="skeleton" />
       </div>
-      <p
-        v-else-if="state.instances && !state.listError"
+      <div
+        v-if="currentInstallation"
         class="notice"
       >
-        {{
-          state.instanceCursor
-            ? "当前页没有更多企微实例。"
-            : "当前空间暂无企微实例。"
-        }}
-      </p>
+        <dl class="terminal-facts installation-facts">
+          <div>
+            <dt>企业</dt>
+            <dd>{{ currentInstallation.corporationName ?? "企业名称暂不可用" }}</dd>
+          </div>
+          <div v-if="currentInstallation.currentUserWecomBound !== undefined">
+            <dt>我的企微身份</dt>
+            <dd>
+              {{ currentInstallation.currentUserWecomBound ? "已绑定" : "未确认绑定" }}
+            </dd>
+          </div>
+          <div>
+            <dt>通讯录</dt>
+            <dd>{{ syncLabels[currentInstallation.sync] }}</dd>
+          </div>
+          <div>
+            <dt>授权范围</dt>
+            <dd>
+              {{
+                currentInstallation.scope.completeness === "verified"
+                  ? "当前范围已核实"
+                  : "范围待核对"
+              }}
+            </dd>
+          </div>
+          <div>
+            <dt>最近可信时间</dt>
+            <dd>
+              {{
+                currentInstallation.scope.lastTrustedAt
+                  ? new Date(currentInstallation.scope.lastTrustedAt).toLocaleString("zh-CN")
+                  : "尚未建立可信记录"
+              }}
+            </dd>
+          </div>
+        </dl>
+        <div class="terminal-actions">
+          <Button
+            v-if="currentInstallation.status !== 'disabled'"
+            label="查看内部联系人"
+            @click="emit('contacts', currentInstallation.instanceId)"
+          />
+          <Button
+            v-else
+            label="查看接入详情"
+            severity="secondary"
+            outlined
+            @click="emit('instance', currentInstallation.instanceId)"
+          />
+        </div>
+      </div>
       <div
-        v-if="state.instances?.nextCursor || state.instanceCursor"
-        class="notice terminal-actions"
+        v-if="showInstallChoices"
+        class="notice"
       >
-        <Button
-          v-if="state.instances?.nextCursor"
-          severity="secondary"
-          outlined
-          :disabled="state.listBusy"
-          @click="
-            page.refreshInstances(state.instances.nextCursor ?? undefined)
-          "
-        >
-          下一页实例
-        </Button><Button
-          severity="secondary"
-          outlined
-          :disabled="state.listBusy"
-          @click="page.refreshInstances('')"
-        >
-          返回实例首页
-        </Button>
+        <template v-if="manager">
+          <p>{{ state.retrySourceId ? "请选择重新发起的授权方式。" : "选择安装方式。" }}</p>
+          <div class="terminal-actions">
+            <Button
+              label="成员扫码接入"
+              :disabled="state.busy"
+              @click="page.start('member')"
+            />
+            <Button
+              label="管理员接入"
+              severity="secondary"
+              outlined
+              :disabled="state.busy"
+              @click="page.start('admin')"
+            />
+          </div>
+        </template>
+        <p v-else>
+          只有当前空间管理者可以发起接入。
+        </p>
       </div>
     </section>
     <section
@@ -346,13 +347,7 @@ onBeforeUnmount(page.dispose);
     >
       <div class="panel-heading">
         <h2 id="install-title">
-          {{
-            state.operation
-              ? "本次接入"
-              : canStartInstallation && !state.retrySourceId
-                ? "企业微信尚未接入"
-                : "接入当前空间"
-          }}
+          本次接入
         </h2>
       </div>
       <div class="notice">
@@ -491,11 +486,7 @@ onBeforeUnmount(page.dispose);
             </Button>
             <Button
               v-if="
-                state.operation.instanceId &&
-                  !state.instances?.items.some(
-                    (instance) =>
-                      instance.instanceId === state.operation?.instanceId,
-                  )
+                state.operation.instanceId && !state.instances
               "
               severity="secondary"
               outlined
@@ -592,35 +583,23 @@ onBeforeUnmount(page.dispose);
             </Button>
           </div>
         </template>
-        <template v-else-if="canStartInstallation && manager">
-          <p>使用成员扫码，或由企业管理员授权。</p>
-          <div class="terminal-actions">
-            <Button
-              :disabled="state.busy"
-              @click="page.start('member')"
-            >
-              成员扫码接入
-            </Button><Button
-              severity="secondary"
-              outlined
-              :disabled="state.busy"
-              @click="page.start('admin')"
-            >
-              管理员接入
-            </Button>
-          </div>
-        </template>
-        <p v-else-if="canStartInstallation">
-          只有当前空间管理者可以发起接入。
-        </p>
       </div>
     </section>
   </template>
 </template>
 
 <style scoped>
-.wecom-instances + .wecom-install {
+.wecom-environment + .wecom-install {
   margin-block-start: var(--space-5);
+}
+.wecom-environment {
+  overflow-wrap: anywhere;
+}
+.wecom-environment .panel-heading {
+  flex-wrap: wrap;
+}
+.installation-facts {
+  margin: var(--space-0);
 }
 .wecom-install {
   overflow-wrap: anywhere;
