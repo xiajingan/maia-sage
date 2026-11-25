@@ -108,10 +108,18 @@ import {
 } from "maia-mud-client/schemas";
 import { Check } from "typebox/value";
 import type { TSchema } from "typebox";
-import { ApiFailure, LOGOUT_TIMEOUT_MS, type Api } from "../auth/session";
+import {
+  ApiFailure,
+  LOGOUT_TIMEOUT_MS,
+  TerminalInstallerExpired,
+  type Api,
+  type TerminalInstallerProgress,
+} from "../auth/session";
 // Carries only the validated transport distinction needed for legacy route discovery.
 export class MudNotFound extends ApiFailure {}
 const REQUEST_TIMEOUT_MS = 10_000;
+const INSTALLER_STALL_MS = 20_000;
+const MAX_INSTALLER_BYTES = 129 * 1024 * 1024;
 const terminalReadHeaders = {
   "x-maia-terminal-details": "1",
   "x-maia-terminal-access": "1",
@@ -119,6 +127,67 @@ const terminalReadHeaders = {
 
 function requestSignal(signal: AbortSignal) {
   return AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+}
+
+function createInstallerDeadline(signal: AbortSignal) {
+  const deadline = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    signal: AbortSignal.any([signal, deadline.signal]),
+    reset(expiresAt = Infinity) {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        deadline.abort(Date.now() >= expiresAt ? new TerminalInstallerExpired() : new ApiFailure(0));
+      }, Math.max(0, Math.min(INSTALLER_STALL_MS, expiresAt - Date.now())));
+    },
+    close() {
+      clearTimeout(timer);
+      deadline.abort();
+    },
+  };
+}
+
+async function readInstaller(
+  response: Response,
+  deadline: ReturnType<typeof createInstallerDeadline>,
+  onProgress?: TerminalInstallerProgress,
+) {
+  const header = response.headers.get("Content-Length");
+  const length = header && /^\d+$/.test(header) ? Number(header) : NaN;
+  const expiresAt = response.headers.get("Maia-Enrollment-Expires");
+  const expiry = expiresAt ? Date.parse(expiresAt) : NaN;
+  if (response.headers.get("Content-Type")?.toLowerCase() !== "application/zip" || !response.body ||
+      !Number.isFinite(length) || length < 22 || length > MAX_INSTALLER_BYTES ||
+      !expiresAt || !Number.isFinite(expiry)) throw new ApiFailure(0);
+  if (expiry <= Date.now()) throw new TerminalInstallerExpired();
+
+  deadline.reset(expiry);
+  let downloaded = 0;
+  let percent = 0;
+  onProgress?.(percent);
+  const monitor = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      if (expiry <= Date.now()) throw new TerminalInstallerExpired();
+      if (!chunk.byteLength) return;
+      downloaded += chunk.byteLength;
+      if (downloaded > length) throw new ApiFailure(0);
+      deadline.reset(expiry);
+      const progress = Math.floor(downloaded * 100 / length);
+      if (percent !== progress) {
+        percent = progress;
+        onProgress?.(progress);
+      }
+      controller.enqueue(chunk);
+    },
+    flush() {
+      if (expiry <= Date.now()) throw new TerminalInstallerExpired();
+      if (downloaded !== length) throw new ApiFailure(0);
+    },
+  });
+  const stream = response.body.pipeThrough(monitor, { signal: deadline.signal });
+  const archive = await new Response(stream, { headers: { "Content-Type": "application/zip" } }).blob();
+  deadline.signal.throwIfAborted();
+  return { archive, expiresAt };
 }
 
 export interface WecomApi {
@@ -598,22 +667,26 @@ export function createMudApi(
         MembersViewSchema,
       );
     },
-    async downloadTerminalInstaller(token, signal) {
-      const result = await downloadTerminalInstaller({
-        client,
-        auth: token,
-        body: {},
-        cache: "no-store",
-        parseAs: "blob",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
-      });
-      const response = requireOk(result, TerminalErrorViewSchema);
-      const expiresAt = response.headers.get("Maia-Enrollment-Expires");
-      const archive = result.data;
-      if (!(archive instanceof Blob) || archive.type !== "application/zip" ||
-        archive.size < 22 || archive.size > 129 * 1024 * 1024 ||
-        !expiresAt || !Number.isFinite(Date.parse(expiresAt))) throw new ApiFailure(0);
-      return { archive, expiresAt };
+    async downloadTerminalInstaller(token, signal, onProgress) {
+      const deadline = createInstallerDeadline(signal);
+      deadline.reset();
+      try {
+        const result = await downloadTerminalInstaller({
+          client,
+          auth: token,
+          body: {},
+          cache: "no-store",
+          parseAs: "stream",
+          signal: deadline.signal,
+        });
+        deadline.signal.throwIfAborted();
+        return await readInstaller(requireOk(result, TerminalErrorViewSchema), deadline, onProgress);
+      } catch (error) {
+        deadline.signal.throwIfAborted();
+        throw error;
+      } finally {
+        deadline.close();
+      }
     },
     async listTerminals(token, cursor, signal) {
       return read<ListTerminalsResponse>(

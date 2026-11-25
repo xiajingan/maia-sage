@@ -5,7 +5,7 @@ import type {
   GetTerminalResponse,
   ListTerminalsResponse,
 } from "maia-mud-client";
-import { ApiFailure, type createSessionController } from "../../auth/session";
+import { ApiFailure, TerminalInstallerExpired, type createSessionController } from "../../auth/session";
 
 const POLL_INTERVAL_MS = 3000;
 const MAX_POLLS = 60;
@@ -224,6 +224,7 @@ export function createTerminalPage(
   const installerExpiresAt = ref<string>();
   const installerError = shallowRef<{ requestId?: string }>();
   const installerExpired = ref(false);
+  const installerProgress = ref<number>();
   const issuing = ref(false);
   let issuance: AbortController | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -240,6 +241,7 @@ export function createTerminalPage(
     clearInstaller();
     installerExpired.value = false;
     installerError.value = undefined;
+    installerProgress.value = undefined;
   }
 
   async function issue() {
@@ -249,7 +251,9 @@ export function createTerminalPage(
     issuance = request;
     issuing.value = true;
     try {
-      const issued = await api.downloadTerminalInstaller(request.signal);
+      const issued = await api.downloadTerminalInstaller(request.signal, (percent) => {
+        if (issuance === request) installerProgress.value = percent;
+      });
       if (!issued || request.signal.aborted) return;
       const milliseconds = Date.parse(issued.expiresAt) - Date.now();
       if (!Number.isFinite(milliseconds)) throw new ApiFailure(0);
@@ -274,12 +278,20 @@ export function createTerminalPage(
       }, milliseconds);
       return issued.archive;
     } catch (error) {
-      if (!request.signal.aborted)
+      if (request.signal.aborted) return;
+      if (error instanceof TerminalInstallerExpired) {
+        installerExpired.value = true;
+      } else {
         installerError.value = {
           requestId: error instanceof ApiFailure ? error.requestId : undefined,
         };
+      }
     } finally {
-      if (issuance === request) issuing.value = false;
+      if (issuance === request) {
+        issuance = undefined;
+        issuing.value = false;
+        installerProgress.value = undefined;
+      }
     }
   }
 
@@ -308,6 +320,7 @@ export function createTerminalPage(
     installerExpiresAt,
     installerError,
     installerExpired,
+    installerProgress,
     issuing,
     issue,
     closeInstaller,

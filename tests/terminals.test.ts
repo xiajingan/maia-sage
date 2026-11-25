@@ -1,12 +1,29 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createMudApi } from "../src/api/mud";
-import { ApiFailure, createSessionController } from "../src/auth/session";
+import { ApiFailure, createSessionController, TerminalInstallerExpired } from "../src/auth/session";
 import { createTerminalPage } from "../src/features/terminals/terminal-page";
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
+
+function installerResponse(size = 28, lifetime = 600_000) {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const cancel = vi.fn();
+  const stream = new ReadableStream<Uint8Array>({
+    start(current) { controller = current; },
+    cancel,
+  });
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(stream, {
+    headers: {
+      "Content-Type": "application/zip",
+      "Content-Length": String(size),
+      "Maia-Enrollment-Expires": new Date(Date.now() + lifetime).toISOString(),
+    },
+  }));
+  return { controller, cancel };
+}
 
 // TC-SAGE-002
 test("生成客户端发送空 JSON 和 Bearer，拒绝不符合契约的响应", async () => {
@@ -28,6 +45,109 @@ test("生成客户端发送空 JSON 和 Bearer，拒绝不符合契约的响应"
   expect(request.method).toBe("POST");
   expect(request.headers.get("authorization")).toBe("Bearer access");
   expect(await request.json()).toEqual({});
+});
+
+// TC-SAGE-002
+test("专属 ZIP 持续传输时上报进度，超过两分钟仍可保存完整内容", async () => {
+  vi.useFakeTimers();
+  const { controller } = installerResponse();
+  const progress = vi.fn();
+  const result = createMudApi("https://localhost").downloadTerminalInstaller(
+    "access", new AbortController().signal, progress,
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  expect(progress).toHaveBeenLastCalledWith(0);
+  for (let index = 0; index < 14; index++) {
+    await vi.advanceTimersByTimeAsync(10_000);
+    controller.enqueue(new Uint8Array([index, index]));
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  controller.close();
+  const { archive } = await result;
+  expect(archive.size).toBe(28);
+  expect(new Uint8Array(await archive.arrayBuffer())).toEqual(
+    new Uint8Array(Array.from({ length: 28 }, (_, index) => Math.floor(index / 2))),
+  );
+  expect(progress).toHaveBeenLastCalledWith(100);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+// TC-SAGE-002
+test("专属 ZIP 停止传输时中止本次读取", async () => {
+  vi.useFakeTimers();
+  const { controller, cancel } = installerResponse();
+  const progress = vi.fn();
+  const result = expect(createMudApi("https://localhost").downloadTerminalInstaller(
+    "access", new AbortController().signal, progress,
+  )).rejects.toBeInstanceOf(ApiFailure);
+  await vi.advanceTimersByTimeAsync(15_000);
+  controller.enqueue(new Uint8Array(14));
+  await vi.advanceTimersByTimeAsync(19_000);
+  expect(progress).toHaveBeenLastCalledWith(50);
+  expect(cancel).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1_000);
+  await result;
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+// TC-SAGE-002
+test.each([27, 29])("拒绝实际体积为 %i 字节的不完整或超长专属 ZIP", async (bytes) => {
+  const { controller } = installerResponse();
+  controller.enqueue(new Uint8Array(bytes));
+  controller.close();
+  await expect(createMudApi("https://localhost").downloadTerminalInstaller(
+    "access", new AbortController().signal,
+  )).rejects.toBeInstanceOf(ApiFailure);
+});
+
+// TC-SAGE-002
+test("专属 ZIP 在传输中到期时取消下载", async () => {
+  vi.useFakeTimers();
+  const { controller, cancel } = installerResponse(28, 500);
+  controller.enqueue(new Uint8Array(14));
+  const result = expect(createMudApi("https://localhost").downloadTerminalInstaller(
+    "access", new AbortController().signal,
+  )).rejects.toBeInstanceOf(TerminalInstallerExpired);
+  await vi.advanceTimersByTimeAsync(500);
+  await result;
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+// TC-SAGE-002
+test("关闭专属 ZIP 下载时主动取消读取", async () => {
+  const { controller, cancel } = installerResponse();
+  const request = new AbortController();
+  const result = expect(createMudApi("https://localhost").downloadTerminalInstaller(
+    "access", request.signal, () => request.abort(),
+  )).rejects.toHaveProperty("name", "AbortError");
+  controller.enqueue(new Uint8Array(14));
+  await result;
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+// TC-SAGE-002
+test("晚到的旧下载进度不会污染新请求", () => {
+  const callbacks: Array<((percent: number) => void) | undefined> = [];
+  const page = createTerminalPage({
+    downloadTerminalInstaller: async (_signal, update) => {
+      callbacks.push(update);
+      return new Promise(() => undefined);
+    },
+    listTerminals: async () => ({ items: [], nextCursor: null }),
+  });
+  void page.issue();
+  callbacks[0]?.(50);
+  expect(page.installerProgress.value).toBe(50);
+  page.closeInstaller();
+  expect(page.installerProgress.value).toBeUndefined();
+  void page.issue();
+  callbacks[0]?.(90);
+  expect(page.installerProgress.value).toBeUndefined();
+  callbacks[1]?.(20);
+  expect(page.installerProgress.value).toBe(20);
+  page.dispose();
 });
 
 // TC-SAGE-002

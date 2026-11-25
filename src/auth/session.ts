@@ -22,12 +22,15 @@ export interface Oidc {
 const recoveryBlockedKey = "sage.auth.recovery-blocked";
 export const LOGOUT_TIMEOUT_MS = 10_000;
 export type TerminalInstallerDownload = { archive: Blob; expiresAt: string };
+export type TerminalInstallerProgress = (percent: number) => void;
+export class TerminalInstallerExpired extends Error {}
 export interface Api {
   session(token: string): Promise<GetSessionResponse>;
   members(token: string, workspaceId: string): Promise<ListMembersResponse>;
   downloadTerminalInstaller(
     token: string,
     signal: AbortSignal,
+    onProgress?: TerminalInstallerProgress,
   ): Promise<TerminalInstallerDownload>;
   listTerminals(
     token: string,
@@ -238,17 +241,20 @@ export function createSessionController({
     }
     state.requestId = requestId;
   }
+  function currentRequest(signal: AbortSignal) {
+    const current = epoch;
+    const session = state.session;
+    return () => !signal.aborted && current === epoch && state.session === session;
+  }
+
   async function withAccess<T>(
     signal: AbortSignal,
     request: (token: string) => Promise<T>,
     invalidateForbidden = false,
   ): Promise<T | undefined> {
-    const current = epoch;
-    const session = state.session;
     const auth = credentials;
-    const isCurrent = () =>
-      !signal.aborted && current === epoch && state.session === session;
-    if (!auth || !session || !isCurrent() || state.phase === "authenticating")
+    const isCurrent = currentRequest(signal);
+    if (!auth || !state.session || !isCurrent() || state.phase === "authenticating")
       return;
     if (auth.expiresAt <= now() + 5_000) {
       await signIn(true, { sameSessionOnly: true });
@@ -271,10 +277,16 @@ export function createSessionController({
       else throw error;
     }
   }
-  function downloadTerminalInstaller(signal: AbortSignal) {
+  function downloadTerminalInstaller(
+    signal: AbortSignal,
+    onProgress?: TerminalInstallerProgress,
+  ) {
+    const isCurrent = currentRequest(signal);
     return withAccess(
       signal,
-      (token) => api.downloadTerminalInstaller(token, signal),
+      (token) => api.downloadTerminalInstaller(token, signal, (percent) => {
+        if (isCurrent()) onProgress?.(percent);
+      }),
       true,
     );
   }

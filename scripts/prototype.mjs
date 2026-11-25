@@ -100,14 +100,20 @@ function render(){
   byId('refresh').disabled=state==='loading';
 }
 let expiry;
+let transfer;
 function previewDownload(){
   clearTimeout(expiry);
-  byId('installer-download').innerHTML='<p>原型预览。请在 <time datetime="2026-11-05T08:10:00.000Z">2026年11月5日 16:10:00</time> 前双击 Celt.exe 完成登记。</p><p class="muted">此 ZIP 只用于接入你的个人终端，请勿转发。</p>';
-  expiry=setTimeout(()=>{byId('installer-download').innerHTML='<p role="alert">专属 ZIP 已过期，请重新下载。</p>'},15000);
+  byId('get-installer').disabled=true;
+  byId('installer-download').innerHTML='<p role="status">正在下载专属 ZIP…</p><p><progress aria-label="专属 ZIP 下载进度" value="50" max="100"></progress> <span aria-hidden="true">50%</span></p>';
+  transfer=setTimeout(()=>{
+    byId('get-installer').disabled=false;
+    byId('installer-download').innerHTML='<p>原型预览。请在 <time datetime="2026-11-05T08:10:00.000Z">2026年11月5日 16:10:00</time> 前双击 Celt.exe 完成登记。</p><p class="muted">此 ZIP 只用于接入你的个人终端，请勿转发。</p>';
+    expiry=setTimeout(()=>{byId('installer-download').innerHTML='<p role="alert">专属 ZIP 已过期，请重新下载。</p>'},15000);
+  },1500);
 }
 byId('state').onchange=()=>{terminalBinding.reset();render()};
 byId('add').onclick=()=>{byId('dialog').showModal();if(byId('state').value==='paused'){byId('state').value='ready';render()}};
-byId('dialog').onclose=()=>{clearTimeout(expiry);byId('installer-download').textContent=''};
+byId('dialog').onclose=()=>{clearTimeout(transfer);clearTimeout(expiry);byId('get-installer').disabled=false;byId('installer-download').textContent=''};
 byId('close').onclick=()=>byId('dialog').close();
 byId('get-installer').onclick=previewDownload;
 byId('refresh').onclick=()=>{byId('state').value='ready';render()};

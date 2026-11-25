@@ -52,6 +52,7 @@ const {
   installerExpiresAt,
   installerError,
   installerExpired,
+  installerProgress,
   issuing,
   issue,
   closeInstaller,
@@ -531,12 +532,19 @@ onBeforeUnmount(dispose);
         添加终端
       </h2>
       <p>在要接入的 Windows 电脑上下载专属 ZIP，解压到要保留的文件夹。双击解压目录里的 Celt.exe，电脑会自动登记到当前工作空间。以后也从这个目录启动 Celt.exe。</p>
-      <p
-        v-if="issuing"
-        role="status"
-      >
-        正在下载专属 ZIP…
-      </p>
+      <div v-if="issuing">
+        <p role="status">
+          {{ installerProgress === undefined ? "正在请求专属 ZIP…" : "正在下载专属 ZIP…" }}
+        </p>
+        <p v-if="installerProgress !== undefined">
+          <progress
+            aria-label="专属 ZIP 下载进度"
+            :value="installerProgress"
+            max="100"
+          />
+          <span aria-hidden="true"> {{ installerProgress }}%</span>
+        </p>
+      </div>
       <template v-if="installerExpiresAt">
         <p>
           请在

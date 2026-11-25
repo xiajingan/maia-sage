@@ -10,9 +10,48 @@ import { checkAffectedTasks } from "./check-affected-tasks.mjs";
 import { checkTerminalAccess } from "./check-terminal-access.mjs";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-terminal-browser-"));
+const archive = Buffer.from("synthetic Celt ZIP archive");
+const midpoint = Math.floor(archive.length / 2);
+let expiresAt;
+let issuanceCount = 0;
+let abortedTransfers = 0;
+let heldZip;
+function holdNextZip() {
+  let release;
+  heldZip = new Promise((resolve) => { release = resolve; });
+  return release;
+}
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
-  if (
+  if (path === "/api/mud/v1/terminal-installers") {
+    issuanceCount++;
+    assert.equal(request.method, "POST");
+    assert.equal(request.headers.authorization, "Bearer browser-fixture");
+    const body = [];
+    for await (const chunk of request) body.push(chunk);
+    assert.deepEqual(JSON.parse(Buffer.concat(body).toString("utf8")), {});
+    response.writeHead(200, {
+      "Content-Type": "application/zip",
+      "Content-Length": archive.length,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Maia-Enrollment-Expires": expiresAt,
+    });
+    const pause = heldZip;
+    heldZip = undefined;
+    if (pause) {
+      const closed = new Promise((resolve) => response.once("close", resolve));
+      response.write(archive.subarray(0, midpoint));
+      await Promise.race([pause, closed]);
+      if (response.destroyed) {
+        abortedTransfers++;
+        return;
+      }
+      response.end(archive.subarray(midpoint));
+    } else {
+      response.end(archive);
+    }
+  } else if (
     [
       "/",
       "/home",
@@ -130,20 +169,6 @@ try {
       },
     });
   });
-  const archive = Buffer.from("synthetic Celt ZIP archive");
-  let expiresAt;
-  let issuanceCount = 0;
-  await page.route("**/api/mud/v1/terminal-installers", (route) => {
-    issuanceCount++;
-    assert.deepEqual(route.request().postDataJSON(), {});
-    return route.fulfill({
-      status: 200,
-      contentType: "application/zip",
-      headers: { "Maia-Enrollment-Expires": expiresAt },
-      body: archive,
-    });
-  });
-
   // TC-SAGE-005 — the two application entry points share one form and use the
   // real generated binding adapter with a simulated member authorization.
   const providerUrl = "https://open.weixin.qq.com/connect/oauth2/authorize";
@@ -217,14 +242,21 @@ try {
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "添加终端" });
   const downloadZip = dialog.getByRole("button", { name: "下载专属 ZIP", exact: true });
+  const progress = dialog.getByRole("progressbar", { name: "专属 ZIP 下载进度" });
   await expect(button("关闭")).toBeFocused();
   await expect(dialog).toContainText("Windows 电脑上下载专属 ZIP，解压到要保留的文件夹");
   await expect(dialog).toContainText("双击解压目录里的 Celt.exe，电脑会自动登记到当前工作空间");
   await expect(dialog).toContainText("以后也从这个目录启动 Celt.exe");
   assert.equal(issuanceCount, 0);
-  async function checkDownload() {
+  async function checkDownload(slow = false) {
+    const release = slow ? holdNextZip() : undefined;
     const pending = page.waitForEvent("download");
     await downloadZip.click();
+    if (release) {
+      await expect(progress).toHaveAttribute("value", "50");
+      await expect(downloadZip).toBeDisabled();
+      release();
+    }
     const download = await pending;
     assert.equal(download.suggestedFilename(), "Celt-Windows.zip");
     assert.deepEqual(await readFile(await download.path()), archive);
@@ -232,12 +264,16 @@ try {
     await expect(dialog).toContainText("前双击 Celt.exe 完成登记");
     await expect(downloadZip).toBeEnabled();
   }
-  await checkDownload();
+  await checkDownload(true);
   assert.deepEqual(
     await page.evaluate(() => [localStorage.length, sessionStorage.length]),
     [0, 0],
   );
+  holdNextZip();
+  await downloadZip.click();
+  await expect(progress).toHaveAttribute("value", "50");
   await page.keyboard.press("Escape");
+  await expect.poll(() => abortedTransfers).toBe(1);
   await expect(dialog).toHaveCount(0);
   await expect(page.locator("output")).toHaveCount(0);
   await expect(add).toBeFocused();
@@ -257,7 +293,7 @@ try {
   );
   await checkDownload();
   await button("关闭").click();
-  assert.equal(issuanceCount, 3);
+  assert.equal(issuanceCount, 4);
 
   failed = true;
   await button("刷新终端").click();
