@@ -13,17 +13,17 @@ test("生成客户端发送空 JSON 和 Bearer，拒绝不符合契约的响应"
   const fetch = vi
     .spyOn(globalThis, "fetch")
     .mockResolvedValue(
-      Response.json({ code: "示例", expiresAt: 12 }, { status: 201 }),
+      new Response("invalid archive", { headers: { "Content-Type": "application/zip" } }),
     );
   await expect(
-    createMudApi("https://localhost").issueTerminalActivation(
+    createMudApi("https://localhost").downloadTerminalInstaller(
       "access",
       new AbortController().signal,
     ),
   ).rejects.toThrow();
   const request = fetch.mock.calls[0]?.[0] as Request;
   expect(new URL(request.url).pathname).toBe(
-    "/api/mud/v1/terminal-activations",
+    "/api/mud/v1/terminal-installers",
   );
   expect(request.method).toBe("POST");
   expect(request.headers.get("authorization")).toBe("Bearer access");
@@ -31,10 +31,10 @@ test("生成客户端发送空 JSON 和 Bearer，拒绝不符合契约的响应"
 });
 
 // TC-SAGE-002
-test("关闭、超时和离开清除一次性码，迟到的签发不能恢复显示", async () => {
+test("关闭、过期和离开清除安装包状态，迟到的下载不能恢复显示", async () => {
   vi.useFakeTimers();
   const result = {
-    code: "sample",
+    archive: new Blob(["sample"], { type: "application/zip" }),
     expiresAt: new Date(Date.now() + 1000).toISOString(),
   };
   let finish!: (value: typeof result) => void;
@@ -45,28 +45,28 @@ test("关闭、超时和离开清除一次性码，迟到的签发不能恢复�
       }),
   );
   const page = createTerminalPage({
-    issueTerminalActivation: issue,
+    downloadTerminalInstaller: issue,
     listTerminals: async () => ({ items: [], nextCursor: null }),
   });
   const late = page.issue();
   await page.issue();
   expect(issue).toHaveBeenCalledTimes(1);
-  page.closeActivation();
+  page.closeInstaller();
   finish(result);
   await late;
-  expect(page.activation.value).toBeUndefined();
+  expect(page.installerExpiresAt.value).toBeUndefined();
   const open = page.issue();
   finish(result);
-  await open;
-  expect(page.activation.value).toEqual(result);
+  await expect(open).resolves.toBe(result.archive);
+  expect(page.installerExpiresAt.value).toEqual(result.expiresAt);
   await vi.advanceTimersByTimeAsync(1000);
-  expect(page.activation.value).toBeUndefined();
-  expect(page.activationExpired.value).toBe(true);
+  expect(page.installerExpiresAt.value).toBeUndefined();
+  expect(page.installerExpired.value).toBe(true);
   const leaving = page.issue();
   page.dispose();
   finish({ ...result, expiresAt: new Date(Date.now() + 1000).toISOString() });
   await leaving;
-  expect(page.activation.value).toBeUndefined();
+  expect(page.installerExpiresAt.value).toBeUndefined();
 });
 
 // TC-SAGE-002
@@ -75,7 +75,7 @@ test("轮询达到上限后停止，页面离开时丢弃旧列表", async () =>
   const list = vi.fn(async () => ({ items: [], nextCursor: null }));
   const page = createTerminalPage({
     listTerminals: list,
-    issueTerminalActivation: async () => undefined,
+    downloadTerminalInstaller: async () => undefined,
   });
   await page.refresh();
   await vi.runAllTimersAsync();
@@ -88,7 +88,7 @@ test("轮询达到上限后停止，页面离开时丢弃旧列表", async () =>
       new Promise((resolve) => {
         finish = resolve;
       }),
-    issueTerminalActivation: async () => undefined,
+    downloadTerminalInstaller: async () => undefined,
   });
   const pending = leaving.refresh();
   leaving.dispose();
@@ -99,7 +99,7 @@ test("轮询达到上限后停止，页面离开时丢弃旧列表", async () =>
 });
 
 // TC-SAGE-002
-test("签发重启已暂停的查询，直到码到期后仍可看到刚接入的终端", async () => {
+test("下载重启已暂停的查询，直到登记期限后仍可看到刚接入的终端", async () => {
   vi.useFakeTimers();
   const terminal = {
     terminalId: "101",
@@ -116,8 +116,8 @@ test("签发重启已暂停的查询，直到码到期后仍可看到刚接入�
   const list = vi.fn(async () => ({ items, nextCursor: null }));
   const page = createTerminalPage({
     listTerminals: list,
-    issueTerminalActivation: async () => ({
-      code: "sample",
+    downloadTerminalInstaller: async () => ({
+      archive: new Blob(["sample"], { type: "application/zip" }),
       expiresAt: new Date(Date.now() + 600_000).toISOString(),
     }),
   });
@@ -125,7 +125,7 @@ test("签发重启已暂停的查询，直到码到期后仍可看到刚接入�
   await vi.runAllTimersAsync();
   expect(list).toHaveBeenCalledTimes(61);
   await page.issue();
-  page.closeActivation();
+  page.closeInstaller();
   await vi.advanceTimersByTimeAsync(605_000);
   items = [terminal];
   await vi.advanceTimersByTimeAsync(3_000);

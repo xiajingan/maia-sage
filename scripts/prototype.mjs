@@ -44,8 +44,8 @@ ${css}</style></head><body>
 ${terminalBinding}
 </div>
 <dialog id="dialog" class="panel terminal-dialog" aria-labelledby="terminal-dialog-title"><div class="notice">
-<h2 id="terminal-dialog-title">添加终端</h2><p>在要接入的电脑上打开 Celt，并输入这个一次性激活码。</p><div id="activation"></div>
-<div class="terminal-actions"><button id="close" autofocus>关闭</button><button class="primary" id="renew" hidden>重新生成</button></div></div></dialog>
+<h2 id="terminal-dialog-title">添加终端</h2><p>在要接入的 Windows 电脑上下载并解压专属安装包，运行 Install-Celt.exe。安装后启动 Celt，电脑会自动登记到当前工作空间。</p><div id="installer-download"></div>
+<div class="terminal-actions"><button id="close" autofocus>关闭</button><button class="primary" id="get-installer">下载专属安装包</button></div></div></dialog>
 <script>
 const byId=(id)=>document.getElementById(id);
 const seen='<time datetime="2026-11-05T08:00:00.000Z">2026年11月5日 16:00:00</time>';
@@ -54,7 +54,7 @@ function card(state, sandbox=false){
   const previous=offline||['paused','degraded'].includes(byId('state').value);
   const runtime=unknown||low?'未上报':(previous?'运行情况待确认<p class="muted">上次检查 ':'通过<p class="muted">检查时间 ')+seen+'</p>';
   const config=unknown||low?'未上报':(previous?'配置状态待确认':'待应用')+'<p class="muted">期望第 3 版，发布于 '+seen+'</p><p class="muted">最近应用第 2 版，应用于 '+seen+'</p>';
-  const facts=[['终端类型',sandbox?'沙箱终端':'个人终端'],['连接状态',unknown?'待确认':offline?'离线':'在线'],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':low?'0.1.0':'0.2.0'],['Windows 版本',unknown?'待确认':'Windows 11'],['运行检查',runtime],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
+  const facts=[['终端类型',sandbox?'沙箱终端':'个人终端'],['终端 ID',sandbox?'102':'101'],['连接状态',unknown?'待确认':offline?'离线':'在线'],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':low?'0.1.0':'0.2.0'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
   const warning=offline||low?'<p class="notice warning terminal-eligibility">当前不能执行任务。最低 Celt 版本为 0.2.0。</p>':'';
   const bindingAction = (state==='ready' && byId('state').value==='ready' && !terminalBinding.active ? '<button id="start-binding">绑定企微账号</button>' : '');
   return '<article class="terminal-card" data-terminal-id="'+(sandbox?'102':'101')+'"><div class="terminal-title"><h3>前台电脑</h3><span class="pill">已激活</span></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+(sandbox?'':'<div class="actions">'+bindingAction+'<button id="show-affected-tasks">查看受影响任务</button></div>')+'</article>';
@@ -74,17 +74,17 @@ function render(){
   byId('refresh').disabled=state==='loading';
 }
 let expiry;
-function issue(){
+function previewDownload(){
   clearTimeout(expiry);
-  byId('renew').hidden=true;
-  byId('activation').innerHTML='<output class="activation-code" aria-label="一次性激活码">DEMO-ONLY</output><p>过期时间 <time datetime="2026-11-05T08:10:00.000Z">2026年11月5日 16:10:00</time></p><p class="muted">请妥善保管。关闭此对话框后将清除这里显示的激活码。</p>';
-  expiry=setTimeout(()=>{byId('activation').innerHTML='<p role="alert">激活码已过期，请重新生成。</p>';byId('renew').hidden=false},15000);
+  byId('get-installer').textContent='重新下载';
+  byId('installer-download').innerHTML='<p>原型预览。请在 <time datetime="2026-11-05T08:10:00.000Z">2026年11月5日 16:10:00</time> 前启动 Celt 完成登记。</p><p class="muted">此安装包只用于接入你的个人终端，请勿转发。</p>';
+  expiry=setTimeout(()=>{byId('installer-download').innerHTML='<p role="alert">安装包已过期，请重新下载。</p>'},15000);
 }
 byId('state').onchange=()=>{terminalBinding.reset();render()};
-byId('add').onclick=()=>{byId('dialog').showModal();if(byId('state').value==='paused'){byId('state').value='ready';render()}issue()};
-byId('dialog').onclose=()=>{clearTimeout(expiry);byId('activation').textContent=''};
+byId('add').onclick=()=>{byId('dialog').showModal();if(byId('state').value==='paused'){byId('state').value='ready';render()}};
+byId('dialog').onclose=()=>{clearTimeout(expiry);byId('installer-download').textContent='';byId('get-installer').textContent='下载专属安装包'};
 byId('close').onclick=()=>byId('dialog').close();
-byId('renew').onclick=issue;
+byId('get-installer').onclick=previewDownload;
 byId('refresh').onclick=()=>{byId('state').value='ready';render()};
 byId('view').addEventListener('click',(event)=>{if(event.target.id==='show-affected-tasks')affectedTasks.open()});
 byId('workspace').onclick=()=>{location.href='personal-workspace.html'};

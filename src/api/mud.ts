@@ -52,7 +52,7 @@ import {
   type GetContactSyncResponse,
   getSession,
   listMembers,
-  issueTerminalActivation,
+  downloadTerminalInstaller,
   listTerminals,
   listAffectedFixedTasks,
   getFixedTask,
@@ -68,7 +68,6 @@ import {
   type CompleteTerminalBindingPageData,
   type CompleteTerminalBindingPageResponse,
   type StartTerminalBindingPageResponse,
-  type IssueTerminalActivationResponse,
   type ListTerminalsResponse,
   logout,
   type GetSessionResponse,
@@ -92,7 +91,6 @@ import {
   MembersViewSchema,
   LogoutViewSchema,
   ErrorViewSchema,
-  ActivationViewSchema,
   TerminalErrorViewSchema,
   TerminalPageSchema,
   AffectedTaskResponseSchema,
@@ -267,12 +265,11 @@ export function createMudApi(
   baseUrl: string,
 ): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi {
   const client = createClient({ baseUrl });
-  function read<T>(
+  function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
-    schema: TSchema,
     errorSchema = ErrorViewSchema as
       typeof ErrorViewSchema | typeof TerminalErrorViewSchema,
-  ): T {
+  ) {
     if (!result.response?.ok) {
       const error = result.error;
       const Failure =
@@ -287,6 +284,14 @@ export function createMudApi(
         Check(ErrorViewSchema, error) ? error.recovery : undefined,
       );
     }
+    return result.response;
+  }
+  function read<T>(
+    result: { data?: unknown; error?: unknown; response?: Response },
+    schema: TSchema,
+    errorSchema?: typeof ErrorViewSchema | typeof TerminalErrorViewSchema,
+  ): T {
+    requireOk(result, errorSchema);
     if (!Check(schema, result.data)) throw new ApiFailure(0);
     return result.data as T;
   }
@@ -567,18 +572,22 @@ export function createMudApi(
         MembersViewSchema,
       );
     },
-    async issueTerminalActivation(token, signal) {
-      return read<IssueTerminalActivationResponse>(
-        await issueTerminalActivation({
-          client,
-          auth: token,
-          body: {},
-          cache: "no-store",
-          signal: requestSignal(signal),
-        }),
-        ActivationViewSchema,
-        TerminalErrorViewSchema,
-      );
+    async downloadTerminalInstaller(token, signal) {
+      const result = await downloadTerminalInstaller({
+        client,
+        auth: token,
+        body: {},
+        cache: "no-store",
+        parseAs: "blob",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+      });
+      const response = requireOk(result, TerminalErrorViewSchema);
+      const expiresAt = response.headers.get("Maia-Enrollment-Expires");
+      const archive = result.data;
+      if (!(archive instanceof Blob) || archive.type !== "application/zip" ||
+        archive.size < 22 || archive.size > 129 * 1024 * 1024 ||
+        !expiresAt || !Number.isFinite(Date.parse(expiresAt))) throw new ApiFailure(0);
+      return { archive, expiresAt };
     },
     async listTerminals(token, cursor, signal) {
       return read<ListTerminalsResponse>(
@@ -586,6 +595,7 @@ export function createMudApi(
           client,
           auth: token,
           query: { limit: 20, cursor },
+          headers: { "x-maia-terminal-details": "1" },
           cache: "no-store",
           signal: requestSignal(signal),
         }),

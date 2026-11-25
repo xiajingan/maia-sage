@@ -112,6 +112,7 @@ try {
     route.fulfill({ json: { items: [], nextCursor: null } }),
   );
   await page.route("**/api/mud/v1/terminals?*", async (route) => {
+    assert.equal(route.request().headers()["x-maia-terminal-details"], "1");
     listReads++;
     await waitingForList;
     if (failed)
@@ -127,12 +128,18 @@ try {
       },
     });
   });
-  const code = "123456789012345678901A";
+  const archive = Buffer.from("synthetic Celt installation archive");
   let expiresAt;
   let issuanceCount = 0;
-  await page.route("**/api/mud/v1/terminal-activations", (route) => {
+  await page.route("**/api/mud/v1/terminal-installers", (route) => {
     issuanceCount++;
-    return route.fulfill({ status: 201, json: { code, expiresAt } });
+    assert.deepEqual(route.request().postDataJSON(), {});
+    return route.fulfill({
+      status: 200,
+      contentType: "application/zip",
+      headers: { "Maia-Enrollment-Expires": expiresAt },
+      body: archive,
+    });
   });
 
   // TC-SAGE-005 — the two application entry points share one form and use the
@@ -207,10 +214,17 @@ try {
   await add.focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "添加终端" });
-  const activation = dialog.getByRole("status", { name: "一次性激活码" });
-  await expect(activation).toHaveText(code);
-  await expect(dialog.locator("time")).toHaveAttribute("datetime", expiresAt);
   await expect(button("关闭")).toBeFocused();
+  assert.equal(issuanceCount, 0);
+  async function checkDownload(label) {
+    const pending = page.waitForEvent("download");
+    await button(label).click();
+    const download = await pending;
+    assert.equal(download.suggestedFilename(), "Celt-Windows.zip");
+    assert.deepEqual(await readFile(await download.path()), archive);
+    await expect(dialog.locator("time")).toHaveAttribute("datetime", expiresAt);
+  }
+  await checkDownload("下载专属安装包");
   assert.deepEqual(
     await page.evaluate(() => [localStorage.length, sessionStorage.length]),
     [0, 0],
@@ -227,15 +241,13 @@ try {
   list = [];
 
   await add.click();
-  await expect(activation).toHaveText(code);
+  await checkDownload("下载专属安装包");
   await page.clock.fastForward(121000);
-  await expect(dialog.getByRole("alert")).toContainText("激活码已过期");
-  await expect(page.locator("output")).toHaveCount(0);
+  await expect(dialog.getByRole("alert")).toContainText("安装包已过期");
   expiresAt = await page.evaluate(() =>
     new Date(Date.now() + 120000).toISOString(),
   );
-  await button("重新生成").click();
-  await expect(activation).toHaveText(code);
+  await checkDownload("重新下载");
   await button("关闭").click();
   assert.equal(issuanceCount, 3);
 
@@ -244,7 +256,7 @@ try {
   await expect(page.getByRole("alert")).toContainText("ui-list-request");
   failed = false;
   list = [
-    { ...sample, readiness },
+    { ...sample, readiness, resolution: { width: 1920, height: 1080, observedAt } },
     {
       ...sample,
       terminalId: "102",
@@ -292,6 +304,9 @@ try {
   await expect(card("106").getByText("沙箱终端", { exact: true })).toBeVisible();
   await expect(card("101")).toContainText("发送文本消息");
   await expect(card("101")).toContainText("Windows 11");
+  await expect(card("101")).toContainText("1920 × 1080");
+  await expect(card("101").getByText("101", { exact: true })).toBeVisible();
+  await expect(card("102").getByText("未上报", { exact: true }).first()).toBeVisible();
   await expect(card("102").getByText("离线", { exact: true })).toBeVisible();
   await expect(
     card("102").locator(`time[datetime="${sample.lastSeenAt}"]`),
@@ -562,7 +577,7 @@ try {
   assert.equal(accountReads, 2);
   assert.deepEqual(errors, []);
   console.log(
-    `Chrome ${browser.version()} 终端页面、执行观测、受影响任务、企微绑定双入口、激活码、键盘与移动布局通过`,
+    `Chrome ${browser.version()} 终端页面、执行观测、受影响任务、企微绑定双入口、专属安装包、键盘与移动布局通过`,
   );
 } finally {
   await browser?.close();

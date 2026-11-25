@@ -34,8 +34,8 @@ const oidc = () => ({
 });
 const api = () => ({
   listTerminals: async () => ({ items: [], nextCursor: null }),
-  issueTerminalActivation: async () => ({
-    code: "sample",
+  downloadTerminalInstaller: async () => ({
+    archive: new Blob(),
     expiresAt: "2030-01-01T00:00:00.000Z",
   }),
   session: vi.fn(async () => facts),

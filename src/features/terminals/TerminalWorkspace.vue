@@ -33,12 +33,12 @@ const {
   pollingPaused,
   cursor,
   refresh,
-  activation,
-  activationError,
-  activationExpired,
+  installerExpiresAt,
+  installerError,
+  installerExpired,
   issuing,
   issue,
-  closeActivation,
+  closeInstaller,
   dispose,
 } = createTerminalPage(props.controller);
 const dialog = useTemplateRef("dialog");
@@ -81,11 +81,23 @@ watch(affectedTerminal, (terminal) => {
 
 function addTerminal() {
   dialog.value?.showModal();
-  void issue();
+}
+
+async function downloadInstaller() {
+  const archive = await issue();
+  if (!archive || !dialog.value?.open) return;
+  const url = globalThis.URL.createObjectURL(archive);
+  const link = globalThis.document.createElement("a");
+  link.href = url;
+  link.download = "Celt-Windows.zip";
+  globalThis.document.body.append(link);
+  link.click();
+  link.remove();
+  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1_000);
 }
 
 function closeDialog() {
-  closeActivation();
+  closeInstaller();
   dialog.value?.close();
 }
 
@@ -168,6 +180,10 @@ onBeforeUnmount(dispose);
             </dd>
           </div>
           <div>
+            <dt>终端 ID</dt>
+            <dd>{{ terminal.terminalId }}</dd>
+          </div>
+          <div>
             <dt>连接状态</dt>
             <dd>{{ connection[terminal.connection] }}</dd>
           </div>
@@ -190,6 +206,20 @@ onBeforeUnmount(dispose);
           <div>
             <dt>Windows 版本</dt>
             <dd>{{ terminal.windowsVersion ?? "待确认" }}</dd>
+          </div>
+          <div>
+            <dt>主屏分辨率</dt>
+            <dd v-if="terminal.resolution">
+              {{ terminal.resolution.width }} × {{ terminal.resolution.height }}
+              <p class="muted">
+                上报于 <time :datetime="terminal.resolution.observedAt">{{
+                  dateFormat.format(new Date(terminal.resolution.observedAt))
+                }}</time>
+              </p>
+            </dd>
+            <dd v-else>
+              未上报
+            </dd>
           </div>
           <TerminalReadinessFacts
             :terminal="terminal"
@@ -330,46 +360,41 @@ onBeforeUnmount(dispose);
       <h2 id="terminal-dialog-title">
         添加终端
       </h2>
-      <p>在要接入的电脑上打开 Celt，并输入这个一次性激活码。</p>
+      <p>在要接入的 Windows 电脑上下载并解压专属安装包，运行 Install-Celt.exe。安装后启动 Celt，电脑会自动登记到当前工作空间。</p>
       <p
         v-if="issuing"
         role="status"
       >
-        正在生成激活码…
+        正在下载专属安装包…
       </p>
-      <template v-if="activation">
-        <output
-          class="activation-code"
-          aria-label="一次性激活码"
-        >{{
-          activation.code
-        }}</output>
+      <template v-if="installerExpiresAt">
         <p>
-          过期时间
-          <time :datetime="activation.expiresAt">{{
-            dateFormat.format(new Date(activation.expiresAt))
+          请在
+          <time :datetime="installerExpiresAt">{{
+            dateFormat.format(new Date(installerExpiresAt))
           }}</time>
+          前启动 Celt 完成登记。
         </p>
         <p class="muted">
-          请妥善保管。关闭此对话框后将清除这里显示的激活码。
+          此安装包只用于接入你的个人终端，请勿转发。
         </p>
       </template>
       <div
-        v-if="activationExpired || activationError"
+        v-if="installerExpired || installerError"
         role="alert"
       >
         <p>
           {{
-            activationExpired
-              ? "激活码已过期，请重新生成。"
-              : "暂时无法生成激活码，请重试。"
+            installerExpired
+              ? "安装包已过期，请重新下载。"
+              : "暂时无法下载安装包，请重试。"
           }}
         </p>
         <p
-          v-if="activationError?.requestId"
+          v-if="installerError?.requestId"
           class="muted"
         >
-          关联编号：{{ activationError.requestId }}
+          关联编号：{{ installerError.requestId }}
         </p>
       </div>
       <div class="terminal-actions">
@@ -380,11 +405,11 @@ onBeforeUnmount(dispose);
           关闭
         </button>
         <button
-          v-if="activationExpired || activationError"
           class="primary"
-          @click="issue"
+          :disabled="issuing"
+          @click="downloadInstaller"
         >
-          重新生成
+          {{ installerExpiresAt || installerExpired ? "重新下载" : "下载专属安装包" }}
         </button>
       </div>
     </div>

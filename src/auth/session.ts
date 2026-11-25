@@ -1,7 +1,6 @@
 import { shallowReactive } from "vue";
 import type {
   GetSessionResponse,
-  IssueTerminalActivationResponse,
   ListMembersResponse,
   ListTerminalsResponse,
 } from "maia-mud-client";
@@ -22,13 +21,14 @@ export interface Oidc {
 }
 const recoveryBlockedKey = "sage.auth.recovery-blocked";
 export const LOGOUT_TIMEOUT_MS = 10_000;
+export type TerminalInstallerDownload = { archive: Blob; expiresAt: string };
 export interface Api {
   session(token: string): Promise<GetSessionResponse>;
   members(token: string, workspaceId: string): Promise<ListMembersResponse>;
-  issueTerminalActivation(
+  downloadTerminalInstaller(
     token: string,
     signal: AbortSignal,
-  ): Promise<IssueTerminalActivationResponse>;
+  ): Promise<TerminalInstallerDownload>;
   listTerminals(
     token: string,
     cursor: string | undefined,
@@ -270,10 +270,10 @@ export function createSessionController({
       else throw error;
     }
   }
-  function issueTerminalActivation(signal: AbortSignal) {
+  function downloadTerminalInstaller(signal: AbortSignal) {
     return withAccess(
       signal,
-      (token) => api.issueTerminalActivation(token, signal),
+      (token) => api.downloadTerminalInstaller(token, signal),
       true,
     );
   }
@@ -405,7 +405,7 @@ export function createSessionController({
     retryLogout,
     dispose,
     listTerminals,
-    issueTerminalActivation,
+    downloadTerminalInstaller,
     withAccess,
   };
 }
