@@ -162,6 +162,12 @@ onBeforeUnmount(dispose);
         </div>
         <dl class="terminal-facts">
           <div>
+            <dt>终端类型</dt>
+            <dd>
+              {{ terminal.terminalType === "sandbox" ? "沙箱终端" : "个人终端" }}
+            </dd>
+          </div>
+          <div>
             <dt>连接状态</dt>
             <dd>{{ connection[terminal.connection] }}</dd>
           </div>

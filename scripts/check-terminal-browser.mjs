@@ -277,6 +277,7 @@ try {
     {
       ...sample,
       terminalId: "106",
+      terminalType: "sandbox",
       readiness: {
         ...readiness,
         runtime: { ...readiness.runtime, state: "unknown" },
@@ -286,6 +287,9 @@ try {
   await button("刷新终端").click();
   const card = (id) => page.locator(`[data-terminal-id="${id}"]`);
   await expect(card("101")).toContainText("已激活");
+  // TC-SAGE-005 — legacy and sandbox records may share the same hostname.
+  await expect(card("101").getByText("个人终端", { exact: true })).toBeVisible();
+  await expect(card("106").getByText("沙箱终端", { exact: true })).toBeVisible();
   await expect(card("101")).toContainText("发送文本消息");
   await expect(card("101")).toContainText("Windows 11");
   await expect(card("102").getByText("离线", { exact: true })).toBeVisible();
