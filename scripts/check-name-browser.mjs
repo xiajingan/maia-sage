@@ -191,7 +191,7 @@ try {
               window.__syntheticStages.push('bind');
               const shadow = el.shadowRoot || el.attachShadow({mode: 'open'});
               const id = el.getAttribute('openid');
-              shadow.textContent = { '16': '合成总部', '17': '合成华东组', 'synthetic-userid-b': '合成成员乙', 'synthetic-userid-c': '合成成员丙' }[id] ?? '合成成员甲';
+              shadow.textContent = { '16': '合成总部', '17': '合成华东组', '18': '合成华南组', 'synthetic-userid-b': '合成成员乙', 'synthetic-userid-c': '合成成员丙' }[id] ?? '合成成员甲';
             },
             on(event,cb){window.__syntheticEvents[event]=cb},
             off(event){delete window.__syntheticEvents[event]}
@@ -303,7 +303,7 @@ try {
         ...(mode === "bound-department"
           ? {
               directoryVersion: sync.syncId,
-              items: [{ id: "16", parentId: null }, { id: "17", parentId: "16" }],
+              items: [{ id: "16", parentId: null }, { id: "17", parentId: "16" }, { id: "18", parentId: "16" }],
             }
           : { items: [] }),
         nextCursor: null,
@@ -415,7 +415,7 @@ try {
         data = {
           ...data,
           directoryVersion: sync.syncId,
-          departmentReferences: ["16", "17"].map((id) => ({
+          departmentReferences: ["16", "17", "18"].map((id) => ({
             departmentId: id, type: "departmentName",
           })),
           ...(departmentId ? { references: [reference] } : {}),
@@ -849,17 +849,46 @@ try {
   mode = "bound-department";
   const directory = await context.newPage();
   await directory.goto(origin + path);
-  await directory.getByText("按部门筛选", { exact: true }).click();
-  await directory.getByRole("button", { name: /合成总部.*合成华东组/ }).click();
+  const departmentTree = directory.getByRole("tree", { name: "授权部门" });
+  const district = departmentTree.getByRole("treeitem", { name: "合成华东组" });
+  const sibling = departmentTree.getByRole("treeitem", { name: "合成华南组" });
+  const parent = departmentTree.getByRole("treeitem", { name: "合成总部" });
+  await expect(parent).toHaveAttribute("aria-expanded", "false");
+  await expect(district).toHaveCount(0);
+  await departmentTree.getByRole("treeitem", { name: "全部授权人员" }).focus();
+  await directory.keyboard.press("ArrowDown");
+  await expect(parent).toBeFocused();
+  await directory.keyboard.press("ArrowRight");
+  await expect(parent).toHaveAttribute("aria-expanded", "true");
+  await expect(district).toHaveAttribute("aria-level", "2");
+  await expect(sibling).toHaveAttribute("aria-level", "2");
+  await directory.keyboard.press("ArrowRight");
+  await expect(district).toBeFocused();
+  await directory.keyboard.press("ArrowLeft");
+  await expect(parent).toBeFocused();
+  await directory.keyboard.press("ArrowLeft");
+  await expect(district).toHaveCount(0);
+  await parent.locator(".department-toggle").click();
+  await district.click();
+  await expect(district).toHaveAttribute("aria-selected", "true");
+  await expect(district).toBeFocused();
+  const nav = directory.getByRole("navigation", { name: "工作空间" });
+  await expect(nav.getByRole("link", { name: "企业微信接入" })).toHaveAttribute("aria-current", "page");
+  await directory.setViewportSize({ width: 1280, height: 850 });
+  assert.ok((await nav.boundingBox()).x < (await directory.getByRole("main").boundingBox()).x);
+  await directory.setViewportSize({ width: 375, height: 812 });
+  assert.ok((await nav.boundingBox()).y < (await directory.getByRole("main").boundingBox()).y);
+  assert.equal(await directory.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
   await expect(directory.getByRole("cell", { name: "合成成员乙" })).toBeVisible();
   await expect(directory.getByRole("cell", { name: "合成成员甲" })).toHaveCount(0);
   await directory.getByRole("button", { name: "下一页联系人" }).click();
   await expect(directory.getByRole("cell", { name: "合成成员丙" })).toBeVisible();
   await expect(directory.getByRole("cell", { name: "合成成员乙" })).toHaveCount(0);
   assert.deepEqual(departmentNameRequests, [
-    { pageKey: "instance_contacts", limit: 20, departmentIds: ["16", "17"], directoryVersion: "40" },
-    { pageKey: "instance_contacts", limit: 20, departmentId: "17", departmentIds: ["16", "17"], directoryVersion: "40" },
-    { pageKey: "instance_contacts", limit: 20, cursor: departmentCursor, departmentId: "17", departmentIds: ["16", "17"], directoryVersion: "40" },
+    { pageKey: "instance_contacts", limit: 20, departmentIds: ["16", "17", "18"], directoryVersion: "40" },
+    { pageKey: "instance_contacts", limit: 20, departmentId: "17", departmentIds: ["16", "17", "18"], directoryVersion: "40" },
+    { pageKey: "instance_contacts", limit: 20, cursor: departmentCursor, departmentId: "17", departmentIds: ["16", "17", "18"], directoryVersion: "40" },
   ]);
   await directory.close();
   await page.goto(origin + "/prototype");
@@ -888,8 +917,8 @@ try {
     );
   }
   await page.getByLabel("预览状态").selectOption("name-bound");
-  await page.getByText("按部门筛选", { exact: true }).click();
-  await page.getByRole("button", { name: "合成总部 → 合成华东组" }).click();
+  await page.getByRole("treeitem", { name: "合成总部" }).locator(".department-toggle").click();
+  await page.getByRole("treeitem", { name: "合成华东组" }).click();
   await expect(page.getByRole("cell", { name: "合成孙八" })).toBeVisible();
   await page.screenshot({
     path: "/tmp/maia-sage-t8-synthetic/names-prototype.png",

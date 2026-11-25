@@ -39,6 +39,9 @@
   --focus-offset: 3px;
   --contacts-table-width: 54rem;
   --content-width: 70rem;
+  --workspace-sidebar-width: 12rem;
+  --department-sidebar-width: 13rem;
+  --text-workspace-title: clamp(1.5rem, 2.5vw, 2.125rem);
   --reading-width: 42rem;
   --control-height: 2.75rem;
   --header-height: 5rem;
@@ -280,7 +283,6 @@ tbody tr:last-child td {
   }
 }
 
-.workspace-nav,
 .terminal-actions,
 .terminal-title {
   display: flex;
@@ -288,13 +290,77 @@ tbody tr:last-child td {
   align-items: center;
   gap: var(--space-3);
 }
-.workspace-nav {
-  margin-bottom: var(--space-5);
+.workspace-layout {
+  display: grid;
+  grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
+  max-width: var(--content-width);
+  min-height: calc(100vh - var(--header-height));
+  margin-inline: auto;
+}
+.workspace-layout > main, .workspace-main {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+.workspace-main { padding: var(--space-7) var(--space-6); }
+.workspace-layout .intro {
+  padding: var(--space-0) var(--space-0) var(--space-6);
+  border: 0;
+}
+.workspace-layout .intro h1 {
+  font-family: var(--font-body);
+  font-size: var(--text-workspace-title);
+}
+.workspace-sidebar {
+  padding: var(--space-7) var(--space-4);
+  border-inline-end: var(--line-thin) solid var(--color-line);
+  background: var(--color-surface);
 }
 .workspace-context {
-  margin-bottom: var(--space-3);
-  color: var(--color-muted);
+  margin-block-end: var(--space-5);
+  padding-inline: var(--space-3);
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
+}
+.workspace-nav {
+  display: grid;
+  gap: var(--space-1);
+}
+.workspace-nav a {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: var(--line-accent) solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  text-decoration: none;
+  font-weight: var(--weight-medium);
+}
+.workspace-nav a:hover,
+.workspace-nav a[aria-current="page"] {
+  background: var(--color-soft);
+  color: var(--color-action);
+}
+.workspace-nav a[aria-current="page"] {
+  border-inline-start-color: var(--color-action);
+}
+@media (max-width: 48rem) {
+  .workspace-layout { grid-template-columns: minmax(0, 1fr); }
+  .workspace-sidebar {
+    border-inline-end: 0;
+    border-block-end: var(--line-thin) solid var(--color-line);
+    padding: var(--space-3) var(--space-4);
+  }
+  .workspace-context { margin-block-end: var(--space-2); }
+  .workspace-nav { display: flex; }
+  .workspace-nav a {
+    flex: 1 1 auto;
+    white-space: nowrap;
+    padding-inline: var(--space-2);
+    justify-content: center;
+  }
 }
 .app-settings {
   position: relative;
@@ -312,12 +378,96 @@ tbody tr:last-child td {
   background: var(--color-surface);
   border-radius: var(--radius-control);
 }
-.workspace-nav button[aria-current="page"] {
-  border-color: var(--color-action);
-  background: var(--color-soft);
-}
 .terminal-heading {
   flex-wrap: wrap;
+}
+.contact-directory-layout:has(.department-filter:not([hidden])) {
+  display: grid;
+  grid-template-columns: var(--department-sidebar-width) minmax(0, 1fr);
+  border-block-start: var(--line-thin) solid var(--color-line);
+}
+.contact-directory-results {
+  min-width: 0;
+}
+.contact-directory-results .contacts-table {
+  min-width: 0;
+}
+.contact-directory-results .contacts-table th:first-child {
+  width: var(--space-8);
+}
+.department-filter {
+  min-width: 0;
+  padding: var(--space-4) var(--space-3);
+  border-inline-end: var(--line-thin) solid var(--color-line);
+  background: var(--color-page);
+}
+.department-filter h3 {
+  margin: var(--space-0) var(--space-3) var(--space-3);
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+.department-options {
+  list-style: none;
+  max-block-size: var(--department-sidebar-width);
+  overflow: auto;
+  margin: var(--space-0);
+  padding: var(--space-1);
+}
+.department-options [role="treeitem"] {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  padding-inline-start: min(calc(var(--space-5) * var(--department-depth, 0)), 55%);
+  border-inline-start: var(--line-accent) solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.department-options [role="treeitem"][hidden] { display: none; }
+.department-options [role="treeitem"]:hover {
+  background: var(--color-surface);
+}
+.department-options [aria-selected="true"] {
+  border-inline-start-color: var(--color-action);
+  background: var(--color-soft);
+  color: var(--color-action);
+  font-weight: var(--weight-strong);
+}
+.department-options [role="treeitem"]:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+.department-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.department-toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--space-6);
+  align-self: stretch;
+}
+.department-chevron {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-block-start: var(--line-thin) solid currentColor;
+  border-inline-end: var(--line-thin) solid currentColor;
+  transform: rotate(45deg);
+}
+[aria-expanded="true"] > .department-toggle .department-chevron {
+  transform: rotate(135deg);
+}
+@media (max-width: 56rem) {
+  .contact-directory-layout:has(.department-filter:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+  .department-filter {
+    border-inline-end: 0;
+    border-block-end: var(--line-thin) solid var(--color-line);
+  }
+}
+@media (max-width: 40rem) {
+  .contact-directory > .panel-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 .terminal-list {
   display: grid;
@@ -391,6 +541,6 @@ tbody tr:last-child td {
 const selector=document.getElementById('state'),view=document.getElementById('view');
 const intro='<section class="intro"><h1>空间概览</h1></section>';
 const heading='<div class="panel-heading"><h2 id="members-title">空间成员</h2><button data-refresh>刷新成员</button></div>';
-function render(){let s=selector.value;document.getElementById('logout').hidden=!['ready','empty','loading','degraded','error'].includes(s);let content='';if(s==='ready')content='<div class="table-scroll"><table><thead><tr><th scope="col">成员</th><th scope="col">角色</th></tr></thead><tbody><tr><td><span class="member-name">lin</span><span class="self">本人</span></td><td class="role">管理者</td></tr></tbody></table></div>';if(s==='empty')content='<div class="notice"><h2>暂未读取到成员</h2><p>当前尚未读取到成员记录。刷新以核对当前空间。</p><div><button data-refresh>重新读取成员</button></div></div>';if(s==='loading')content='<div role="status" class="notice">正在确认工作空间与成员…</div><div class="skeleton" aria-hidden="true"></div>';if(s==='degraded')content='<div class="notice warning" role="status"><p>成员信息暂时不可用，工作空间资料仍可查看。</p><p class="muted">关联编号：ui-safe-request</p><div><button data-refresh>重新读取成员</button></div></div>';if(content){view.innerHTML='<div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><button aria-current="page">空间概览</button><button id="terminals">终端</button><a class="action-link" href="wecom-onboarding.html">企业微信接入</a></nav>'+intro+'<section class="panel" aria-labelledby="members-title">'+heading+content+'</section>';}else{const copy={error:['暂时无法进入工作空间','暂时无法读取工作空间，请稍后重试。','重试读取'],forbidden:['无法访问此工作空间','当前账号已无权访问此工作空间。','使用其他账号登录'],'signed-out':['你的个人工作空间','登录后直接进入自己的空间，你是这里的唯一管理者。','登录或注册'],'logout-pending':['本机已退出','正在核实原会话已撤销…','重新登录'],'logout-unknown':['本机已退出','本机已退出，会话撤销待核实。请重试核实。','重试核实退出']}[s];view.innerHTML='<section class="panel landing"><h1>'+copy[0]+'</h1><p role="status">'+copy[1]+'</p><div><button class="primary" data-refresh>'+copy[2]+'</button></div></section>';}}
-selector.addEventListener('change',render);document.getElementById('logout').onclick=()=>{selector.value='signed-out';render()};if(location.hash==='#signed-out')selector.value='signed-out';view.addEventListener('click',event=>{if(event.target.id==='terminals')location.href='terminals.html';if(event.target.hasAttribute('data-refresh')){selector.value='ready';render()}});render();
+function render(){let s=selector.value;document.getElementById('logout').hidden=!['ready','empty','loading','degraded','error'].includes(s);let content='';if(s==='ready')content='<div class="table-scroll"><table><thead><tr><th scope="col">成员</th><th scope="col">角色</th></tr></thead><tbody><tr><td><span class="member-name">lin</span><span class="self">本人</span></td><td class="role">管理者</td></tr></tbody></table></div>';if(s==='empty')content='<div class="notice"><h2>暂未读取到成员</h2><p>当前尚未读取到成员记录。刷新以核对当前空间。</p><div><button data-refresh>重新读取成员</button></div></div>';if(s==='loading')content='<div role="status" class="notice">正在确认工作空间与成员…</div><div class="skeleton" aria-hidden="true"></div>';if(s==='degraded')content='<div class="notice warning" role="status"><p>成员信息暂时不可用，工作空间资料仍可查看。</p><p class="muted">关联编号：ui-safe-request</p><div><button data-refresh>重新读取成员</button></div></div>';if(content){view.innerHTML='<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html" aria-current="page">空间概览</a><a href="terminals.html">终端</a><a href="wecom-onboarding.html">企业微信接入</a></nav></aside><div class="workspace-main">'+intro+'<section class="panel" aria-labelledby="members-title">'+heading+content+'</section></div></div>';}else{const copy={error:['暂时无法进入工作空间','暂时无法读取工作空间，请稍后重试。','重试读取'],forbidden:['无法访问此工作空间','当前账号已无权访问此工作空间。','使用其他账号登录'],'signed-out':['你的个人工作空间','登录后直接进入自己的空间，你是这里的唯一管理者。','登录或注册'],'logout-pending':['本机已退出','正在核实原会话已撤销…','重新登录'],'logout-unknown':['本机已退出','本机已退出，会话撤销待核实。请重试核实。','重试核实退出']}[s];view.innerHTML='<section class="panel landing"><h1>'+copy[0]+'</h1><p role="status">'+copy[1]+'</p><div><button class="primary" data-refresh>'+copy[2]+'</button></div></section>';}}
+selector.addEventListener('change',render);document.getElementById('logout').onclick=()=>{selector.value='signed-out';render()};if(location.hash==='#signed-out')selector.value='signed-out';view.addEventListener('click',event=>{if(event.target.hasAttribute('data-refresh')){selector.value='ready';render()}});render();
 </script></body></html>

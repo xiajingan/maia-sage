@@ -943,7 +943,7 @@ try {
     ).toBeVisible();
     await expect(button("管理员接入")).toHaveCount(0);
     const postsBeforeList = installPosts;
-    await button("企业微信接入").click();
+    await page.getByRole("link", { name: "企业微信接入", exact: true }).click();
     await expect(page).toHaveURL(`${origin}/workspaces/1/wecom`);
     await expect(card).toBeVisible();
     await expect(button("成员扫码接入")).toHaveCount(0);
@@ -1014,7 +1014,7 @@ try {
     assert.equal(retryInstallBodies.length, 2);
     assert.deepEqual(retryInstallBodies[0], retryInstallBodies[1]);
     await page.evaluate(() => sessionStorage.removeItem("sage.wecom.install"));
-    await button("企业微信接入").click();
+    await page.getByRole("link", { name: "企业微信接入", exact: true }).click();
     await expect(card).toBeVisible();
     await expect(button("管理员接入")).toHaveCount(0);
     sourceUnavailable = false;
@@ -1079,7 +1079,7 @@ try {
     await expect(button("管理员接入")).toHaveCount(0);
     instance.status = "active";
     assert.equal(installPosts, postsBeforeList + 2);
-    await button("企业微信接入").click();
+    await page.getByRole("link", { name: "企业微信接入", exact: true }).click();
     instancesEmpty = true;
     mode = "ready";
     await button("刷新实例").click();

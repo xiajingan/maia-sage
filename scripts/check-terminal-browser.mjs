@@ -192,7 +192,7 @@ try {
 
   await page.clock.install();
   await page.goto(origin);
-  await button("终端").click();
+  await page.getByRole("link", { name: "终端", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "终端", exact: true }),
   ).toBeVisible();
@@ -522,11 +522,11 @@ try {
   await button("刷新终端").click();
   await expect(page.getByRole("alert")).toContainText("上次读取");
   await expect(card("101")).toBeVisible();
-  await button("空间概览").click();
+  await page.getByRole("link", { name: "空间概览", exact: true }).click();
   await expect(page.getByRole("heading", { name: "空间成员" })).toBeVisible();
   await expect(card("101")).toHaveCount(0);
   failed = false;
-  await button("终端").click();
+  await page.getByRole("link", { name: "终端", exact: true }).click();
   await checkAffectedTasks({
     page,
     origin,

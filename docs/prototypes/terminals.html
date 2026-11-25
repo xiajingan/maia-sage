@@ -39,6 +39,9 @@
   --focus-offset: 3px;
   --contacts-table-width: 54rem;
   --content-width: 70rem;
+  --workspace-sidebar-width: 12rem;
+  --department-sidebar-width: 13rem;
+  --text-workspace-title: clamp(1.5rem, 2.5vw, 2.125rem);
   --reading-width: 42rem;
   --control-height: 2.75rem;
   --header-height: 5rem;
@@ -280,7 +283,6 @@ tbody tr:last-child td {
   }
 }
 
-.workspace-nav,
 .terminal-actions,
 .terminal-title {
   display: flex;
@@ -288,13 +290,77 @@ tbody tr:last-child td {
   align-items: center;
   gap: var(--space-3);
 }
-.workspace-nav {
-  margin-bottom: var(--space-5);
+.workspace-layout {
+  display: grid;
+  grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
+  max-width: var(--content-width);
+  min-height: calc(100vh - var(--header-height));
+  margin-inline: auto;
+}
+.workspace-layout > main, .workspace-main {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+.workspace-main { padding: var(--space-7) var(--space-6); }
+.workspace-layout .intro {
+  padding: var(--space-0) var(--space-0) var(--space-6);
+  border: 0;
+}
+.workspace-layout .intro h1 {
+  font-family: var(--font-body);
+  font-size: var(--text-workspace-title);
+}
+.workspace-sidebar {
+  padding: var(--space-7) var(--space-4);
+  border-inline-end: var(--line-thin) solid var(--color-line);
+  background: var(--color-surface);
 }
 .workspace-context {
-  margin-bottom: var(--space-3);
-  color: var(--color-muted);
+  margin-block-end: var(--space-5);
+  padding-inline: var(--space-3);
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
+}
+.workspace-nav {
+  display: grid;
+  gap: var(--space-1);
+}
+.workspace-nav a {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: var(--line-accent) solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  text-decoration: none;
+  font-weight: var(--weight-medium);
+}
+.workspace-nav a:hover,
+.workspace-nav a[aria-current="page"] {
+  background: var(--color-soft);
+  color: var(--color-action);
+}
+.workspace-nav a[aria-current="page"] {
+  border-inline-start-color: var(--color-action);
+}
+@media (max-width: 48rem) {
+  .workspace-layout { grid-template-columns: minmax(0, 1fr); }
+  .workspace-sidebar {
+    border-inline-end: 0;
+    border-block-end: var(--line-thin) solid var(--color-line);
+    padding: var(--space-3) var(--space-4);
+  }
+  .workspace-context { margin-block-end: var(--space-2); }
+  .workspace-nav { display: flex; }
+  .workspace-nav a {
+    flex: 1 1 auto;
+    white-space: nowrap;
+    padding-inline: var(--space-2);
+    justify-content: center;
+  }
 }
 .app-settings {
   position: relative;
@@ -312,12 +378,96 @@ tbody tr:last-child td {
   background: var(--color-surface);
   border-radius: var(--radius-control);
 }
-.workspace-nav button[aria-current="page"] {
-  border-color: var(--color-action);
-  background: var(--color-soft);
-}
 .terminal-heading {
   flex-wrap: wrap;
+}
+.contact-directory-layout:has(.department-filter:not([hidden])) {
+  display: grid;
+  grid-template-columns: var(--department-sidebar-width) minmax(0, 1fr);
+  border-block-start: var(--line-thin) solid var(--color-line);
+}
+.contact-directory-results {
+  min-width: 0;
+}
+.contact-directory-results .contacts-table {
+  min-width: 0;
+}
+.contact-directory-results .contacts-table th:first-child {
+  width: var(--space-8);
+}
+.department-filter {
+  min-width: 0;
+  padding: var(--space-4) var(--space-3);
+  border-inline-end: var(--line-thin) solid var(--color-line);
+  background: var(--color-page);
+}
+.department-filter h3 {
+  margin: var(--space-0) var(--space-3) var(--space-3);
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+.department-options {
+  list-style: none;
+  max-block-size: var(--department-sidebar-width);
+  overflow: auto;
+  margin: var(--space-0);
+  padding: var(--space-1);
+}
+.department-options [role="treeitem"] {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  padding-inline-start: min(calc(var(--space-5) * var(--department-depth, 0)), 55%);
+  border-inline-start: var(--line-accent) solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.department-options [role="treeitem"][hidden] { display: none; }
+.department-options [role="treeitem"]:hover {
+  background: var(--color-surface);
+}
+.department-options [aria-selected="true"] {
+  border-inline-start-color: var(--color-action);
+  background: var(--color-soft);
+  color: var(--color-action);
+  font-weight: var(--weight-strong);
+}
+.department-options [role="treeitem"]:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+.department-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.department-toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--space-6);
+  align-self: stretch;
+}
+.department-chevron {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-block-start: var(--line-thin) solid currentColor;
+  border-inline-end: var(--line-thin) solid currentColor;
+  transform: rotate(45deg);
+}
+[aria-expanded="true"] > .department-toggle .department-chevron {
+  transform: rotate(135deg);
+}
+@media (max-width: 56rem) {
+  .contact-directory-layout:has(.department-filter:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+  .department-filter {
+    border-inline-end: 0;
+    border-block-end: var(--line-thin) solid var(--color-line);
+  }
+}
+@media (max-width: 40rem) {
+  .contact-directory > .panel-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 .terminal-list {
   display: grid;
@@ -386,8 +536,7 @@ tbody tr:last-child td {
 }
 </style></head><body>
 <a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark" aria-hidden="true">M</span><span>Maia</span></div><button id="logout">退出登录</button></div></header>
-<main id="main" tabindex="-1">
-<div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><button id="workspace">空间概览</button><button aria-current="page">终端</button><a class="action-link" href="wecom-onboarding.html">企业微信接入</a></nav>
+<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html" aria-current="page">终端</a><a href="wecom-onboarding.html">企业微信接入</a></nav></aside><main id="main" tabindex="-1">
 <div id="terminal-overview">
 <section class="intro"><h1>终端</h1><p>接入装有 Celt 的 Windows 电脑，查看连接、版本和本机能力。</p></section>
 <p class="footnote">原型仅展示示例数据。 <label>预览状态 <select id="state"><option value="ready">在线</option><option value="mixed">个人与沙箱终端</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
@@ -633,7 +782,6 @@ byId('close').onclick=()=>byId('dialog').close();
 byId('get-installer').onclick=previewDownload;
 byId('refresh').onclick=()=>{byId('state').value='ready';render()};
 byId('view').addEventListener('click',(event)=>{if(event.target.id==='show-affected-tasks')affectedTasks.open()});
-byId('workspace').onclick=()=>{location.href='personal-workspace.html'};
 byId('logout').onclick=()=>{location.href='personal-workspace.html#signed-out'};
 render();
 </script><dialog id="affected-task-dialog" class="panel terminal-dialog" aria-labelledby="affected-tasks-title">
@@ -701,4 +849,4 @@ const affectedTasks = (() => {
   return { open() { state.value = 'ready'; secondPage = false; render(); dialog.showModal(); } };
 })();
 </script>
-</main></body></html>
+</main></div></body></html>

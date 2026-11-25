@@ -38,6 +38,9 @@
   --focus-offset: 3px;
   --contacts-table-width: 54rem;
   --content-width: 70rem;
+  --workspace-sidebar-width: 12rem;
+  --department-sidebar-width: 13rem;
+  --text-workspace-title: clamp(1.5rem, 2.5vw, 2.125rem);
   --reading-width: 42rem;
   --control-height: 2.75rem;
   --header-height: 5rem;

@@ -352,7 +352,7 @@ onBeforeUnmount(dispose);
   </header>
   <section
     ref="contactSection"
-    class="panel"
+    class="panel contact-directory"
     aria-labelledby="contacts-title"
     :aria-busy="state.loading"
   >
@@ -379,285 +379,283 @@ onBeforeUnmount(dispose);
         </button>
       </div>
     </div>
-    <ContactDepartments
-      v-if="api.listContactDepartments && (canReadDirectory || state.departmentId)"
-      :api="api"
-      :session="session"
-      :instance-id="instanceId"
-      :scope-version="canReadDirectory ? state.page?.scopeVersion : undefined"
-      :sync-id="state.page?.sync?.syncId"
-      :sync-version="state.page?.sync?.rowVersion"
-      :selected="state.departmentId"
-      :disabled="state.loading"
-      :names-active="namesMounted"
-      :named-departments="namedDepartments"
-      :corp-id="names?.state.config?.corpId"
-      @select="selectDepartment"
-      @directory="directory = $event"
-    />
-    <div
-      v-if="state.loading"
-      class="notice"
-      role="status"
-    >
-      正在核对联系人与当前权限…
-    </div>
-    <div
-      v-if="state.loading"
-      class="skeleton"
-      aria-hidden="true"
-    />
-    <div
-      v-if="state.message"
-      class="notice warning"
-      role="alert"
-    >
-      <p>{{ state.message }}</p>
-      <p
-        v-if="state.requestId"
-        class="muted"
-      >
-        关联编号：{{ state.requestId }}
-      </p>
-    </div>
-    <p
-      v-if="state.page?.accessState === 'disabled'"
-      class="notice"
-      role="status"
-    >
-      此实例已停止访问。
-    </p>
-    <p
-      v-else-if="state.page?.accessState === 'pending_verification'"
-      class="notice"
-      role="status"
-    >
-      联系人暂不可查看，当前空列表不代表全量为零。
-    </p>
-    <p
-      v-else-if="state.page && !state.page.items.length"
-      class="notice"
-    >
-      当前页暂无可展示的联系人。
-    </p>
-    <p
-      v-else-if="state.page?.accessState === 'active'"
-      class="notice muted"
-    >
-      以下是本实例授权范围内可查看的员工。当前提供成员列表。
-    </p>
-    <div
-      v-if="
-        names &&
-          state.page?.accessState === 'active' &&
-          (state.page.items.length || directory?.departmentIds.length) &&
-          !namesMounted
-      "
-      class="notice"
-    >
-      <p role="status">
-        {{
-          names.state.message ??
-            memberNameStatus ??
-            (names.state.busy
-              ? "正在核对姓名展示资格…"
-              : nameStage === "browser_session_unavailable"
-                ? "当前浏览器的企微姓名展示会话未通过核验。"
-                : useBoundNames
-                  ? "姓名暂不可展示。"
-                  : "姓名暂不可展示，可授权当前企业的姓名展示。")
-        }}
-      </p>
-      <p
-        v-if="names.state.message && memberNameStatus"
-        class="muted"
-      >
-        {{ memberNameStatus }}
-      </p>
-      <p
-        v-if="
-          nameStage &&
-            !memberNameStatus &&
-            !['bound', 'update', 'browser_session_unavailable'].includes(
-              nameStage,
-            )
-        "
-        class="muted"
-      >
-        {{
-          ["reload_required", "timeout"].includes(nameStage)
-            ? "请刷新页面后重新核对姓名展示。"
-            : ["error", "invalid", "expired"].includes(nameStage)
-              ? "姓名展示未完成，请重新核对当前上下文与授权范围。"
-              : "正在准备官方姓名组件…"
-        }}
-      </p>
-      <div class="terminal-actions">
-        <button
-          v-if="
-            !names.state.operation &&
-              (!useBoundNames ||
-                (!names.state.busy &&
-                  (!names.state.config ||
-                    nameStage === 'browser_session_unavailable')))
-          "
-          :disabled="names.state.busy || names.state.blocked"
-          @click="authorizeNames"
+    <div class="contact-directory-layout">
+      <ContactDepartments
+        v-if="api.listContactDepartments"
+        :api="api"
+        :session="session"
+        :instance-id="instanceId"
+        :scope-version="canReadDirectory ? state.page?.scopeVersion : undefined"
+        :sync-id="state.page?.sync?.syncId"
+        :sync-version="state.page?.sync?.rowVersion"
+        :selected="state.departmentId"
+        :disabled="state.loading"
+        :names-active="namesMounted"
+        :named-departments="namedDepartments"
+        :corp-id="names?.state.config?.corpId"
+        @select="selectDepartment"
+        @directory="directory = $event"
+      />
+      <div class="contact-directory-results">
+        <div
+          v-if="state.loading"
+          class="notice"
+          role="status"
         >
-          {{
-            names.state.pendingCreate ? "核对原姓名发起请求" : "授权姓名展示"
-          }}
-        </button>
-        <button
-          v-if="names.state.pendingCreate"
-          :disabled="names.state.busy"
-          @click="names.abandon()"
+          正在核对联系人与当前权限…
+        </div>
+        <div
+          v-if="state.loading"
+          class="skeleton"
+          aria-hidden="true"
+        />
+        <div
+          v-if="state.message"
+          class="notice warning"
+          role="alert"
         >
-          放弃本次姓名核验
-        </button>
-        <button
-          v-if="names.state.operation?.nextAction === 'authorize'"
-          :disabled="names.state.busy"
-          @click="names.openAuthorization()"
-        >
-          打开姓名授权
-        </button>
-        <button
-          v-if="
-            names.state.operation &&
-              !names.state.blocked &&
-              names.state.operation.nextAction !== 'check_configuration'
-          "
-          :disabled="names.state.busy"
-          @click="
-            stopNames();
-            names.query();
-          "
-        >
-          核对原姓名授权
-        </button>
-        <button
-          v-if="names.state.requiresLogin"
-          @click="loginForNames"
-        >
-          先登录 Maia
-        </button>
-        <button
-          v-if="
-            !names.state.requiresLogin &&
-              !names.state.pendingCreate &&
-              (names.state.blocked ||
-                names.state.operation?.nextAction === 'recreate')
-          "
-          :disabled="names.state.busy"
-          @click="
-            stopNames();
-            names.recreate();
-          "
-        >
-          重新建立姓名上下文
-        </button>
-        <button
-          v-if="nameStage && ['reload_required', 'timeout'].includes(nameStage)"
-          @click="reloadNames"
-        >
-          刷新页面恢复姓名展示
-        </button>
-      </div>
-    </div>
-    <div
-      v-if="state.page?.items.length"
-      class="table-scroll"
-      role="region"
-      aria-label="联系人资料"
-    >
-      <table class="directory-table">
-        <thead>
-          <tr>
-            <th
-              scope="col"
-              class="avatar-column"
-            >
-              头像
-            </th>
-            <th scope="col">
-              姓名
-            </th>
-            <th scope="col">
-              职位
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="contact in state.page.items"
-            :key="contact.id"
-            :data-contact-id="contact.id"
+          <p>{{ state.message }}</p>
+          <p
+            v-if="state.requestId"
+            class="muted"
           >
-            <td>
-              <ContactAvatar
-                :url="
-                  contact.avatarAvailability === 'available'
-                    ? contact.avatarUrl
-                    : null
-                "
-              />
-            </td>
-            <td>
-              <slot
-                name="contact-name"
-                :contact-id="contact.id"
-                :instance-id="instanceId"
-                :scope-version="state.page.scopeVersion"
-                :cursor="state.cursor"
+            关联编号：{{ state.requestId }}
+          </p>
+        </div>
+        <p
+          v-if="state.page?.accessState === 'disabled'"
+          class="notice"
+          role="status"
+        >
+          此实例已停止访问。
+        </p>
+        <p
+          v-else-if="state.page?.accessState === 'pending_verification'"
+          class="notice"
+          role="status"
+        >
+          联系人暂不可查看，当前空列表不代表全量为零。
+        </p>
+        <p
+          v-else-if="state.page && !state.page.items.length"
+          class="notice"
+        >
+          当前页暂无可展示的联系人。
+        </p>
+        <div
+          v-if="
+            names &&
+              state.page?.accessState === 'active' &&
+              (state.page.items.length || directory?.departmentIds.length) &&
+              !namesMounted
+          "
+          class="notice"
+        >
+          <p role="status">
+            {{
+              names.state.message ??
+                memberNameStatus ??
+                (names.state.busy
+                  ? "正在核对姓名展示资格…"
+                  : nameStage === "browser_session_unavailable"
+                    ? "当前浏览器的企微姓名展示会话未通过核验。"
+                    : useBoundNames
+                      ? "姓名暂不可展示。"
+                      : "姓名暂不可展示，可授权当前企业的姓名展示。")
+            }}
+          </p>
+          <p
+            v-if="names.state.message && memberNameStatus"
+            class="muted"
+          >
+            {{ memberNameStatus }}
+          </p>
+          <p
+            v-if="
+              nameStage &&
+                !memberNameStatus &&
+                !['bound', 'update', 'browser_session_unavailable'].includes(
+                  nameStage,
+                )
+            "
+            class="muted"
+          >
+            {{
+              ["reload_required", "timeout"].includes(nameStage)
+                ? "请刷新页面后重新核对姓名展示。"
+                : ["error", "invalid", "expired"].includes(nameStage)
+                  ? "姓名展示未完成，请重新核对当前上下文与授权范围。"
+                  : "正在准备官方姓名组件…"
+            }}
+          </p>
+          <div class="terminal-actions">
+            <button
+              v-if="
+                !names.state.operation &&
+                  (!useBoundNames ||
+                    (!names.state.busy &&
+                      (!names.state.config ||
+                        nameStage === 'browser_session_unavailable')))
+              "
+              :disabled="names.state.busy || names.state.blocked"
+              @click="authorizeNames"
+            >
+              {{
+                names.state.pendingCreate ? "核对原姓名发起请求" : "授权姓名展示"
+              }}
+            </button>
+            <button
+              v-if="names.state.pendingCreate"
+              :disabled="names.state.busy"
+              @click="names.abandon()"
+            >
+              放弃本次姓名核验
+            </button>
+            <button
+              v-if="names.state.operation?.nextAction === 'authorize'"
+              :disabled="names.state.busy"
+              @click="names.openAuthorization()"
+            >
+              打开姓名授权
+            </button>
+            <button
+              v-if="
+                names.state.operation &&
+                  !names.state.blocked &&
+                  names.state.operation.nextAction !== 'check_configuration'
+              "
+              :disabled="names.state.busy"
+              @click="
+                stopNames();
+                names.query();
+              "
+            >
+              核对原姓名授权
+            </button>
+            <button
+              v-if="names.state.requiresLogin"
+              @click="loginForNames"
+            >
+              先登录 Maia
+            </button>
+            <button
+              v-if="
+                !names.state.requiresLogin &&
+                  !names.state.pendingCreate &&
+                  (names.state.blocked ||
+                    names.state.operation?.nextAction === 'recreate')
+              "
+              :disabled="names.state.busy"
+              @click="
+                stopNames();
+                names.recreate();
+              "
+            >
+              重新建立姓名上下文
+            </button>
+            <button
+              v-if="nameStage && ['reload_required', 'timeout'].includes(nameStage)"
+              @click="reloadNames"
+            >
+              刷新页面恢复姓名展示
+            </button>
+          </div>
+        </div>
+        <div
+          v-if="state.page?.items.length"
+          class="table-scroll"
+          role="region"
+          aria-label="联系人资料"
+        >
+          <table class="directory-table">
+            <thead>
+              <tr>
+                <th
+                  scope="col"
+                  class="avatar-column"
+                >
+                  头像
+                </th>
+                <th scope="col">
+                  姓名
+                </th>
+                <th scope="col">
+                  职位
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="contact in state.page.items"
+                :key="contact.id"
+                :data-contact-id="contact.id"
               >
-                <WecomName
-                  :active="namesMounted"
-                  :reference="
-                    names?.state.config?.references.find(
-                      (reference) => reference.contactId === contact.id,
-                    )
-                  "
-                  :corp-id="names?.state.config?.corpId"
-                />
-              </slot>
-            </td>
-            <td>
-              <template
-                v-if="
-                  contact.positionAvailability === 'available' &&
-                    contact.position
-                "
-              >
-                {{ contact.position }}
-              </template>
-              <span
-                v-else
-                class="muted"
-                aria-label="暂无职位"
-              >—</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <div
-      v-if="state.page && (state.cursor || state.page.nextCursor)"
-      class="notice terminal-actions"
-    >
-      <button
-        v-if="state.cursor"
-        :disabled="state.loading"
-        @click="refresh('')"
-      >
-        返回联系人首页
-      </button><button
-        v-if="state.page.nextCursor"
-        :disabled="state.loading"
-        @click="refresh(state.page.nextCursor ?? undefined)"
-      >
-        下一页联系人
-      </button>
+                <td>
+                  <ContactAvatar
+                    :url="
+                      contact.avatarAvailability === 'available'
+                        ? contact.avatarUrl
+                        : null
+                    "
+                  />
+                </td>
+                <td>
+                  <slot
+                    name="contact-name"
+                    :contact-id="contact.id"
+                    :instance-id="instanceId"
+                    :scope-version="state.page.scopeVersion"
+                    :cursor="state.cursor"
+                  >
+                    <WecomName
+                      :active="namesMounted"
+                      :reference="
+                        names?.state.config?.references.find(
+                          (reference) => reference.contactId === contact.id,
+                        )
+                      "
+                      :corp-id="names?.state.config?.corpId"
+                    />
+                  </slot>
+                </td>
+                <td>
+                  <template
+                    v-if="
+                      contact.positionAvailability === 'available' &&
+                        contact.position
+                    "
+                  >
+                    {{ contact.position }}
+                  </template>
+                  <span
+                    v-else
+                    class="muted"
+                    aria-label="暂无职位"
+                  >—</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div
+          v-if="state.page && (state.cursor || state.page.nextCursor)"
+          class="notice terminal-actions"
+        >
+          <button
+            v-if="state.cursor"
+            :disabled="state.loading"
+            @click="refresh('')"
+          >
+            返回联系人首页
+          </button><button
+            v-if="state.page.nextCursor"
+            :disabled="state.loading"
+            @click="refresh(state.page.nextCursor ?? undefined)"
+          >
+            下一页联系人
+          </button>
+        </div>
+      </div>
     </div>
   </section>
   <details
