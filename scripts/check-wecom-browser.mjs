@@ -866,7 +866,7 @@ try {
       "姓名",
       "职位",
     ]);
-    await expect(row).toContainText("姓名暂不可展示");
+    await expect(row).toContainText("未启用企微通讯录姓名展示");
     await expect(row).not.toContainText(
       /synthetic-member|未获准|未返回|当前可访问/,
     );

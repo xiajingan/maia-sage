@@ -833,7 +833,7 @@ try {
     ["member-corp-rejection", "企微拒绝了企业配置，未返回可识别的原因。"],
     ["member-agent-signature", "企微姓名组件未能完成应用配置核验。"],
     ["member-session", "企微姓名组件的会话未通过核验。"],
-    ["member-bind", "企微姓名组件未能绑定到当前联系人列表。"],
+    ["member-bind", "姓名暂不可展示"],
     ["member-config-response", "请核对原姓名授权。", false],
   ]) {
     mode = scenario;
@@ -973,6 +973,7 @@ try {
   mode = "bound-active";
   const accountsPage = await context.newPage();
   const accountNames = [];
+  let rejectAccountNames = true;
   const resourceTerminal = {
     terminalId: "101", hostname: "前台电脑", connection: "online",
     lastSeenAt: null, celtVersion: null, windowsVersion: null, capabilities: [],
@@ -991,6 +992,11 @@ try {
   await accountsPage.route("**/api/mud/v1/work-account-name-config", (route) => {
     const body = route.request().postDataJSON();
     accountNames.push(body);
+    if (rejectAccountNames)
+      return route.fulfill({
+        status: 503,
+        json: { code: "UNAVAILABLE", message: "合成失败", requestId: "synthetic" },
+      });
     const ids = body.pageKey === "accounts" ? body.accountIds : [body.accountId];
     return route.fulfill({ json: {
       pageKey: body.pageKey,
@@ -1008,7 +1014,11 @@ try {
     } });
   });
   await accountsPage.goto(origin + "/workspaces/1/accounts");
+  await expect(accountsPage.getByText("暂时无法取得企微通讯录的页面配置。")).toBeVisible();
+  rejectAccountNames = false;
+  await accountsPage.getByRole("button", { name: "重试姓名", exact: true }).click();
   await expect(accountsPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
+  await expect(accountsPage.getByText("暂时无法取得企微通讯录的页面配置。")).toHaveCount(0);
   await expect(accountsPage.getByRole("heading", { name: "合成成员乙" })).toBeVisible();
   await accountsPage.getByRole("link", { name: "终端", exact: true }).click();
   await accountsPage.getByRole("button", { name: "详情", exact: true }).click();
@@ -1019,6 +1029,7 @@ try {
   await expect.poll(() => terminalName.ariaSnapshot()).toContain("合成成员甲");
   await expect(accountsPage.getByRole("button", { name: "绑定企微账号" })).toHaveCount(0);
   assert.deepEqual(accountNames, [
+    { pageKey: "accounts", accountIds: ["125", "126"] },
     { pageKey: "accounts", accountIds: ["125", "126"] },
     { pageKey: "terminal_binding", accountId: "125", terminalId: "101" },
   ]);
