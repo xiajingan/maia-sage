@@ -130,6 +130,7 @@ export interface NameBinding {
   mount?: () => Promise<Element[]>;
   unmount?: () => void;
   onDepartmentBindingReady?(bind: (element: Element) => void): void;
+  onElementFailure?(element: Element, reason: "unavailable" | "timeout"): void;
   signal: AbortSignal;
   onStatus?(status: NameRenderStatus): void;
   sdk?: WecomSdk;
@@ -160,6 +161,18 @@ function matchesNameReference(input: NameComponentConfig, element: Element) {
     input.pageKey === "instance_contacts" &&
     Boolean(input.departmentReferences?.some((ref) => ref.departmentId === id))
   );
+}
+function readElementEvent(event: unknown) {
+  const detail =
+    event && typeof event === "object" && "detail" in event
+      ? event.detail
+      : undefined;
+  if (!detail || typeof detail !== "object") return {};
+  const target = "element" in detail ? detail.element : "el" in detail ? detail.el : undefined;
+  return {
+    element: target && typeof target === "object" ? target as Element : undefined,
+    hasData: "hasData" in detail ? detail.hasData : undefined,
+  };
 }
 // wx has global callbacks without an unregister API. Serialize init; an interrupted
 // config/agentConfig must reload before reusing that global SDK for another scope.
@@ -216,23 +229,58 @@ export async function bindNames(
   let openData: OpenData | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
   const bound = new WeakSet<Element>();
-  const update = () => {
+  const elementTimers = new Map<Element, ReturnType<typeof setTimeout>>();
+  function clearElementTimer(element: Element) {
+    clearTimeout(elementTimers.get(element));
+    elementTimers.delete(element);
+  }
+  function failElement(element: Element, reason: "unavailable" | "timeout") {
+    if (!binding.onElementFailure) return false;
+    clearElementTimer(element);
+    bound.delete(element);
+    if (element.isConnected) binding.onElementFailure(element, reason);
+    return true;
+  }
+  const update = (event?: unknown) => {
     if (retired || signal.aborted) return;
-    if (current()) report("update");
-    else {
+    const { element, hasData } = readElementEvent(event);
+    if (!element || !bound.has(element)) return;
+    if (!current()) {
       report(input.expiresAt <= Date.now() ? "expired" : "invalid");
       cleanup();
+    } else if (hasData === true) {
+      clearElementTimer(element);
+      if (!element.isConnected) return;
+      report("update");
+    } else if (hasData === false) {
+      error(event);
     }
   };
-  const error = (value?: unknown) => {
-    if (value && typeof value === "object" && "element" in value &&
-        value.element && !bound.has(value.element as Element)) return;
-    if (!signal.aborted && !retired) report("error", "bind");
+  const error = (event?: unknown) => {
+    if (retired || signal.aborted) return;
+    const { element } = readElementEvent(event);
+    if (element && (!bound.has(element) || failElement(element, "unavailable"))) return;
+    report("error", "bind");
     cleanup();
   };
+  function bindElement(element: Element) {
+    bound.add(element);
+    if (binding.onElementFailure && openData?.on && openData.off) {
+      elementTimers.set(element, setTimeout(() => {
+        if (current() && bound.has(element)) failElement(element, "timeout");
+      }, 10000));
+    }
+    try {
+      openData?.bind(element);
+    } catch {
+      error({ detail: { element } });
+    }
+  }
   function cleanup() {
     retired = true;
     clearTimeout(expiry);
+    for (const timer of elementTimers.values()) clearTimeout(timer);
+    elementTimers.clear();
     try {
       openData?.off?.("error", error);
       openData?.off?.("update", update);
@@ -276,6 +324,16 @@ export async function bindNames(
       }
     });
     if (!current()) throw new Error(signal.aborted ? "cancelled" : "expired");
+  }
+  function checkSession(openData: OpenData | undefined) {
+    return step(
+      "checkSession",
+      (callbacks) => {
+        if (openData?.checkSession) openData.checkSession(callbacks);
+        else callbacks.fail();
+      },
+      "source" in input ? "browser_session_unavailable" : "error",
+    );
   }
   let finishSetup!: () => void;
   initializing = new Promise<void>((resolve) => { finishSetup = resolve; });
@@ -336,31 +394,40 @@ export async function bindNames(
             callbacks.fail();
           });
         });
-      await step("agentConfig", (callbacks) =>
-        sdk.wx.agentConfig({
-          ...callbacks,
-          corpid: input.corpId,
-          agentid: input.agentId,
-          nonceStr: input.nonceStr,
-          timestamp: input.timestamp,
-          signature: input.agentSignature,
-          jsApiList: [],
-        }),
-      );
+      let rejected = false;
+      try {
+        await step("agentConfig", (callbacks) =>
+          sdk.wx.agentConfig({
+            ...callbacks,
+            fail: () => {
+              rejected = true;
+              callbacks.fail();
+            },
+            corpid: input.corpId,
+            agentid: input.agentId,
+            nonceStr: input.nonceStr,
+            timestamp: input.timestamp,
+            signature: input.agentSignature,
+            jsApiList: [],
+          }),
+        );
+      } catch (cause) {
+        if (memberHost || !("source" in input) || !rejected) throw cause;
+        // The ordinary browser has completed the request. It may reject
+        // agentConfig before a missing provider session can be reported.
+        providerSetupDispatched = false;
+        openData = sdk.openData();
+        if (openData?.checkSession) await checkSession(openData);
+        stepInProgress = "agentConfig";
+        throw cause;
+      }
       openData = sdk.openData();
     }
     stepInProgress = "bind";
     if (!openData || typeof openData.bind !== "function")
       throw new Error("error");
     if (openData.checkSession || ("source" in input && !memberHost))
-      await step(
-        "checkSession",
-        (callbacks) => {
-          if (openData!.checkSession) openData!.checkSession(callbacks);
-          else callbacks.fail();
-        },
-        "source" in input ? "browser_session_unavailable" : "error",
-      );
+      await checkSession(openData);
     stepInProgress = "bind";
     if (!current()) throw new Error("expired");
     // Old clients may lack on/off; only subscribe when both lifecycle operations exist.
@@ -383,8 +450,7 @@ export async function bindNames(
       throw new Error("error");
     for (const element of elements) {
       if (!current()) break;
-      bound.add(element);
-      openData.bind(element);
+      bindElement(element);
     }
     if (current() && input.pageKey === "instance_contacts" && binding.unmount) {
       // Tree children mount on expansion. Reuse the verified SDK session and grant.
@@ -395,12 +461,7 @@ export async function bindNames(
           element.getAttribute("type") !== "departmentName" ||
           !matchesNameReference(input, element)
         ) return;
-        try {
-          bound.add(element);
-          openData?.bind(element);
-        } catch {
-          error();
-        }
+        bindElement(element);
       });
     }
     return retired ? { stage, realNameVerified: false } : report("bound");

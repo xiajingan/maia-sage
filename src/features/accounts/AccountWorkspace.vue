@@ -8,6 +8,7 @@ import { useWorkspaceRead } from "../../auth/workspace-read";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { useWorkAccountNames } from "../contacts/work-account-names";
+import { nameSessionGuidance } from "../contacts/name-unavailable";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
@@ -74,26 +75,21 @@ onMounted(() => void load());
       {{ failure === "denied" ? "当前空间无法访问工作账号。" : "暂时无法读取工作账号，请重试。" }}
     </p>
     <template v-else-if="result?.items.length">
+      <p v-if="!getNameConfig">
+        当前环境未启用企微通讯录姓名展示。
+      </p>
       <p
-        v-if="names.browserSessionMissing.value || names.reloadRequired.value"
+        v-if="names.failure.value"
         role="status"
       >
-        当前浏览器的企微姓名展示会话未就绪。可从企业微信管理端打开智能待办应用的业务设置，再返回重试。
+        {{ names.failure.value }}
+        <span v-if="names.browserSessionMissing.value">{{ nameSessionGuidance }}</span>
         <button
           type="button"
           class="action-link"
           @click="names.retry"
         >
           {{ names.reloadRequired.value ? "刷新页面" : "重试姓名" }}
-        </button>
-      </p>
-      <p v-else-if="getNameConfig && !names.busy.value && !names.config.value">
-        <button
-          type="button"
-          class="action-link"
-          @click="names.retry"
-        >
-          重试姓名
         </button>
       </p>
       <ul class="terminal-list account-list">
@@ -111,7 +107,7 @@ onMounted(() => void load());
                 :corpid="names.config.value.corpId"
               />
               <template v-else>
-                {{ names.busy.value ? "正在读取姓名…" : "企微账号 · 姓名暂不可用" }}
+                {{ names.config.value ? names.unavailable(account.accountId) : "企微账号" }}
               </template>
             </h2>
             <StatusText

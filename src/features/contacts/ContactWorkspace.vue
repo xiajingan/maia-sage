@@ -27,6 +27,7 @@ import {
   type DepartmentNameSelection,
 } from "./name-context";
 import { bindNames, type NameRenderStatus } from "./wecom-sdk";
+import { nameElementFailure, nameRenderFailure, nameSessionGuidance } from "./name-unavailable";
 const props = defineProps<{
   api: WecomApi & Partial<NameApi>;
   wecomNamesEnabled?: boolean;
@@ -70,6 +71,41 @@ const useBoundNames = computed(() =>
 const namesMounted = ref(false),
   nameStatus = ref<NameRenderStatus>();
 const nameStage = computed(() => nameStatus.value?.stage);
+const directNames = computed(() =>
+  useBoundNames.value && !names?.state.operation && !names?.state.pendingCreate,
+);
+const directFailure = computed(() =>
+  names?.state.busy ? undefined : names?.state.message ?? nameRenderFailure(nameStatus.value),
+);
+const failedNames = shallowRef(new Map<string, string>());
+const failedName = (type: string, id: string) => failedNames.value.get(`${type}:${id}`);
+function nameElementFailed(element: globalThis.Element, reason: "unavailable" | "timeout") {
+  const id = element.getAttribute("openid");
+  const type = element.getAttribute("type");
+  if (id && type)
+    failedNames.value = new Map(failedNames.value).set(`${type}:${id}`, nameElementFailure(reason));
+}
+const contactNameReferences = computed(() => new Map(
+  names?.state.config?.references.flatMap((reference) =>
+    "contactId" in reference ? [[reference.contactId, reference] as const] : [],
+  ),
+));
+function contactName(contactId: string) {
+  const reference = contactNameReferences.value.get(contactId);
+  if (reference && !failedName(reference.type, reference.userId)) return reference;
+}
+function contactNameFallback(contactId: string) {
+  if (!names) return "未启用企微通讯录姓名展示";
+  if (!directNames.value) return undefined;
+  if (!namesMounted.value) return "—";
+  const reference = contactNameReferences.value.get(contactId);
+  return (reference && failedName(reference.type, reference.userId)) || "企微通讯录未提供姓名";
+}
+const departmentNameIssues = computed(() => new Map(
+  [...failedNames.value.entries()]
+    .filter(([key]) => key.startsWith("departmentName:"))
+    .map(([key, reason]) => [key.slice("departmentName:".length), reason]),
+));
 const memberFailureMessages = {
   load: "企微姓名组件的脚本未能加载或初始化。",
   config: "企微姓名组件未能完成企业配置核验。",
@@ -121,6 +157,7 @@ const namedDepartments = computed(() => {
   return new Set(
     config?.pageKey === "instance_contacts"
       ? config.departmentReferences?.map((ref) => ref.departmentId)
+          .filter((id) => !failedName("departmentName", id))
       : undefined,
   );
 });
@@ -173,6 +210,8 @@ function stopNames() {
   binding = undefined;
   bindDepartmentName = undefined;
   namesMounted.value = false;
+  nameStatus.value = undefined;
+  failedNames.value = new Map();
 }
 watch(
   () => [
@@ -269,6 +308,7 @@ watch(
           contactSection.value?.querySelectorAll("ww-open-data") ?? [],
         );
       },
+      onElementFailure: nameElementFailed,
       onStatus: (status) => {
         if (current.signal.aborted) return;
         if (status.stage === "bound" && "source" in config && names) {
@@ -307,6 +347,10 @@ watch(
   },
   { flush: "sync" },
 );
+function retryDirectNames() {
+  nameStatus.value = undefined;
+  void names?.loadBoundConfig(names.state.config);
+}
 function mountDepartmentName(element: globalThis.Element) {
   bindDepartmentName?.(element);
 }
@@ -417,6 +461,8 @@ onBeforeUnmount(dispose);
         :selected="state.departmentId"
         :disabled="state.loading"
         :names-active="namesMounted"
+        :names-pending="directNames && !namesMounted && !directFailure"
+        :name-issues="departmentNameIssues"
         :named-departments="namedDepartments"
         :corp-id="names?.state.config?.corpId"
         @select="selectDepartment"
@@ -470,8 +516,34 @@ onBeforeUnmount(dispose);
           当前页暂无可展示的联系人。
         </p>
         <div
+          v-if="directNames && directFailure && state.page?.accessState === 'active'"
+          class="notice"
+        >
+          <p role="status">
+            {{ directFailure }}
+          </p>
+          <p v-if="nameStage === 'browser_session_unavailable'">
+            {{ nameSessionGuidance }}
+          </p>
+          <button
+            v-if="nameStage === 'reload_required'"
+            type="button"
+            @click="reloadNames"
+          >
+            刷新页面恢复姓名展示
+          </button>
+          <button
+            v-else
+            type="button"
+            :disabled="names?.state.busy"
+            @click="retryDirectNames"
+          >
+            重试姓名
+          </button>
+        </div>
+        <div
           v-if="
-            names &&
+            names && !directNames &&
               state.page?.accessState === 'active' &&
               (state.page.items.length || directory?.departmentIds.length) &&
               !namesMounted
@@ -515,9 +587,6 @@ onBeforeUnmount(dispose);
                   : "正在准备官方姓名组件…"
             }}
           </p>
-          <p v-if="useBoundNames && ['browser_session_unavailable', 'reload_required'].includes(nameStage ?? '')">
-            请从企业微信管理端打开智能待办应用的业务设置，再返回此页重试。
-          </p>
           <div class="terminal-actions">
             <button
               v-if="
@@ -530,13 +599,6 @@ onBeforeUnmount(dispose);
               {{
                 names.state.pendingCreate ? "核对原姓名发起请求" : "授权姓名展示"
               }}
-            </button>
-            <button
-              v-if="useBoundNames && !names.state.operation && !names.state.pendingCreate && !['reload_required', 'timeout'].includes(nameStage ?? '')"
-              :disabled="names.state.busy"
-              @click="names.loadBoundConfig()"
-            >
-              重试姓名
             </button>
             <button
               v-if="names.state.pendingCreate"
@@ -643,11 +705,8 @@ onBeforeUnmount(dispose);
                   >
                     <WecomName
                       :active="namesMounted"
-                      :reference="
-                        names?.state.config?.references.find(
-                          (reference) => 'contactId' in reference && reference.contactId === contact.id,
-                        )
-                      "
+                      :reference="contactName(contact.id)"
+                      :fallback="contactNameFallback(contact.id)"
                       :corp-id="names?.state.config?.corpId"
                     />
                   </slot>

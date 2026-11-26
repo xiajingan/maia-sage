@@ -4,6 +4,7 @@ defineProps<{
   reference?: NameComponentConfig["references"][number];
   corpId?: string;
   active: boolean;
+  fallback?: string;
 }>();
 </script>
 <template>
@@ -18,6 +19,6 @@ defineProps<{
     <span
       v-else
       class="muted"
-    >姓名暂不可展示</span>
+    >{{ fallback ?? "姓名暂不可展示" }}</span>
   </span>
 </template>

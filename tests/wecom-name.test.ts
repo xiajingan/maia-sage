@@ -25,7 +25,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 function fixture() {
-  const events: Record<string, () => void> = {};
+  const events: Record<string, (event?: unknown) => void> = {};
   let ready = () => {};
   const calls: string[] = [];
   const sdk: WecomSdk = {
@@ -80,7 +80,7 @@ test("sdk_ready_is_not_real_name config完成后agentConfig，挂载后bind；up
   f.ready();
   expect(await pending).toEqual({ stage: "bound", realNameVerified: false });
   expect(f.calls).toEqual(["config", "agentConfig", "checkSession", "bind"]);
-  f.events.update?.();
+  f.events.update?.({ type: "update", detail: { element: f.element, hasData: true } });
   expect(statuses.at(-1)).toBe("update");
   abort.abort();
 });
@@ -227,7 +227,7 @@ test("部门组件只绑定本企业获签的 departmentName 引用", async () =
   abort.abort();
 });
 
-test("web分支跳过config；error清理且不读取事件载荷，卸载解绑事件", async () => {
+test("普通 Web 跳过 config，全局 error 清理并解绑事件", async () => {
   const f = fixture(),
     abort = new AbortController(),
     stages: string[] = [];
@@ -249,6 +249,99 @@ test("web分支跳过config；error清理且不读取事件载荷，卸载解绑
   expect(stages.at(-1)).toBe("error");
   abort.abort();
 });
+
+// TC-SAGE-004
+test("官方节点事件只影响本次绑定的元素，缺数据不会清空其他姓名", async () => {
+  const f = fixture();
+  const abort = new AbortController();
+  const other = { ...f.element, remove: vi.fn() };
+  const unrelated = { ...f.element };
+  const failed = vi.fn();
+  const unmount = vi.fn();
+  const onStatus = vi.fn();
+  await bindNames({ ...config, environment: "web" }, {
+    sdk: f.sdk,
+    elements: [f.element, other],
+    signal: abort.signal,
+    onElementFailure: failed,
+    onStatus,
+    unmount,
+  });
+  f.events.error?.({ type: "error", detail: { element: unrelated } });
+  f.events.update?.({ type: "update", detail: { el: unrelated, hasData: true } });
+  expect(onStatus.mock.lastCall?.[0].stage).toBe("bound");
+  expect(failed).not.toHaveBeenCalled();
+  expect(unmount).not.toHaveBeenCalled();
+
+  f.events.error?.({ type: "error", detail: { element: f.element } });
+  f.events.update?.({ type: "update", detail: { element: f.element, hasData: true } });
+  expect(failed).toHaveBeenCalledExactlyOnceWith(f.element, "unavailable");
+  expect(onStatus.mock.lastCall?.[0].stage).toBe("bound");
+  f.events.update?.({ type: "update", detail: { el: other, hasData: true } });
+  expect(onStatus.mock.lastCall?.[0]).toMatchObject({ stage: "update", realNameVerified: false });
+  f.events.update?.({ type: "update", detail: { el: other, hasData: false } });
+  expect(failed).toHaveBeenLastCalledWith(other, "unavailable");
+  expect(unmount).not.toHaveBeenCalled();
+  abort.abort();
+  expect(unmount).toHaveBeenCalledOnce();
+});
+
+test("有事件接口的 SDK 只让未回报的姓名节点超时，取消后不更新", async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const abort = new AbortController();
+  const other = { ...f.element };
+  const removed = { ...f.element, isConnected: true };
+  const failed = vi.fn();
+  await bindNames({ ...config, environment: "web", expiresAt: Date.now() + 60000 }, {
+    sdk: f.sdk,
+    elements: [f.element, other, removed],
+    signal: abort.signal,
+    onElementFailure: failed,
+  });
+  f.events.update?.({ type: "update", detail: { element: f.element, hasData: true } });
+  removed.isConnected = false;
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(failed).toHaveBeenCalledExactlyOnceWith(other, "timeout");
+  abort.abort();
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(failed).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test.each(["session-missing", "app-rejected"])(
+  "安装身份的普通浏览器应用配置被拒绝时区分会话与应用原因（%s）",
+  async (reason) => {
+    vi.resetModules();
+    const isolated = await import("../src/features/contacts/wecom-sdk");
+    const f = fixture();
+    const openData = f.sdk.openData()!;
+    const mount = vi.fn(async () => [f.element]);
+    f.sdk.openData = () => openData;
+    f.sdk.wx.agentConfig = ({ fail }) => {
+      f.calls.push("agentConfig");
+      fail();
+    };
+    if (reason === "session-missing")
+      openData.checkSession = ({ fail }) => {
+        f.calls.push("checkSession");
+        fail();
+      };
+    const input = { ...config, environment: "web" as const, source: "installation_binding" as const };
+    await expect(isolated.bindNames(input, { sdk: f.sdk, mount, signal: new AbortController().signal }))
+      .resolves.toMatchObject(reason === "session-missing"
+        ? { stage: "browser_session_unavailable", failedAt: "checkSession" }
+        : { stage: "error", failedAt: "agentConfig" });
+    expect(f.calls).toEqual(["agentConfig", "checkSession"]);
+    expect(mount).not.toHaveBeenCalled();
+    f.sdk.wx.agentConfig = ({ success }) => success();
+    openData.checkSession = ({ success }) => success();
+    const abort = new AbortController();
+    await expect(isolated.bindNames(input, { sdk: f.sdk, mount, signal: abort.signal }))
+      .resolves.toMatchObject({ stage: "bound" });
+    abort.abort();
+  },
+);
 
 test.each(["missing", "rejected"])(
   "本人绑定模式要求当前浏览器通过企微会话检查（%s）",

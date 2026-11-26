@@ -3,6 +3,7 @@ import type { CreateNameContextResponse } from "maia-mud-client";
 import { Check } from "typebox/value";
 import { NameContextViewSchema } from "maia-mud-client/schemas";
 import type { NameComponentConfig } from "./wecom-sdk";
+import { nameConfigFailure } from "./name-unavailable";
 import type { NameApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import { businessReturnPath } from "../../auth/oidc";
@@ -361,6 +362,7 @@ export function createNameContextController({
       return;
     await run(
       async (signal, selected) => {
+        state.message = undefined;
         const config = await session.withAccess(signal, (token) =>
           api.getBoundNameComponentConfig(
             token,
@@ -371,13 +373,15 @@ export function createNameContextController({
             signal,
           ),
         );
-        if (!config || signal.aborted || !valid()) return;
+        if (signal.aborted || !valid()) return;
+        if (!config) throw new ApiFailure(0);
         applyConfig(config, selected, previous);
       },
-      () => {
-        // An explicit browser authorization starts its own gated operation.
-        // Preserve any outstanding manual operation for reconciliation.
-        if (!state.pendingCreate && !state.operation) state.blocked = false;
+      (error) => {
+        if (!state.pendingCreate && !state.operation) {
+          state.blocked = false;
+          state.message = nameConfigFailure(error);
+        }
       },
     );
   }

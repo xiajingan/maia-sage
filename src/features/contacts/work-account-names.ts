@@ -6,6 +6,7 @@ import type {
 import type { AccountResourceApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { bindNames } from "./wecom-sdk";
+import { nameConfigFailure, nameElementFailure, nameRenderFailure } from "./name-unavailable";
 
 type Selection = GetWorkAccountNameConfigData["body"];
 
@@ -16,7 +17,8 @@ export function useWorkAccountNames(
   getElements: () => Element[],
 ) {
   const config = shallowRef<GetWorkAccountNameConfigResponse>();
-  const busy = ref(false);
+  const failure = ref<string>();
+  const failedReferences = shallowRef(new Map<string, string>());
   const browserSessionMissing = ref(false);
   const reloadRequired = ref(false);
   let pending: AbortController | undefined;
@@ -30,7 +32,8 @@ export function useWorkAccountNames(
     pending = undefined;
     active = undefined;
     config.value = undefined;
-    busy.value = false;
+    failure.value = undefined;
+    failedReferences.value = new Map();
     browserSessionMissing.value = false;
     reloadRequired.value = false;
   }
@@ -43,22 +46,35 @@ export function useWorkAccountNames(
     const request = new globalThis.AbortController();
     const { signal } = request;
     pending = request;
-    busy.value = true;
+    failure.value = undefined;
+    reloadRequired.value = false;
     browserSessionMissing.value = false;
     try {
       const next = await controller.withAccess(signal, (token) =>
         fetchConfig(token, input, signal),
       );
       if (signal.aborted) return;
-      if (!next || next.pageKey !== input.pageKey || !next.references.length) {
+      if (!next || next.pageKey !== input.pageKey) {
         active?.abort();
+        failure.value = "未能取得当前账号的企微通讯录配置。";
         return;
       }
-      active?.abort();
-      active = request;
+      if (!next.references.length) {
+        active?.abort();
+        failure.value = "企微通讯录未提供这些账号的姓名引用。";
+        return;
+      }
+      const previous = active;
       await bindNames(next, {
         signal,
         mount: async () => {
+          if (signal.aborted) return [];
+          active = request;
+          previous?.abort();
+          failedReferences.value = new Map();
+          failure.value = undefined;
+          browserSessionMissing.value = false;
+          reloadRequired.value = false;
           config.value = next;
           await nextTick();
           return signal.aborted ? [] : getElements();
@@ -66,7 +82,20 @@ export function useWorkAccountNames(
         unmount: () => {
           if (active === request) config.value = undefined;
         },
+        onElementFailure(element, reason) {
+          const id = element.getAttribute("openid");
+          if (active === request && id)
+            failedReferences.value = new Map(failedReferences.value).set(id, nameElementFailure(reason));
+        },
         onStatus(status) {
+          // Expiry removes the old nodes. A replacement already in flight may
+          // still succeed, so suppress the old grant's expiry message.
+          if (status.stage === "expired" && pending && pending !== request) return;
+          const reason = nameRenderFailure(status);
+          if (reason) {
+            previous?.abort();
+            failure.value = reason;
+          }
           if (status.stage === "browser_session_unavailable")
             browserSessionMissing.value = true;
           if (status.stage === "reload_required") reloadRequired.value = true;
@@ -81,13 +110,13 @@ export function useWorkAccountNames(
             globalThis.clearTimeout(renewal);
         },
       });
-    } catch {
-      if (!signal.aborted) active?.abort();
-    } finally {
-      if (pending === request) {
-        pending = undefined;
-        busy.value = false;
+    } catch (error) {
+      if (!signal.aborted) {
+        active?.abort();
+        failure.value = nameConfigFailure(error);
       }
+    } finally {
+      if (pending === request) pending = undefined;
     }
   }
 
@@ -101,11 +130,19 @@ export function useWorkAccountNames(
   );
   onScopeDispose(clear);
 
-  const reference = (accountId: string) =>
+  const accountReference = (accountId: string) =>
     config.value?.references.find((item) => item.accountId === accountId);
+  const reference = (accountId: string) => {
+    const item = accountReference(accountId);
+    if (item && !failedReferences.value.has(item.userId)) return item;
+  };
+  const unavailable = (accountId: string) => {
+    const item = accountReference(accountId);
+    return (item && failedReferences.value.get(item.userId)) || "企微通讯录未提供姓名";
+  };
   const retry = () => {
     if (reloadRequired.value) globalThis.location.reload();
     else void refresh();
   };
-  return { reference, config, busy, browserSessionMissing, reloadRequired, retry };
+  return { reference, unavailable, config, failure, browserSessionMissing, reloadRequired, retry };
 }

@@ -22,6 +22,8 @@ const props = defineProps<{
   selected?: string;
   disabled: boolean;
   namesActive: boolean;
+  namesPending?: boolean;
+  nameIssues?: ReadonlyMap<string, string>;
   namedDepartments: ReadonlySet<string>;
   corpId?: string;
 }>();
@@ -44,7 +46,11 @@ const selection = computed(() => ({ [props.selected ?? all]: true }));
 let expandedScope: string | undefined;
 let restoreFocusKey: string | undefined;
 
-const fallbackLabel = (id: string) => `部门 ${id}（名称受限）`;
+function fallbackLabel(id: string) {
+  const fallback = `部门 ${id}`;
+  if (props.namesPending) return fallback;
+  return `${fallback}（${props.nameIssues?.get(id) ?? "名称受限"}）`;
+}
 const showsName = (id: string) =>
   props.namesActive && props.corpId && props.namedDepartments.has(id);
 

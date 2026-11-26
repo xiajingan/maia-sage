@@ -194,6 +194,7 @@ try {
               const shadow = el.shadowRoot || el.attachShadow({mode: 'open'});
               const id = el.getAttribute('openid');
               shadow.textContent = { '16': '合成总部', '17': '合成华东组', '18': '合成华南组' + 'Z'.repeat(50), 'synthetic-userid-b': '合成成员乙', 'synthetic-userid-c': '合成成员丙' }[id] ?? '合成成员甲';
+              window.__syntheticEvents.update?.({type:'update',detail:{element:el,hasData:true}});
             },
             on(event,cb){window.__syntheticEvents[event]=cb},
             off(event){delete window.__syntheticEvents[event]}
@@ -649,6 +650,28 @@ try {
     assert.equal(queries, previousQueries);
     await fresh.close();
   }
+  // A verified install starts automatically, including while Mud or the SDK
+  // is still responding. A single provider lookup failure only affects its row.
+  mode = "bound-active";
+  let releaseDirectNames;
+  renewalGate = new Promise((resolve) => { releaseDirectNames = resolve; });
+  const direct = await context.newPage();
+  await direct.goto(origin + path);
+  await expect(direct.locator("tbody tr")).toHaveCount(2);
+  await expect(direct.getByText(/核对姓名展示资格|姓名暂不可展示|正在准备官方姓名组件/)).toHaveCount(0);
+  await expect(direct.getByRole("button", { name: "授权姓名展示" })).toHaveCount(0);
+  renewalGate = undefined;
+  releaseDirectNames();
+  await expect(direct.getByRole("cell", { name: "合成成员甲", exact: true })).toBeVisible();
+  await direct.evaluate(() => {
+    const element = document.querySelector('[data-contact-id="31"] ww-open-data');
+    globalThis.__syntheticEvents.error({ type: "error", detail: { element } });
+  });
+  await expect(direct.getByRole("cell", { name: "企微通讯录未提供姓名", exact: true })).toBeVisible();
+  await expect(direct.getByRole("cell", { name: "合成成员甲", exact: true })).toBeVisible();
+  assert.equal(creates, manualCreates);
+  await direct.close();
+  const requestsBeforeReturn = boundConfigRequests;
   // Restore a same-tab explicit operation through the normal authenticated API.
   // The stored reference alone is not evidence of a usable browser session.
   mode = "bound-active";
@@ -672,7 +695,7 @@ try {
   await expect(returning.locator("ww-open-data")).toHaveCount(1);
   assert.equal(creates, manualCreates);
   await returning.close();
-  assert.equal(boundConfigRequests, 5);
+  assert.equal(boundConfigRequests, requestsBeforeReturn);
   // Renewal discovers a scope change while the original PC document is still open.
   mode = "bound-renewing";
   const shrunk = await context.newPage();

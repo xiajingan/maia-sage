@@ -3,6 +3,7 @@ import { useTemplateRef } from "vue";
 import type { AccountResourceApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { useWorkAccountNames } from "./work-account-names";
+import { nameSessionGuidance } from "./name-unavailable";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
@@ -11,7 +12,7 @@ const props = defineProps<{
   terminalId?: string;
 }>();
 const element = useTemplateRef("name");
-const { config, reference, busy, browserSessionMissing, reloadRequired, retry } =
+const { config, reference, unavailable, failure, browserSessionMissing, reloadRequired, retry } =
   useWorkAccountNames(
     props.controller,
     () => props.getConfig,
@@ -34,12 +35,10 @@ const { config, reference, busy, browserSessionMissing, reloadRequired, retry } 
     v-else
     class="muted"
   >
-    {{ busy ? "正在读取姓名…" : browserSessionMissing ? "姓名展示会话未就绪" : "姓名暂不可用" }}
-    <span v-if="browserSessionMissing || reloadRequired">
-      可从企业微信管理端打开智能待办应用的业务设置。
-    </span>
+    {{ failure ?? (config ? unavailable(accountId) : getConfig ? "—" : "未启用企微姓名展示") }}
+    <span v-if="browserSessionMissing">{{ nameSessionGuidance }}</span>
     <button
-      v-if="!busy && getConfig"
+      v-if="failure && getConfig"
       type="button"
       class="action-link"
       @click="retry"
