@@ -45,7 +45,7 @@ export function createTerminalPage(
   let enrollmentDeadline = 0;
   let enrollmentReads = 0;
   let listRevision = 0;
-  let bindingRefreshQueued = false;
+  let changeRefreshQueued = false;
   const accessNotices = shallowReactive(new Map<string, AccessNotice>());
   const accessRequests = shallowReactive(new Map<string, AbortController>());
   const inaccessible = shallowRef<{ requestId?: string }>();
@@ -84,8 +84,8 @@ export function createTerminalPage(
       };
     } finally {
       loading.value = false;
-      if (bindingRefreshQueued) {
-        bindingRefreshQueued = false;
+      if (changeRefreshQueued) {
+        changeRefreshQueued = false;
         remaining = MAX_POLLS;
         void read();
       } else {
@@ -108,13 +108,13 @@ export function createTerminalPage(
     await read();
   }
 
-  function bindingCompleted() {
+  function refreshAfterChange() {
     if (!loading.value) {
       void refresh();
       return;
     }
     listRevision++;
-    bindingRefreshQueued = true;
+    changeRefreshQueued = true;
   }
 
   const findTerminal = (id: string) =>
@@ -133,6 +133,12 @@ export function createTerminalPage(
         ? page.items.map((item) => item === current ? terminal : item)
         : page.items.filter((item) => item !== current),
     };
+  }
+
+  function applyDisplayName(id: string, displayName: string) {
+    const terminal = findTerminal(id);
+    if (terminal) replaceTerminal(id, { ...terminal, displayName });
+    refreshAfterChange();
   }
 
   function clearAccess() {
@@ -327,7 +333,8 @@ export function createTerminalPage(
     pollingPaused,
     cursor,
     refresh,
-    bindingCompleted,
+    refreshAfterChange,
+    applyDisplayName,
     accessNotices,
     inaccessible,
     canChangeAccess,

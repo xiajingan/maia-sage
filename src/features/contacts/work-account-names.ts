@@ -5,7 +5,7 @@ import type {
 } from "maia-mud-client";
 import type { AccountResourceApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
-import { bindNames } from "./wecom-sdk";
+import { bindNames, preloadWebNameSdk } from "./wecom-sdk";
 import { nameConfigFailure, nameElementFailure, nameRenderFailure } from "./name-unavailable";
 
 type Selection = GetWorkAccountNameConfigData["body"];
@@ -50,9 +50,10 @@ export function useWorkAccountNames(
     reloadRequired.value = false;
     browserSessionMissing.value = false;
     try {
-      const next = await controller.withAccess(signal, (token) =>
-        fetchConfig(token, input, signal),
-      );
+      const next = await controller.withAccess(signal, (token) => {
+        preloadWebNameSdk();
+        return fetchConfig(token, input, signal);
+      });
       if (signal.aborted) return;
       if (!next || next.pageKey !== input.pageKey) {
         active?.abort();

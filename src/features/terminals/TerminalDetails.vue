@@ -40,6 +40,10 @@ const date = (value: string) => dateFormat.format(new Date(value));
         已绑定，当前无权查看姓名
       </dd>
     </div>
+    <div v-if="terminal.displayName">
+      <dt>Windows 设备名</dt>
+      <dd>{{ terminal.hostname }}</dd>
+    </div>
     <div>
       <dt>终端 ID</dt>
       <dd>{{ terminal.terminalId }}</dd>

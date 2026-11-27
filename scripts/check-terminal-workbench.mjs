@@ -65,6 +65,44 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   await expect(row("101").getByText("101", { exact: true })).toBeVisible();
   await detail.click();
 
+  // A personal terminal can be renamed without changing its reported device name.
+  const owned = { ...first, access: { state: "registered", version: 1, allowedActions: ["pause", "revoke"] } };
+  let saves = 0;
+  const renamePath = "**/api/mud/v1/terminals/101/display-name";
+  await page.route(renamePath, (request) => {
+    saves++;
+    assert.equal(request.request().method(), "PUT");
+    assert.deepEqual(request.request().postDataJSON(), { displayName: "前台值班电脑" });
+    setTerminals([{ ...owned, displayName: "前台值班电脑" }, second, third]);
+    return request.fulfill({ json: { terminalId: "101", displayName: "前台值班电脑" } });
+  });
+  setTerminals([owned, second, third]);
+  await refresh();
+  const ownerMenu = await openTerminalMenu(page, row("101"), true);
+  await ownerMenu.getByRole("menuitem", { name: "重命名", exact: true }).click();
+  const renameDialog = page.getByRole("dialog", { name: "重命名终端" });
+  const field = renameDialog.getByRole("textbox", { name: "终端名称" });
+  await expect(field).toBeFocused();
+  await field.fill(" ");
+  await expect(renameDialog.getByRole("button", { name: "保存名称" })).toBeDisabled();
+  await field.fill("  前台值班电脑  ");
+  await renameDialog.getByRole("button", { name: "保存名称" }).click();
+  await expect(renameDialog).toHaveCount(0);
+  await expect(terminalMore(row("101"))).toBeFocused();
+  await expect(row("101").getByRole("heading", { name: "前台值班电脑" })).toBeVisible();
+  await expect(button("刷新终端")).toBeEnabled();
+  await refresh();
+  await expect(row("101").getByRole("heading", { name: "前台值班电脑" })).toBeVisible();
+  await detail.click();
+  await expect(row("101").getByText("Windows 设备名", { exact: true })).toBeVisible();
+  await expect(row("101").getByText("前台电脑", { exact: true })).toBeVisible();
+  await detail.click();
+  const unownedMenu = await openTerminalMenu(page, row("102"));
+  await expect(unownedMenu.getByRole("menuitem", { name: "重命名", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  assert.equal(saves, 1);
+  await page.unroute(renamePath);
+
   const blocked = { ...first, readiness: { ...readiness, runtime: {
     ...readiness.runtime, state: "failed", reason: "wecom_unavailable",
   } }, eligible: false };

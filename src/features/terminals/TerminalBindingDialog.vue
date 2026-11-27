@@ -137,7 +137,7 @@ onBeforeUnmount(() => {
       :aria-busy="busy || loadingInstances"
     >
       <h2 id="binding-dialog-title">
-        {{ terminal.hostname }} · 企微账号绑定
+        {{ terminal.displayName ?? terminal.hostname }} · 企微账号绑定
       </h2>
       <p
         v-if="busy && !operation"

@@ -629,16 +629,71 @@ tbody tr:last-child td {
 .contacts-table {
   min-width: var(--contacts-table-width);
 }
+
+.accounts-panel {
+  padding: var(--space-4);
+}
+
+.account-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.account-row {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.account-row + .account-row {
+  border-block-start: var(--line-thin) solid var(--color-line);
+}
+
+.account-row :is(h2, p) {
+  margin: 0;
+}
+
+.account-row h2 {
+  font-size: var(--text-section);
+}
+
+.account-list + .actions {
+  margin-block-start: var(--space-4);
+}
 </style></head><body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark">M</span>Maia</div></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html" aria-current="page">账号</a><a href="wecom-onboarding.html">工作环境</a></nav></aside><main id="main" tabindex="-1"><header class="page-header"><div class="page-header-row"><h1>账号</h1><div class="actions"><label>预览状态 <select id="account-state"><option value="ready">已登记</option><option value="empty">未登记</option><option value="names">姓名受限</option></select></label></div></div></header>
-<section class="panel feature-section" aria-label="工作账号"><div class="notice" data-accounts></div></section></main></div>
+<section class="panel feature-section accounts-panel" aria-label="工作账号" data-accounts></section></main></div>
 <script>
 const selector=document.querySelector('#account-state');
 const view=document.querySelector('[data-accounts]');
+function accountRow(title, bound) {
+  const status=bound?'已绑定终端':'未绑定终端';
+  const terminal=bound?'前台电脑':'绑定终端后可以执行任务。';
+  return '<li class="account-row"><h2>'+title+'</h2><span class="status-text" data-tone="'+(bound?'success':'neutral')+'">'+status+'</span><p>'+terminal+'</p><button data-account-status>查看账号状态</button></li>';
+}
 function render(){
   const mode=selector.value;
+  const unavailable='企微通讯录未提供姓名';
   view.innerHTML=mode==='empty'
     ? '<h2>还没有工作账号</h2><p>选择终端并绑定企微账号，完成后即可在这里查看。</p><a class="action-link" href="terminals.html">选择终端</a>'
-    : '<div class="terminal-list"><article class="terminal-card"><div class="terminal-title"><h2>'+(mode==='names'?'企微账号 · 姓名暂不可用':'合成成员甲')+'</h2><span class="status-text" data-tone="success">已绑定终端</span></div><p>前台电脑</p></article><article class="terminal-card"><div class="terminal-title"><h2>'+(mode==='names'?'企微账号 · 姓名暂不可用':'合成成员乙')+'</h2><span class="status-text" data-tone="neutral">未绑定终端</span></div><p>绑定终端后可以执行任务。</p></article></div>';
+    : '<ul class="account-list" role="list">'+accountRow(mode==='names'?unavailable:'合成成员甲',true)+accountRow(mode==='names'?unavailable:'合成成员乙',false)+'</ul>';
 }
+view.addEventListener('click',event=>{
+  if(event.target.matches('[data-back]')) return render();
+  if(!event.target.matches('[data-account-status]')) return;
+  const row=event.target.closest('.account-row').cloneNode(true);
+  row.querySelector('button').remove();
+  view.innerHTML='<h2>账号状态</h2><button data-back>返回账号</button>';
+  const list=document.createElement('ul');
+  list.className='account-list';
+  list.setAttribute('role','list');
+  list.append(row);
+  view.append(list);
+  view.querySelector('[data-back]').focus();
+});
 selector.onchange=render;render();
 </script></body></html>

@@ -969,10 +969,19 @@ try {
     path: "/tmp/maia-sage-t8-synthetic/names-prototype.png",
     fullPage: true,
   });
-  // The two resource pages use the same SDK and check the provider session.
+  // TC-SAGE-009: single-column account rows and early SDK preparation.
   mode = "bound-active";
   const accountsPage = await context.newPage();
   const accountNames = [];
+  const accountSdkRequests = [];
+  accountsPage.on("request", (request) => {
+    const { hostname, pathname } = new URL(request.url());
+    if (hostname === "res.wx.qq.com" || pathname === "/wwopen/js/jwxwork-1.0.0.js")
+      accountSdkRequests.push(pathname);
+  });
+  let populateAccounts = false;
+  let releaseNameConfig;
+  const delayedAccountConfig = new Promise((resolve) => { releaseNameConfig = resolve; });
   let rejectAccountNames = true;
   const resourceTerminal = {
     terminalId: "101", hostname: "前台电脑", connection: "online",
@@ -984,14 +993,15 @@ try {
     route.fulfill({ json: { items: [resourceTerminal], nextCursor: null } }),
   );
   await accountsPage.route("**/api/mud/v1/accounts", (route) =>
-    route.fulfill({ json: { items: [
+    route.fulfill({ json: { items: populateAccounts ? [
       { accountId: "125", channel: "wecom", terminal: { name: "前台电脑" }},
       { accountId: "126", channel: "wecom", terminal: null },
-    ], nextCursor: null } }),
+    ] : [], nextCursor: null } }),
   );
-  await accountsPage.route("**/api/mud/v1/work-account-name-config", (route) => {
+  await accountsPage.route("**/api/mud/v1/work-account-name-config", async (route) => {
     const body = route.request().postDataJSON();
     accountNames.push(body);
+    await delayedAccountConfig;
     if (rejectAccountNames)
       return route.fulfill({
         status: 503,
@@ -1014,12 +1024,47 @@ try {
     } });
   });
   await accountsPage.goto(origin + "/workspaces/1/accounts");
+  await expect(accountsPage.getByRole("heading", { name: "还没有工作账号" })).toBeVisible();
+  assert.deepEqual(accountSdkRequests, []);
+  populateAccounts = true;
+  await accountsPage.getByRole("button", { name: "刷新账号" }).click();
+  try {
+    await expect.poll(() => accountNames.length).toBe(1);
+    await expect.poll(() => accountSdkRequests.length).toBe(2);
+    assert.equal(await accountsPage.evaluate(() => typeof globalThis.WWOpenData), "undefined");
+  } finally {
+    releaseNameConfig();
+  }
   await expect(accountsPage.getByText("暂时无法取得企微通讯录的页面配置。")).toBeVisible();
   rejectAccountNames = false;
   await accountsPage.getByRole("button", { name: "重试姓名", exact: true }).click();
   await expect(accountsPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
   await expect(accountsPage.getByText("暂时无法取得企微通讯录的页面配置。")).toHaveCount(0);
   await expect(accountsPage.getByRole("heading", { name: "合成成员乙" })).toBeVisible();
+  for (const width of [1440, 390]) {
+    await accountsPage.setViewportSize({ width, height: 920 });
+    const list = accountsPage.getByRole("region", { name: "工作账号" }).getByRole("list");
+    const rows = await list.getByRole("listitem").evaluateAll((items) =>
+      items.map((item) => {
+        const { x, top, bottom, width } = item.getBoundingClientRect();
+        const fields = [...item.querySelectorAll("h2, .status-text, p, button")]
+          .map((field) => {
+            const { x, top, bottom } = field.getBoundingClientRect();
+            return { x, top, bottom };
+          });
+        return { x, top, bottom, width, fields };
+      }),
+    );
+    assert.ok(rows[1].top >= rows[0].bottom);
+    assert.equal(rows[0].x, rows[1].x);
+    assert.equal(rows[0].width, rows[1].width);
+    for (const { fields } of rows) {
+      assert.equal(fields.length, 4);
+      assert.ok(fields.every((field) => field.x === fields[0].x));
+      assert.ok(fields.slice(1).every((field, index) => field.top >= fields[index].bottom));
+    }
+    assert.ok(await accountsPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
   await accountsPage.getByRole("link", { name: "终端", exact: true }).click();
   await accountsPage.getByRole("button", { name: "详情", exact: true }).click();
   const terminalName = accountsPage.getByRole("definition").filter({
@@ -1032,6 +1077,10 @@ try {
     { pageKey: "accounts", accountIds: ["125", "126"] },
     { pageKey: "accounts", accountIds: ["125", "126"] },
     { pageKey: "terminal_binding", accountId: "125", terminalId: "101" },
+  ]);
+  assert.deepEqual([...accountSdkRequests].sort(), [
+    "/open/js/jweixin-1.2.0.js",
+    "/wwopen/js/jwxwork-1.0.0.js",
   ]);
   await accountsPage.close();
   assert.deepEqual(errors, []);

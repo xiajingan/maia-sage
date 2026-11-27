@@ -257,7 +257,7 @@ test("绑定完成时丢弃在途的旧终端列表并立即重新读取", async
   });
   try {
     const first = page.refresh();
-    page.bindingCompleted();
+    page.refreshAfterChange();
     finish({ items: [{ ...terminal, binding: { state: "unbound" } }], nextCursor: null });
     await first;
     expect(listTerminals).toHaveBeenCalledTimes(2);

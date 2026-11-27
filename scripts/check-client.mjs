@@ -4,7 +4,7 @@ const lock = readFileSync(
   new URL("../pnpm-lock.yaml", import.meta.url),
   "utf8",
 );
-const current = "0.18.0";
+const current = "0.19.0";
 for (const [version, sha256, sha512] of [
   [
     "0.5.0",
@@ -35,6 +35,7 @@ for (const [version, sha256, sha512] of [
   ["0.16.0", "4d82233a39adbf00cbfef0150a9187e85ae50728099474babdfb7734b2613c2e", "4c5ef4029f20f1a0005cd109c64635e73a427725031a92fe7d98e6e00b7cf60184f5840758052d40721f9845b4f9669b116f06d90e1d114e6bb71492ff419b8d"],
   ["0.17.0", "6be03abfe1d8eb89f3d40c73ac5298ca114a1255e06f7420c2f2d69ee57a5548", "b35ba7e6fba11d50e9363f695bb1467dc943138fb175be6eed7c60143373b395f1bae4cd3eef86096b4e05045557cd07033d9272714fda8d8f1372df1b484e38"],
   ["0.18.0", "f0192a7f81ea44c17476f0d13173c30fb1b6f3d19f0f2c6df5b2fad11233d23b", "17589722eeb783b1db53b41d02e847a3173578846d036b8b8bf776d69822abdd905723fce5ba612eb261cb0c95fa54621fa6a39d10a73d87df81dae367f18820"],
+  ["0.19.0", "b8737bb58e8e67b3f83415fdc9b9f383a8ea4c9ecc223aacd26ef658af64a72e", "755328268d31de9869e64aeb39944bd430da1d95865778f24f8b9b00db519e0a867fdebb9255493b4ecbde4ab011ad1a8892bd225f30dd4cadda5fe37f06984d"],
 ]) {
   const data = readFileSync(
     new URL(`../vendor/maia-mud-client-${version}.tgz`, import.meta.url),
@@ -68,6 +69,7 @@ for (const key of [
   "getWorkAccountNameConfig",
   "getTerminal",
   "changeTerminalAccess",
+  "renameTerminal",
   "issueTerminalActivation",
   "createWecomInstallOperation",
   "getWecomInstallRecoverySource",
@@ -125,6 +127,7 @@ for (const key of [
   "TerminalViewSchema",
   "TerminalAccessChangeSchema",
   "TerminalAccessViewSchema",
+  "TerminalRenameViewSchema",
 ])
   if (!schemas[key]) throw new Error("client Schema导出缺失");
 console.log(

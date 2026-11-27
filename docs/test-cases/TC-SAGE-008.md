@@ -26,3 +26,5 @@ story: [US-098]
 ## 测试代码
 
 - [Chrome 终端工作台检查](../../scripts/check-terminal-workbench.mjs) 与 [Chrome 接入管理](../../scripts/check-terminal-access.mjs)，由 `pnpm check:terminal-browser` 执行。
+
+通过终端行「更多」以键盘打开重命名，未输入有效名称先禁止保存。测试输入带前后空格的名称并提交生成客户端，验证同一行名称立即更新，焦点回到「更多」，刷新后仍可见。详情查看 Windows 设备名。无所有权或已解除的终端行没有重命名入口。

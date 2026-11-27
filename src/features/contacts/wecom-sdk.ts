@@ -109,6 +109,22 @@ function usesNativeAndroidOpenData() {
     patch = Number(version[3]);
   return major > 3 || (major === 3 && (minor > 0 || patch >= 24));
 }
+let webScriptsPreloaded = false;
+export function preloadWebNameSdk(): void {
+  if (typeof document === "undefined" || webScriptsPreloaded || loaded ||
+      usesNativeAndroidOpenData()) return;
+  // Fetch both public resources while Mud signs the page. Only bindNames may
+  // run the scripts and configure the provider with the resulting grant.
+  webScriptsPreloaded = true;
+  for (const src of scripts) {
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "script";
+    link.href = src;
+    link.referrerPolicy = "origin";
+    document.head.append(link);
+  }
+}
 let handledRegistrationFailures: WeakSet<object> | undefined;
 function handleDetachedRegistrationFailure(reason: unknown) {
   if (!reason || typeof reason !== "object") return;

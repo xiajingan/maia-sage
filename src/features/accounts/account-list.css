@@ -1,0 +1,35 @@
+.accounts-panel {
+  padding: var(--space-4);
+}
+
+.account-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.account-row {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.account-row + .account-row {
+  border-block-start: var(--line-thin) solid var(--color-line);
+}
+
+.account-row :is(h2, p) {
+  margin: 0;
+}
+
+.account-row h2 {
+  font-size: var(--text-section);
+}
+
+.account-list + .actions {
+  margin-block-start: var(--space-4);
+}

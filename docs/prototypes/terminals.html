@@ -1124,6 +1124,15 @@ tbody tr:last-child td {
 <dialog id="dialog" class="panel terminal-dialog" aria-labelledby="terminal-dialog-title"><div class="notice">
 <h2 id="terminal-dialog-title">添加终端</h2><p>在要接入的 Windows 电脑上下载专属 ZIP，解压到要保留的文件夹。双击解压目录里的 Celt.exe，电脑会自动登记到当前工作空间。以后也从这个目录启动 Celt.exe。</p><div id="installer-download"></div>
 <div class="terminal-actions"><button id="close" autofocus>关闭</button><button class="primary" id="get-installer">下载专属 ZIP</button></div></div></dialog>
+<dialog id="rename-dialog" class="panel terminal-dialog" aria-labelledby="rename-title">
+  <form id="rename-form" class="notice">
+    <h2 id="rename-title">重命名终端</h2>
+    <label for="rename-name">终端名称</label>
+    <input id="rename-name" maxlength="64" required>
+    <p class="muted">输入 1 至 64 个字符。</p>
+    <div class="terminal-actions"><button type="button" id="cancel-rename">取消</button><button class="primary">保存名称</button></div>
+  </form>
+</dialog>
 <dialog id="revoke-dialog" class="panel terminal-dialog" aria-labelledby="revoke-title">
   <form id="revoke-form" class="notice">
     <h2 id="revoke-title">解除终端接入</h2>
@@ -1141,6 +1150,8 @@ const longName='WindowsTerminal'.repeat(4);
 const details=new Set();
 const demoStates=new Map();
 const auditReasons=new Map();
+const terminalNames=new Map();
+let renameId;
 let needsAttention=false;
 let revokeId;
 const status=(label, tone='neutral')=>'<span class="status-text" data-tone="'+tone+'">'+label+'</span>';
@@ -1155,9 +1166,16 @@ function record(id, name, state, sandbox=false) {
   const access=revoked?'已解除接入':paused?'已暂停':'已激活';
   const config=unknown||state==='low'?'未上报':(previous?'配置状态待确认':'待应用')+'<p class="muted">期望第 3 版，发布于 '+seen+'</p><p class="muted">最近应用第 2 版，应用于 '+seen+'</p>';
   const facts=[['接入状态',access],['终端 ID',id],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':(state==='low'?'0.1.0':'0.2.0')+'<p class="muted">最低 Celt 版本为 0.2.0。</p>'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime+(unknown?'':'<p class="muted">'+(previous?'上次检查 ':'检查时间 ')+seen+'</p>')],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
+  const displayName=terminalNames.get(id);
+  if(displayName){
+    facts.splice(1,0,['Windows 设备名',name]);
+    const escaped=document.createElement('span');
+    escaped.textContent=displayName;
+    name=escaped.innerHTML;
+  }
   const binding=terminalBinding.active && id==='101' ? '<span class="terminal-record-kind"><span class="status-text" data-tone="success">已绑定</span>企业微信</span>' : !revoked && id==='101' ? '<button id="start-binding" class="terminal-bind-action">绑定企微账号</button>' : '';
   const unknownAccess=state==='access-unknown';
-  const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
+  const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="rename">重命名</button><button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
   const menu='<div class="preview-menu-anchor"><button id="terminal-more-'+id+'" data-menu="'+id+'" aria-expanded="false" aria-controls="preview-menu-'+id+'">更多</button><div class="panel preview-menu" id="preview-menu-'+id+'" hidden>'+accessActions+'<button '+(id==='101'?'id="show-affected-tasks"':'')+' data-affected>查看受影响任务</button></div></div>';
   const message={
     'access-unknown':'接入变更结果未知，请核对当前终端状态。',
@@ -1239,6 +1257,12 @@ byId('view').addEventListener('click',(event)=>{
   closeMenu(trigger);
   trigger.focus();
   if(button.hasAttribute('data-affected')) affectedTasks.open();
+  if(action==='rename'){
+    renameId=id;
+    byId('rename-name').value=byId('terminal-name-'+id).textContent;
+    byId('rename-dialog').showModal();
+    byId('rename-name').select();
+  }
   if(action==='revoke'){
     revokeId=id;
     byId('revoke-target').textContent='终端：'+byId('terminal-name-'+id).textContent+'（ID '+id+'）';
@@ -1255,6 +1279,16 @@ byId('view').addEventListener('keydown',(event)=>{
   const trigger=event.target.closest('.preview-menu-anchor')?.querySelector('[data-menu][aria-expanded="true"]');
   if(trigger){closeMenu(trigger);trigger.focus()}
 });
+byId('cancel-rename').onclick=()=>byId('rename-dialog').close();
+byId('rename-dialog').onclose=()=>byId('terminal-more-'+renameId)?.focus();
+byId('rename-form').onsubmit=(event)=>{
+  event.preventDefault();
+  const name=byId('rename-name').value.trim();
+  if(!name) return;
+  terminalNames.set(renameId,name);
+  byId('rename-dialog').close();
+  render();
+};
 byId('cancel-revoke').onclick=()=>byId('revoke-dialog').close();
 byId('revoke-dialog').onclose=()=>{byId('revoke-form').reset();byId('confirm-revoke').disabled=true;byId('terminal-more-'+revokeId)?.focus()};
 byId('revoke-reason').oninput=(event)=>{byId('confirm-revoke').disabled=!event.target.value.trim()};

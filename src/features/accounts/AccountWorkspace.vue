@@ -92,29 +92,30 @@ onMounted(() => void load());
           {{ names.reloadRequired.value ? "刷新页面" : "重试姓名" }}
         </button>
       </p>
-      <ul class="terminal-list account-list">
+      <ul
+        class="account-list"
+        role="list"
+      >
         <li
           v-for="account in result.items"
           :key="account.accountId"
-          class="terminal-card"
+          class="account-row"
         >
-          <div class="terminal-title">
-            <h2>
-              <ww-open-data
-                v-if="names.config.value && names.reference(account.accountId)"
-                type="userName"
-                :openid="names.reference(account.accountId)?.userId"
-                :corpid="names.config.value.corpId"
-              />
-              <template v-else>
-                {{ names.config.value ? names.unavailable(account.accountId) : "企微账号" }}
-              </template>
-            </h2>
-            <StatusText
-              :label="account.terminal ? '已绑定终端' : '未绑定终端'"
-              :tone="account.terminal ? 'success' : 'neutral'"
+          <h2>
+            <ww-open-data
+              v-if="names.config.value && names.reference(account.accountId)"
+              type="userName"
+              :openid="names.reference(account.accountId)?.userId"
+              :corpid="names.config.value.corpId"
             />
-          </div>
+            <template v-else>
+              {{ names.config.value ? names.unavailable(account.accountId) : "企微账号" }}
+            </template>
+          </h2>
+          <StatusText
+            :label="account.terminal ? '已绑定终端' : '未绑定终端'"
+            :tone="account.terminal ? 'success' : 'neutral'"
+          />
           <p>{{ account.terminal ? account.terminal.name : "绑定终端后可以执行任务。" }}</p>
           <Button
             label="查看账号状态"
@@ -161,16 +162,4 @@ onMounted(() => void load());
 </template>
 
 
-<style scoped>
-.accounts-panel {
-  padding: var(--space-4);
-}
-.account-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.account-list + .actions {
-  margin-top: var(--space-4);
-}
-</style>
+<style scoped src="./account-list.css"></style>

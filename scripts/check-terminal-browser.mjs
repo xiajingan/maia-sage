@@ -161,6 +161,7 @@ try {
   await page.route("**/api/mud/v1/terminals?*", async (route) => {
     assert.equal(route.request().headers()["x-maia-terminal-details"], "1");
     assert.equal(route.request().headers()["x-maia-terminal-access"], "1");
+    assert.equal(route.request().headers()["x-maia-terminal-display-name"], "1");
     listReads++;
     await waitingForList;
     if (failed)

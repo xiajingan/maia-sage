@@ -61,6 +61,8 @@ import {
   listTerminals,
   getTerminal,
   changeTerminalAccess,
+  renameTerminal,
+  type RenameTerminalResponse,
   type GetTerminalResponse,
   type ChangeTerminalAccessData,
   type ChangeTerminalAccessResponse,
@@ -107,6 +109,7 @@ import {
   TerminalPageSchema,
   TerminalViewSchema,
   TerminalAccessViewSchema,
+  TerminalRenameViewSchema,
   AffectedTaskResponseSchema,
   FixedTaskDetailResponseSchema,
   BindingOperationViewSchema,
@@ -130,6 +133,7 @@ const MAX_INSTALLER_BYTES = 129 * 1024 * 1024;
 const terminalReadHeaders = {
   "x-maia-terminal-details": "1",
   "x-maia-terminal-access": "1",
+  "x-maia-terminal-display-name": "1",
 } as const;
 
 function requestSignal(signal: AbortSignal) {
@@ -357,6 +361,12 @@ export interface AccountReadinessApi {
   ): Promise<GetAccountReadinessResponse>;
 }
 export interface TerminalAccessApi {
+  renameTerminal(
+    token: string,
+    terminalId: string,
+    displayName: string,
+    signal: AbortSignal,
+  ): Promise<RenameTerminalResponse>;
   getTerminal(
     token: string,
     terminalId: string,
@@ -750,6 +760,16 @@ export function createMudApi(
       );
       if (detail.terminalId !== terminalId) throw new ApiFailure(0);
       return detail;
+    },
+    async renameTerminal(token, terminalId, displayName, signal) {
+      return read<RenameTerminalResponse>(
+        await renameTerminal({
+          client, auth: token, path: { terminalId }, body: { displayName },
+          cache: "no-store", signal: requestSignal(signal),
+        }),
+        TerminalRenameViewSchema,
+        TerminalErrorViewSchema,
+      );
     },
     async changeTerminalAccess(token, terminalId, body, signal) {
       return read<ChangeTerminalAccessResponse>(

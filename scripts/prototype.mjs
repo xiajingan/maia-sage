@@ -58,6 +58,15 @@ ${terminalBinding}
 <dialog id="dialog" class="panel terminal-dialog" aria-labelledby="terminal-dialog-title"><div class="notice">
 <h2 id="terminal-dialog-title">添加终端</h2><p>在要接入的 Windows 电脑上下载专属 ZIP，解压到要保留的文件夹。双击解压目录里的 Celt.exe，电脑会自动登记到当前工作空间。以后也从这个目录启动 Celt.exe。</p><div id="installer-download"></div>
 <div class="terminal-actions"><button id="close" autofocus>关闭</button><button class="primary" id="get-installer">下载专属 ZIP</button></div></div></dialog>
+<dialog id="rename-dialog" class="panel terminal-dialog" aria-labelledby="rename-title">
+  <form id="rename-form" class="notice">
+    <h2 id="rename-title">重命名终端</h2>
+    <label for="rename-name">终端名称</label>
+    <input id="rename-name" maxlength="64" required>
+    <p class="muted">输入 1 至 64 个字符。</p>
+    <div class="terminal-actions"><button type="button" id="cancel-rename">取消</button><button class="primary">保存名称</button></div>
+  </form>
+</dialog>
 <dialog id="revoke-dialog" class="panel terminal-dialog" aria-labelledby="revoke-title">
   <form id="revoke-form" class="notice">
     <h2 id="revoke-title">解除终端接入</h2>
@@ -75,6 +84,8 @@ const longName='WindowsTerminal'.repeat(4);
 const details=new Set();
 const demoStates=new Map();
 const auditReasons=new Map();
+const terminalNames=new Map();
+let renameId;
 let needsAttention=false;
 let revokeId;
 const status=(label, tone='neutral')=>'<span class="status-text" data-tone="'+tone+'">'+label+'</span>';
@@ -89,9 +100,16 @@ function record(id, name, state, sandbox=false) {
   const access=revoked?'已解除接入':paused?'已暂停':'已激活';
   const config=unknown||state==='low'?'未上报':(previous?'配置状态待确认':'待应用')+'<p class="muted">期望第 3 版，发布于 '+seen+'</p><p class="muted">最近应用第 2 版，应用于 '+seen+'</p>';
   const facts=[['接入状态',access],['终端 ID',id],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':(state==='low'?'0.1.0':'0.2.0')+'<p class="muted">最低 Celt 版本为 0.2.0。</p>'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime+(unknown?'':'<p class="muted">'+(previous?'上次检查 ':'检查时间 ')+seen+'</p>')],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
+  const displayName=terminalNames.get(id);
+  if(displayName){
+    facts.splice(1,0,['Windows 设备名',name]);
+    const escaped=document.createElement('span');
+    escaped.textContent=displayName;
+    name=escaped.innerHTML;
+  }
   const binding=terminalBinding.active && id==='101' ? '<span class="terminal-record-kind"><span class="status-text" data-tone="success">已绑定</span>企业微信</span>' : !revoked && id==='101' ? '<button id="start-binding" class="terminal-bind-action">绑定企微账号</button>' : '';
   const unknownAccess=state==='access-unknown';
-  const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
+  const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="rename">重命名</button><button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
   const menu='<div class="preview-menu-anchor"><button id="terminal-more-'+id+'" data-menu="'+id+'" aria-expanded="false" aria-controls="preview-menu-'+id+'">更多</button><div class="panel preview-menu" id="preview-menu-'+id+'" hidden>'+accessActions+'<button '+(id==='101'?'id="show-affected-tasks"':'')+' data-affected>查看受影响任务</button></div></div>';
   const message={
     'access-unknown':'接入变更结果未知，请核对当前终端状态。',
@@ -173,6 +191,12 @@ byId('view').addEventListener('click',(event)=>{
   closeMenu(trigger);
   trigger.focus();
   if(button.hasAttribute('data-affected')) affectedTasks.open();
+  if(action==='rename'){
+    renameId=id;
+    byId('rename-name').value=byId('terminal-name-'+id).textContent;
+    byId('rename-dialog').showModal();
+    byId('rename-name').select();
+  }
   if(action==='revoke'){
     revokeId=id;
     byId('revoke-target').textContent='终端：'+byId('terminal-name-'+id).textContent+'（ID '+id+'）';
@@ -189,6 +213,16 @@ byId('view').addEventListener('keydown',(event)=>{
   const trigger=event.target.closest('.preview-menu-anchor')?.querySelector('[data-menu][aria-expanded="true"]');
   if(trigger){closeMenu(trigger);trigger.focus()}
 });
+byId('cancel-rename').onclick=()=>byId('rename-dialog').close();
+byId('rename-dialog').onclose=()=>byId('terminal-more-'+renameId)?.focus();
+byId('rename-form').onsubmit=(event)=>{
+  event.preventDefault();
+  const name=byId('rename-name').value.trim();
+  if(!name) return;
+  terminalNames.set(renameId,name);
+  byId('rename-dialog').close();
+  render();
+};
 byId('cancel-revoke').onclick=()=>byId('revoke-dialog').close();
 byId('revoke-dialog').onclose=()=>{byId('revoke-form').reset();byId('confirm-revoke').disabled=true;byId('terminal-more-'+revokeId)?.focus()};
 byId('revoke-reason').oninput=(event)=>{byId('confirm-revoke').disabled=!event.target.value.trim()};
@@ -297,18 +331,39 @@ const table='<div class="table-scroll" role="region" aria-label="联系人资料
 function render(){const s=selector.value;renderDepartments(s);view.innerHTML=s==='forbidden'?'<p class="notice warning" role="alert">当前无权读取此实例的联系人，请核对工作空间与权限。</p>':s==='loading'?'<p class="notice" role="status">正在核对联系人与当前权限…</p><div class="skeleton"></div>':s==='error'?'<p class="notice warning" role="alert">暂时无法读取联系人，已停止显示旧资料。请重试核对当前权限。</p>':s==='pending'?'<div class="notice"><p role="status">授权范围待核对，当前空列表不代表全量为零。</p><p class="muted">最近可信时间：2026年11月15日 10:00</p></div>':s==='empty'?'<p class="notice">当前页暂无可展示的联系人。请核对同步覆盖，或刷新当前范围。</p>':table.replace('NAME_LABEL',s==='name-bound'?(selectedDepartment==='17'?'合成孙八':'测试姓名'):'姓名暂不可展示');names.innerHTML=['forbidden','empty','pending','loading','error','name-bound'].includes(s)?'':'<div class="notice"><p role="status">'+(s==='name-pending'?'原姓名发起结果未知，请显式核对原请求；不会自动再次发送。':s==='name-pending-blocked'?'原姓名发起结果仍待核对，当前引用已过期、损坏或与账号/范围不符。放弃只清本地引用，不撤销服务端历史。':s==='name-bound'?'官方组件已绑定，实际姓名请本人核对；成员标识不能代表姓名。':s==='name-loading'?'正在准备官方姓名组件…':s==='name-configuration'?'普通浏览器姓名授权尚未配置，请联系管理员核对登录授权应用。':s==='name-expired'?'姓名授权已过期，请重新建立上下文。':s==='name-reload'?'请刷新页面后重新核对姓名展示。':s==='name-error'?'姓名展示未完成，请重新核对当前上下文与授权范围。':'姓名暂不可展示，可授权当前企业的姓名展示。')+'</p><div><button id="name-action" '+(s==='name-loading'||s==='name-configuration'||s==='name-pending-blocked'?'disabled':'')+'>'+(s.startsWith('name-pending')?'核对原姓名发起请求':s==='name-expired'?'重新建立姓名上下文':s==='name-reload'?'刷新页面恢复姓名展示':s==='name-bound'||s==='name-error'?'核对原姓名授权':'授权姓名展示')+'</button>'+(s.startsWith('name-pending')?'<button id="abandon-name">放弃本次姓名核验</button>':'')+'</div><p class="muted">姓名展示受限不改变联系人同步结果或实例归属。原型只模拟阶段，不呈现真人姓名。</p></div>';const nameTable=view.querySelector('.table-scroll');if(nameTable)nameTable.before(names);const abandonName=document.getElementById('abandon-name');if(abandonName)abandonName.onclick=()=>{selector.value='ready';render()};const nameAction=document.getElementById('name-action');if(nameAction)nameAction.onclick=()=>{selector.value='name-bound';render()};sync.innerHTML=s==='forbidden'?'':'<div class="panel-heading"><h2>联系人同步</h2></div><div class="notice"><span class="status-text" data-tone="'+(s==='degraded'?'warning':'success')+'">'+(s==='degraded'?'部分完成':'同步已完成')+'</span><p>'+(s==='degraded'?'覆盖不完整。上游资料暂不可用，当前覆盖仍有缺口。':'当前范围覆盖完整')+'</p><p class="muted">最近可信时间：2026年11月15日 10:00</p><div><button id="retry">补同步当前范围</button></div><p class="muted">同步、官方姓名展示、存档和终端条件分别核对。</p></div>';document.getElementById('installation').hidden=['loading','error','forbidden'].includes(s);document.getElementById('maintenance').hidden=s==='forbidden';document.getElementById('refresh').hidden=s==='forbidden';document.getElementById('refresh').disabled=s==='loading';const retry=document.getElementById('retry');if(retry){retry.disabled=s==='pending'||s==='loading';retry.onclick=()=>{selector.value='ready';render()}}}
 selector.onchange=render;document.getElementById('refresh').onclick=()=>{selector.value='ready';render()};render();</script></body></html>`;
 
+const accountListStyles = readFileSync(new URL("src/features/accounts/account-list.css", root), "utf8");
 const accountsPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 账号 · 交互原型</title><style>${tokens}
-${css}</style></head><body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark">M</span>Maia</div></div></header><div class="workspace-layout">${sidebar(2)}<main id="main" tabindex="-1"><header class="page-header"><div class="page-header-row"><h1>账号</h1><div class="actions"><label>预览状态 <select id="account-state"><option value="ready">已登记</option><option value="empty">未登记</option><option value="names">姓名受限</option></select></label></div></div></header>
-<section class="panel feature-section" aria-label="工作账号"><div class="notice" data-accounts></div></section></main></div>
+${css}
+${accountListStyles}</style></head><body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark">M</span>Maia</div></div></header><div class="workspace-layout">${sidebar(2)}<main id="main" tabindex="-1"><header class="page-header"><div class="page-header-row"><h1>账号</h1><div class="actions"><label>预览状态 <select id="account-state"><option value="ready">已登记</option><option value="empty">未登记</option><option value="names">姓名受限</option></select></label></div></div></header>
+<section class="panel feature-section accounts-panel" aria-label="工作账号" data-accounts></section></main></div>
 <script>
 const selector=document.querySelector('#account-state');
 const view=document.querySelector('[data-accounts]');
+function accountRow(title, bound) {
+  const status=bound?'已绑定终端':'未绑定终端';
+  const terminal=bound?'前台电脑':'绑定终端后可以执行任务。';
+  return '<li class="account-row"><h2>'+title+'</h2><span class="status-text" data-tone="'+(bound?'success':'neutral')+'">'+status+'</span><p>'+terminal+'</p><button data-account-status>查看账号状态</button></li>';
+}
 function render(){
   const mode=selector.value;
+  const unavailable='企微通讯录未提供姓名';
   view.innerHTML=mode==='empty'
     ? '<h2>还没有工作账号</h2><p>选择终端并绑定企微账号，完成后即可在这里查看。</p><a class="action-link" href="terminals.html">选择终端</a>'
-    : '<div class="terminal-list"><article class="terminal-card"><div class="terminal-title"><h2>'+(mode==='names'?'企微账号 · 姓名暂不可用':'合成成员甲')+'</h2><span class="status-text" data-tone="success">已绑定终端</span></div><p>前台电脑</p></article><article class="terminal-card"><div class="terminal-title"><h2>'+(mode==='names'?'企微账号 · 姓名暂不可用':'合成成员乙')+'</h2><span class="status-text" data-tone="neutral">未绑定终端</span></div><p>绑定终端后可以执行任务。</p></article></div>';
+    : '<ul class="account-list" role="list">'+accountRow(mode==='names'?unavailable:'合成成员甲',true)+accountRow(mode==='names'?unavailable:'合成成员乙',false)+'</ul>';
 }
+view.addEventListener('click',event=>{
+  if(event.target.matches('[data-back]')) return render();
+  if(!event.target.matches('[data-account-status]')) return;
+  const row=event.target.closest('.account-row').cloneNode(true);
+  row.querySelector('button').remove();
+  view.innerHTML='<h2>账号状态</h2><button data-back>返回账号</button>';
+  const list=document.createElement('ul');
+  list.className='account-list';
+  list.setAttribute('role','list');
+  list.append(row);
+  view.append(list);
+  view.querySelector('[data-back]').focus();
+});
 selector.onchange=render;render();
 </script></body></html>`;
 

@@ -26,6 +26,7 @@ import AffectedTasksDialog from "../tasks/AffectedTasksDialog.vue";
 import { createTerminalPage } from "./terminal-page";
 import TerminalBindingDialog from "./TerminalBindingDialog.vue";
 import TerminalDetails from "./TerminalDetails.vue";
+import TerminalRenameDialog from "./TerminalRenameDialog.vue";
 import TerminalRevokeDialog from "./TerminalRevokeDialog.vue";
 import { terminalAccessState, terminalListStatus } from "./terminal-list-status";
 import "./terminal-list.css";
@@ -50,7 +51,8 @@ const {
   pollingPaused,
   cursor,
   refresh,
-  bindingCompleted,
+  refreshAfterChange,
+  applyDisplayName,
   accessNotices,
   inaccessible,
   canChangeAccess,
@@ -133,6 +135,32 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
 });
 const bindingTerminalId = ref<string>();
 const affectedTerminalId = ref<string>();
+const renameTarget = ref<{ terminalId: string; name: string }>();
+let renameTrigger: globalThis.HTMLButtonElement | undefined;
+const canRename = (terminal: GetTerminalResponse) =>
+  Boolean(props.api?.renameTerminal &&
+    terminal.terminalType !== "sandbox" && !revoked(terminal) &&
+    terminal.access?.allowedActions.includes("revoke"));
+const renameCurrent = computed(() => {
+  const terminal = result.value?.items.find(({ terminalId }) => terminalId === renameTarget.value?.terminalId);
+  return terminal ? canRename(terminal) : false;
+});
+const saveName = (displayName: string, signal: globalThis.AbortSignal) => {
+  const terminalId = renameTarget.value?.terminalId;
+  const rename = props.api?.renameTerminal;
+  if (!terminalId || !rename) return Promise.resolve(undefined);
+  return props.controller.withAccess(signal, (token) => rename(token, terminalId, displayName, signal));
+};
+function closeRename() {
+  renameTarget.value = undefined;
+  restoreRowFocus(renameTrigger);
+  renameTrigger = undefined;
+}
+function renamed(displayName: string) {
+  const id = renameTarget.value?.terminalId;
+  if (id) applyDisplayName(id, displayName);
+  closeRename();
+}
 let affectedTrigger: globalThis.HTMLButtonElement | undefined;
 let revokeTrigger: globalThis.HTMLButtonElement | undefined;
 
@@ -178,6 +206,8 @@ watch(
     bindingTerminalId.value = undefined;
     affectedTerminalId.value = undefined;
     revokeTarget.value = undefined;
+    renameTarget.value = undefined;
+    renameTrigger = undefined;
     affectedTrigger = undefined;
     revokeTrigger = undefined;
     details.value.clear();
@@ -214,12 +244,24 @@ watch(result, (page) => {
 
 function rowActions(terminal: GetTerminalResponse) {
   const { access } = terminal;
-  const actions = accessApi && access && !revoked(terminal) ? access.allowedActions.map((action) => ({
+  const actions: Array<{
+    label: string;
+    disabled?: boolean;
+    danger?: boolean;
+    select: (trigger: globalThis.HTMLButtonElement) => void;
+  }> = accessApi && access && !revoked(terminal) ? access.allowedActions.map((action) => ({
     label: accessAction[action],
     disabled: !canChangeAccess(terminal.terminalId, { action, expectedVersion: access.version }),
     danger: action === "revoke",
     select: (trigger: globalThis.HTMLButtonElement) => act(terminal, action, trigger),
   })) : [];
+  if (canRename(terminal)) actions.push({
+    label: "重命名",
+    select: (trigger: globalThis.HTMLButtonElement) => {
+      renameTrigger = trigger;
+      renameTarget.value = { terminalId: terminal.terminalId, name: terminal.displayName ?? terminal.hostname };
+    },
+  });
   if (!props.api?.listAffectedFixedTasks) return actions;
   return [...actions, {
     label: "查看受影响任务",
@@ -241,7 +283,7 @@ function act(terminal: GetTerminalResponse, action: AccessAction, trigger: globa
   revokeTrigger = trigger;
   revokeTarget.value = {
     terminalId: terminal.terminalId,
-    hostname: terminal.hostname,
+    hostname: terminal.displayName ?? terminal.hostname,
     version: expectedVersion,
   };
 }
@@ -412,7 +454,7 @@ onBeforeUnmount(dispose);
                   :id="`terminal-name-${terminal.terminalId}`"
                   class="terminal-record-name"
                 >
-                  {{ terminal.hostname }}
+                  {{ terminal.displayName ?? terminal.hostname }}
                 </h2>
                 <div class="terminal-record-kind">
                   <span>{{ terminal.terminalType === "sandbox" ? "沙箱终端" : "个人终端" }}</span>
@@ -559,7 +601,7 @@ onBeforeUnmount(dispose);
     :get-account-name="wecomNamesEnabled ? api?.getWorkAccountNameConfig : undefined"
     :account-readiness-available="typeof api?.getAccountReadiness === 'function'"
     @open-account="emit('openAccount', $event)"
-    @bound="bindingCompleted"
+    @bound="refreshAfterChange"
     @close="closeBinding"
   />
 
@@ -572,9 +614,21 @@ onBeforeUnmount(dispose);
     :list-affected-tasks="api.listAffectedFixedTasks"
     :workspace-id="controller.state.session.rootWorkspace.id"
     :scope="{ type: 'terminal', terminalId: affectedTerminal.terminalId }"
-    :scope-label="affectedTerminal.hostname"
+    :scope-label="affectedTerminal.displayName ?? affectedTerminal.hostname"
     @open-task="emit('openTask', $event)"
     @close="closeAffected"
+  />
+
+  <TerminalRenameDialog
+    v-if="renameTarget"
+    :key="renameTarget.terminalId"
+    :terminal-id="renameTarget.terminalId"
+    :current-name="renameTarget.name"
+    :current="renameCurrent"
+    :save="saveName"
+    @saved="renamed"
+    @check="refreshAfterChange"
+    @close="closeRename"
   />
 
   <TerminalRevokeDialog
