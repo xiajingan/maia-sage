@@ -7,6 +7,7 @@ import type { AccountResourceApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { bindNames, preloadWebNameSdk } from "./wecom-sdk";
 import { nameConfigFailure, nameElementFailure, nameRenderFailure } from "./name-unavailable";
+import { startNameTiming } from "./name-timing";
 
 type Selection = GetWorkAccountNameConfigData["body"];
 
@@ -15,6 +16,7 @@ export function useWorkAccountNames(
   getConfig: () => AccountResourceApi["getWorkAccountNameConfig"] | undefined,
   selection: () => Selection | undefined,
   getElements: () => Element[],
+  takeAccountReadStart?: () => number | undefined,
 ) {
   const config = shallowRef<GetWorkAccountNameConfigResponse>();
   const failure = ref<string>();
@@ -38,10 +40,11 @@ export function useWorkAccountNames(
     reloadRequired.value = false;
   }
 
-  async function refresh() {
+  async function refresh(isRenewal = false) {
     const fetchConfig = getConfig();
     const input = selection();
     if (!input || !fetchConfig || pending) return;
+    const timing = isRenewal ? undefined : startNameTiming(input.pageKey, takeAccountReadStart?.());
     globalThis.clearTimeout(renewal);
     const request = new globalThis.AbortController();
     const { signal } = request;
@@ -56,20 +59,25 @@ export function useWorkAccountNames(
       });
       if (signal.aborted) return;
       if (!next || next.pageKey !== input.pageKey) {
+        timing?.finish("failed");
         active?.abort();
         failure.value = "未能取得当前账号的企微通讯录配置。";
         return;
       }
       if (!next.references.length) {
+        timing?.finish("failed");
         active?.abort();
         failure.value = "企微通讯录未提供这些账号的姓名引用。";
         return;
       }
       const previous = active;
+      const unresolvedNames = new Set<Element>();
+      timing?.advance("sdk-queue");
       await bindNames(next, {
         signal,
         mount: async () => {
           if (signal.aborted) return [];
+          timing?.advance("vue-mount");
           active = request;
           previous?.abort();
           failedReferences.value = new Map();
@@ -78,7 +86,14 @@ export function useWorkAccountNames(
           reloadRequired.value = false;
           config.value = next;
           await nextTick();
-          return signal.aborted ? [] : getElements();
+          if (signal.aborted) return [];
+          const elements = getElements();
+          if (timing) {
+            for (const element of elements) unresolvedNames.add(element);
+            if (elements.length) timing.advance("name-render");
+            else timing.finish("failed");
+          }
+          return elements;
         },
         unmount: () => {
           if (active === request) config.value = undefined;
@@ -87,13 +102,26 @@ export function useWorkAccountNames(
           const id = element.getAttribute("openid");
           if (active === request && id)
             failedReferences.value = new Map(failedReferences.value).set(id, nameElementFailure(reason));
+          if (unresolvedNames.delete(element) && !unresolvedNames.size)
+            timing?.finish("failed");
         },
         onStatus(status) {
           // Expiry removes the old nodes. A replacement already in flight may
           // still succeed, so suppress the old grant's expiry message.
           if (status.stage === "expired" && pending && pending !== request) return;
+          switch (status.stage) {
+            case "load": timing?.advance("sdk-load"); break;
+            case "config": timing?.advance("corp-config"); break;
+            case "agentConfig": timing?.advance("agent-config"); break;
+            case "checkSession": timing?.advance("browser-session"); break;
+            case "update":
+              timing?.finish("first-name");
+              unresolvedNames.clear();
+              break;
+          }
           const reason = nameRenderFailure(status);
           if (reason) {
+            timing?.finish("failed");
             previous?.abort();
             failure.value = reason;
           }
@@ -103,7 +131,7 @@ export function useWorkAccountNames(
           if (status.stage === "bound") {
             const remaining = next.expiresAt - Date.now();
             renewal = globalThis.setTimeout(
-              () => void refresh(),
+              () => void refresh(true),
               Math.max(1000, remaining - Math.min(10000, remaining / 4)),
             );
           }
@@ -113,6 +141,7 @@ export function useWorkAccountNames(
       });
     } catch (error) {
       if (!signal.aborted) {
+        timing?.finish("failed");
         active?.abort();
         failure.value = nameConfigFailure(error);
       }

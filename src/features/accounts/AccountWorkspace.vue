@@ -8,6 +8,7 @@ import { useWorkspaceRead } from "../../auth/workspace-read";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { useWorkAccountNames } from "../contacts/work-account-names";
+import { readNameTime } from "../contacts/name-timing";
 import { nameSessionGuidance } from "../contacts/name-unavailable";
 
 const props = defineProps<{
@@ -23,6 +24,7 @@ const { result, busy, failure, read } = useWorkspaceRead<ListAccountsResponse>(
 );
 const cursor = ref<string>();
 const accounts = useTemplateRef("accounts");
+let accountReadTiming: { startedAt: number | undefined } | undefined;
 const names = useWorkAccountNames(
   props.controller,
   () => props.getNameConfig,
@@ -30,11 +32,19 @@ const names = useWorkAccountNames(
     ? { pageKey: "accounts", accountIds: result.value.items.map((item) => item.accountId) }
     : undefined,
   () => [...(accounts.value?.querySelectorAll("ww-open-data") ?? [])],
+  () => {
+    const startedAt = accountReadTiming?.startedAt;
+    accountReadTiming = undefined;
+    return startedAt;
+  },
 );
-function load(next = cursor.value) {
+async function load(next = cursor.value) {
   if (busy.value) return;
   cursor.value = next;
-  return read((token, signal) => props.listAccounts(token, next, signal));
+  const timing = { startedAt: readNameTime() };
+  accountReadTiming = timing;
+  await read((token, signal) => props.listAccounts(token, next, signal));
+  if (accountReadTiming === timing) accountReadTiming = undefined;
 }
 function firstPage() {
   cursor.value = undefined;
@@ -116,10 +126,13 @@ onMounted(() => void load());
             :label="account.terminal ? '已绑定终端' : '未绑定终端'"
             :tone="account.terminal ? 'success' : 'neutral'"
           />
-          <p>{{ account.terminal ? account.terminal.name : "绑定终端后可以执行任务。" }}</p>
+          <p :title="account.terminal?.name">
+            {{ account.terminal?.name ?? "—" }}
+          </p>
           <Button
-            label="查看账号状态"
+            label="查看状态"
             severity="secondary"
+            size="small"
             outlined
             @click="emit('openAccount', account.accountId)"
           />

@@ -12,22 +12,30 @@
 
 .account-row {
   display: grid;
-  justify-items: start;
-  gap: var(--space-2);
-  padding-block: var(--space-3);
-  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr) max-content;
+  align-items: center;
+  column-gap: var(--space-2);
+  min-block-size: var(--resource-row-min);
+  padding-block: var(--space-1);
+  white-space: nowrap;
 }
 
 .account-row + .account-row {
   border-block-start: var(--line-thin) solid var(--color-line);
 }
 
-.account-row :is(h2, p) {
+.account-row > :is(h2, p) {
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .account-row h2 {
   font-size: var(--text-section);
+}
+
+.account-row .status-text {
+  justify-self: start;
 }
 
 .account-list + .actions {

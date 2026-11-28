@@ -162,7 +162,7 @@ try {
             : undefined;
       return route.fulfill({
         contentType: "text/javascript; charset=utf-8",
-        body: `window.__syntheticStages=[];window.wx={config(){window.__syntheticStages.push('config')},ready(cb){${configError ? "" : "cb()"}},error(cb){${configError ? `cb(${JSON.stringify(configError)})` : ""}},agentConfig(input){window.__syntheticStages.push('agentConfig');window.__syntheticCorp=input.corpid;${mode === "member-agent-signature" ? "input.fail('synthetic-provider-detail')" : "input.success()"}}};`,
+        body: `window.__syntheticStages=[];window.wx={config(){window.__syntheticStages.push('config')},ready(cb){${configError ? "" : "cb()"}},error(cb){${configError ? `cb(${JSON.stringify(configError)})` : ""}},agentConfig(input){window.__syntheticStages.push('agentConfig');window.__syntheticCorp=input.corpid;${mode === "member-agent-signature" ? "input.fail('synthetic-provider-detail')" : mode === "account-timing" ? "setTimeout(input.success, 40)" : "input.success()"}}};`,
       });
     }
     if (url.pathname === "/wwopen/js/jwxwork-1.0.0.js") {
@@ -180,10 +180,13 @@ try {
         contentType: "text/javascript; charset=utf-8",
         body: `
           const browserSession = ${JSON.stringify(browserSession)};
-          window.__syntheticEvents = {};
+          const listeners = { error: new Set(), update: new Set() };
+          window.__syntheticEvents = Object.fromEntries(Object.entries(listeners).map(([event, callbacks]) =>
+            [event, (payload) => { for (const callback of callbacks) callback(payload); }]));
           window.WWOpenData = {
             checkSession(input) {
               window.__syntheticStages.push('checkSession');
+              ${mode === "account-timing" ? "return setTimeout(input.success, 35);" : ""}
               if (!window.__syntheticSessionEnded && browserSession.corporation === window.__syntheticCorp && browserSession.expiresAt > Date.now()) input.success();
               else input.fail();
             },
@@ -191,13 +194,16 @@ try {
               if (!el.isConnected) throw Error('unmounted');
               ${mode === "member-bind" ? "throw Error('synthetic-provider-detail');" : ""}
               window.__syntheticStages.push('bind');
+              const render = () => {
               const shadow = el.shadowRoot || el.attachShadow({mode: 'open'});
               const id = el.getAttribute('openid');
               shadow.textContent = { '16': '合成总部', '17': '合成华东组', '18': '合成华南组' + 'Z'.repeat(50), 'synthetic-userid-b': '合成成员乙', 'synthetic-userid-c': '合成成员丙' }[id] ?? '合成成员甲';
               window.__syntheticEvents.update?.({type:'update',detail:{element:el,hasData:true}});
+              };
+              ${mode === "account-timing" ? "setTimeout(render, 65);" : "render();"}
             },
-            on(event,cb){window.__syntheticEvents[event]=cb},
-            off(event){delete window.__syntheticEvents[event]}
+            on(event,cb){listeners[event].add(cb)},
+            off(event,cb){listeners[event].delete(cb)}
           };
           ${mode === "bound-missing" ? "delete window.WWOpenData.checkSession" : ""}
         `,
@@ -969,7 +975,7 @@ try {
     path: "/tmp/maia-sage-t8-synthetic/names-prototype.png",
     fullPage: true,
   });
-  // TC-SAGE-009: single-column account rows and early SDK preparation.
+  // TC-SAGE-009: single-line account rows and early SDK preparation.
   mode = "bound-active";
   const accountsPage = await context.newPage();
   const accountNames = [];
@@ -992,16 +998,19 @@ try {
   await accountsPage.route("**/api/mud/v1/terminals?*", (route) =>
     route.fulfill({ json: { items: [resourceTerminal], nextCursor: null } }),
   );
-  await accountsPage.route("**/api/mud/v1/accounts", (route) =>
-    route.fulfill({ json: { items: populateAccounts ? [
-      { accountId: "125", channel: "wecom", terminal: { name: "前台电脑" }},
+  const longTerminalName = "前台电脑 · 上海办公区长名称用于验证窄屏显示";
+  await accountsPage.route("**/api/mud/v1/accounts", async (route) => {
+    if (mode === "account-timing") await new Promise((resolve) => globalThis.setTimeout(resolve, 120));
+    return route.fulfill({ json: { items: populateAccounts ? [
+      { accountId: "125", channel: "wecom", terminal: { name: longTerminalName }},
       { accountId: "126", channel: "wecom", terminal: null },
-    ] : [], nextCursor: null } }),
-  );
+    ] : [], nextCursor: null } });
+  });
   await accountsPage.route("**/api/mud/v1/work-account-name-config", async (route) => {
     const body = route.request().postDataJSON();
     accountNames.push(body);
     await delayedAccountConfig;
+    if (mode === "account-timing") await new Promise((resolve) => globalThis.setTimeout(resolve, 180));
     if (rejectAccountNames)
       return route.fulfill({
         status: 503,
@@ -1015,7 +1024,7 @@ try {
       instanceId: "20", scopeVersion: "1", corpId: "synthetic-corp", agentId: "300",
       timestamp: Math.floor(Date.now() / 1000), nonceStr: "1".repeat(32),
       corpSignature: "a".repeat(40), agentSignature: "b".repeat(40),
-      expiresAt: Date.now() + 60000,
+      expiresAt: Date.now() + (mode === "account-timing" ? 2400 : 60000),
       references: ids.map((accountId) => ({
         accountId, userId: accountId === "125" ? "synthetic-userid" : "synthetic-userid-b",
         type: "userName",
@@ -1041,28 +1050,34 @@ try {
   await expect(accountsPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
   await expect(accountsPage.getByText("暂时无法取得企微通讯录的页面配置。")).toHaveCount(0);
   await expect(accountsPage.getByRole("heading", { name: "合成成员乙" })).toBeVisible();
-  for (const width of [1440, 390]) {
+  assert.ok(await accountsPage.evaluate(() =>
+    globalThis.performance.getEntriesByName("maia.wecom.names.accounts.first-name").length === 1));
+  for (const width of [1440, 390, 320]) {
     await accountsPage.setViewportSize({ width, height: 920 });
     const list = accountsPage.getByRole("region", { name: "工作账号" }).getByRole("list");
     const rows = await list.getByRole("listitem").evaluateAll((items) =>
       items.map((item) => {
-        const { x, top, bottom, width } = item.getBoundingClientRect();
+        const { x, top, bottom, width, right } = item.getBoundingClientRect();
         const fields = [...item.querySelectorAll("h2, .status-text, p, button")]
           .map((field) => {
-            const { x, top, bottom } = field.getBoundingClientRect();
-            return { x, top, bottom };
+            const { x, top, bottom, width, right } = field.getBoundingClientRect();
+            return { x, top, bottom, width, right };
           });
-        return { x, top, bottom, width, fields };
+        return { x, top, bottom, width, right, fields };
       }),
     );
     assert.ok(rows[1].top >= rows[0].bottom);
     assert.equal(rows[0].x, rows[1].x);
     assert.equal(rows[0].width, rows[1].width);
-    for (const { fields } of rows) {
+    for (const { fields, right } of rows) {
       assert.equal(fields.length, 4);
-      assert.ok(fields.every((field) => field.x === fields[0].x));
-      assert.ok(fields.slice(1).every((field, index) => field.top >= fields[index].bottom));
+      assert.ok(fields.every((field) => field.width > 0 && field.right <= right));
+      assert.ok(fields.slice(1).every((field, index) => field.x >= fields[index].right));
+      const center = (field) => (field.top + field.bottom) / 2;
+      assert.ok(fields.every((field) => Math.abs(center(field) - center(fields[0])) <= 1));
     }
+    await expect(list.getByTitle(longTerminalName)).toHaveText(longTerminalName);
+    await expect(list.getByRole("button", { name: "查看状态" })).toHaveCount(2);
     assert.ok(await accountsPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await accountsPage.getByRole("link", { name: "终端", exact: true }).click();
@@ -1082,6 +1097,28 @@ try {
     "/open/js/jweixin-1.2.0.js",
     "/wwopen/js/jwxwork-1.0.0.js",
   ]);
+  mode = "account-timing";
+  await accountsPage.goto(origin + "/workspaces/1/accounts");
+  await expect(accountsPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
+  const readAccountTiming = () => accountsPage.evaluate(() => {
+    const prefix = "maia.wecom.names.accounts.";
+    return Object.fromEntries(globalThis.performance.getEntriesByType("measure")
+      .filter((entry) => entry.name.startsWith(prefix))
+      .map((entry) => [entry.name.slice(prefix.length), Math.round(entry.duration)]));
+  });
+  const accountNameTimingMs = await readAccountTiming();
+  const minimumTiming = {
+    "account-list": 120, "name-config": 180, "sdk-queue": 0, "sdk-load": 0,
+    "agent-config": 40, "browser-session": 35, "vue-mount": 0, "name-render": 65,
+  };
+  for (const [phase, minimum] of Object.entries(minimumTiming))
+    assert.ok(accountNameTimingMs[phase] >= minimum - 1, JSON.stringify(accountNameTimingMs));
+  assert.ok(Math.abs(accountNameTimingMs["first-name"] - Object.keys(minimumTiming)
+    .reduce((sum, phase) => sum + accountNameTimingMs[phase], 0)) <= 5);
+  await expect.poll(() => accountNames.length).toBe(5);
+  await expect.poll(() => accountsPage.evaluate(() =>
+    globalThis.__syntheticStages.filter((stage) => stage === "bind").length)).toBe(4);
+  assert.deepEqual(await readAccountTiming(), accountNameTimingMs);
   await accountsPage.close();
   assert.deepEqual(errors, []);
   console.log(
@@ -1092,6 +1129,7 @@ try {
       creates,
       cookieRequests,
       boundConfigRequests,
+      accountNameTimingMs,
       cases:
         "popup close/reopen/source replacement, source/origin, no-code result, init-before-mount, error/update, scope/revocation, wrong corporation, expiry, missing loginSuite, empty/mobile, isolated browser, repeated bound renewal, expiry during pending renewal, cancellation, denied renewal, PC session loss, contact reread on a verified scope change, safe member failure-stage text, and official department names with filtered member pagination",
     }),

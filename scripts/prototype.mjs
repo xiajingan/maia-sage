@@ -341,8 +341,8 @@ const selector=document.querySelector('#account-state');
 const view=document.querySelector('[data-accounts]');
 function accountRow(title, bound) {
   const status=bound?'已绑定终端':'未绑定终端';
-  const terminal=bound?'前台电脑':'绑定终端后可以执行任务。';
-  return '<li class="account-row"><h2>'+title+'</h2><span class="status-text" data-tone="'+(bound?'success':'neutral')+'">'+status+'</span><p>'+terminal+'</p><button data-account-status>查看账号状态</button></li>';
+  const terminal=bound?'<p title="前台电脑">前台电脑</p>':'<p>—</p>';
+  return '<li class="account-row"><h2>'+title+'</h2><span class="status-text" data-tone="'+(bound?'success':'neutral')+'">'+status+'</span>'+terminal+'<button data-account-status>查看状态</button></li>';
 }
 function render(){
   const mode=selector.value;
@@ -355,13 +355,11 @@ view.addEventListener('click',event=>{
   if(event.target.matches('[data-back]')) return render();
   if(!event.target.matches('[data-account-status]')) return;
   const row=event.target.closest('.account-row').cloneNode(true);
-  row.querySelector('button').remove();
   view.innerHTML='<h2>账号状态</h2><button data-back>返回账号</button>';
-  const list=document.createElement('ul');
-  list.className='account-list';
-  list.setAttribute('role','list');
-  list.append(row);
-  view.append(list);
+  const detail=document.createElement('div');
+  detail.className='notice';
+  detail.append(...row.querySelectorAll('h2, .status-text, p'));
+  view.append(detail);
   view.querySelector('[data-back]').focus();
 });
 selector.onchange=render;render();
