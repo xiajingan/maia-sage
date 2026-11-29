@@ -32,6 +32,11 @@ type AccessNotice = {
   requestId?: string;
 };
 
+function matchesBinding(binding: Terminal["binding"], input: UnbindInput) {
+  return binding?.state === "bound" && binding.accountId === input.accountId &&
+    binding.bindingVersion === input.bindingVersion;
+}
+
 export function createTerminalPage(
   api: Pick<
     ReturnType<typeof createSessionController>,
@@ -160,22 +165,29 @@ export function createTerminalPage(
 
   function canUnbind(id: string, input: UnbindInput) {
     const terminal = findTerminal(id);
-    const binding = terminal?.binding;
     return Boolean(unbind && !lifetime.signal.aborted && !bindingRequests.has(id) &&
       !bindingNotices.get(id)?.unverified && terminal?.access?.state !== "revoked" &&
-      binding?.state === "bound" && binding.accountId === input.accountId &&
-      binding.bindingVersion === input.bindingVersion);
+      matchesBinding(terminal?.binding, input));
   }
 
-  async function reconcileBinding(id: string, request: AbortController, requestId?: string) {
+  async function reconcileBinding(
+    id: string, request: AbortController, requestId?: string, conflictedBinding?: UnbindInput,
+  ) {
     const before = findTerminal(id);
     bindingNotices.set(id, { message: "正在核对当前绑定…", requestId });
     try {
       const observed = await unbind?.get(id, request.signal);
       if (request.signal.aborted) return;
-      if (!observed?.binding) throw new ApiFailure(0);
+      if (observed?.terminalId !== id || !observed.binding) throw new ApiFailure(0);
       if (findTerminal(id) === before) replaceTerminal(id, observed);
-      bindingNotices.set(id, { message: "已核对当前绑定，请查看终端状态。", requestId });
+      const confirmedConflict = conflictedBinding && matchesBinding(observed.binding, conflictedBinding) &&
+        matchesBinding(findTerminal(id)?.binding, conflictedBinding);
+      bindingNotices.set(id, {
+        message: confirmedConflict
+          ? "解绑暂未完成。请等待终端上的任务或其他操作结束后再试。"
+          : "已核对当前绑定，请查看终端状态。",
+        requestId,
+      });
       refreshAfterChange();
     } catch (error) {
       if (request.signal.aborted) return;
@@ -208,13 +220,14 @@ export function createTerminalPage(
     if (!unbind || !canUnbind(id, input)) return;
     return withBindingRequest(id, async (request) => {
       bindingNotices.set(id, { message: "正在提交解绑…" });
-      let requestId: string | undefined;
+      let failure: ApiFailure | undefined;
       try {
         await unbind.submit(id, input, request.signal);
       } catch (error) {
-        if (error instanceof ApiFailure) requestId = error.requestId;
+        if (error instanceof ApiFailure) failure = error;
       }
-      if (!request.signal.aborted) await reconcileBinding(id, request, requestId);
+      const conflict = failure?.status === 409 && failure.code === "CONFLICT" ? input : undefined;
+      if (!request.signal.aborted) await reconcileBinding(id, request, failure?.requestId, conflict);
     });
   }
 

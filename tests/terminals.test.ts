@@ -267,6 +267,36 @@ test("绑定完成时丢弃在途的旧终端列表并立即重新读取", async
   }
 });
 
+// TC-SAGE-005
+test("解绑冲突仅使用原终端对账，并在原绑定存在时提示等待", async () => {
+  const input = { accountId: "125", bindingVersion: 5 };
+  const terminal = {
+    terminalId: "101", hostname: "前台电脑", connection: "online" as const,
+    lastSeenAt: null, celtVersion: null, windowsVersion: null, minimumCeltVersion: null,
+    capabilities: [], eligible: false, binding: { state: "bound", channel: "wecom", ...input } as const,
+  };
+  const page = createTerminalPage({
+    listTerminals: async () => ({ items: [terminal], nextCursor: null }),
+    downloadTerminalInstaller: async () => undefined,
+  }, undefined, {
+    get: vi.fn().mockResolvedValueOnce(terminal).mockResolvedValueOnce({ ...terminal, terminalId: "102" }),
+    submit: async () => { throw new ApiFailure(409, "binding-conflict", undefined, "CONFLICT"); },
+  });
+  try {
+    await page.refresh();
+    await page.unbindAccount("101", input);
+    expect(page.bindingNotices.get("101")).toEqual({
+      message: "解绑暂未完成。请等待终端上的任务或其他操作结束后再试。", requestId: "binding-conflict",
+    });
+    await page.unbindAccount("101", input);
+    expect(page.result.value?.items).toEqual([terminal]);
+    expect(page.bindingNotices.get("101")).toMatchObject({ unverified: true });
+    expect(page.canUnbind("101", input)).toBe(false);
+  } finally {
+    page.dispose();
+  }
+});
+
 // TC-SAGE-002
 test("下载重启已暂停的查询，直到登记期限后仍可看到刚接入的终端", async () => {
   vi.useFakeTimers();
