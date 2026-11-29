@@ -20,6 +20,7 @@ export interface Oidc {
   clear(preserveAuthorizationState?: boolean): void;
 }
 const recoveryBlockedKey = "sage.auth.recovery-blocked";
+const BACKGROUND_TIMEOUT_MS = 15_000;
 export const LOGOUT_TIMEOUT_MS = 10_000;
 export type TerminalInstallerDownload = { archive: Blob; expiresAt: string };
 export type TerminalInstallerProgress = (percent: number) => void;
@@ -110,7 +111,10 @@ export function createSessionController({
   let restoring = false;
   let epoch = 0;
   let credentials: Credentials | undefined;
+  const backgroundReads = new Set<AbortController>();
   const reset = (phase: Phase, preserveReadOnly = false) => {
+    for (const read of backgroundReads) read.abort();
+    backgroundReads.clear();
     state.phase = phase;
     if (!preserveReadOnly) {
       state.session = undefined;
@@ -277,6 +281,28 @@ export function createSessionController({
       else throw error;
     }
   }
+  async function withBackgroundAccess<T>(
+    request: (token: string, signal: AbortSignal) => Promise<T>,
+  ): Promise<T | undefined> {
+    const auth = credentials;
+    if (!auth || !state.session || (state.phase !== "ready" && state.phase !== "degraded"))
+      return;
+    const remaining = auth.expiresAt - now() - 5_000;
+    if (remaining <= 0) return;
+    const abort = new AbortController();
+    const isCurrent = currentRequest(abort.signal);
+    backgroundReads.add(abort);
+    const timeout = setTimeout(() => abort.abort(), Math.min(BACKGROUND_TIMEOUT_MS, remaining));
+    try {
+      const result = await request(auth.accessToken, abort.signal);
+      if (isCurrent() && auth.expiresAt > now() + 5_000) return result;
+    } catch {
+      // Speculative reads must leave authentication and foreground state alone.
+    } finally {
+      clearTimeout(timeout);
+      backgroundReads.delete(abort);
+    }
+  }
   function downloadTerminalInstaller(
     signal: AbortSignal,
     onProgress?: TerminalInstallerProgress,
@@ -420,5 +446,6 @@ export function createSessionController({
     listTerminals,
     downloadTerminalInstaller,
     withAccess,
+    withBackgroundAccess,
   };
 }

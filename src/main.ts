@@ -6,6 +6,7 @@ import { loadRuntimeConfig } from "./config";
 import { businessReturnPath, createOidc } from "./auth/oidc";
 import { createMudApi } from "./api/mud";
 import { createSessionController } from "./auth/session";
+import { prepareAccountNames } from "./features/accounts/account-name-warmup";
 import WecomBindingForm from "./features/terminals/WecomBindingForm.vue";
 import NameResultNotice from "./features/contacts/NameResultNotice.vue";
 import {
@@ -85,6 +86,7 @@ async function boot() {
         history.replaceState(null, "", target);
         window.dispatchEvent(new PopStateEvent("popstate"));
       }
+      if (config.wecomNamesEnabled) void prepareAccountNames(controller, api);
     } else {
       const saved = readNameReturn();
       if (saved && !("kind" in saved) && saved.returnPath !== location.pathname)

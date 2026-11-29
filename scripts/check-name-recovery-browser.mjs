@@ -67,7 +67,10 @@ try {
     mode = "success",
     configReads = 0,
     claims = 0,
-    exchanges = 0;
+    exchanges = 0,
+    accountLists = 0,
+    accountConfigs = 0,
+    accountPreparations = 0;
   const errors = [];
   const pendingPosts = [];
   await context.route("**/*", async (route) => {
@@ -167,6 +170,28 @@ try {
       });
     if (path.endsWith("/members"))
       return route.fulfill({ json: { items: [], nextCursor: null } });
+    if (path === "/api/mud/v1/accounts") {
+      if (mode === "account-login-warmup") accountLists++;
+      return route.fulfill({ json: { items: mode === "account-login-warmup" ? [{
+        accountId: "125", channel: "wecom", terminal: { name: "合成终端" },
+      }] : [], nextCursor: null } });
+    }
+    if (path === "/api/mud/v1/work-account-name-config" && mode === "account-login-warmup") {
+      assert.deepEqual(request.postDataJSON(), { pageKey: "accounts", accountIds: ["125"] });
+      if (request.headers()["x-maia-name-preparation"] === "1") {
+        accountPreparations++;
+        return route.fulfill({ status: 204 });
+      }
+      accountConfigs++;
+      return route.fulfill({ json: {
+        pageKey: "accounts", pageUrl: origin + "/workspaces/1/accounts",
+        source: "installation_binding", environment: "web", instanceId: "20", scopeVersion: "1",
+        corpId: "synthetic-corp", agentId: "100", nonceStr: "1".repeat(32),
+        timestamp: Math.floor(Date.now() / 1000), corpSignature: "a".repeat(40),
+        agentSignature: "b".repeat(40), expiresAt: Date.now() + 60000,
+        nextCursor: null, references: [{ accountId: "125", userId: "synthetic-userid", type: "userName" }],
+      } });
+    }
     if (path === "/api/mud/v1/workspaces/1/channel-app-instances/20") {
       assert.equal(request.method(), "GET");
       return route.fulfill({ status: 404 });
@@ -509,13 +534,35 @@ try {
   ).toHaveAttribute("href", "/");
   assert.equal(detached.url(), origin + "/wecom/name-context-result");
   await detached.close();
+  // Exercise the actual main.ts login callback and client route, in a new
+  // document without the Android bridge mocks from the earlier scenarios.
+  mode = "account-login-warmup";
+  const login = await context.newPage();
+  await login.goto(origin);
+  await login.waitForURL((url) => url.pathname.endsWith("/authorize"));
+  const configuration = login.waitForResponse((response) =>
+    response.url().endsWith("/work-account-name-config") && response.status() === 204,
+  { timeout: 7000 });
+  await login.goto(origin + "/auth/callback?code=synthetic&state=" + authorization.searchParams.get("state"));
+  await (await configuration).finished();
+  assert.equal(new URL(login.url()).pathname, "/");
+  assert.equal(await login.evaluate(() => typeof globalThis.WWOpenData), "undefined");
+  assert.equal(accountLists, 1);
+  assert.equal(accountPreparations, 1);
+  assert.equal(accountConfigs, 0);
+  await login.getByRole("link", { name: "账号", exact: true }).click();
+  await expect(login.locator("ww-open-data")).toHaveCount(1);
+  assert.equal(accountLists, 2);
+  assert.equal(accountConfigs, 1);
+  assert.deepEqual(await login.evaluate(() => globalThis.syntheticStages), ["agentConfig", "checkSession", "bind"]);
+  await login.close();
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({
       result: "passed",
       syntheticOnly: true,
       cases:
-        "real main/PKCE/prompt=none/JWS/original-operation/member SDK sequence/reload/sid denial/login_required/state consumed/pending unknown navigation no replay explicit same-key query/official Android SDK app signature and rejection",
+        "real main/PKCE/prompt=none/JWS/original-operation/member SDK sequence/reload/sid denial/login_required/state consumed/pending unknown navigation no replay explicit same-key query/official Android SDK app signature and rejection/login pre-signing for exact work account page",
     }),
   );
 } finally {

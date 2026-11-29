@@ -351,6 +351,8 @@ export interface FixedTaskApi {
 export interface AccountResourceApi {
   listAccounts(token: string, cursor: string | undefined, signal: AbortSignal):
     Promise<ListAccountsResponse>;
+  prepareWorkAccountNames(token: string, accountIds: string[], signal: AbortSignal):
+    Promise<boolean>;
   getWorkAccountNameConfig(
     token: string, body: GetWorkAccountNameConfigData["body"], signal: AbortSignal,
   ): Promise<GetWorkAccountNameConfigResponse>;
@@ -540,6 +542,14 @@ export function createMudApi(
         }),
         AccountPageSchema,
       );
+    },
+    async prepareWorkAccountNames(token, accountIds, signal) {
+      const result = await getWorkAccountNameConfig({
+        client, auth: token, body: { pageKey: "accounts", accountIds }, cache: "no-store",
+        credentials: "same-origin", signal: requestSignal(signal),
+        headers: { "x-maia-name-preparation": "1" },
+      });
+      return result.response?.status === 204;
     },
     async getWorkAccountNameConfig(token, body, signal) {
       return read<GetWorkAccountNameConfigResponse>(

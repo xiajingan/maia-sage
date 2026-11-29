@@ -1120,6 +1120,126 @@ try {
     globalThis.__syntheticStages.filter((stage) => stage === "bind").length)).toBe(4);
   assert.deepEqual(await readAccountTiming(), accountNameTimingMs);
   await accountsPage.close();
+
+  // TC-SAGE-009: a signed-in overview prepares the exact accounts URL in the
+  // background. The account page still reads its own authorized rows.
+  mode = "bound-active";
+  const warmPage = await context.newPage();
+  let currentIds = ["125"];
+  let preparedIds;
+  let prepareGate;
+  const signedAccountSets = [];
+  const foregroundAccountSets = [];
+  let accountReads = 0;
+  let rejectWarmup = false;
+  let warmSdkDownloads = 0;
+  warmPage.on("request", (request) => {
+    const { hostname, pathname } = new URL(request.url());
+    if (hostname === "res.wx.qq.com" || pathname === "/wwopen/js/jwxwork-1.0.0.js")
+      warmSdkDownloads++;
+  });
+  await warmPage.route("**/api/mud/v1/accounts", (route) => {
+    accountReads++;
+    return route.fulfill({ json: { items: currentIds.map((accountId) => ({
+      accountId, channel: "wecom", terminal: { name: "合成终端" },
+    })), nextCursor: null } });
+  });
+  await warmPage.route("**/api/mud/v1/work-account-name-config", async (route) => {
+    const { accountIds } = route.request().postDataJSON();
+    if (route.request().headers()["x-maia-name-preparation"] === "1") {
+      preparedIds = undefined;
+      signedAccountSets.push(accountIds);
+      if (rejectWarmup)
+        return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "合成拒绝" } });
+      const foregroundCount = foregroundAccountSets.length;
+      await (prepareGate ?? new Promise((resolve) => globalThis.setTimeout(resolve, 800)));
+      if (foregroundAccountSets.length === foregroundCount) preparedIds = accountIds;
+      return route.fulfill({ status: 204 });
+    }
+    foregroundAccountSets.push(accountIds);
+    const prepared = JSON.stringify(preparedIds) === JSON.stringify(accountIds);
+    preparedIds = undefined;
+    // A live scope check is required for both regular reads and warmed reads.
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 100));
+    if (!prepared) {
+      signedAccountSets.push(accountIds);
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 800));
+    }
+    return route.fulfill({ json: {
+      pageKey: "accounts", pageUrl: origin + "/workspaces/1/accounts",
+      source: "installation_binding", environment: "web",
+      instanceId: "20", scopeVersion: "1", corpId: "synthetic-corp", agentId: "300",
+      timestamp: Math.floor(Date.now() / 1000), nonceStr: "1".repeat(32),
+      corpSignature: "a".repeat(40), agentSignature: "b".repeat(40), expiresAt: Date.now() + 60000,
+      references: accountIds.map((accountId) => ({
+        accountId, userId: accountId === "125" ? "synthetic-userid" : "synthetic-userid-b",
+        type: "userName",
+      })), nextCursor: null,
+    } });
+  });
+  const beforeLoginNameResponse = (status) => warmPage.waitForResponse(
+    (response) => response.url().endsWith("/work-account-name-config") && response.status() === status,
+    { timeout: 5000 },
+  );
+  let prepared = beforeLoginNameResponse(204);
+  await warmPage.goto(origin + "/");
+  await (await prepared).finished();
+  assert.equal(new URL(warmPage.url()).pathname, "/");
+  assert.deepEqual(signedAccountSets, [["125"]]);
+  assert.equal(await warmPage.evaluate(() => typeof globalThis.WWOpenData), "undefined");
+  await warmPage.getByRole("link", { name: "账号", exact: true }).click();
+  await expect(warmPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
+  assert.equal(accountReads, 2);
+  assert.equal(signedAccountSets.length, 1);
+  assert.deepEqual(foregroundAccountSets, [["125"]]);
+  const firstNameMs = () => warmPage.evaluate(() => Math.round(globalThis.performance
+    .getEntriesByName("maia.wecom.names.accounts.first-name")[0].duration));
+  const preparedNameMs = await firstNameMs();
+  await warmPage.getByRole("button", { name: "刷新账号", exact: true }).click();
+  await expect(warmPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
+  assert.equal(signedAccountSets.length, 2);
+  const onDemandNameMs = await firstNameMs();
+  assert.ok(onDemandNameMs - preparedNameMs >= 500, JSON.stringify({ preparedNameMs, onDemandNameMs }));
+
+  const previousSignatures = signedAccountSets.length;
+  let releaseWarmup;
+  prepareGate = new Promise((resolve) => { releaseWarmup = resolve; });
+  const requested = warmPage.waitForRequest((request) =>
+    request.url().endsWith("/work-account-name-config") &&
+    request.headers()["x-maia-name-preparation"] === "1", { timeout: 5000 });
+  await warmPage.goto(origin + "/");
+  await requested;
+  try {
+    await warmPage.getByRole("link", { name: "账号", exact: true }).click();
+    await expect(warmPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
+  } finally {
+    const finished = beforeLoginNameResponse(204);
+    releaseWarmup();
+    prepareGate = undefined;
+    await (await finished).finished();
+  }
+  assert.equal(signedAccountSets.length, previousSignatures + 2);
+
+  prepared = beforeLoginNameResponse(204);
+  await warmPage.goto(origin + "/");
+  await (await prepared).finished();
+  currentIds = ["126"];
+  await warmPage.getByRole("link", { name: "账号", exact: true }).click();
+  await expect(warmPage.getByRole("heading", { name: "合成成员乙" })).toBeVisible();
+  assert.deepEqual(signedAccountSets.slice(-2), [["125"], ["126"]]);
+  await expect(warmPage.getByRole("heading", { name: "合成成员甲" })).toHaveCount(0);
+
+  rejectWarmup = true;
+  const denied = beforeLoginNameResponse(403);
+  const previousDownloads = warmSdkDownloads;
+  await warmPage.goto(origin + "/");
+  await (await denied).finished();
+  assert.equal(warmSdkDownloads, previousDownloads);
+  await expect(warmPage.getByRole("link", { name: "账号", exact: true })).toBeVisible();
+  rejectWarmup = false;
+  await warmPage.getByRole("link", { name: "账号", exact: true }).click();
+  await expect(warmPage.getByRole("heading", { name: "合成成员乙" })).toBeVisible();
+  await warmPage.close();
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({
@@ -1130,6 +1250,7 @@ try {
       cookieRequests,
       boundConfigRequests,
       accountNameTimingMs,
+      loginNameWarmupMs: { prepared: preparedNameMs, onDemand: onDemandNameMs },
       cases:
         "popup close/reopen/source replacement, source/origin, no-code result, init-before-mount, error/update, scope/revocation, wrong corporation, expiry, missing loginSuite, empty/mobile, isolated browser, repeated bound renewal, expiry during pending renewal, cancellation, denied renewal, PC session loss, contact reread on a verified scope change, safe member failure-stage text, and official department names with filtered member pagination",
     }),
