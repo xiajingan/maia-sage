@@ -8,6 +8,91 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const EXIT_RECOVERY = "终端须空闲且企微已退出，请核对终端后重试。";
+const EXIT_CONFIRMATION = `1234567890123.${"a".repeat(64)}`;
+
+// TC-SAGE-005
+test("只有明确确认当前企微退出后才用原企业提交，过期或取消不提交", async () => {
+  vi.useFakeTimers();
+  const submissions: unknown[] = [];
+  const { api, session, requests } = await harness(async (request) => {
+    const path = new URL(request.url).pathname;
+    const body = await request.json();
+    if (path.endsWith("/exit-check")) {
+      expect(body).toEqual({ instanceId: "20" });
+      return Response.json({ confirmation: EXIT_CONFIRMATION });
+    }
+    submissions.push(body);
+    if (body.exitConfirmation) return Response.json({
+      operationId: "10", terminalId: "101", instanceId: "20", phase: "awaiting_member",
+      expiresAt: new Date(Date.now() + 50_000).toISOString(),
+      account: null, loginQr: null, safeReason: null,
+    });
+    return Response.json({ code: "CONFLICT", recovery: EXIT_RECOVERY, message: "冲突", requestId: "exit" }, { status: 409 });
+  });
+  const page = createBindingPage(api, session, "101");
+  await page.issue("20");
+  expect(page.exitInstanceId.value).toBe("20");
+  expect(submissions).toEqual([{ instanceId: "20" }]);
+  page.cancelExit();
+  await page.confirmExit();
+  expect(requests).toHaveLength(2);
+  await page.issue("20");
+  await vi.advanceTimersByTimeAsync(25_000);
+  await page.confirmExit();
+  expect(requests).toHaveLength(4);
+  expect(page.message.value).toContain("已过期");
+  await page.issue("20");
+  await page.confirmExit();
+  expect(submissions.at(-1)).toEqual({ instanceId: "20", exitConfirmation: EXIT_CONFIRMATION });
+  expect(page.operation.value?.phase).toBe("awaiting_member");
+  expect(page.exitInstanceId.value).toBeUndefined();
+  page.dispose();
+});
+
+// TC-SAGE-005
+test("历史服务无退出预检端点仍原样显示绑定冲突", async () => {
+  const { api, session, requests } = await harness((request) =>
+    request.url.endsWith("/exit-check") ? new Response(null, { status: 404 }) :
+      Response.json({ code: "CONFLICT", recovery: EXIT_RECOVERY, message: "冲突", requestId: "exit" }, { status: 409 }),
+  );
+  const page = createBindingPage(api, session, "101");
+  await page.issue("20");
+  expect(requests).toHaveLength(2);
+  expect(page.exitInstanceId.value).toBeUndefined();
+  expect(page.message.value).toBe(EXIT_RECOVERY);
+  page.dispose();
+});
+
+// TC-SAGE-005
+test("重扫等待终端退出后仅重试普通取码，不请求新的退出授权", async () => {
+  vi.useFakeTimers();
+  const round = {
+    operationId: "10", terminalId: "101", instanceId: "20", phase: "awaiting_member",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(), account: null, loginQr: null, safeReason: null,
+  };
+  let attempts = 0;
+  const { api, session } = await harness(async (request) => {
+    expect(request.url).not.toContain("exit-check");
+    if (request.url.endsWith("/cancel")) return Response.json({ ...round, phase: "cancelled" });
+    expect(await request.json()).toEqual({ instanceId: "20" });
+    attempts++;
+    if (attempts === 1) return Response.json(round);
+    if (attempts === 4) return Response.json({ ...round, operationId: "11" });
+    return Response.json({ code: "CONFLICT", recovery: EXIT_RECOVERY, message: "冲突", requestId: "exit" }, { status: 409 });
+  });
+  const page = createBindingPage(api, session, "101");
+  await page.issue("20");
+  await page.rescan();
+  expect(page.rescanWaiting.value).toBe(true);
+  expect(page.exitInstanceId.value).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(6_000);
+  expect(page.operation.value?.operationId).toBe("11");
+  expect(page.rescanWaiting.value).toBe(false);
+  expect(attempts).toBe(4);
+  page.dispose();
+});
+
 // TC-SAGE-005
 test("本轮已确认的终端拒绝停止等待并清除原二维码", async () => {
   vi.useFakeTimers();

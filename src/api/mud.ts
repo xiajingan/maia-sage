@@ -18,7 +18,7 @@ import {
   getTerminalBindingNameConfig,
   getWorkAccountNameConfig,
   type GetWorkAccountNameConfigData,
-  type GetWorkAccountNameConfigResponse,
+  type GetWorkAccountNameConfigResponses,
   listAccounts,
   type ListAccountsResponse,
   getAccountReadiness,
@@ -72,11 +72,15 @@ import {
   type ListAffectedFixedTasksResponse,
   type GetFixedTaskResponse,
   issueTerminalBindingOperation,
+  checkTerminalBindingExit,
+  unbindTerminalAccount,
   getTerminalBindingOperation,
   cancelTerminalBindingOperation,
   startTerminalBindingPage,
   completeTerminalBindingPage,
   type IssueTerminalBindingOperationResponse,
+  type CheckTerminalBindingExitResponse,
+  type UnbindTerminalAccountData,
   type CompleteTerminalBindingPageData,
   type CompleteTerminalBindingPageResponse,
   type StartTerminalBindingPageResponse,
@@ -113,6 +117,7 @@ import {
   AffectedTaskResponseSchema,
   FixedTaskDetailResponseSchema,
   BindingOperationViewSchema,
+  BindingExitCheckViewSchema,
   BindingPageStartViewSchema,
   BindingPageCompleteViewSchema,
 } from "maia-mud-client/schemas";
@@ -134,6 +139,7 @@ const terminalReadHeaders = {
   "x-maia-terminal-details": "1",
   "x-maia-terminal-access": "1",
   "x-maia-terminal-display-name": "1",
+  "x-maia-terminal-binding": "1",
 } as const;
 
 function requestSignal(signal: AbortSignal) {
@@ -309,11 +315,24 @@ export interface NameApi {
   ): Promise<GetNameComponentConfigResponse>;
 }
 export interface TerminalBindingApi {
+  unbindTerminalBinding?(
+    token: string,
+    terminalId: string,
+    body: UnbindTerminalAccountData["body"],
+    signal: AbortSignal,
+  ): Promise<true>;
+  checkTerminalBindingExit?(
+    token: string,
+    terminalId: string,
+    instanceId: string,
+    signal: AbortSignal,
+  ): Promise<CheckTerminalBindingExitResponse>;
   issueTerminalBindingOperation(
     token: string,
     terminalId: string,
     instanceId: string,
     signal: AbortSignal,
+    exitConfirmation?: string,
   ): Promise<IssueTerminalBindingOperationResponse>;
   getTerminalBindingOperation(
     token: string,
@@ -355,7 +374,7 @@ export interface AccountResourceApi {
     Promise<boolean>;
   getWorkAccountNameConfig(
     token: string, body: GetWorkAccountNameConfigData["body"], signal: AbortSignal,
-  ): Promise<GetWorkAccountNameConfigResponse>;
+  ): Promise<GetWorkAccountNameConfigResponses[200]>;
 }
 export interface AccountReadinessApi {
   getAccountReadiness(
@@ -552,7 +571,7 @@ export function createMudApi(
       return result.response?.status === 204;
     },
     async getWorkAccountNameConfig(token, body, signal) {
-      return read<GetWorkAccountNameConfigResponse>(
+      return read<GetWorkAccountNameConfigResponses[200]>(
         await getWorkAccountNameConfig({
           client, auth: token, body, cache: "no-store",
           credentials: "same-origin", signal: requestSignal(signal),
@@ -819,13 +838,27 @@ export function createMudApi(
         FixedTaskDetailResponseSchema,
       );
     },
-    async issueTerminalBindingOperation(token, terminalId, instanceId, signal) {
+    async unbindTerminalBinding(token, terminalId, body, signal) {
+      const response = requireOk(await unbindTerminalAccount({
+        client, auth: token, path: { terminalId }, body,
+        cache: "no-store", signal: requestSignal(signal),
+      }), TerminalErrorViewSchema);
+      if (response.status !== 204) throw new ApiFailure(0);
+      return true;
+    },
+    async checkTerminalBindingExit(token, terminalId, instanceId, signal) {
+      return read<CheckTerminalBindingExitResponse>(await checkTerminalBindingExit({
+        client, auth: token, path: { terminalId }, body: { instanceId },
+        cache: "no-store", signal: requestSignal(signal),
+      }), BindingExitCheckViewSchema);
+    },
+    async issueTerminalBindingOperation(token, terminalId, instanceId, signal, exitConfirmation) {
       return read<IssueTerminalBindingOperationResponse>(
         await issueTerminalBindingOperation({
           client,
           auth: token,
           path: { terminalId },
-          body: { instanceId },
+          body: { instanceId, ...(exitConfirmation ? { exitConfirmation } : {}) },
           cache: "no-store",
           signal: requestSignal(signal),
         }),

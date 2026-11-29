@@ -111,10 +111,31 @@ try {
     await expect(page.getByRole("heading", { name: "终端", exact: true })).toBeVisible();
     assert.equal(page.url(), url);
   }
+  await page.goto(url);
+  await page.getByRole("combobox", { name: "预览状态" }).selectOption("binding-signed-in");
+  await button("绑定企微账号").click();
+  await expect(button("保留登录")).toBeFocused();
+  await expect(page.getByRole("img", { name: /示例登录二维码/ })).toBeHidden();
+  await button("保留登录").click();
+  await expect(button("绑定企微账号")).toBeFocused();
+  await button("绑定企微账号").click();
+  await button("确认退出并继续绑定").click();
+  await expect(page.getByRole("img", { name: /示例登录二维码/ })).toBeVisible();
+  await openForm("打开应用登录页");
+  await button("模拟 Celt 填码").click();
+  await submit.click();
+  await button("送达演示结果").click();
+  const more = page.locator("#terminal-more-101");
+  await more.click();
+  await button("解绑企微账号").click();
+  const unbind = page.getByRole("dialog", { name: "解绑企微账号" });
+  await expect(unbind).toContainText("Celt 将继续接入");
+  await unbind.getByRole("button", { name: "确认解绑" }).click();
+  await expect(button("绑定企微账号")).toBeVisible();
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests, []);
   console.log(
-    "两个配置入口均通过。旧码、同名成员、其他终端、旧轮次及仅提交均未显示成功，本轮确认自动更新原页。",
+    "两个配置入口、退出确认、独立解绑和本轮结果同步均通过。",
   );
 } finally {
   await browser.close();

@@ -52,7 +52,7 @@ ${terminalListStyles}
   <div class="terminal-toolbar"><div><button id="attention" aria-pressed="false">需处理</button><button id="clear-attention" hidden>清除筛选</button><p id="attention-count" role="status" class="terminal-notice-caption" hidden></p></div><button id="refresh">刷新终端</button></div>
   <div id="view"></div>
 </section>
-<p class="footnote">示例数据。 <label>预览状态 <select id="state"><option value="ready">日常列表</option><option value="long">长名称与原因</option><option value="access-paused">接入已暂停</option><option value="access-revoked">已解除接入</option><option value="access-use">仅有使用权</option><option value="access-unknown">接入变更结果未知</option><option value="access-conflict">接入状态冲突</option><option value="access-unavailable">解除暂未完成</option><option value="mixed">个人与沙箱终端</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
+<p class="footnote">示例数据。 <label>预览状态 <select id="state"><option value="ready">日常列表</option><option value="binding-signed-in">终端已有企微登录</option><option value="long">长名称与原因</option><option value="access-paused">接入已暂停</option><option value="access-revoked">已解除接入</option><option value="access-use">仅有使用权</option><option value="access-unknown">接入变更结果未知</option><option value="access-conflict">接入状态冲突</option><option value="access-unavailable">解除暂未完成</option><option value="mixed">个人与沙箱终端</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
 ${terminalBinding}
 </div>
 <dialog id="dialog" class="panel terminal-dialog" aria-labelledby="terminal-dialog-title"><div class="notice">
@@ -75,6 +75,13 @@ ${terminalBinding}
     <label for="revoke-reason">解除原因</label>
     <input id="revoke-reason" maxlength="256" required>
     <div class="terminal-actions"><button type="button" id="cancel-revoke" autofocus>取消</button><button class="terminal-danger-action" id="confirm-revoke" disabled>确认解除接入</button></div>
+  </form>
+</dialog>
+<dialog id="unbind-dialog" class="panel terminal-dialog" aria-labelledby="unbind-title">
+  <form id="unbind-form" class="notice">
+    <h2 id="unbind-title">解绑企微账号</h2>
+    <p>将解除「前台电脑」与当前企微账号的绑定。此账号会留在账号列表，重新绑定终端前无法执行任务。Celt 将继续接入。</p>
+    <div class="terminal-actions"><button type="button" id="cancel-unbind" autofocus>取消</button><button class="terminal-danger-action">确认解绑</button></div>
   </form>
 </dialog>
 <script>
@@ -107,10 +114,11 @@ function record(id, name, state, sandbox=false) {
     escaped.textContent=displayName;
     name=escaped.innerHTML;
   }
-  const binding=terminalBinding.active && id==='101' ? '<span class="terminal-record-kind"><span class="status-text" data-tone="success">已绑定</span>企业微信</span>' : !revoked && id==='101' ? '<button id="start-binding" class="terminal-bind-action">绑定企微账号</button>' : '';
+  const binding=terminalBinding.bound && id==='101' ? '<span class="terminal-record-kind"><span class="status-text" data-tone="success">已绑定</span>企业微信</span>' : !revoked && id==='101' && !terminalBinding.active ? '<button id="start-binding" class="terminal-bind-action">绑定企微账号</button>' : '';
   const unknownAccess=state==='access-unknown';
   const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="rename">重命名</button><button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
-  const menu='<div class="preview-menu-anchor"><button id="terminal-more-'+id+'" data-menu="'+id+'" aria-expanded="false" aria-controls="preview-menu-'+id+'">更多</button><div class="panel preview-menu" id="preview-menu-'+id+'" hidden>'+accessActions+'<button '+(id==='101'?'id="show-affected-tasks"':'')+' data-affected>查看受影响任务</button></div></div>';
+  const unbind=terminalBinding.bound&&id==='101'&&state!=='access-use'&&!revoked?'<button data-access="unbind">解绑企微账号</button>':'';
+  const menu='<div class="preview-menu-anchor"><button id="terminal-more-'+id+'" data-menu="'+id+'" aria-expanded="false" aria-controls="preview-menu-'+id+'">更多</button><div class="panel preview-menu" id="preview-menu-'+id+'" hidden>'+accessActions+unbind+'<button '+(id==='101'?'id="show-affected-tasks"':'')+' data-affected>查看受影响任务</button></div></div>';
   const message={
     'access-unknown':'接入变更结果未知，请核对当前终端状态。',
     'access-conflict':'接入状态已变化，已核对当前状态。',
@@ -202,6 +210,7 @@ byId('view').addEventListener('click',(event)=>{
     byId('revoke-target').textContent='终端：'+byId('terminal-name-'+id).textContent+'（ID '+id+'）';
     byId('revoke-dialog').showModal();
   }
+  if(action==='unbind') byId('unbind-dialog').showModal();
   if(action==='pause'||action==='resume'||action==='check'){
     demoStates.set(id,action==='resume'?'ready':'access-paused');
     render();
@@ -224,6 +233,14 @@ byId('rename-form').onsubmit=(event)=>{
   render();
 };
 byId('cancel-revoke').onclick=()=>byId('revoke-dialog').close();
+byId('cancel-unbind').onclick=()=>byId('unbind-dialog').close();
+byId('unbind-dialog').onclose=()=>byId('terminal-more-101')?.focus();
+byId('unbind-form').onsubmit=(event)=>{
+  event.preventDefault();
+  terminalBinding.reset();
+  byId('unbind-dialog').close();
+  render();
+};
 byId('revoke-dialog').onclose=()=>{byId('revoke-form').reset();byId('confirm-revoke').disabled=true;byId('terminal-more-'+revokeId)?.focus()};
 byId('revoke-reason').oninput=(event)=>{byId('confirm-revoke').disabled=!event.target.value.trim()};
 byId('revoke-form').onsubmit=(event)=>{

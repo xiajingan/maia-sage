@@ -23,11 +23,12 @@ import PageHeader from "../../ui/PageHeader.vue";
 import ResourceMenu from "../../ui/ResourceMenu.vue";
 import StatusText from "../../ui/StatusText.vue";
 import AffectedTasksDialog from "../tasks/AffectedTasksDialog.vue";
-import { createTerminalPage } from "./terminal-page";
+import { createTerminalPage, type UnbindInput } from "./terminal-page";
 import TerminalBindingDialog from "./TerminalBindingDialog.vue";
 import TerminalDetails from "./TerminalDetails.vue";
 import TerminalRenameDialog from "./TerminalRenameDialog.vue";
 import TerminalRevokeDialog from "./TerminalRevokeDialog.vue";
+import TerminalUnbindDialog from "./TerminalUnbindDialog.vue";
 import { terminalAccessState, terminalListStatus } from "./terminal-list-status";
 import "./terminal-list.css";
 
@@ -37,12 +38,18 @@ const props = defineProps<{
   wecomNamesEnabled?: boolean;
 }>();
 const emit = defineEmits<{ openTask: [taskId: string]; openAccount: [accountId: string] }>();
-const { getTerminal, changeTerminalAccess } = props.api ?? {};
-const accessApi = getTerminal && changeTerminalAccess ? {
-  get: (id: string, signal: globalThis.AbortSignal) =>
-    props.controller.withAccess(signal, (token) => getTerminal(token, id, signal)),
+const { getTerminal, changeTerminalAccess, unbindTerminalBinding } = props.api ?? {};
+const readTerminal = getTerminal && ((id: string, signal: globalThis.AbortSignal) =>
+  props.controller.withAccess(signal, (token) => getTerminal(token, id, signal)));
+const accessApi = readTerminal && changeTerminalAccess ? {
+  get: readTerminal,
   change: (id: string, input: ChangeTerminalAccessData["body"], signal: globalThis.AbortSignal) =>
     props.controller.withAccess(signal, (token) => changeTerminalAccess(token, id, input, signal)),
+} : undefined;
+const unbindApi = readTerminal && unbindTerminalBinding ? {
+  get: readTerminal,
+  submit: (id: string, input: UnbindInput, signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => unbindTerminalBinding(token, id, input, signal)),
 } : undefined;
 const {
   result,
@@ -59,6 +66,11 @@ const {
   changeAccess,
   checkAccess,
   clearAccess,
+  bindingNotices,
+  canUnbind,
+  unbindAccount,
+  checkBinding,
+  clearBindings,
   installerExpiresAt,
   installerError,
   installerExpired,
@@ -67,7 +79,7 @@ const {
   issue,
   closeInstaller,
   dispose,
-} = createTerminalPage(props.controller, accessApi);
+} = createTerminalPage(props.controller, accessApi, unbindApi);
 const dialog = useTemplateRef("dialog");
 const accessAction = { pause: "暂停接入", resume: "恢复接入", revoke: "解除接入" };
 const accessMessage = {
@@ -101,12 +113,14 @@ const refreshButton = useTemplateRef("refreshButton");
 const records = computed(() => result.value?.items.map((terminal) => {
   const status = terminalListStatus(terminal, current.value);
   const notice = accessNotices.get(terminal.terminalId);
+  const bindingNotice = bindingNotices.get(terminal.terminalId);
   return {
     terminal,
     status,
     notice,
+    bindingNotice,
     actions: rowActions(terminal),
-    attention: Boolean(status.guidance || notice?.phase === "unverified" || notice?.phase === "failed"),
+    attention: Boolean(status.guidance || notice?.phase === "unverified" || notice?.phase === "failed" || bindingNotice?.unverified),
   };
 }) ?? []);
 const visibleRecords = computed(() => needsAttention.value
@@ -134,6 +148,7 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   timeStyle: "medium",
 });
 const bindingTerminalId = ref<string>();
+let bindingTrigger: globalThis.HTMLButtonElement | undefined;
 const affectedTerminalId = ref<string>();
 const renameTarget = ref<{ terminalId: string; name: string }>();
 let renameTrigger: globalThis.HTMLButtonElement | undefined;
@@ -163,6 +178,10 @@ function renamed(displayName: string) {
 }
 let affectedTrigger: globalThis.HTMLButtonElement | undefined;
 let revokeTrigger: globalThis.HTMLButtonElement | undefined;
+let unbindTrigger: globalThis.HTMLButtonElement | undefined;
+const unbindTarget = ref<UnbindInput & { terminalId: string; name: string }>();
+const unbindCurrent = computed(() => !!unbindTarget.value && current.value &&
+  canUnbind(unbindTarget.value.terminalId, unbindTarget.value));
 
 function restoreRowFocus(trigger?: globalThis.HTMLButtonElement) {
   void nextTick(() => {
@@ -181,6 +200,21 @@ function closeRevoke() {
   revokeTarget.value = undefined;
   restoreRowFocus(revokeTrigger);
   revokeTrigger = undefined;
+}
+
+function closeUnbind() {
+  unbindTarget.value = undefined;
+  restoreRowFocus(unbindTrigger);
+  unbindTrigger = undefined;
+}
+
+function confirmUnbind() {
+  const target = unbindTarget.value;
+  if (!target || !unbindCurrent.value) return;
+  closeUnbind();
+  void unbindAccount(target.terminalId, {
+    accountId: target.accountId, bindingVersion: target.bindingVersion,
+  });
 }
 const affectedTerminal = computed(() =>
   result.value?.items.find(
@@ -206,13 +240,17 @@ watch(
     bindingTerminalId.value = undefined;
     affectedTerminalId.value = undefined;
     revokeTarget.value = undefined;
+    unbindTarget.value = undefined;
     renameTarget.value = undefined;
     renameTrigger = undefined;
     affectedTrigger = undefined;
     revokeTrigger = undefined;
+    unbindTrigger = undefined;
+    bindingTrigger = undefined;
     details.value.clear();
     needsAttention.value = false;
     clearAccess();
+    clearBindings();
   },
   { flush: "sync" },
 );
@@ -221,13 +259,15 @@ watch(affectedTerminal, (terminal) => {
 });
 function closeBinding() {
   bindingTerminalId.value = undefined;
-  restoreRowFocus();
+  restoreRowFocus(bindingTrigger);
+  bindingTrigger = undefined;
+}
+function openBinding(terminalId: string, event: globalThis.MouseEvent) {
+  if (event.currentTarget instanceof globalThis.HTMLButtonElement) bindingTrigger = event.currentTarget;
+  bindingTerminalId.value = terminalId;
 }
 watch(bindingTerminal, (terminal) => {
-  if (!terminal && bindingTerminalId.value) {
-    bindingTerminalId.value = undefined;
-    restoreRowFocus();
-  }
+  if (!terminal && bindingTerminalId.value) closeBinding();
 });
 
 const revokeTarget = ref<{ terminalId: string; hostname: string; version: number }>();
@@ -262,6 +302,22 @@ function rowActions(terminal: GetTerminalResponse) {
       renameTarget.value = { terminalId: terminal.terminalId, name: terminal.displayName ?? terminal.hostname };
     },
   });
+  const binding = terminal.binding;
+  if (unbindApi && !revoked(terminal) && binding?.state === "bound" &&
+      binding.accountId !== null && binding.bindingVersion !== undefined) {
+    const input = { accountId: binding.accountId, bindingVersion: binding.bindingVersion };
+    actions.push({
+      label: "解绑企微账号",
+      danger: true,
+      disabled: !current.value || !canUnbind(terminal.terminalId, input),
+      select: (trigger: globalThis.HTMLButtonElement) => {
+        unbindTrigger = trigger;
+        unbindTarget.value = {
+          ...input, terminalId: terminal.terminalId, name: terminal.displayName ?? terminal.hostname,
+        };
+      },
+    });
+  }
   if (!props.api?.listAffectedFixedTasks) return actions;
   return [...actions, {
     label: "查看受影响任务",
@@ -438,7 +494,7 @@ onBeforeUnmount(dispose);
         role="list"
       >
         <li
-          v-for="{ terminal, status, notice, attention, actions } in visibleRecords"
+          v-for="{ terminal, status, notice, bindingNotice, attention, actions } in visibleRecords"
           :key="terminal.terminalId"
         >
           <article
@@ -495,7 +551,7 @@ onBeforeUnmount(dispose);
                   type="button"
                   class="terminal-bind-action"
                   :aria-describedby="`terminal-name-${terminal.terminalId}`"
-                  @click="bindingTerminalId = terminal.terminalId"
+                  @click="openBinding(terminal.terminalId, $event)"
                 >
                   绑定企微账号
                 </button>
@@ -514,6 +570,27 @@ onBeforeUnmount(dispose);
                   :describedby="`terminal-name-${terminal.terminalId}`"
                 />
               </div>
+            </div>
+            <div
+              v-if="bindingNotice"
+              class="terminal-record-feedback"
+            >
+              <div role="status">
+                <p>{{ bindingNotice.message }}</p>
+                <p
+                  v-if="bindingNotice.requestId"
+                  class="terminal-notice-caption"
+                >
+                  关联编号：{{ bindingNotice.requestId }}
+                </p>
+              </div>
+              <button
+                v-if="bindingNotice.unverified"
+                type="button"
+                @click="checkBinding(terminal.terminalId)"
+              >
+                核对绑定状态
+              </button>
             </div>
             <div
               v-if="notice"
@@ -637,6 +714,14 @@ onBeforeUnmount(dispose);
     :current="revokeCurrent"
     @confirm="confirmRevoke"
     @close="closeRevoke"
+  />
+
+  <TerminalUnbindDialog
+    v-if="unbindTarget"
+    :name="unbindTarget.name"
+    :current="unbindCurrent"
+    @confirm="confirmUnbind"
+    @close="closeUnbind"
   />
 
   <dialog

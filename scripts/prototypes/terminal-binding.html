@@ -11,6 +11,11 @@
     <p>发起人：林青 · 个人工作空间</p>
     <p>绑定企业 · 青禾科技</p>
     <p id="binding-status" role="status"></p>
+    <div id="binding-exit" hidden>
+      <h3>退出终端当前的企微登录？</h3>
+      <p>确认后，Celt 会退出此终端当前登录的企业微信，并获取新的登录二维码。</p>
+      <div class="terminal-actions"><button id="keep-wecom-login">保留登录</button><button id="confirm-wecom-exit" class="terminal-danger-action">确认退出并继续绑定</button></div>
+    </div>
     <div id="binding-login">
       <p>请用手机企业微信扫描这台电脑的登录码。</p>
       <img
@@ -107,11 +112,20 @@
       round = undefined;
       element("binding-panel").hidden = true;
       element("binding-lab").hidden = true;
+      element("binding-exit").hidden = true;
     }
 
-    function start() {
+    function start(afterExit = false) {
       const startButton = element("start-binding");
       if (startButton) startButton.hidden = true;
+      element("binding-panel").hidden = false;
+      if (!afterExit && element("state").value === "binding-signed-in") {
+        element("binding-exit").hidden = false;
+        element("binding-login").hidden = true;
+        element("binding-reset").hidden = true;
+        element("keep-wecom-login").focus();
+        return;
+      }
       serial++;
       round = {
         id: serial,
@@ -119,7 +133,7 @@
         submitted: false,
         bound: false,
       };
-      element("binding-panel").hidden = false;
+      element("binding-exit").hidden = true;
       element("binding-lab").hidden = false;
       element("binding-login").hidden = false;
       element("binding-status").textContent = "等待扫码及服务端确认绑定。";
@@ -180,6 +194,7 @@
       element("binding-login").hidden = true;
       element("binding-reset").hidden = true;
       element("show-account-state").hidden = false;
+      render();
     });
 
     element("show-account-state").onclick = () => {
@@ -222,12 +237,22 @@
       );
       element("evidence-status").textContent = "演示结果已送达。";
     };
-    element("binding-reset").onclick = start;
+    element("binding-reset").onclick = () => start(true);
+    element("keep-wecom-login").onclick = () => {
+      reset();
+      const trigger = element("start-binding");
+      trigger.hidden = false;
+      trigger.focus();
+    };
+    element("confirm-wecom-exit").onclick = () => start(true);
     element("view").addEventListener("click", (event) => {
       if (event.target.id === "start-binding") start();
     });
     return {
       reset,
+      get bound() {
+        return round?.bound === true;
+      },
       get active() {
         return Boolean(round);
       },

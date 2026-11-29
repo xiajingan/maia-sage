@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -50,11 +51,26 @@ const {
   message,
   denied,
   pendingInstanceId,
+  rescanWaiting,
+  exitInstanceId,
+  confirmExit,
+  cancelExit,
   issue,
   query,
   cancel,
+  rescan,
   dispose,
 } = createBindingPage(props.api, props.controller, props.terminal.terminalId);
+const keepLogin = useTemplateRef("keepLogin");
+const issueButton = useTemplateRef("issueButton");
+watch(exitInstanceId, (id) => {
+  if (id) keepLogin.value?.focus();
+}, { flush: "post" });
+
+function keepCurrentLogin() {
+  cancelExit();
+  void nextTick(() => issueButton.value?.focus());
+}
 watch(
   () => operation.value?.phase,
   (phase) => { if (phase === "completed") emit("bound"); },
@@ -107,13 +123,6 @@ async function loadInstances(cursor?: string) {
   } finally {
     loadingInstances.value = false;
   }
-}
-
-async function rescan() {
-  const op = operation.value;
-  if (op?.phase !== "awaiting_member" || busy.value) return;
-  await cancel();
-  if (operation.value?.phase === "cancelled") await issue(op.instanceId);
 }
 
 onMounted(() => {
@@ -249,6 +258,30 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </template>
+      <template v-else-if="exitInstanceId">
+        <h3>退出终端当前的企微登录？</h3>
+        <p>
+          绑定企业 · {{ enterpriseName(selectable.find((item) => item.instanceId === exitInstanceId)?.corporationName) }}
+        </p>
+        <p>确认后，Celt 会退出此终端当前登录的企业微信，并获取新的登录二维码。</p>
+        <div class="terminal-actions">
+          <button
+            ref="keepLogin"
+            type="button"
+            @click="keepCurrentLogin"
+          >
+            保留登录
+          </button>
+          <button
+            type="button"
+            class="terminal-danger-action"
+            :disabled="busy || terminal.connection !== 'online'"
+            @click="confirmExit"
+          >
+            确认退出并继续绑定
+          </button>
+        </div>
+      </template>
       <template v-else-if="!denied">
         <div
           v-if="operation"
@@ -296,7 +329,7 @@ onBeforeUnmount(() => {
             重新读取
           </button>
         </div>
-        <template v-else-if="!busy">
+        <template v-else-if="!busy && !rescanWaiting">
           <form
             v-if="selectable.length"
             class="terminal-actions"
@@ -323,6 +356,7 @@ onBeforeUnmount(() => {
               </option>
             </select>
             <button
+              ref="issueButton"
               class="primary"
               type="submit"
               :disabled="!selected"

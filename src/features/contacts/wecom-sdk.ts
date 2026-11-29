@@ -2,11 +2,11 @@ import type {
   GetNameComponentConfigResponse,
   GetBoundNameComponentConfigResponse,
   GetTerminalBindingNameConfigResponse,
-  GetWorkAccountNameConfigResponse,
+  GetWorkAccountNameConfigResponses,
 } from "maia-mud-client";
 export type NameComponentConfig =
   GetNameComponentConfigResponse | GetBoundNameComponentConfigResponse |
-  GetTerminalBindingNameConfigResponse | GetWorkAccountNameConfigResponse;
+  GetTerminalBindingNameConfigResponse | GetWorkAccountNameConfigResponses[200];
 type NameSetupStep = "load" | "config" | "agentConfig" | "checkSession";
 type ConfigRejection = "signature" | "domain" | "permission" | "rejected";
 export type NameRenderStatus = {

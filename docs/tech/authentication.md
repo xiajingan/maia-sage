@@ -7,7 +7,7 @@
 - `src/auth/session.ts` 的公开接口 `createSessionController({oidc,api,now?})` 提供 signIn/callback/load/logout/retryLogout/dispose 及带 epoch/signal 校验的 withAccess。组件只提交意图、显示状态，不请求服务。
 - `src/auth/oidc.ts` 使用 oidc-client-ts 的无 UserStore `OidcClient` 完成授权码 + S256 PKCE。响应只返回 controller 的内存，不使用会保存令牌的 UserManager；API仅接受 access token。
 - `src/api/mud.ts` 消费 Mud 的生成方法，并用对应的运行时 Schema 校验 API 响应。恢复来源、恢复操作和旧安装使用各自的 Schema。
-- 当前消费 Mud 发布的 `vendor/maia-mud-client-0.17.0.tgz`。SHA256 为 `6be03abfe1d8eb89f3d40c73ac5298ca114a1255e06f7420c2f2d69ee57a5548`。`pnpm check:client` 验证包摘要、锁完整性与运行时契约导出。
+- 当前消费 Mud 发布的 `vendor/maia-mud-client-0.21.0.tgz`。SHA256 为 `8b2a2782f10eab07092e500ea81b9c4211913040dbcf2381dade81d8c5a53e8f`。`pnpm check:client` 验证包摘要、锁完整性与运行时契约导出。
 - 冻结制品 `vendor/maia-mud-client-0.5.0.tgz` 的 SHA256 为 `53c119750398d610c92a6d4df2c6a6bfbde009a7216fa6a6b22dcd9b2e46500f`；`pnpm check:client` 核对制品、锁完整性及公开导出。该本地交付不是 registry 发布或生产签名证明。
 
 ## 协议及隔离

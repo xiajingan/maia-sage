@@ -29,7 +29,7 @@
     "@primeuix/themes": "2.0.3",
     "@wecom/jssdk": "2.4.4",
     "jose": "6.2.13",
-    "maia-mud-client": "file:vendor/maia-mud-client-0.19.0.tgz",
+    "maia-mud-client": "file:vendor/maia-mud-client-0.21.0.tgz",
     "oidc-client-ts": "3.5.0",
     "primevue": "4.5.5",
     "qrcode": "1.5.4",

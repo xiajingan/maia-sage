@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { build } from "vite";
 import { checkAffectedTasks } from "./check-affected-tasks.mjs";
 import { checkTerminalAccess } from "./check-terminal-access.mjs";
+import { checkTerminalBindingControls } from "./check-terminal-binding-controls.mjs";
 import { checkTerminalWorkbench } from "./check-terminal-workbench.mjs";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-terminal-browser-"));
@@ -161,6 +162,7 @@ try {
   await page.route("**/api/mud/v1/terminals?*", async (route) => {
     assert.equal(route.request().headers()["x-maia-terminal-details"], "1");
     assert.equal(route.request().headers()["x-maia-terminal-access"], "1");
+    assert.equal(route.request().headers()["x-maia-terminal-binding"], "1");
     assert.equal(route.request().headers()["x-maia-terminal-display-name"], "1");
     listReads++;
     await waitingForList;
@@ -688,6 +690,7 @@ try {
   await expect(card("101").getByRole("button", { name: "绑定企微账号" })).toHaveCount(0);
   await showDetails("102");
   await expect(card("102")).toContainText("已绑定，当前无权查看姓名");
+  await checkTerminalBindingControls({ page, card, sample, setTerminals: (items) => { list = items; } });
   accountItems = [
     { accountId: "125", channel: "wecom", terminal: { name: "前台电脑" }},
     { accountId: "126", channel: "wecom", terminal: null },

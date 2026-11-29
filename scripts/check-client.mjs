@@ -4,7 +4,7 @@ const lock = readFileSync(
   new URL("../pnpm-lock.yaml", import.meta.url),
   "utf8",
 );
-const current = "0.19.0";
+const current = "0.21.0";
 for (const [version, sha256, sha512] of [
   [
     "0.5.0",
@@ -36,6 +36,7 @@ for (const [version, sha256, sha512] of [
   ["0.17.0", "6be03abfe1d8eb89f3d40c73ac5298ca114a1255e06f7420c2f2d69ee57a5548", "b35ba7e6fba11d50e9363f695bb1467dc943138fb175be6eed7c60143373b395f1bae4cd3eef86096b4e05045557cd07033d9272714fda8d8f1372df1b484e38"],
   ["0.18.0", "f0192a7f81ea44c17476f0d13173c30fb1b6f3d19f0f2c6df5b2fad11233d23b", "17589722eeb783b1db53b41d02e847a3173578846d036b8b8bf776d69822abdd905723fce5ba612eb261cb0c95fa54621fa6a39d10a73d87df81dae367f18820"],
   ["0.19.0", "b8737bb58e8e67b3f83415fdc9b9f383a8ea4c9ecc223aacd26ef658af64a72e", "755328268d31de9869e64aeb39944bd430da1d95865778f24f8b9b00db519e0a867fdebb9255493b4ecbde4ab011ad1a8892bd225f30dd4cadda5fe37f06984d"],
+  ["0.21.0", "8b2a2782f10eab07092e500ea81b9c4211913040dbcf2381dade81d8c5a53e8f", "bb93f369cc3cd1266196890f8869afdfabc371d5b4beeb8437f66a330674869e9b8edc0f8e7902aaa928b31ee69184964228c2dd29e88ea23eb2bba3da0d4658"],
 ]) {
   const data = readFileSync(
     new URL(`../vendor/maia-mud-client-${version}.tgz`, import.meta.url),
@@ -97,6 +98,8 @@ for (const key of [
   "getNameComponentConfig",
   "getBoundNameComponentConfig",
   "issueTerminalBindingOperation",
+  "checkTerminalBindingExit",
+  "unbindTerminalAccount",
   "getTerminalBindingOperation",
   "cancelTerminalBindingOperation",
   "startTerminalBindingPage",
@@ -118,6 +121,8 @@ for (const key of [
   "InstallRecoverySourceViewSchema",
   "InstallRecoveryViewSchema",
   "BindingOperationViewSchema",
+  "BindingExitCheckViewSchema",
+  "UnbindTerminalAccountInputSchema",
   "BindingPageStartInputSchema",
   "BindingPageStartViewSchema",
   "BindingPageCompleteInputSchema",

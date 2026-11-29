@@ -14,11 +14,16 @@ const ENROLLMENT_PROPAGATION_MS = 30_000;
 
 type Terminal = ListTerminalsResponse["items"][number];
 type AccessInput = ChangeTerminalAccessData["body"];
+export type UnbindInput = { accountId: string; bindingVersion: number };
 type AccessRequests = {
   get(terminalId: string, signal: AbortSignal): Promise<GetTerminalResponse | undefined>;
   change(
     terminalId: string, input: AccessInput, signal: AbortSignal,
   ): Promise<ChangeTerminalAccessResponse | undefined>;
+};
+type UnbindRequests = {
+  get: AccessRequests["get"];
+  submit(id: string, input: UnbindInput, signal: AbortSignal): Promise<true | undefined>;
 };
 type Recheck = "unknown" | "conflict" | "denied";
 type AccessNotice = {
@@ -33,6 +38,7 @@ export function createTerminalPage(
     "downloadTerminalInstaller" | "listTerminals"
   >,
   access?: AccessRequests,
+  unbind?: UnbindRequests,
 ) {
   const lifetime = new AbortController();
   const result = shallowRef<ListTerminalsResponse>();
@@ -49,6 +55,10 @@ export function createTerminalPage(
   const accessNotices = shallowReactive(new Map<string, AccessNotice>());
   const accessRequests = shallowReactive(new Map<string, AbortController>());
   const inaccessible = shallowRef<{ requestId?: string }>();
+  const bindingNotices = shallowReactive(new Map<string, {
+    message: string; unverified?: boolean; requestId?: string;
+  }>());
+  const bindingRequests = shallowReactive(new Map<string, AbortController>());
 
   function schedule() {
     if (lifetime.signal.aborted) return;
@@ -100,6 +110,7 @@ export function createTerminalPage(
     const next = target ?? undefined;
     if (next !== cursor.value) {
       clearAccess();
+      clearBindings();
       result.value = undefined;
       listError.value = undefined;
       cursor.value = next;
@@ -139,6 +150,78 @@ export function createTerminalPage(
     const terminal = findTerminal(id);
     if (terminal) replaceTerminal(id, { ...terminal, displayName });
     refreshAfterChange();
+  }
+
+  function clearBindings() {
+    for (const request of bindingRequests.values()) request.abort();
+    bindingRequests.clear();
+    bindingNotices.clear();
+  }
+
+  function canUnbind(id: string, input: UnbindInput) {
+    const terminal = findTerminal(id);
+    const binding = terminal?.binding;
+    return Boolean(unbind && !lifetime.signal.aborted && !bindingRequests.has(id) &&
+      !bindingNotices.get(id)?.unverified && terminal?.access?.state !== "revoked" &&
+      binding?.state === "bound" && binding.accountId === input.accountId &&
+      binding.bindingVersion === input.bindingVersion);
+  }
+
+  async function reconcileBinding(id: string, request: AbortController, requestId?: string) {
+    const before = findTerminal(id);
+    bindingNotices.set(id, { message: "正在核对当前绑定…", requestId });
+    try {
+      const observed = await unbind?.get(id, request.signal);
+      if (request.signal.aborted) return;
+      if (!observed?.binding) throw new ApiFailure(0);
+      if (findTerminal(id) === before) replaceTerminal(id, observed);
+      bindingNotices.set(id, { message: "已核对当前绑定，请查看终端状态。", requestId });
+      refreshAfterChange();
+    } catch (error) {
+      if (request.signal.aborted) return;
+      const failure = error instanceof ApiFailure ? error : undefined;
+      if (failure && [403, 404].includes(failure.status)) {
+        replaceTerminal(id);
+        bindingNotices.delete(id);
+        inaccessible.value = { requestId: failure.requestId ?? requestId };
+      } else {
+        bindingNotices.set(id, {
+          message: "无法确认当前绑定，请核对绑定状态。", unverified: true,
+          requestId: requestId ?? failure?.requestId,
+        });
+      }
+    }
+  }
+
+  async function withBindingRequest(id: string, run: (request: AbortController) => Promise<void>) {
+    if (!unbind || lifetime.signal.aborted || bindingRequests.has(id)) return;
+    const request = new AbortController();
+    bindingRequests.set(id, request);
+    try {
+      await run(request);
+    } finally {
+      if (bindingRequests.get(id) === request) bindingRequests.delete(id);
+    }
+  }
+
+  function unbindAccount(id: string, input: UnbindInput) {
+    if (!unbind || !canUnbind(id, input)) return;
+    return withBindingRequest(id, async (request) => {
+      bindingNotices.set(id, { message: "正在提交解绑…" });
+      let requestId: string | undefined;
+      try {
+        await unbind.submit(id, input, request.signal);
+      } catch (error) {
+        if (error instanceof ApiFailure) requestId = error.requestId;
+      }
+      if (!request.signal.aborted) await reconcileBinding(id, request, requestId);
+    });
+  }
+
+  function checkBinding(id: string) {
+    const notice = bindingNotices.get(id);
+    if (notice?.unverified && findTerminal(id))
+      return withBindingRequest(id, (request) => reconcileBinding(id, request, notice.requestId));
   }
 
   function clearAccess() {
@@ -321,6 +404,7 @@ export function createTerminalPage(
     lifetime.abort();
     clearTimeout(poll);
     clearAccess();
+    clearBindings();
     closeInstaller();
     result.value = undefined;
     listError.value = undefined;
@@ -341,6 +425,11 @@ export function createTerminalPage(
     changeAccess,
     checkAccess,
     clearAccess,
+    bindingNotices,
+    canUnbind,
+    unbindAccount,
+    checkBinding,
+    clearBindings,
     installerExpiresAt,
     installerError,
     installerExpired,
