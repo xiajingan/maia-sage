@@ -330,6 +330,12 @@ try {
   await expect(button("重新认证")).toHaveCount(0);
   await expect(bindingCode).toHaveCount(0);
 
+  accountCompletionError = 404;
+  await page.goto(`${origin}/account?state=${providerState}&code=provider-code`);
+  await expect(page.getByRole("alert")).toContainText("未匹配到已同步的应用联系人");
+  await expect(button("重新认证")).toHaveCount(0);
+  await expect(bindingCode).toHaveCount(0);
+
   accountCompletionError = 503;
   await page.goto(`${origin}/account?state=${providerState}&code=provider-code`);
   await expect(page.getByRole("alert")).toContainText("暂时无法完成企微认证");

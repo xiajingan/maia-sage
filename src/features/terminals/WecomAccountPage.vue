@@ -62,6 +62,9 @@ async function completeAuthorization() {
     if (error instanceof ApiFailure && error.status === 403) {
       accessDenied.value = true;
       message.value = "当前企微成员无法使用此应用，请联系管理员核对应用可见范围。";
+    } else if (error instanceof ApiFailure && error.status === 404) {
+      accessDenied.value = true;
+      message.value = "当前企微身份未匹配到已同步的应用联系人，请联系管理员核对安装和联系人同步。";
     } else if (error instanceof ApiFailure && [400, 401, 410].includes(error.status)) {
       message.value = "未能核验当前企微身份，请重新认证。";
     } else {
