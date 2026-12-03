@@ -245,6 +245,7 @@ try {
   let accountCompletions = 0;
   let accountBinds = 0;
   let boundAccount = false;
+  let accountCompletionError;
   let releaseAccount;
   const accountReturned = new Promise((resolve) => { releaseAccount = resolve; });
   await page.route(`${accountApi}/authorize`, (route) => {
@@ -258,6 +259,7 @@ try {
     assert.deepEqual(route.request().postDataJSON(), { state: providerState, code: "provider-code" });
     accountCompletions++;
     await accountReturned;
+    if (accountCompletionError) return route.fulfill({ status: accountCompletionError });
     return route.fulfill({ json: {
       context: authorizedContext, account: boundAccount ? currentAccount : { state: "unbound" },
     } });
@@ -287,7 +289,7 @@ try {
   const bindingCode = page.getByRole("textbox", { name: "绑定码", exact: true });
   await expect.poll(() => accountCompletions).toBe(1);
   await expect(page).toHaveURL(`${origin}/account`);
-  await expect(page.getByRole("status")).toContainText("正在核验当前企微身份");
+  await expect(page.getByText("正在核验当前企微身份", { exact: false })).toHaveCount(0);
   await expect(bindingCode).toHaveCount(0);
   releaseAccount();
   await expect(page.getByRole("heading", { name: "账号绑定", exact: true })).toBeVisible();
@@ -321,6 +323,17 @@ try {
   await expect(bindingCode).toHaveCount(0);
   assert.equal(accountAuthorizations, 3);
   assert.equal(accountCompletions, 3);
+
+  accountCompletionError = 403;
+  await page.goto(`${origin}/account?state=${providerState}&code=provider-code`);
+  await expect(page.getByRole("alert")).toContainText("请联系管理员核对应用可见范围");
+  await expect(button("重新认证")).toHaveCount(0);
+  await expect(bindingCode).toHaveCount(0);
+
+  accountCompletionError = 503;
+  await page.goto(`${origin}/account?state=${providerState}&code=provider-code`);
+  await expect(page.getByRole("alert")).toContainText("暂时无法完成企微认证");
+  await expect(button("重新认证")).toBeVisible();
 
   await page.clock.install();
   await page.goto(origin);

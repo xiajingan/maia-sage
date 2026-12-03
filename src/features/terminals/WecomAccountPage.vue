@@ -18,6 +18,7 @@ const account = shallowRef<Account>();
 const busy = ref(false);
 const pending = ref(false);
 const message = ref("");
+const accessDenied = ref(false);
 const bindingCode = ref("");
 const lifetime = new globalThis.AbortController();
 const title = computed(() => account.value?.state === "unbound" && !pending.value ? "账号绑定" : "企微账号");
@@ -56,9 +57,16 @@ async function completeAuthorization() {
     if (lifetime.signal.aborted) return;
     context = result.context;
     account.value = result.account;
-  } catch {
-    if (!lifetime.signal.aborted)
+  } catch (error) {
+    if (lifetime.signal.aborted) return;
+    if (error instanceof ApiFailure && error.status === 403) {
+      accessDenied.value = true;
+      message.value = "当前企微成员无法使用此应用，请联系管理员核对应用可见范围。";
+    } else if (error instanceof ApiFailure && [400, 401, 410].includes(error.status)) {
       message.value = "未能核验当前企微身份，请重新认证。";
+    } else {
+      message.value = "暂时无法完成企微认证，请稍后重试。";
+    }
   } finally {
     if (!lifetime.signal.aborted) busy.value = false;
   }
@@ -153,11 +161,12 @@ onBeforeUnmount(() => {
   <main
     id="main"
     class="account-page"
+    :aria-busy="busy"
   >
     <PageHeader :title="title" />
     <section
+      v-if="account || pending || message"
       class="panel notice account-panel"
-      :aria-busy="busy"
     >
       <template v-if="account?.state === 'bound'">
         <div role="status">
@@ -224,18 +233,12 @@ onBeforeUnmount(() => {
         </p>
       </template>
       <p
-        v-else-if="!message"
-        role="status"
-      >
-        正在核验当前企微身份…
-      </p>
-      <p
         v-if="message"
         role="alert"
       >
         {{ message }}
       </p>
-      <div v-if="!account && !pending && message">
+      <div v-if="!account && !pending && message && !accessDenied">
         <button
           type="button"
           :disabled="busy"
