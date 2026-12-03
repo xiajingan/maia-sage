@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createBindingPage } from "../src/features/terminals/binding-page";
-import { readTerminalBindingReturn } from "../src/features/terminals/wecom-binding-route";
+import { readTerminalBindingReturn, readWecomAccountEntry, wecomAuthorizationDestination } from "../src/features/terminals/wecom-binding-route";
 import { harness } from "./fixtures/wecom";
 
 afterEach(() => {
@@ -309,4 +309,37 @@ test("回跳仅接受单个有效 state 和 code，绑定请求使用页面会�
   expect(result.phase).toBe("completed");
   expect(requests[0]?.credentials).toBe("include");
   expect(requests[0]?.headers.get("authorization")).toBeNull();
+});
+
+test("企微账号页只接受唯一回跳参数并沿用同源授权会话", async () => {
+  const state = "a".repeat(64);
+  const code = "wecom-auth-code";
+  const context = "b".repeat(64);
+  const bindingCode = "1".repeat(32);
+  const authorizationUrl = "https://open.weixin.qq.com/connect/oauth2/authorize";
+  const account = { state: "unbound" };
+  expect(readWecomAccountEntry("")).toEqual({ kind: "entry" });
+  expect(readWecomAccountEntry(`?state=${state}&code=${code}`)).toEqual({ kind: "return", authorization: { state, code } });
+  expect(readWecomAccountEntry(`?state=${state}&code=${code}&code=other`)).toEqual({ kind: "return", authorization: undefined });
+  expect(readWecomAccountEntry(`?state=${state}&code=${code}&error_description=denied`)).toEqual({ kind: "return", authorization: undefined });
+  expect(wecomAuthorizationDestination(authorizationUrl)).toBe(authorizationUrl);
+  expect(() => wecomAuthorizationDestination("https://open.weixin.qq.com.example.org/connect/oauth2/authorize")).toThrow();
+  expect(() => wecomAuthorizationDestination("https://user@open.weixin.qq.com/connect/oauth2/authorize")).toThrow();
+
+  const { api, requests } = await harness((request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/authorize")) return Response.json({ authorizationUrl });
+    if (path.endsWith("/complete")) return Response.json({ context, account });
+    if (path.endsWith("/status")) return Response.json({ account });
+    return Response.json({ phase: "completed" });
+  });
+  const { signal } = new AbortController();
+  await expect(api.startWecomAccountAuthorization(signal)).resolves.toEqual({ authorizationUrl });
+  await expect(api.completeWecomAccountAuthorization({ state, code }, signal)).resolves.toEqual({ context, account });
+  await expect(api.getWecomAccountStatus(context, signal)).resolves.toEqual({ account });
+  await expect(api.bindWecomAccount(context, bindingCode, signal)).resolves.toEqual({ phase: "completed" });
+  expect(requests.map((request) => [request.method, request.credentials, request.headers.get("authorization"), request.cache]))
+    .toEqual(Array.from({ length: 4 }, () => ["POST", "include", null, "no-store"]));
+  await expect(Promise.all(requests.map((request) => request.json())))
+    .resolves.toEqual([{}, { state, code }, { context }, { context, bindingCode }]);
 });

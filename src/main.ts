@@ -8,11 +8,14 @@ import { createMudApi } from "./api/mud";
 import { createSessionController } from "./auth/session";
 import { prepareAccountNames } from "./features/accounts/account-name-warmup";
 import WecomBindingForm from "./features/terminals/WecomBindingForm.vue";
+import WecomAccountPage from "./features/terminals/WecomAccountPage.vue";
 import NameResultNotice from "./features/contacts/NameResultNotice.vue";
 import {
   readTerminalBindingReturn,
+  readWecomAccountEntry,
   terminalBindingPath,
   terminalBindingReturnPath,
+  wecomAccountPath,
 } from "./features/terminals/wecom-binding-route";
 import {
   handleNameResult,
@@ -31,12 +34,14 @@ const styleCsp =
     ? { nonce: styleNonce }
     : undefined;
 async function boot() {
+  const accountEntry = location.pathname === wecomAccountPath
+    ? readWecomAccountEntry(location.search) : undefined;
   const bindingReturn = location.pathname === terminalBindingReturnPath;
   const binding = bindingReturn || location.pathname === terminalBindingPath;
   const bindingAuthorization = bindingReturn
     ? readTerminalBindingReturn(location.search)
     : undefined;
-  if (binding && (location.search || location.hash))
+  if ((accountEntry || binding) && (location.search || location.hash))
     history.replaceState(null, "", location.pathname);
   const isNameResult = location.pathname === "/wecom/name-context-result";
   const nameReturn = isNameResult ? handleNameResult() : undefined;
@@ -51,6 +56,12 @@ async function boot() {
   try {
     const config = await loadRuntimeConfig();
     const api = createMudApi(config.apiBaseUrl);
+    if (accountEntry) {
+      createApp(WecomAccountPage, { api, entry: accountEntry })
+        .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
+        .mount("#app");
+      return;
+    }
     if (binding) {
       createApp(WecomBindingForm, {
         api,
@@ -96,6 +107,12 @@ async function boot() {
       if (controller.state.phase !== "authenticating") clearNameReturn();
     }
   } catch {
+    if (accountEntry) {
+      createApp(WecomAccountPage, { entry: accountEntry })
+        .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
+        .mount("#app");
+      return;
+    }
     createApp(App, { bootError: true })
       .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
       .mount("#app");

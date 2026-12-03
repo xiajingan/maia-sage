@@ -20,7 +20,6 @@ import AccountWorkspace from "./features/accounts/AccountWorkspace.vue";
 import AccountReadinessWorkspace from "./features/terminals/AccountReadinessWorkspace.vue";
 import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
 import { fixedTaskPath } from "./features/tasks/fixed-task-read";
-import { terminalBindingPath } from "./features/terminals/wecom-binding-route";
 import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
@@ -155,20 +154,6 @@ watch(
         >M</span><span>Maia</span>
       </div>
       <div class="terminal-actions">
-        <details
-          v-if="
-            controller && !bootError && appHome && api?.startTerminalBindingPage
-          "
-          class="app-settings"
-        >
-          <summary>配置</summary>
-          <div class="app-settings-menu">
-            <a
-              class="action-link"
-              :href="terminalBindingPath"
-            >账号绑定</a>
-          </div>
-        </details>
         <button
           v-if="controller?.state.canLogout"
           @click="

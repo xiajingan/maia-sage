@@ -4,8 +4,6 @@ import { readFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 
 const appControls = {
-  open_configuration: "配置",
-  open_account_binding: "账号绑定",
   focus_binding_code: "绑定码",
   enter_binding_code: "绑定码",
   submit_binding_code: "提交",
@@ -52,12 +50,9 @@ try {
   const submit = button(appControls.submit_binding_code);
   const source = page.getByRole("combobox", { name: "演示数据来源" });
 
-  async function openForm(entry) {
-    await button(entry).click();
-    await page
-      .getByText(appControls.open_configuration, { exact: true })
-      .click();
-    await button(appControls.open_account_binding).click();
+  async function openForm() {
+    await button("打开账号页（未绑定）").click();
+    await expect(page.getByRole("heading", { name: "账号绑定", exact: true })).toBeVisible();
     await expect(code).toHaveCount(1);
     await expect(code).toHaveAccessibleName(appControls.focus_binding_code);
     await expect(submit).toHaveCount(1);
@@ -65,16 +60,19 @@ try {
     await expect(code).toBeFocused();
   }
 
-  for (const entry of ["打开应用登录页", "打开应用主页（林青已登录）"]) {
+  {
     await page.goto(url);
     await button("绑定企微账号").click();
     await expect(status).toHaveText("等待扫码及服务端确认绑定。");
-    await openForm(entry);
+    await button("打开账号页（已绑定）").click();
+    await expect(page.getByText("已绑定企微账号", { exact: true })).toBeVisible();
+    await expect(code).toBeHidden();
+    await openForm();
     await button("模拟 Celt 填码").click();
     const oldCode = await code.inputValue();
 
     await button("重新扫码").click();
-    await openForm(entry);
+    await openForm();
     await code.fill(oldCode);
     await submit.click();
     await expect(
@@ -99,8 +97,8 @@ try {
     await expect(
       page.getByRole("img", { name: /示例登录二维码/ }),
     ).toBeHidden();
-    await submit.click();
-    await expect(page.getByText("该码的原操作已绑定。")).toBeVisible();
+    await expect(code).toBeHidden();
+    await expect(page.getByText("已绑定企微账号", { exact: true })).toBeVisible();
     // TC-SAGE-006 — the confirmed binding opens its account state view.
     await button("查看账号状态").click();
     await expect(page.getByRole("heading", { name: "企微账号状态" })).toBeFocused();
@@ -121,7 +119,7 @@ try {
   await button("绑定企微账号").click();
   await button("确认退出并继续绑定").click();
   await expect(page.getByRole("img", { name: /示例登录二维码/ })).toBeVisible();
-  await openForm("打开应用登录页");
+  await openForm();
   await button("模拟 Celt 填码").click();
   await submit.click();
   await button("送达演示结果").click();
@@ -135,7 +133,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests, []);
   console.log(
-    "两个配置入口、退出确认、独立解绑和本轮结果同步均通过。",
+    "企微账号页、退出确认、独立解绑和本轮结果同步均通过。",
   );
 } finally {
   await browser.close();

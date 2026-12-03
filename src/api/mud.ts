@@ -78,6 +78,15 @@ import {
   cancelTerminalBindingOperation,
   startTerminalBindingPage,
   completeTerminalBindingPage,
+  startWecomAccountAuthorization,
+  completeWecomAccountAuthorization,
+  getWecomAccountStatus,
+  bindWecomAccount,
+  type StartWecomAccountAuthorizationResponse,
+  type CompleteWecomAccountAuthorizationData,
+  type CompleteWecomAccountAuthorizationResponse,
+  type GetWecomAccountStatusResponse,
+  type BindWecomAccountResponse,
   type IssueTerminalBindingOperationResponse,
   type CheckTerminalBindingExitResponse,
   type UnbindTerminalAccountData,
@@ -120,6 +129,10 @@ import {
   BindingExitCheckViewSchema,
   BindingPageStartViewSchema,
   BindingPageCompleteViewSchema,
+  WecomAccountAuthorizeViewSchema,
+  WecomAccountCompleteViewSchema,
+  WecomAccountStatusViewSchema,
+  WecomAccountBindViewSchema,
 } from "maia-mud-client/schemas";
 import { Check } from "typebox/value";
 import type { TSchema } from "typebox";
@@ -370,6 +383,15 @@ export interface FixedTaskApi {
     signal: AbortSignal,
   ): Promise<GetFixedTaskResponse>;
 }
+export interface WecomAccountApi {
+  startWecomAccountAuthorization(signal: AbortSignal): Promise<StartWecomAccountAuthorizationResponse>;
+  completeWecomAccountAuthorization(
+    body: CompleteWecomAccountAuthorizationData["body"],
+    signal: AbortSignal,
+  ): Promise<CompleteWecomAccountAuthorizationResponse>;
+  getWecomAccountStatus(context: string, signal: AbortSignal): Promise<GetWecomAccountStatusResponse>;
+  bindWecomAccount(context: string, bindingCode: string, signal: AbortSignal): Promise<BindWecomAccountResponse>;
+}
 export interface AccountResourceApi {
   listAccounts(token: string, cursor: string | undefined, signal: AbortSignal):
     Promise<ListAccountsResponse>;
@@ -405,7 +427,7 @@ export interface TerminalAccessApi {
 }
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi {
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi {
   const client = createClient({ baseUrl });
   function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -924,6 +946,26 @@ export function createMudApi(
         }),
         BindingPageCompleteViewSchema,
       );
+    },
+    async startWecomAccountAuthorization(signal) {
+      return read<StartWecomAccountAuthorizationResponse>(await startWecomAccountAuthorization({
+        client, body: {}, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomAccountAuthorizeViewSchema);
+    },
+    async completeWecomAccountAuthorization(body, signal) {
+      return read<CompleteWecomAccountAuthorizationResponse>(await completeWecomAccountAuthorization({
+        client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomAccountCompleteViewSchema);
+    },
+    async getWecomAccountStatus(context, signal) {
+      return read<GetWecomAccountStatusResponse>(await getWecomAccountStatus({
+        client, body: { context }, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomAccountStatusViewSchema);
+    },
+    async bindWecomAccount(context, bindingCode, signal) {
+      return read<BindWecomAccountResponse>(await bindWecomAccount({
+        client, body: { context, bindingCode }, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomAccountBindViewSchema);
     },
     async logout(input, signal) {
       read(

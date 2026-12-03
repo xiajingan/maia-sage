@@ -451,26 +451,6 @@ tbody tr:last-child td {
 .status-text[data-tone="warning"] { background: var(--color-warning-bg); color: var(--color-warning); }
 .status-text[data-tone="danger"] { background: var(--color-danger-bg); color: var(--color-danger); }
 .status-text[data-tone="info"] { background: var(--color-soft); color: var(--color-action); }
-.app-settings {
-  position: relative;
-}
-.app-settings > summary {
-  color: var(--color-action);
-  cursor: pointer;
-  padding: var(--space-1) var(--space-2);
-  min-block-size: var(--control-height);
-  align-content: center;
-}
-.app-settings-menu {
-  position: absolute;
-  z-index: var(--z-skip);
-  inset-inline-end: 0;
-  width: max-content;
-  max-width: calc(100vw - var(--space-6));
-  border: var(--line-thin) solid var(--color-line);
-  background: var(--color-surface);
-  border-radius: var(--radius-control);
-}
 .terminal-heading {
   flex-wrap: wrap;
 }
@@ -923,26 +903,25 @@ tbody tr:last-child td {
     <h2 id="binding-lab-heading">绑定演练 · 合成数据</h2>
   </div>
   <div class="notice">
-    <p>
-      模拟孙八扫码后打开企微工作台中的「智能待办应用」。选择应用打开时的 Maia
-      会话。
-    </p>
+    <p>在企微工作台打开「智能待办应用」，账号页先核验当前企微身份。</p>
     <div class="terminal-actions">
-      <button id="app-login">打开应用登录页</button>
-      <button id="app-home">打开应用主页（林青已登录）</button>
+      <button id="app-unbound">打开账号页（未绑定）</button>
+      <button id="app-bound">打开账号页（已绑定）</button>
     </div>
     <div id="binding-app" hidden>
-      <h3 id="app-heading" tabindex="-1"></h3>
-      <details id="app-config">
-        <summary>配置</summary>
-        <button id="open-binding-form">账号绑定</button>
-      </details>
+      <h3 id="app-heading" tabindex="-1">企微账号</h3>
+      <div id="app-bound-account" class="notice" hidden>
+        <span class="status-text" data-tone="success">已绑定企微账号</span>
+        <dl class="terminal-facts">
+          <div><dt>企业</dt><dd>青禾科技</dd></div>
+          <div><dt>企微成员</dt><dd>孙八</dd></div>
+          <div><dt>绑定账号</dt><dd>125</dd></div>
+          <div><dt>绑定终端连接</dt><dd>在线</dd></div>
+        </dl>
+      </div>
       <form id="binding-form" class="panel" hidden>
         <div class="notice">
-          <header class="page-header">
-            <h3>账号绑定</h3>
-            <p class="page-description">输入本轮终端绑定码，使用当前企业微信账号完成核验。</p>
-          </header>
+          <p>当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。</p>
           <div><label for="binding-code">绑定码</label> <input id="binding-code" required autocomplete="off" /></div>
           <div class="terminal-actions"><button type="submit" class="primary">提交</button><button type="button" id="celt-fill">模拟 Celt 填码</button></div>
           <div role="status"><span id="form-status" class="status-text" data-tone="info"></span></div>
@@ -1035,24 +1014,18 @@ tbody tr:last-child td {
       element("binding-heading").focus();
     }
 
-    function openApp(signedIn) {
+    function openApp(bound) {
       element("binding-app").hidden = false;
-      element("app-heading").textContent = signedIn
-        ? "智能待办应用 · 林青的主页"
-        : "智能待办应用 · 登录页";
-      element("app-config").open = false;
-      element("binding-form").hidden = true;
+      element("app-heading").textContent = bound ? "企微账号" : "账号绑定";
+      element("app-bound-account").hidden = !bound;
+      element("binding-form").hidden = bound;
       element("binding-code").value = "";
       element("form-status").textContent = "";
-      element("app-heading").focus();
+      (bound ? element("app-heading") : element("binding-code")).focus();
     }
 
-    element("app-login").onclick = () => openApp(false);
-    element("app-home").onclick = () => openApp(true);
-    element("open-binding-form").onclick = () => {
-      element("binding-form").hidden = false;
-      element("binding-code").focus();
-    };
+    element("app-unbound").onclick = () => openApp(Boolean(round?.bound));
+    element("app-bound").onclick = () => openApp(true);
     element("celt-fill").onclick = () => {
       element("binding-code").value = round.code;
     };
@@ -1063,9 +1036,7 @@ tbody tr:last-child td {
         return;
       }
       round.submitted = true;
-      element("form-status").textContent = round.bound
-        ? "该码的原操作已绑定。"
-        : "已提交，等待服务端核验。";
+      element("form-status").textContent = "已提交，等待服务端核验。";
     };
 
     feed.addEventListener("observation", (event) => {
@@ -1084,6 +1055,7 @@ tbody tr:last-child td {
       element("binding-login").hidden = true;
       element("binding-reset").hidden = true;
       element("show-account-state").hidden = false;
+      if (!element("binding-app").hidden) openApp(true);
       render();
     });
 

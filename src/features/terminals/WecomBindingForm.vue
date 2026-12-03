@@ -7,7 +7,8 @@ import type { TerminalBindingApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
-import { terminalBindingPath } from "./wecom-binding-route";
+import BindingCodeForm from "./BindingCodeForm.vue";
+import { terminalBindingPath, wecomAuthorizationDestination } from "./wecom-binding-route";
 
 const props = defineProps<{
   api: TerminalBindingApi;
@@ -37,16 +38,9 @@ async function submit() {
       signal,
     );
     if (signal.aborted) return;
-    const destination = new globalThis.URL(result.authorizationUrl);
-    if (
-      destination.origin !== "https://open.weixin.qq.com" ||
-      destination.pathname !== "/connect/oauth2/authorize" ||
-      destination.username ||
-      destination.password
-    )
-      throw new Error();
+    const destination = wecomAuthorizationDestination(result.authorizationUrl);
     code.value = "";
-    globalThis.location.replace(destination.href);
+    globalThis.location.replace(destination);
   } catch (error) {
     if (signal.aborted) return;
     busy.value = false;
@@ -114,31 +108,12 @@ onBeforeUnmount(() => {
       class="panel notice binding-panel"
       :aria-busy="busy"
     >
-      <form
+      <BindingCodeForm
         v-if="!returned"
-        class="binding-code-form"
-        @submit.prevent="submit"
-      >
-        <label for="binding-code">绑定码</label>
-        <input
-          id="binding-code"
-          v-model="code"
-          required
-          autocomplete="off"
-          autocapitalize="off"
-          :spellcheck="false"
-          :disabled="busy"
-        >
-        <div>
-          <button
-            type="submit"
-            :disabled="busy"
-            class="primary"
-          >
-            提交
-          </button>
-        </div>
-      </form>
+        v-model="code"
+        :busy="busy"
+        @submit="submit"
+      />
       <div
         v-if="busy"
         role="status"
@@ -201,19 +176,5 @@ onBeforeUnmount(() => {
   display: grid;
   justify-items: start;
   gap: var(--space-2);
-}
-.binding-code-form {
-  display: grid;
-  gap: var(--space-3);
-}
-.binding-code-form input {
-  min-inline-size: 0;
-  min-height: var(--touch-target);
-  padding: var(--space-2) var(--space-3);
-  border: var(--line-thin) solid var(--color-line);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font: inherit;
 }
 </style>

@@ -64,17 +64,17 @@ Mud 返回正式的 `503 UNAVAILABLE` 表示操作明确未完成，保留原状
 
 绑定企业选项、等待扫码和绑定结果展示当前实例的企业名称。名称暂不可用时显示提示。发起、原轮查询和成员姓名核对按实际实例及企业标识关联。
 
-应用登录页和登录后主页的「配置 → 账号绑定」打开 `/wecom/terminal-binding`。表单在企微应用中按当前绑定码启动网页授权。`/wecom/terminal-binding/return` 读取本次返回的 state/code、清理地址栏，然后以 Mud 设置的 HttpOnly 页面会话完成成员授权。Sage 文档的 `strict-origin` 策略将资源请求的来源限制为站点来源。两个接口均不依赖 Maia Bearer。原发起人授权和终端关联由 Mud 核对，回跳不承担管理权限。
+企微工作台以 `/account` 作为应用主页。每次打开都先由 Mud 发起企微网页授权，回到 `/account` 时读取本次返回的 state/code 并清理地址栏。凭据由 Mud 用同源 HttpOnly 页面会话管理，前端把本次页面引用仅保存在内存。首页和状态接口无需 Maia 管理会话，管理工作区的 `/workspaces/.../accounts` 仍以原账号权限读取。
 
-独立页复用工作台页头、状态文字和共享样式，保留「账号绑定」标题、原生「绑定码」输入（`binding-code`）及「提交」按钮供 Celt 识别。回跳结果提供本轮核验中的状态、等待结果、完成或安全错误，以及回原终端核对的指引。
+已核验且已绑定的成员可看到企微成员、账号、企业和终端连接状态。未绑定成员直接看到唯一的「账号绑定」标题、原生「绑定码」输入（`binding-code`）及「提交」按钮。授权待确认时页面隐藏表单和账号资料。提交后查询当前身份的绑定结果，响应不明时等待状态核对。原发起人授权、绑定码轮次和终端关联由 Mud 核对。Home 移除「配置 → 账号绑定」。已发出的旧绑定授权可用原独立回跳完成。
 
 ## 原型演练
 
-打开[终端原型](../prototypes/terminals.html)，在「前台电脑」发起绑定。发起页显示演示登录二维码并等待。下方演练区可以从企微应用登录页或林青已登录的主页选择「配置 → 账号绑定」，由 Celt 模拟填写并提交本轮码。此时发起页继续等待。送达本轮 Mud 已绑定的示例结果后，原页自动显示「孙八 · 青禾科技」。同名通讯录成员、另一台同名终端及旧轮次的结果均保留等待状态。重新扫码会更换演示码。
+打开[终端原型](../prototypes/terminals.html)，在「前台电脑」发起绑定。发起页显示演示登录二维码并等待。下方演练区显示已核验身份的账号页。未绑定时由 Celt 模拟填写并提交本轮码。送达本轮 Mud 已绑定的示例结果后，原页自动显示「孙八 · 青禾科技」，账号页也改为显示已绑定信息。同名通讯录成员、另一台同名终端及旧轮次的结果均保留等待状态。
 
 本地运行 [TC-SAGE-005](../test-cases/TC-SAGE-005.md) 检查生成客户端和真实 Vue 页面，使用合成授权与终端结果。原型状态也为合成数据。真实设备下发、企微身份交换以及 Windows 中的页面宿主按总仓跨工程验收核对。
 
-`pnpm check:prototype` 检查生成结果；`pnpm check:binding-prototype` 用 Chrome 验证两个入口、重扫后的旧码、无关结果及发起页自动更新。两个入口均按精确可访问名称检查唯一的「绑定码」输入框和「提交」按钮。跨仓联查可在 Sage 运行 `CELT_BINDING_CONFIG=../maia-celt/maia_celt/wecom/workbench_binding.json node scripts/check-binding-prototype.mjs`，同时核对 Celt 固定配置中的动作名称。测试使用本地 HTML 中的合成数据。真实企微身份与 Windows 操作按[总仓设计评审](../../../docs/iterations/2026-11-terminal-readiness/design-review.md)核验。
+`pnpm check:prototype` 检查生成结果。`pnpm check:binding-prototype` 用 Chrome 检查账号页的已绑定视图、未绑定表单可访问名称、无关结果与发起页更新。跨仓联查可在 Sage 运行 `CELT_BINDING_CONFIG=../maia-celt/maia_celt/wecom/workbench_binding.json node scripts/check-binding-prototype.mjs`，同时核对 Celt 固定配置中的动作名称。测试使用本地 HTML 的合成数据。真实企微身份与 Windows 操作按[总仓设计评审](../../../docs/iterations/2026-11-terminal-readiness/design-review.md)核验。
 
 ### 绑定结果中的企微姓名
 

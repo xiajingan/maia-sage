@@ -58,6 +58,7 @@ const server = createServer(async (request, response) => {
     [
       "/",
       "/home",
+      "/account",
       "/wecom/terminal-binding",
       "/wecom/terminal-binding/return",
     ].includes(path) || /^\/workspaces\/[1-9]\d*\/(?:fixed-tasks\/[1-9]\d*|accounts(?:\/[1-9]\d*\/readiness)?)$/.test(path)
@@ -179,8 +180,7 @@ try {
       },
     });
   });
-  // TC-SAGE-005 — the two application entry points share one form and use the
-  // real generated binding adapter with a simulated member authorization.
+  // TC-SAGE-005 — workbench opens the account page and authorizes before showing a form.
   const providerUrl = "https://open.weixin.qq.com/connect/oauth2/authorize";
   const providerState = "2".repeat(64);
   let bindingSubmits = 0;
@@ -213,19 +213,14 @@ try {
     await expect(
       entry.includes("signed-out") ? button("登录或注册") : button("退出登录"),
     ).toBeVisible();
-    await page.getByText("配置", { exact: true }).click();
-    await page.getByRole("link", { name: "账号绑定", exact: true }).click();
-    await expect(
-      page.getByRole("heading", { name: "账号绑定", exact: true }),
-    ).toBeVisible();
-    await page
-      .getByRole("textbox", { name: "绑定码", exact: true })
-      .fill("1".repeat(32));
-    await button("提交").click();
-    await expect(page).toHaveURL(`${origin}/wecom/terminal-binding/return`);
-    await expect(page.getByRole("status")).toContainText("正在等待绑定结果");
+    await expect(page.getByRole("link", { name: "账号绑定", exact: true })).toHaveCount(0);
+    await expect(page.getByText("配置", { exact: true })).toHaveCount(0);
   }
-  assert.equal(bindingSubmits, 2);
+  await page.goto(`${origin}/wecom/terminal-binding`);
+  await page.getByRole("textbox", { name: "绑定码", exact: true }).fill("1".repeat(32));
+  await button("提交").click();
+  await expect(page).toHaveURL(`${origin}/wecom/terminal-binding/return`);
+  await expect(page.getByRole("status")).toContainText("正在等待绑定结果");
 
   await page.goto(`${origin}/wecom/terminal-binding/return`);
   await expect(page.getByRole("heading", { name: "账号绑定", exact: true })).toBeVisible();
@@ -234,7 +229,88 @@ try {
     "href",
     "/wecom/terminal-binding",
   );
-  assert.equal(bindingSubmits, 2);
+  assert.equal(bindingSubmits, 1);
+
+  await page.unroute(providerUrl);
+  await page.route(providerUrl, (route) => route.fulfill({
+    status: 303, headers: { location: `${origin}/account?code=provider-code&state=${providerState}` },
+  }));
+  const accountApi = "**/api/mud/v1/wecom/account";
+  const authorizedContext = "a".repeat(64);
+  const currentAccount = {
+    state: "bound", accountId: "125", memberId: "synthetic-member",
+    corporationName: "青禾科技", connection: "online",
+  };
+  let accountAuthorizations = 0;
+  let accountCompletions = 0;
+  let accountBinds = 0;
+  let boundAccount = false;
+  let releaseAccount;
+  const accountReturned = new Promise((resolve) => { releaseAccount = resolve; });
+  await page.route(`${accountApi}/authorize`, (route) => {
+    assert.equal(route.request().headers().authorization, undefined);
+    assert.deepEqual(route.request().postDataJSON(), {});
+    accountAuthorizations++;
+    return route.fulfill({ json: { authorizationUrl: providerUrl } });
+  });
+  await page.route(`${accountApi}/complete`, async (route) => {
+    assert.equal(route.request().headers().authorization, undefined);
+    assert.deepEqual(route.request().postDataJSON(), { state: providerState, code: "provider-code" });
+    accountCompletions++;
+    await accountReturned;
+    return route.fulfill({ json: {
+      context: authorizedContext, account: boundAccount ? currentAccount : { state: "unbound" },
+    } });
+  });
+  await page.route(`${accountApi}/bind`, (route) => {
+    assert.equal(route.request().headers().authorization, undefined);
+    accountBinds++;
+    const input = route.request().postDataJSON();
+    if (input.bindingCode === "9".repeat(32)) {
+      assert.deepEqual(input, { context: authorizedContext, bindingCode: "9".repeat(32) });
+      return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "权限不足", requestId: "wecom-binding" } });
+    }
+    assert.deepEqual(input, { context: authorizedContext, bindingCode: "1".repeat(32) });
+    boundAccount = true;
+    return route.fulfill({ json: { phase: "completed" } });
+  });
+  await page.route(`${accountApi}/status`, (route) => {
+    assert.equal(route.request().headers().authorization, undefined);
+    assert.deepEqual(route.request().postDataJSON(), { context: authorizedContext });
+    return route.fulfill({ json: { account: currentAccount } });
+  });
+  await page.goto(`${origin}/account`);
+  const bindingCode = page.getByRole("textbox", { name: "绑定码", exact: true });
+  await expect.poll(() => accountCompletions).toBe(1);
+  await expect(page).toHaveURL(`${origin}/account`);
+  await expect(page.getByRole("status")).toContainText("正在核验当前企微身份");
+  await expect(bindingCode).toHaveCount(0);
+  releaseAccount();
+  await expect(page.getByRole("heading", { name: "账号绑定", exact: true })).toBeVisible();
+  await expect(bindingCode).toHaveAttribute("id", "binding-code");
+  await expect(button("提交")).toBeEnabled();
+  await bindingCode.fill("9".repeat(32));
+  await button("提交").click();
+  await expect(page.getByRole("alert")).toContainText("未能完成绑定，请核对绑定码");
+  await expect(bindingCode).toBeEnabled();
+  await bindingCode.fill("1".repeat(32));
+  await button("提交").click();
+  await expect(page.getByRole("status")).toContainText("已绑定企微账号");
+  await expect(page.getByText("synthetic-member", { exact: true })).toBeVisible();
+  await expect(bindingCode).toHaveCount(0);
+  assert.equal(accountBinds, 2);
+
+  await page.goto(`${origin}/account`);
+  await expect.poll(() => accountAuthorizations).toBe(2);
+  await expect(page.getByRole("status")).toContainText("已绑定企微账号");
+  await expect(bindingCode).toHaveCount(0);
+  await page.goto(`${origin}/account?state=${providerState}&error=access_denied`);
+  await expect(page).toHaveURL(`${origin}/account`);
+  await expect(page.getByRole("alert")).toContainText("未能核验当前企微身份");
+  await expect(button("重新认证")).toBeVisible();
+  await expect(bindingCode).toHaveCount(0);
+  assert.equal(accountAuthorizations, 2);
+  assert.equal(accountCompletions, 2);
 
   await page.clock.install();
   await page.goto(origin);
@@ -628,7 +704,7 @@ try {
   assert.deepEqual(preparationRequests, [{ instanceId: "20" }, { instanceId: "20", exitConfirmation }]);
   preparation = { stage: "opening_configuration" };
   await page.clock.fastForward(3000);
-  await expect(bindingDialog).toContainText("正在打开配置和账号绑定");
+  await expect(bindingDialog).toContainText("正在等待企微账号页授权和绑定表单");
   await expect(bindingDialog).not.toContainText("已绑定企微账号");
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
   await page.unroute("**/api/mud/v1/terminals/101/binding-operations");
@@ -742,7 +818,7 @@ try {
   await expect(page.getByText("还没有工作账号")).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
-    `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微绑定双入口、专属 ZIP、键盘与移动布局通过`,
+    `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微账号页、专属 ZIP、键盘与移动布局通过`,
   );
 } finally {
   await browser?.close();
