@@ -68,7 +68,12 @@ watch(exitInstanceId, (id) => {
 }, { flush: "post" });
 
 function keepCurrentLogin() {
+  if (busy.value) return;
   cancelExit();
+  if (operation.value?.phase === "awaiting_member") {
+    void cancel();
+    return;
+  }
   void nextTick(() => issueButton.value?.focus());
 }
 watch(
@@ -94,6 +99,27 @@ const bindingReason = {
   binding_page_unverified: "终端无法核验工作台入口或账号绑定页，请检查终端上的企微应用页面。",
   binding_host_unverified: "终端无法确认账号绑定页留在企业微信内，请检查应用的打开方式。",
   device_binding_rejected: "终端已停止本轮绑定，请检查终端上的企业微信和智能待办应用。",
+  wecom_start_unavailable: "终端无法启动受信任的企业微信，请核对企业微信安装。",
+  interactive_desktop_unavailable: "终端没有可操作的 Windows 桌面，请解锁后重试。",
+  wecom_observation_unavailable: "终端暂时无法判断企业微信的登录状态。",
+  exit_session_unverified: "终端未能安全核对当前登录会话，无法自动退出。",
+  wecom_exit_unavailable: "终端未能退出当前的企业微信登录。",
+  login_qr_unavailable: "终端未能取得有效的企业微信登录二维码。",
+};
+const preparationText = {
+  checking_wecom: "正在检查终端上的企业微信…",
+  starting_wecom: "正在启动企业微信…",
+  checking_login: "正在检查企业微信登录状态…",
+  awaiting_exit: "企业微信已登录，正在核对退出确认…",
+  exiting_wecom: "正在退出已确认的企业微信会话…",
+  preparing_qr: "正在准备登录二维码…",
+  refreshing_qr: "正在刷新登录二维码…",
+  scan_confirmed: "企业微信已登录，正在继续账号绑定…",
+  opening_workbench: "正在打开企业微信工作台…",
+  opening_app: "正在打开智能待办应用…",
+  opening_configuration: "正在打开配置和账号绑定…",
+  entering_binding_code: "正在填写并提交绑定码…",
+  awaiting_confirmation: "已提交绑定码，正在等待服务端确认…",
 };
 
 async function loadInstances(cursor?: string) {
@@ -152,7 +178,7 @@ onBeforeUnmount(() => {
         v-if="busy && !operation"
         role="status"
       >
-        正在请求终端的企微登录二维码…
+        正在发起企微绑定…
       </p>
       <p
         v-if="message"
@@ -209,17 +235,19 @@ onBeforeUnmount(() => {
           查看账号状态
         </button>
       </template>
-      <template v-else-if="operation?.phase === 'awaiting_member'">
+      <template v-else-if="operation?.phase === 'awaiting_member' && !exitInstanceId">
         <p>绑定企业 · {{ currentEnterprise }}</p>
         <p role="status">
           {{
             qr
               ? "等待本轮成员核验。绑定结果会自动更新。"
-              : qrStatus === "expired"
-                ? "二维码已过期。如尚未扫码，请关闭并重新打开绑定窗口获取新码。"
-                : qrStatus === "timedOut"
-                  ? "暂未收到终端的登录二维码。可关闭窗口后重新打开。"
-                  : "正在等待终端返回登录二维码或本轮成员核验结果。页面会自动更新。"
+              : operation.preparation
+                ? preparationText[operation.preparation.stage]
+                : qrStatus === "expired"
+                  ? "二维码已过期。如尚未扫码，请关闭并重新打开绑定窗口获取新码。"
+                  : qrStatus === "timedOut"
+                    ? "暂未收到终端的登录二维码。可关闭窗口后重新打开。"
+                    : "正在等待终端返回登录二维码或本轮成员核验结果。页面会自动更新。"
           }}
         </p>
         <template v-if="qr">
@@ -245,6 +273,7 @@ onBeforeUnmount(() => {
             核对本轮绑定结果
           </button>
           <button
+            v-if="!operation.preparation"
             :disabled="busy"
             @click="rescan"
           >

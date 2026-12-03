@@ -12,6 +12,71 @@ const EXIT_RECOVERY = "终端须空闲且企微已退出，请核对终端后重
 const EXIT_CONFIRMATION = `1234567890123.${"a".repeat(64)}`;
 
 // TC-SAGE-005
+test("先创建绑定轮，再在同一轮只提交一次退出确认", async () => {
+  vi.useFakeTimers();
+  const operation = {
+    operationId: "10", terminalId: "101", instanceId: "20", phase: "awaiting_member",
+    expiresAt: new Date(Date.now() + 90_000).toISOString(), account: null, loginQr: null, safeReason: null,
+  };
+  const submissions: unknown[] = [];
+  const { api, session } = await harness(async (request) => {
+    if (request.url.endsWith("/exit-check")) {
+      expect(await request.json()).toEqual({ instanceId: "20", operationId: "10" });
+      return Response.json({ confirmation: EXIT_CONFIRMATION });
+    }
+    if (request.method === "GET") return Response.json({
+      ...operation, preparation: { stage: "awaiting_exit", confirmationRequired: true },
+    });
+    const body = await request.json();
+    submissions.push(body);
+    return Response.json({
+      ...operation, preparation: { stage: body.exitConfirmation ? "exiting_wecom" : "checking_login" },
+    });
+  });
+  const page = createBindingPage(api, session, "101");
+  await page.issue("20");
+  expect(page.operation.value?.preparation?.stage).toBe("checking_login");
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(page.exitInstanceId.value).toBe("20");
+  expect(submissions).toEqual([{ instanceId: "20" }]);
+  await page.confirmExit();
+  await page.confirmExit();
+  expect(submissions).toEqual([{ instanceId: "20" }, { instanceId: "20", exitConfirmation: EXIT_CONFIRMATION }]);
+  expect(page.operation.value).toMatchObject({ operationId: "10", preparation: { stage: "exiting_wecom" } });
+  expect(page.exitInstanceId.value).toBeUndefined();
+  page.dispose();
+});
+
+// TC-SAGE-005
+test("退出确认的回执丢失后查询原轮，避免再次提交退出", async () => {
+  vi.useFakeTimers();
+  const operation = {
+    operationId: "10", terminalId: "101", instanceId: "20", phase: "awaiting_member",
+    expiresAt: new Date(Date.now() + 90_000).toISOString(), account: null, loginQr: null, safeReason: null,
+  };
+  let confirmations = 0;
+  const { api, session } = await harness(async (request) => {
+    if (request.url.endsWith("/exit-check")) return Response.json({ confirmation: EXIT_CONFIRMATION });
+    if (request.method === "GET") return Response.json({
+      ...operation, preparation: { stage: "exiting_wecom" },
+    });
+    if ((await request.json()).exitConfirmation) {
+      confirmations++;
+      return new Response(null, { status: 503 });
+    }
+    return Response.json({ ...operation, preparation: { stage: "awaiting_exit", confirmationRequired: true } });
+  });
+  const page = createBindingPage(api, session, "101");
+  await page.issue("20");
+  await page.confirmExit();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(page.operation.value?.preparation?.stage).toBe("exiting_wecom");
+  expect(page.exitInstanceId.value).toBeUndefined();
+  expect(confirmations).toBe(1);
+  page.dispose();
+});
+
+// TC-SAGE-005
 test("只有明确确认当前企微退出后才用原企业提交，过期或取消不提交", async () => {
   vi.useFakeTimers();
   const submissions: unknown[] = [];

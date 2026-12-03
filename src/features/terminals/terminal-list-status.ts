@@ -45,6 +45,14 @@ export function terminalRuntimeStatus(terminal: Terminal, current: boolean): Sta
   return { label: "运行情况待确认" };
 }
 
+export function terminalWecomLoginStatus(terminal: Terminal, current: boolean): Status {
+  if (current && terminal.connection === "online" && terminalAccessState(terminal) === "registered") {
+    if (terminal.wecomLogin?.state === "signed_in") return { label: "企微已登录", tone: "success" };
+    if (terminal.wecomLogin?.state === "signed_out") return { label: "企微未登录" };
+  }
+  return { label: "企微登录状态待确认" };
+}
+
 export function terminalListStatus(terminal: Terminal, current: boolean) {
   const access = terminalAccessState(terminal);
   const runtime = terminal.readiness?.runtime;
@@ -68,6 +76,7 @@ export function terminalListStatus(terminal: Terminal, current: boolean) {
     showAccess: access !== "registered",
     connection: connectionStatus[terminal.connection],
     runtime: terminalRuntimeStatus(terminal, current),
+    wecomLogin: terminalWecomLoginStatus(terminal, current),
     guidance,
   };
 }

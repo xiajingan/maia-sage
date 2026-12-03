@@ -135,7 +135,9 @@ export class MudNotFound extends ApiFailure {}
 const REQUEST_TIMEOUT_MS = 10_000;
 const INSTALLER_STALL_MS = 20_000;
 const MAX_INSTALLER_BYTES = 129 * 1024 * 1024;
+const bindingPreparationHeaders = { "x-maia-wecom-login": "1" } as const;
 const terminalReadHeaders = {
+  ...bindingPreparationHeaders,
   "x-maia-terminal-details": "1",
   "x-maia-terminal-access": "1",
   "x-maia-terminal-display-name": "1",
@@ -326,6 +328,7 @@ export interface TerminalBindingApi {
     terminalId: string,
     instanceId: string,
     signal: AbortSignal,
+    operationId?: string,
   ): Promise<CheckTerminalBindingExitResponse>;
   issueTerminalBindingOperation(
     token: string,
@@ -846,9 +849,9 @@ export function createMudApi(
       if (response.status !== 204) throw new ApiFailure(0);
       return true;
     },
-    async checkTerminalBindingExit(token, terminalId, instanceId, signal) {
+    async checkTerminalBindingExit(token, terminalId, instanceId, signal, operationId) {
       return read<CheckTerminalBindingExitResponse>(await checkTerminalBindingExit({
-        client, auth: token, path: { terminalId }, body: { instanceId },
+        client, auth: token, path: { terminalId }, body: { instanceId, ...(operationId ? { operationId } : {}) },
         cache: "no-store", signal: requestSignal(signal),
       }), BindingExitCheckViewSchema);
     },
@@ -857,6 +860,7 @@ export function createMudApi(
         await issueTerminalBindingOperation({
           client,
           auth: token,
+          headers: bindingPreparationHeaders,
           path: { terminalId },
           body: { instanceId, ...(exitConfirmation ? { exitConfirmation } : {}) },
           cache: "no-store",
@@ -870,6 +874,7 @@ export function createMudApi(
         await getTerminalBindingOperation({
           client,
           auth: token,
+          headers: bindingPreparationHeaders,
           path: { terminalId, operationId },
           cache: "no-store",
           signal: requestSignal(signal),
@@ -887,6 +892,7 @@ export function createMudApi(
         await cancelTerminalBindingOperation({
           client,
           auth: token,
+          headers: bindingPreparationHeaders,
           path: { terminalId, operationId },
           body: {},
           cache: "no-store",

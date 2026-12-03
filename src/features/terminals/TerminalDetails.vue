@@ -4,6 +4,7 @@ import type { AccountResourceApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
 import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
+import { terminalWecomLoginStatus } from "./terminal-list-status";
 
 defineProps<{
   terminal: GetTerminalResponse;
@@ -17,6 +18,10 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   timeStyle: "medium",
 });
 const date = (value: string) => dateFormat.format(new Date(value));
+const capabilityLabels: Record<string, string> = {
+  "wecom.send_message": "发送文本消息",
+  "wecom.prepare_binding": "准备企微绑定",
+};
 </script>
 
 <template>
@@ -24,6 +29,16 @@ const date = (value: string) => dateFormat.format(new Date(value));
     <div>
       <dt>接入状态</dt>
       <dd>{{ access }}</dd>
+    </div>
+    <div>
+      <dt>企微登录</dt>
+      <dd>{{ terminalWecomLoginStatus(terminal, current).label }}</dd>
+      <dd
+        v-if="terminal.wecomLogin"
+        class="muted"
+      >
+        上次观测于 <time :datetime="terminal.wecomLogin.observedAt">{{ date(terminal.wecomLogin.observedAt) }}</time>
+      </dd>
     </div>
     <div v-if="terminal.binding?.state === 'bound'">
       <dt>企微账号</dt>
@@ -100,7 +115,7 @@ const date = (value: string) => dateFormat.format(new Date(value));
             v-for="capability in terminal.capabilities"
             :key="capability"
           >
-            {{ capability === "wecom.send_message" ? "发送文本消息" : capability }}
+            {{ capabilityLabels[capability] ?? capability }}
           </li>
         </ul>
       </dd>

@@ -105,7 +105,7 @@
     const terminalId = "101";
     let serial = 0;
     let round;
-    // This fixture bus lives only in the static prototype. There is no production binding client yet.
+    // The fixture bus delivers synthetic observations to the prototype.
     const feed = new EventTarget();
 
     function reset() {
@@ -115,17 +115,10 @@
       element("binding-exit").hidden = true;
     }
 
-    function start(afterExit = false) {
+    function start(restart = false) {
       const startButton = element("start-binding");
       if (startButton) startButton.hidden = true;
       element("binding-panel").hidden = false;
-      if (!afterExit && element("state").value === "binding-signed-in") {
-        element("binding-exit").hidden = false;
-        element("binding-login").hidden = true;
-        element("binding-reset").hidden = true;
-        element("keep-wecom-login").focus();
-        return;
-      }
       serial++;
       round = {
         id: serial,
@@ -133,6 +126,18 @@
         submitted: false,
         bound: false,
       };
+      if (!restart && element("state").value === "binding-signed-in") {
+        element("binding-status").textContent = "企微已登录，终端尚未绑定。";
+        element("binding-exit").hidden = false;
+        element("binding-login").hidden = true;
+        element("binding-reset").hidden = true;
+        element("keep-wecom-login").focus();
+        return;
+      }
+      showQr();
+    }
+
+    function showQr() {
       element("binding-exit").hidden = true;
       element("binding-lab").hidden = false;
       element("binding-login").hidden = false;
@@ -244,7 +249,7 @@
       trigger.hidden = false;
       trigger.focus();
     };
-    element("confirm-wecom-exit").onclick = () => start(true);
+    element("confirm-wecom-exit").onclick = showQr;
     element("view").addEventListener("click", (event) => {
       if (event.target.id === "start-binding") start();
     });

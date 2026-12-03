@@ -519,6 +519,7 @@ onBeforeUnmount(dispose);
                     :label="status.access"
                     tone="warning"
                   />
+                  <StatusText v-bind="status.wecomLogin" />
                 </div>
               </div>
               <div class="terminal-record-field">
