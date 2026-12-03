@@ -74,7 +74,7 @@ Mud 返回正式的 `503 UNAVAILABLE` 表示操作明确未完成，保留原状
 
 本地运行 [TC-SAGE-005](../test-cases/TC-SAGE-005.md) 检查生成客户端和真实 Vue 页面，使用合成授权与终端结果。原型状态也为合成数据。真实设备下发、企微身份交换以及 Windows 中的页面宿主按总仓跨工程验收核对。
 
-`pnpm check:prototype` 检查生成结果。`pnpm check:binding-prototype` 用 Chrome 检查账号页的已绑定视图、未绑定表单可访问名称、无关结果与发起页更新。跨仓联查可在 Sage 运行 `CELT_BINDING_CONFIG=../maia-celt/maia_celt/wecom/workbench_binding.json node scripts/check-binding-prototype.mjs`，同时核对 Celt 固定配置中的动作名称。测试使用本地 HTML 的合成数据。真实企微身份与 Windows 操作按[总仓设计评审](../../../docs/iterations/2026-11-terminal-readiness/design-review.md)核验。
+`pnpm check:prototype` 检查生成结果。`pnpm check:binding-prototype` 用 Chrome 检查账号页的已绑定视图、未绑定表单可访问名称、无关结果与发起页更新。跨仓联查可在 Sage 运行 `CELT_BINDING_CONFIG=../maia-celt/maia_celt/wecom/workbench_binding_account.json node scripts/check-binding-prototype.mjs`，同时核对 Celt v2 动作名称。测试使用本地 HTML 的合成数据。真实企微身份与 Windows 操作按[总仓设计评审](../../../docs/iterations/2026-11-terminal-readiness/design-review.md)核验。
 
 ### 绑定结果中的企微姓名
 

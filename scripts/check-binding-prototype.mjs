@@ -4,9 +4,9 @@ import { readFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 
 const appControls = {
-  focus_binding_code: "绑定码",
-  enter_binding_code: "绑定码",
-  submit_binding_code: "提交",
+  focus_account_binding_code: "绑定码",
+  enter_account_binding_code: "绑定码",
+  submit_account_binding_code: "提交",
 };
 if (process.env.CELT_BINDING_CONFIG) {
   const config = JSON.parse(
@@ -44,19 +44,19 @@ try {
     .getByRole("region", { name: "前台电脑 · 企微账号绑定" })
     .getByRole("status");
   const code = page.getByRole("textbox", {
-    name: appControls.enter_binding_code,
+    name: appControls.enter_account_binding_code,
     exact: true,
   });
-  const submit = button(appControls.submit_binding_code);
+  const submit = button(appControls.submit_account_binding_code);
   const source = page.getByRole("combobox", { name: "演示数据来源" });
 
   async function openForm() {
     await button("打开账号页（未绑定）").click();
     await expect(page.getByRole("heading", { name: "账号绑定", exact: true })).toBeVisible();
     await expect(code).toHaveCount(1);
-    await expect(code).toHaveAccessibleName(appControls.focus_binding_code);
+    await expect(code).toHaveAccessibleName(appControls.focus_account_binding_code);
     await expect(submit).toHaveCount(1);
-    await expect(submit).toHaveAccessibleName(appControls.submit_binding_code);
+    await expect(submit).toHaveAccessibleName(appControls.submit_account_binding_code);
     await expect(code).toBeFocused();
   }
 
