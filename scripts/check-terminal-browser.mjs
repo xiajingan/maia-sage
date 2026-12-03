@@ -270,6 +270,10 @@ try {
       assert.deepEqual(input, { context: authorizedContext, bindingCode: "9".repeat(32) });
       return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "权限不足", requestId: "wecom-binding" } });
     }
+    if (input.bindingCode === "8".repeat(32)) {
+      assert.deepEqual(input, { context: authorizedContext, bindingCode: "8".repeat(32) });
+      return route.fulfill({ status: 503 });
+    }
     assert.deepEqual(input, { context: authorizedContext, bindingCode: "1".repeat(32) });
     boundAccount = true;
     return route.fulfill({ json: { phase: "completed" } });
@@ -277,7 +281,7 @@ try {
   await page.route(`${accountApi}/status`, (route) => {
     assert.equal(route.request().headers().authorization, undefined);
     assert.deepEqual(route.request().postDataJSON(), { context: authorizedContext });
-    return route.fulfill({ json: { account: currentAccount } });
+    return route.fulfill({ json: { account: boundAccount ? currentAccount : { state: "unbound" } } });
   });
   await page.goto(`${origin}/account`);
   const bindingCode = page.getByRole("textbox", { name: "绑定码", exact: true });
@@ -293,15 +297,21 @@ try {
   await button("提交").click();
   await expect(page.getByRole("alert")).toContainText("未能完成绑定，请核对绑定码");
   await expect(bindingCode).toBeEnabled();
+  await bindingCode.fill("8".repeat(32));
+  await button("提交").click();
+  await expect(page.getByRole("status")).toContainText("正在核对本轮绑定结果");
+  await page.getByRole("link", { name: "重新认证" }).click();
+  await expect(bindingCode).toBeEnabled();
+  assert.equal(accountBinds, 2);
   await bindingCode.fill("1".repeat(32));
   await button("提交").click();
   await expect(page.getByRole("status")).toContainText("已绑定企微账号");
   await expect(page.getByText("synthetic-member", { exact: true })).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
-  assert.equal(accountBinds, 2);
+  assert.equal(accountBinds, 3);
 
   await page.goto(`${origin}/account`);
-  await expect.poll(() => accountAuthorizations).toBe(2);
+  await expect.poll(() => accountAuthorizations).toBe(3);
   await expect(page.getByRole("status")).toContainText("已绑定企微账号");
   await expect(bindingCode).toHaveCount(0);
   await page.goto(`${origin}/account?state=${providerState}&error=access_denied`);
@@ -309,8 +319,8 @@ try {
   await expect(page.getByRole("alert")).toContainText("未能核验当前企微身份");
   await expect(button("重新认证")).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
-  assert.equal(accountAuthorizations, 2);
-  assert.equal(accountCompletions, 2);
+  assert.equal(accountAuthorizations, 3);
+  assert.equal(accountCompletions, 3);
 
   await page.clock.install();
   await page.goto(origin);

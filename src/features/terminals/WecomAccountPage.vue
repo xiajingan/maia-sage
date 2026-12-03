@@ -7,7 +7,7 @@ import { ApiFailure } from "../../auth/session";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import BindingCodeForm from "./BindingCodeForm.vue";
-import { readWecomAccountEntry, wecomAuthorizationDestination } from "./wecom-binding-route";
+import { readWecomAccountEntry, wecomAccountPath, wecomAuthorizationDestination } from "./wecom-binding-route";
 
 const props = defineProps<{
   api?: WecomAccountApi;
@@ -206,6 +206,7 @@ onBeforeUnmount(() => {
           >
             检查绑定结果
           </button>
+          <a :href="wecomAccountPath">重新认证</a>
         </div>
       </template>
       <template v-else-if="account?.state === 'unbound'">
