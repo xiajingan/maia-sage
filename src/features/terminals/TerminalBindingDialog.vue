@@ -117,8 +117,8 @@ const preparationText = {
   scan_confirmed: "企业微信已登录，正在继续账号绑定…",
   opening_workbench: "正在打开企业微信工作台…",
   opening_app: "正在打开智能待办应用…",
-  opening_configuration: "正在等待企微账号页授权和绑定表单…",
-  entering_binding_code: "正在填写并提交绑定码…",
+  opening_configuration: "等待输入绑定码",
+  entering_binding_code: "等待输入绑定码",
   awaiting_confirmation: "已提交绑定码，正在等待服务端确认…",
 };
 

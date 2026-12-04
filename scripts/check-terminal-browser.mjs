@@ -289,10 +289,12 @@ try {
   const bindingCode = page.getByRole("textbox", { name: "绑定码", exact: true });
   await expect.poll(() => accountCompletions).toBe(1);
   await expect(page).toHaveURL(`${origin}/account`);
+  await expect(page).toHaveTitle("企微账号");
   await expect(page.getByText("正在核验当前企微身份", { exact: false })).toHaveCount(0);
   await expect(bindingCode).toHaveCount(0);
   releaseAccount();
   await expect(page.getByRole("heading", { name: "账号绑定", exact: true })).toBeVisible();
+  await expect(page).toHaveTitle("账号绑定");
   await expect(bindingCode).toHaveAttribute("id", "binding-code");
   await expect(button("提交")).toBeEnabled();
   await bindingCode.fill("9".repeat(32));
@@ -733,7 +735,7 @@ try {
   assert.deepEqual(preparationRequests, [{ instanceId: "20" }, { instanceId: "20", exitConfirmation }]);
   preparation = { stage: "opening_configuration" };
   await page.clock.fastForward(3000);
-  await expect(bindingDialog).toContainText("正在等待企微账号页授权和绑定表单");
+  await expect(bindingDialog).toContainText("等待输入绑定码");
   await expect(bindingDialog).not.toContainText("已绑定企微账号");
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
   await page.unroute("**/api/mud/v1/terminals/101/binding-operations");

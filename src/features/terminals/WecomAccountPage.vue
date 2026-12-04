@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watchEffect } from "vue";
 import { Check } from "typebox/value";
 import { WecomAccountBindInputSchema } from "maia-mud-client/schemas";
 import type { WecomAccountApi } from "../../api/mud";
@@ -22,6 +22,7 @@ const accessDenied = ref(false);
 const bindingCode = ref("");
 const lifetime = new globalThis.AbortController();
 const title = computed(() => account.value?.state === "unbound" && !pending.value ? "账号绑定" : "企微账号");
+watchEffect(() => { globalThis.document.title = title.value; });
 const connectionLabel = { online: "在线", offline: "离线", unknown: "待确认" };
 const invalidBinding = "未能完成绑定，请核对绑定码和 Sage 中的本轮状态。";
 let context: string | undefined;

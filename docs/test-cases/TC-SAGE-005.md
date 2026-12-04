@@ -26,6 +26,8 @@ story: US-011, US-012, US-098
 
 ## 测试代码
 
+新版账号页在可填写绑定码时将文档标题设为「账号绑定」。管理端等待账号页和自动填写期间显示「等待输入绑定码」。
+
 - [tests/terminal-binding.test.ts](../../tests/terminal-binding.test.ts) 检查回跳输入、生成客户端页面凭据以及绑定轮次与离页隔离。
 - [scripts/check-terminal-browser.mjs](../../scripts/check-terminal-browser.mjs) 通过 `pnpm check:terminal-browser` 在 Chrome 注入合成回答，验证绑定入口、真实表单、等待后自动完成以及执行状态呈现。
 
