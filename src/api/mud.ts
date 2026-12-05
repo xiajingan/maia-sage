@@ -407,7 +407,7 @@ export interface WecomAccountApi {
     context: string,
     signal: AbortSignal,
     openTrialChat?: true,
-    handoff?: { code: string; receipt?: string },
+    handoff?: { taskId: string; receipt?: string },
   ): Promise<GetWecomAccountStatusResponse>;
   bindWecomAccount(context: string, bindingCode: string, signal: AbortSignal): Promise<BindWecomAccountResponse>;
 }
@@ -1005,7 +1005,7 @@ export function createMudApi(
     async getWecomAccountStatus(context, signal, openTrialChat, handoff) {
       return read<GetWecomAccountStatusResponse>(await getWecomAccountStatus({
         client, body: { context, ...(openTrialChat && { openTrialChat }),
-          ...(handoff && { handoffCode: handoff.code,
+          ...(handoff && { taskId: handoff.taskId,
             ...(handoff.receipt && { handoffReceipt: handoff.receipt }) }) },
         credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomAccountStatusViewSchema);

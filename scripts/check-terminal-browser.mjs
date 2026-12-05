@@ -349,7 +349,6 @@ try {
   let currentTask;
   let chatTarget = { recipientRef: "authorized-contact" };
   let confirmedChats = 0;
-  const testHandoff = "d".repeat(32);
   const handoffReceipt = "e".repeat(64);
   await page.route("https://res.wx.qq.com/open/js/jweixin-1.2.0.js", (route) => route.fulfill({
     contentType: "application/javascript",
@@ -373,14 +372,15 @@ try {
     assert.equal(input.context, authorizedContext);
     assert.equal(route.request().headers().authorization, undefined);
     if (input.openTrialChat) {
-      assert.equal(input.handoffCode, testHandoff);
+      assert.equal(input.taskId, currentTask.taskId);
+      assert.equal(input.handoffCode, undefined);
       return route.fulfill({ json: { account: taskAccount, currentTask, chatLaunch: {
         ...chatTarget, handoffReceipt, corpId: "corp", agentId: "agent", nonceStr: "nonce",
         timestamp: 1, corpSignature: "corp-sig", agentSignature: "agent-sig", expiresAt: Date.now() + 60000,
       } } });
     }
     if (input.handoffReceipt) {
-      assert.equal(input.handoffCode, testHandoff);
+      assert.equal(input.taskId, currentTask.taskId);
       assert.equal(input.handoffReceipt, handoffReceipt);
       confirmedChats++;
     }
@@ -398,11 +398,10 @@ try {
   await expect(taskCard.getByText("准备执行")).toBeVisible();
   await expect(taskCard.getByText("任务编号 501", { exact: true })).toBeVisible();
   await expect(taskCard.getByText("maia 任务实测 #ABC123", { exact: true })).toBeVisible();
-  await expect(handoffField).toHaveAttribute("id", "fixed-chat-handoff");
+  await expect(handoffField).toHaveCount(0);
   const recipientButton = taskCard.getByRole("button", { name: "打开任务会话：企鹅" });
   await expect(recipientButton).toBeVisible();
   await expect(recipientButton).toHaveText("企鹅");
-  await handoffField.fill(testHandoff);
   await recipientButton.click();
   await expect.poll(() => confirmedChats).toBe(1);
   assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.lastTaskChat))),
@@ -411,7 +410,6 @@ try {
   currentTask = { ...currentTask, taskId: "502", recipient: "测试客户群" };
   const groupButton = taskCard.getByRole("button", { name: "打开任务会话：测试客户群" });
   await expect(groupButton).toHaveText("测试客户群");
-  await handoffField.fill(testHandoff);
   await groupButton.click();
   await expect.poll(() => confirmedChats).toBe(2);
   assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.lastTaskChat))),

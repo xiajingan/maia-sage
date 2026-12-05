@@ -25,7 +25,6 @@ const accessDenied = ref(false);
 const bindingCode = ref("");
 const chatBusy = ref(false);
 const chatMessage = ref("");
-const handoffCode = ref("");
 const lifetime = new globalThis.AbortController();
 const title = computed(() => account.value?.state === "unbound" && !pending.value ? "账号绑定" : "企微账号");
 watchEffect(() => { globalThis.document.title = title.value; });
@@ -39,7 +38,6 @@ const taskRefreshDelayMs = 2500;
 
 function updateCurrentTask(task?: AccountStatus["currentTask"]) {
   if (task?.taskId !== currentTask.value?.taskId || task?.stage !== currentTask.value?.stage) {
-    handoffCode.value = "";
     chatMessage.value = "";
   }
   currentTask.value = task;
@@ -196,16 +194,17 @@ function checkStatus() {
   void readStatus();
 }
 
-async function openTrialChat(code: string) {
+async function openTrialChat() {
   if (!props.api || !context || chatBusy.value || account.value?.state !== "bound" ||
       !account.value.trialTask || currentTask.value?.stage !== "preparing") return;
+  const taskId = currentTask.value.taskId;
   chatBusy.value = true;
   chatMessage.value = "";
   try {
-    const { chatLaunch } = await props.api.getWecomAccountStatus(context, lifetime.signal, true, { code });
+    const { chatLaunch } = await props.api.getWecomAccountStatus(context, lifetime.signal, true, { taskId });
     if (!chatLaunch?.handoffReceipt) throw new Error("unavailable");
     await openWecomTaskChat(chatLaunch, lifetime.signal);
-    await props.api.getWecomAccountStatus(context, lifetime.signal, undefined, { code, receipt: chatLaunch.handoffReceipt });
+    await props.api.getWecomAccountStatus(context, lifetime.signal, undefined, { taskId, receipt: chatLaunch.handoffReceipt });
     chatMessage.value = "已打开聊天，等待 Celt 执行。";
   } catch (error) {
     if (!lifetime.signal.aborted)
@@ -217,13 +216,6 @@ async function openTrialChat(code: string) {
   }
 }
 
-function submitHandoff() {
-  const code = handoffCode.value;
-  if (!/^[a-f0-9]{32}$/.test(code) || chatBusy.value || currentTask.value?.stage !== "preparing") return;
-  handoffCode.value = "";
-  void openTrialChat(code);
-}
-
 function dispose() {
   lifetime.abort();
   globalThis.clearTimeout(statusTimer);
@@ -232,7 +224,6 @@ function dispose() {
   updateCurrentTask();
   context = undefined;
   bindingCode.value = "";
-  handoffCode.value = "";
 }
 function restore(event: globalThis.PageTransitionEvent) {
   if (event.persisted) globalThis.location.reload();
@@ -365,32 +356,21 @@ onBeforeUnmount(() => {
           任务编号 {{ currentTask.taskId }}
         </p>
       </div>
-      <form
+      <div
         v-if="currentTask.stage === 'preparing'"
-        class="current-task-handoff"
-        @submit.prevent="submitHandoff"
+        class="task-recipient"
       >
-        <label for="fixed-chat-handoff">任务会话码</label>
-        <input
-          id="fixed-chat-handoff"
-          v-model="handoffCode"
-          autocomplete="off"
-          maxlength="32"
-          :spellcheck="false"
+        <span class="muted">收件人</span>
+        <button
+          type="button"
+          class="action-link"
+          :aria-label="`打开任务会话：${currentTask.recipient}`"
           :disabled="chatBusy"
+          @click="openTrialChat"
         >
-        <div class="task-recipient">
-          <span class="muted">收件人</span>
-          <button
-            type="submit"
-            class="action-link"
-            :aria-label="`打开任务会话：${currentTask.recipient}`"
-            :disabled="chatBusy"
-          >
-            {{ currentTask.recipient }}
-          </button>
-        </div>
-      </form>
+          {{ currentTask.recipient }}
+        </button>
+      </div>
       <dl class="terminal-facts">
         <div v-if="currentTask.stage !== 'preparing'">
           <dt>收件人</dt>
@@ -456,14 +436,6 @@ onBeforeUnmount(() => {
 .current-task-header h2,
 .current-task-summary :is(h3, p) {
   margin: 0;
-}
-.current-task-handoff {
-  display: grid;
-  gap: var(--space-2);
-}
-.current-task-handoff input {
-  min-inline-size: 0;
-  inline-size: 100%;
 }
 .task-recipient {
   display: flex;
