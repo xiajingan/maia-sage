@@ -1,18 +1,44 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, ref } from "vue";
 import type { GetTerminalResponse } from "maia-mud-client";
-import type { AccountResourceApi } from "../../api/mud";
+import type { AccountResourceApi, TerminalAccessApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
 import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
 import { terminalWecomLoginStatus } from "./terminal-list-status";
 
-defineProps<{
+const props = defineProps<{
   terminal: GetTerminalResponse;
   current: boolean;
   access: string;
   controller: ReturnType<typeof createSessionController>;
   getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
+  publishFixedTaskConfiguration?: TerminalAccessApi["publishFixedTaskConfiguration"];
 }>();
+const emit = defineEmits<{ configurationPublished: [] }>();
+const publication = ref<"publishing" | "published" | "failed">();
+const publishSignal = new globalThis.AbortController();
+onBeforeUnmount(() => publishSignal.abort());
+const canPublish = computed(() => !!props.publishFixedTaskConfiguration && props.current &&
+  props.terminal.terminalType !== "sandbox" &&
+  props.terminal.access?.allowedActions.includes("revoke") &&
+  props.terminal.binding?.state === "bound" &&
+  (props.terminal.readiness?.configuration.expected?.version ?? 0) < 2);
+
+async function publishConfiguration() {
+  const publish = props.publishFixedTaskConfiguration;
+  if (!publish || !canPublish.value || publication.value === "publishing" || publication.value === "published") return;
+  publication.value = "publishing";
+  const signal = publishSignal.signal;
+  try {
+    await props.controller.withAccess(signal, (token) => publish(token, props.terminal.terminalId, signal));
+    if (signal.aborted) return;
+    publication.value = "published";
+    emit("configurationPublished");
+  } catch {
+    if (!signal.aborted) publication.value = "failed";
+  }
+}
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "medium",
   timeStyle: "medium",
@@ -21,6 +47,7 @@ const date = (value: string) => dateFormat.format(new Date(value));
 const capabilityLabels: Record<string, string> = {
   "wecom.send_message": "发送文本消息",
   "wecom.prepare_binding": "准备企微绑定",
+  "wecom.fixed_chat_handoff": "核对固定任务会话",
 };
 </script>
 
@@ -107,6 +134,25 @@ const capabilityLabels: Record<string, string> = {
       :terminal="terminal"
       :current="current"
     />
+    <div v-if="canPublish || publication">
+      <dt>固定任务配置</dt>
+      <dd>
+        <button
+          v-if="canPublish && publication !== 'published'"
+          type="button"
+          :disabled="publication === 'publishing'"
+          @click="publishConfiguration"
+        >
+          发布固定任务配置
+        </button>
+        <p
+          v-if="publication"
+          role="status"
+        >
+          {{ { publishing: "正在发布…", published: "配置已发布，等待 Celt 应用。", failed: "暂未确认配置已发布，请刷新状态或重试。" }[publication] }}
+        </p>
+      </dd>
+    </div>
     <div>
       <dt>本机能力</dt>
       <dd v-if="terminal.capabilities.length">

@@ -60,6 +60,7 @@ import {
   downloadTerminalInstaller,
   listTerminals,
   getTerminal,
+  publishTerminalConfiguration,
   changeTerminalAccess,
   renameTerminal,
   type RenameTerminalResponse,
@@ -412,6 +413,11 @@ export interface AccountReadinessApi {
   ): Promise<GetAccountReadinessResponse>;
 }
 export interface TerminalAccessApi {
+  publishFixedTaskConfiguration(
+    token: string,
+    terminalId: string,
+    signal: AbortSignal,
+  ): Promise<void>;
   renameTerminal(
     token: string,
     terminalId: string,
@@ -829,6 +835,12 @@ export function createMudApi(
         TerminalRenameViewSchema,
         TerminalErrorViewSchema,
       );
+    },
+    async publishFixedTaskConfiguration(token, terminalId, signal) {
+      requireOk(await publishTerminalConfiguration({
+        client, auth: token, path: { terminalId }, body: { version: 2 },
+        cache: "no-store", signal: requestSignal(signal),
+      }));
     },
     async changeTerminalAccess(token, terminalId, body, signal) {
       return read<ChangeTerminalAccessResponse>(

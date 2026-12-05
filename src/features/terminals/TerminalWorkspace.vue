@@ -626,6 +626,8 @@ onBeforeUnmount(dispose);
                 :access="status.access"
                 :controller="controller"
                 :get-name-config="wecomNamesEnabled ? api?.getWorkAccountNameConfig : undefined"
+                :publish-fixed-task-configuration="api?.publishFixedTaskConfiguration"
+                @configuration-published="refreshAfterChange"
               />
             </div>
           </article>
