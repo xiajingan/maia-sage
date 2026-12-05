@@ -780,7 +780,6 @@ try {
     operationId: "122",
     expiresAt: await page.evaluate(() => new Date(Date.now() + 90_000).toISOString()),
   };
-  const exitConfirmation = `1234567890123.${"a".repeat(64)}`;
   let preparation = { stage: "checking_login" };
   const preparationRequests = [];
   list = list.map((item) => item.terminalId === "101"
@@ -791,25 +790,21 @@ try {
   await page.route("**/api/mud/v1/terminals/101/binding-operations", (route) => {
     const body = route.request().postDataJSON();
     preparationRequests.push(body);
-    if (body.exitConfirmation) preparation = { stage: "exiting_wecom" };
     return route.fulfill({ json: { ...prepared, preparation } });
   });
   await page.route("**/api/mud/v1/terminals/101/binding-operations/122", (route) =>
     route.fulfill({ json: { ...prepared, preparation } }),
   );
-  await page.route("**/api/mud/v1/terminals/101/binding/exit-check", (route) => {
-    assert.deepEqual(route.request().postDataJSON(), { instanceId: "20", operationId: "122" });
-    return route.fulfill({ json: { confirmation: exitConfirmation } });
+  await page.route("**/api/mud/v1/terminals/101/binding/exit-check", () => {
+    throw new Error("The binding window must not request an exit confirmation");
   });
   await card("101").getByRole("button", { name: "绑定企微账号" }).click();
   await expect(bindingDialog).toContainText("正在检查企业微信登录状态");
   await expect(bindingDialog.getByRole("button", { name: "重新扫码" })).toHaveCount(0);
   preparation = { stage: "awaiting_exit", confirmationRequired: true };
   await page.clock.fastForward(3000);
-  await expect(bindingDialog).toContainText("退出终端当前的企微登录？");
-  await bindingDialog.getByRole("button", { name: "确认退出并继续绑定" }).click();
-  await expect(bindingDialog).toContainText("正在退出已确认的企业微信会话");
-  assert.deepEqual(preparationRequests, [{ instanceId: "20" }, { instanceId: "20", exitConfirmation }]);
+  await expect(bindingDialog).toContainText("请在终端手动退出企业微信");
+  assert.deepEqual(preparationRequests, [{ instanceId: "20" }]);
   preparation = { stage: "opening_configuration" };
   await page.clock.fastForward(3000);
   await expect(bindingDialog).toContainText("等待输入绑定码");

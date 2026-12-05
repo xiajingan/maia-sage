@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, watch } from "vue";
+import { ref, shallowRef, watch } from "vue";
 import type { IssueTerminalBindingOperationResponse } from "maia-mud-client";
 import type { TerminalBindingApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
@@ -6,7 +6,6 @@ import { ApiFailure, type createSessionController } from "../../auth/session";
 const POLL_INTERVAL_MS = 3000;
 const QR_WAIT_MS = 20_000;
 const MAX_POLLS = 120;
-const EXIT_CONFIRMATION_MS = 25_000;
 const RESCAN_WAIT_MS = 30_000;
 const EXIT_CHECK_RECOVERY = "终端须空闲且企微已退出，请核对终端后重试。";
 type Operation = IssueTerminalBindingOperationResponse;
@@ -26,25 +25,17 @@ export function createBindingPage(
   const denied = ref(false);
   const pendingInstanceId = ref<string>();
   const rescanWaiting = ref(false);
-  const exitOffer = shallowRef<{ instanceId: string; operationId?: string; value: string; deadline: number }>();
-  const exitInstanceId = computed(() => exitOffer.value?.instanceId);
   let poll: ReturnType<typeof setTimeout> | undefined;
   let qrExpiry: ReturnType<typeof setTimeout> | undefined;
   let qrWait: ReturnType<typeof setTimeout> | undefined;
   let qrOperationId: string | undefined;
   let qrDeadline: number | undefined;
   let remaining = MAX_POLLS;
-  let exitExpiry: ReturnType<typeof setTimeout> | undefined;
   let rescanRetry: ReturnType<typeof setTimeout> | undefined;
-
-  function cancelExit() {
-    clearTimeout(exitExpiry);
-    exitOffer.value = undefined;
-  }
 
   function clear() {
     lifetime.abort();
-    cancelExit();
+
     clearTimeout(rescanRetry);
     rescanWaiting.value = false;
     clearTimeout(poll);
@@ -55,25 +46,6 @@ export function createBindingPage(
     pendingInstanceId.value = undefined;
   }
   const stop = watch(() => session.state.session, clear, { flush: "sync" });
-
-  async function checkExit(instanceId: string, signal: AbortSignal, operationId?: string) {
-    const check = api.checkTerminalBindingExit;
-    if (!check) return;
-    const deadline = Date.now() + EXIT_CONFIRMATION_MS;
-    try {
-      const reply = await session.withAccess(signal, (token) => check(token, terminalId, instanceId, signal, operationId));
-      if (!reply?.confirmation || signal.aborted || Date.now() >= deadline) return;
-      if (operationId && operation.value?.operationId !== operationId) return;
-      exitOffer.value = { instanceId, operationId, value: reply.confirmation, deadline };
-      message.value = "";
-      exitExpiry = setTimeout(() => {
-        cancelExit();
-        message.value = operationId ? "退出确认已过期，正在重新核对本轮企微会话。" : "退出确认已过期。请重新发起绑定。";
-      }, deadline - Date.now());
-    } catch {
-      // A server without the preview route retains the original binding conflict.
-    }
-  }
 
   function schedule(op: Operation) {
     clearTimeout(qrExpiry);
@@ -145,12 +117,6 @@ export function createBindingPage(
         throw new ApiFailure(0);
       operation.value = result;
       pendingInstanceId.value = undefined;
-      const awaitingExit = result.phase === "awaiting_member" && result.preparation?.confirmationRequired === true;
-      if (exitOffer.value?.operationId && (!awaitingExit || exitOffer.value.operationId !== result.operationId))
-        cancelExit();
-      if (awaitingExit && !exitOffer.value)
-        await checkExit(result.instanceId, signal, result.operationId);
-      if (signal.aborted) return;
       schedule(result);
     } catch (error) {
       if (signal.aborted) return;
@@ -158,7 +124,7 @@ export function createBindingPage(
       qr.value = undefined;
       const status = error instanceof ApiFailure ? error.status : 0;
       if ([401, 403, 404].includes(status)) {
-        cancelExit();
+
         operation.value = undefined;
         pendingInstanceId.value = undefined;
         denied.value = true;
@@ -173,7 +139,7 @@ export function createBindingPage(
           "当前无法发起绑定。请核对终端已在线、空闲、具备绑定能力且没有绑定其他账号。";
         if (status === 409 && error instanceof ApiFailure && error.recovery === EXIT_CHECK_RECOVERY) {
           if (expected.rescanUntil !== undefined) keepWaitingForRescan(expected.instanceId, expected.rescanUntil);
-          else await checkExit(expected.instanceId, signal);
+          else message.value = "请在终端手动退出企业微信，再发起绑定。";
         }
       } else {
         message.value = expected.operationId
@@ -191,7 +157,7 @@ export function createBindingPage(
     }
   }
 
-  function issue(instanceId: string, exitConfirmation?: string, rescanUntil?: number) {
+  function issue(instanceId: string, rescanUntil?: number) {
     if (
       busy.value ||
       denied.value ||
@@ -203,7 +169,7 @@ export function createBindingPage(
       return;
     clearTimeout(rescanRetry);
     rescanWaiting.value = false;
-    cancelExit();
+
     pendingInstanceId.value = instanceId;
     remaining = MAX_POLLS;
     return execute(
@@ -213,7 +179,6 @@ export function createBindingPage(
           terminalId,
           instanceId,
           signal,
-          exitConfirmation,
         ),
       { instanceId, rescanUntil },
     );
@@ -227,33 +192,14 @@ export function createBindingPage(
     }
     rescanWaiting.value = true;
     message.value = "正在等待终端退出企业微信并准备新的登录二维码…";
-    rescanRetry = setTimeout(() => void issue(instanceId, undefined, deadline), Math.min(left, POLL_INTERVAL_MS));
+    rescanRetry = setTimeout(() => void issue(instanceId, deadline), Math.min(left, POLL_INTERVAL_MS));
   }
 
   async function rescan() {
     const op = operation.value;
     if (op?.phase !== "awaiting_member" || op.preparation || busy.value) return;
     await cancel();
-    if (operation.value?.phase === "cancelled") await issue(op.instanceId, undefined, Date.now() + RESCAN_WAIT_MS);
-  }
-
-  function confirmExit() {
-    const offer = exitOffer.value;
-    if (!offer || busy.value) return;
-    cancelExit();
-    if (Date.now() >= offer.deadline) {
-      message.value = offer.operationId ? "退出确认已过期，正在重新核对本轮企微会话。" : "退出确认已过期。请重新发起绑定。";
-      return;
-    }
-    if (offer.operationId) {
-      const current = operation.value;
-      if (current?.operationId !== offer.operationId || current.preparation?.confirmationRequired !== true) return;
-      return execute(
-        (token, signal) => api.issueTerminalBindingOperation(token, terminalId, offer.instanceId, signal, offer.value),
-        { instanceId: offer.instanceId, operationId: offer.operationId },
-      );
-    }
-    return issue(offer.instanceId, offer.value);
+    if (operation.value?.phase === "cancelled") await issue(op.instanceId, Date.now() + RESCAN_WAIT_MS);
   }
 
   function query(manual = true) {
@@ -301,9 +247,6 @@ export function createBindingPage(
     denied,
     pendingInstanceId,
     rescanWaiting,
-    exitInstanceId,
-    confirmExit,
-    cancelExit,
     issue,
     query,
     cancel,

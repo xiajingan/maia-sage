@@ -12,9 +12,8 @@
     <p>绑定企业 · 青禾科技</p>
     <p id="binding-status" role="status"></p>
     <div id="binding-exit" hidden>
-      <h3>退出终端当前的企微登录？</h3>
-      <p>确认后，Celt 会退出此终端当前登录的企业微信，并获取新的登录二维码。</p>
-      <div class="terminal-actions"><button id="keep-wecom-login">保留登录</button><button id="confirm-wecom-exit" class="terminal-danger-action">确认退出并继续绑定</button></div>
+      <p>请在终端手动退出企业微信，再发起绑定。</p>
+      <div class="terminal-actions"><button id="keep-wecom-login">返回终端</button><button id="retry-after-manual-exit">已退出，重新发起绑定</button></div>
     </div>
     <div id="binding-login">
       <p>请用手机企业微信扫描这台电脑的登录码。</p>
@@ -241,7 +240,7 @@
       trigger.hidden = false;
       trigger.focus();
     };
-    element("confirm-wecom-exit").onclick = showQr;
+    element("retry-after-manual-exit").onclick = () => start(true);
     element("view").addEventListener("click", (event) => {
       if (event.target.id === "start-binding") start();
     });

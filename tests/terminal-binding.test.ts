@@ -9,123 +9,36 @@ afterEach(() => {
 });
 
 const EXIT_RECOVERY = "终端须空闲且企微已退出，请核对终端后重试。";
-const EXIT_CONFIRMATION = `1234567890123.${"a".repeat(64)}`;
-
 // TC-SAGE-005
-test("先创建绑定轮，再在同一轮只提交一次退出确认", async () => {
+test("旧绑定轮要求退出确认时只继续读状态", async () => {
   vi.useFakeTimers();
   const operation = {
     operationId: "10", terminalId: "101", instanceId: "20", phase: "awaiting_member",
     expiresAt: new Date(Date.now() + 90_000).toISOString(), account: null, loginQr: null, safeReason: null,
   };
-  const submissions: unknown[] = [];
-  const { api, session } = await harness(async (request) => {
-    if (request.url.endsWith("/exit-check")) {
-      expect(await request.json()).toEqual({ instanceId: "20", operationId: "10" });
-      return Response.json({ confirmation: EXIT_CONFIRMATION });
-    }
-    if (request.method === "GET") return Response.json({
-      ...operation, preparation: { stage: "awaiting_exit", confirmationRequired: true },
-    });
-    const body = await request.json();
-    submissions.push(body);
-    return Response.json({
-      ...operation, preparation: { stage: body.exitConfirmation ? "exiting_wecom" : "checking_login" },
-    });
-  });
-  const page = createBindingPage(api, session, "101");
-  await page.issue("20");
-  expect(page.operation.value?.preparation?.stage).toBe("checking_login");
-  await vi.advanceTimersByTimeAsync(3000);
-  expect(page.exitInstanceId.value).toBe("20");
-  expect(submissions).toEqual([{ instanceId: "20" }]);
-  await page.confirmExit();
-  await page.confirmExit();
-  expect(submissions).toEqual([{ instanceId: "20" }, { instanceId: "20", exitConfirmation: EXIT_CONFIRMATION }]);
-  expect(page.operation.value).toMatchObject({ operationId: "10", preparation: { stage: "exiting_wecom" } });
-  expect(page.exitInstanceId.value).toBeUndefined();
-  page.dispose();
-});
-
-// TC-SAGE-005
-test("退出确认的回执丢失后查询原轮，避免再次提交退出", async () => {
-  vi.useFakeTimers();
-  const operation = {
-    operationId: "10", terminalId: "101", instanceId: "20", phase: "awaiting_member",
-    expiresAt: new Date(Date.now() + 90_000).toISOString(), account: null, loginQr: null, safeReason: null,
-  };
-  let confirmations = 0;
-  const { api, session } = await harness(async (request) => {
-    if (request.url.endsWith("/exit-check")) return Response.json({ confirmation: EXIT_CONFIRMATION });
-    if (request.method === "GET") return Response.json({
-      ...operation, preparation: { stage: "exiting_wecom" },
-    });
-    if ((await request.json()).exitConfirmation) {
-      confirmations++;
-      return new Response(null, { status: 503 });
-    }
+  const { api, session, requests } = await harness(async (request) => {
+    expect(request.url).not.toContain("exit-check");
+    if (request.method === "POST") expect(await request.json()).toEqual({ instanceId: "20" });
     return Response.json({ ...operation, preparation: { stage: "awaiting_exit", confirmationRequired: true } });
   });
   const page = createBindingPage(api, session, "101");
   await page.issue("20");
-  await page.confirmExit();
   await vi.advanceTimersByTimeAsync(3000);
-  expect(page.operation.value?.preparation?.stage).toBe("exiting_wecom");
-  expect(page.exitInstanceId.value).toBeUndefined();
-  expect(confirmations).toBe(1);
+  expect(page.operation.value?.preparation?.stage).toBe("awaiting_exit");
+  expect(requests).toHaveLength(2);
   page.dispose();
 });
 
 // TC-SAGE-005
-test("只有明确确认当前企微退出后才用原企业提交，过期或取消不提交", async () => {
-  vi.useFakeTimers();
-  const submissions: unknown[] = [];
-  const { api, session, requests } = await harness(async (request) => {
-    const path = new URL(request.url).pathname;
-    const body = await request.json();
-    if (path.endsWith("/exit-check")) {
-      expect(body).toEqual({ instanceId: "20" });
-      return Response.json({ confirmation: EXIT_CONFIRMATION });
-    }
-    submissions.push(body);
-    if (body.exitConfirmation) return Response.json({
-      operationId: "10", terminalId: "101", instanceId: "20", phase: "awaiting_member",
-      expiresAt: new Date(Date.now() + 50_000).toISOString(),
-      account: null, loginQr: null, safeReason: null,
-    });
+test("已有登录时提示手动退出，普通绑定不请求退出预检", async () => {
+  const { api, session, requests } = await harness((request) => {
+    expect(request.url).not.toContain("exit-check");
     return Response.json({ code: "CONFLICT", recovery: EXIT_RECOVERY, message: "冲突", requestId: "exit" }, { status: 409 });
   });
   const page = createBindingPage(api, session, "101");
   await page.issue("20");
-  expect(page.exitInstanceId.value).toBe("20");
-  expect(submissions).toEqual([{ instanceId: "20" }]);
-  page.cancelExit();
-  await page.confirmExit();
-  expect(requests).toHaveLength(2);
-  await page.issue("20");
-  await vi.advanceTimersByTimeAsync(25_000);
-  await page.confirmExit();
-  expect(requests).toHaveLength(4);
-  expect(page.message.value).toContain("已过期");
-  await page.issue("20");
-  await page.confirmExit();
-  expect(submissions.at(-1)).toEqual({ instanceId: "20", exitConfirmation: EXIT_CONFIRMATION });
-  expect(page.operation.value?.phase).toBe("awaiting_member");
-  expect(page.exitInstanceId.value).toBeUndefined();
-  page.dispose();
-});
-
-// TC-SAGE-005
-test("历史服务无退出预检端点仍原样显示绑定冲突", async () => {
-  const { api, session, requests } = await harness((request) =>
-    request.url.endsWith("/exit-check") ? new Response(null, { status: 404 }) :
-      Response.json({ code: "CONFLICT", recovery: EXIT_RECOVERY, message: "冲突", requestId: "exit" }, { status: 409 }),
-  );
-  const page = createBindingPage(api, session, "101");
-  await page.issue("20");
-  expect(requests).toHaveLength(2);
-  expect(page.exitInstanceId.value).toBeUndefined();
-  expect(page.message.value).toBe(EXIT_RECOVERY);
+  expect(requests).toHaveLength(1);
+  expect(page.message.value).toContain("手动退出企业微信");
   page.dispose();
 });
 
@@ -150,7 +63,6 @@ test("重扫等待终端退出后仅重试普通取码，不请求新的退出�
   await page.issue("20");
   await page.rescan();
   expect(page.rescanWaiting.value).toBe(true);
-  expect(page.exitInstanceId.value).toBeUndefined();
   await vi.advanceTimersByTimeAsync(6_000);
   expect(page.operation.value?.operationId).toBe("11");
   expect(page.rescanWaiting.value).toBe(false);

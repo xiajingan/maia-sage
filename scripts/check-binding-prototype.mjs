@@ -112,12 +112,12 @@ try {
   await page.goto(url);
   await page.getByRole("combobox", { name: "预览状态" }).selectOption("binding-signed-in");
   await button("绑定企微账号").click();
-  await expect(button("保留登录")).toBeFocused();
+  await expect(button("返回终端")).toBeFocused();
   await expect(page.getByRole("img", { name: /示例登录二维码/ })).toBeHidden();
-  await button("保留登录").click();
+  await button("返回终端").click();
   await expect(button("绑定企微账号")).toBeFocused();
   await button("绑定企微账号").click();
-  await button("确认退出并继续绑定").click();
+  await button("已退出，重新发起绑定").click();
   await expect(page.getByRole("img", { name: /示例登录二维码/ })).toBeVisible();
   await openForm();
   await button("模拟 Celt 填码").click();
@@ -133,7 +133,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests, []);
   console.log(
-    "企微账号页、退出确认、独立解绑和本轮结果同步均通过。",
+    "企微账号页、手动退出提示、独立解绑和本轮结果同步均通过。",
   );
 } finally {
   await browser.close();

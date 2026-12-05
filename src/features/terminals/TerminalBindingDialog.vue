@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   computed,
-  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -52,30 +51,12 @@ const {
   denied,
   pendingInstanceId,
   rescanWaiting,
-  exitInstanceId,
-  confirmExit,
-  cancelExit,
   issue,
   query,
   cancel,
   rescan,
   dispose,
 } = createBindingPage(props.api, props.controller, props.terminal.terminalId);
-const keepLogin = useTemplateRef("keepLogin");
-const issueButton = useTemplateRef("issueButton");
-watch(exitInstanceId, (id) => {
-  if (id) keepLogin.value?.focus();
-}, { flush: "post" });
-
-function keepCurrentLogin() {
-  if (busy.value) return;
-  cancelExit();
-  if (operation.value?.phase === "awaiting_member") {
-    void cancel();
-    return;
-  }
-  void nextTick(() => issueButton.value?.focus());
-}
 watch(
   () => operation.value?.phase,
   (phase) => { if (phase === "completed") emit("bound"); },
@@ -102,15 +83,15 @@ const bindingReason = {
   wecom_start_unavailable: "终端无法启动受信任的企业微信，请核对企业微信安装。",
   interactive_desktop_unavailable: "终端没有可操作的 Windows 桌面，请解锁后重试。",
   wecom_observation_unavailable: "终端暂时无法判断企业微信的登录状态。",
-  exit_session_unverified: "终端未能安全核对当前登录会话，无法自动退出。",
-  wecom_exit_unavailable: "终端未能退出当前的企业微信登录。",
+  exit_session_unverified: "请在终端手动退出企业微信，再发起绑定。",
+  wecom_exit_unavailable: "请在终端手动退出企业微信，再发起绑定。",
   login_qr_unavailable: "终端未能取得有效的企业微信登录二维码。",
 };
 const preparationText = {
   checking_wecom: "正在检查终端上的企业微信…",
   starting_wecom: "正在启动企业微信…",
   checking_login: "正在检查企业微信登录状态…",
-  awaiting_exit: "企业微信已登录，正在核对退出确认…",
+  awaiting_exit: "请在终端手动退出企业微信，再重新发起绑定。",
   exiting_wecom: "正在退出已确认的企业微信会话…",
   preparing_qr: "正在准备登录二维码…",
   refreshing_qr: "正在刷新登录二维码…",
@@ -235,7 +216,7 @@ onBeforeUnmount(() => {
           查看账号状态
         </button>
       </template>
-      <template v-else-if="operation?.phase === 'awaiting_member' && !exitInstanceId">
+      <template v-else-if="operation?.phase === 'awaiting_member'">
         <p>绑定企业 · {{ currentEnterprise }}</p>
         <p role="status">
           {{
@@ -284,30 +265,6 @@ onBeforeUnmount(() => {
             @click="cancel"
           >
             取消绑定
-          </button>
-        </div>
-      </template>
-      <template v-else-if="exitInstanceId">
-        <h3>退出终端当前的企微登录？</h3>
-        <p>
-          绑定企业 · {{ enterpriseName(selectable.find((item) => item.instanceId === exitInstanceId)?.corporationName) }}
-        </p>
-        <p>确认后，Celt 会退出此终端当前登录的企业微信，并获取新的登录二维码。</p>
-        <div class="terminal-actions">
-          <button
-            ref="keepLogin"
-            type="button"
-            @click="keepCurrentLogin"
-          >
-            保留登录
-          </button>
-          <button
-            type="button"
-            class="terminal-danger-action"
-            :disabled="busy || terminal.connection !== 'online'"
-            @click="confirmExit"
-          >
-            确认退出并继续绑定
           </button>
         </div>
       </template>
@@ -385,8 +342,7 @@ onBeforeUnmount(() => {
               </option>
             </select>
             <button
-              ref="issueButton"
-              class="primary"
+                    class="primary"
               type="submit"
               :disabled="!selected"
             >

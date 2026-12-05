@@ -56,19 +56,15 @@ export async function checkTerminalBindingControls({ page, card, sample, setTerm
   assert.deepEqual(changes, [{ accountId: "125", bindingVersion: 5 }, { accountId: "125", bindingVersion: 6 }]);
   assert.equal(reads, 2);
 
-  const confirmation = `1234567890123.${"a".repeat(64)}`;
   const issues = [];
-  let checks = 0;
+  let signedOut = false;
   const expiresAt = await page.evaluate(() => new Date(Date.now() + 60_000).toISOString());
-  await page.route(`${base}/binding/exit-check`, (route) => {
-    checks++;
-    assert.deepEqual(route.request().postDataJSON(), { instanceId: "20" });
-    return route.fulfill({ json: { confirmation } });
+  await page.route(`${base}/binding/exit-check`, () => {
+    throw new Error("The binding window must not request an exit confirmation");
   });
   await page.route(`${base}/binding-operations`, (route) => {
-    const input = route.request().postDataJSON();
-    issues.push(input);
-    if (!input.exitConfirmation) return route.fulfill({ status: 409, json: {
+    issues.push(route.request().postDataJSON());
+    if (!signedOut) return route.fulfill({ status: 409, json: {
       code: "CONFLICT", message: "当前无法发起绑定", requestId: "exit",
       recovery: "终端须空闲且企微已退出，请核对终端后重试。",
     } });
@@ -77,17 +73,11 @@ export async function checkTerminalBindingControls({ page, card, sample, setTerm
   });
   await bind.click();
   const bindingDialog = page.getByRole("dialog", { name: /企微账号绑定/ });
-  const keep = button(bindingDialog, "保留登录");
-  await expect(keep).toBeFocused();
-  await expect(bindingDialog).not.toContainText(confirmation);
-  await keep.click();
-  assert.deepEqual(issues, [{ instanceId: "20" }]);
+  await expect(bindingDialog).toContainText("请在终端手动退出企业微信");
+  signedOut = true;
   await button(bindingDialog, "发起绑定").click();
-  await expect(keep).toBeFocused();
-  await button(bindingDialog, "确认退出并继续绑定").click();
   await expect(bindingDialog.getByText(/正在等待终端返回/)).toBeVisible();
-  assert.equal(checks, 2);
-  assert.deepEqual(issues.at(-1), { instanceId: "20", exitConfirmation: confirmation });
+  assert.deepEqual(issues, [{ instanceId: "20" }, { instanceId: "20" }]);
   await button(bindingDialog, "关闭").click();
   await expect(bind).toBeFocused();
 }
