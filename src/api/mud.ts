@@ -389,7 +389,7 @@ export interface WecomAccountApi {
     body: CompleteWecomAccountAuthorizationData["body"],
     signal: AbortSignal,
   ): Promise<CompleteWecomAccountAuthorizationResponse>;
-  getWecomAccountStatus(context: string, signal: AbortSignal): Promise<GetWecomAccountStatusResponse>;
+  getWecomAccountStatus(context: string, signal: AbortSignal, openTrialChat?: true): Promise<GetWecomAccountStatusResponse>;
   bindWecomAccount(context: string, bindingCode: string, signal: AbortSignal): Promise<BindWecomAccountResponse>;
 }
 export interface AccountResourceApi {
@@ -957,9 +957,9 @@ export function createMudApi(
         client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomAccountCompleteViewSchema);
     },
-    async getWecomAccountStatus(context, signal) {
+    async getWecomAccountStatus(context, signal, openTrialChat) {
       return read<GetWecomAccountStatusResponse>(await getWecomAccountStatus({
-        client, body: { context }, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+        client, body: { context, ...(openTrialChat && { openTrialChat }) }, credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomAccountStatusViewSchema);
     },
     async bindWecomAccount(context, bindingCode, signal) {

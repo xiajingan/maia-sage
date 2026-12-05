@@ -27,6 +27,7 @@ export type NameRenderStatus = {
 };
 type Callbacks = { success: () => void; fail: () => void };
 interface Wx {
+  openEnterpriseChat?(input: Callbacks & { externalUserIds: string; cancel: () => void }): void;
   config(input: {
     beta: true;
     debug: false;
@@ -99,6 +100,47 @@ export function loadWecomSdk(): Promise<WecomSdk> {
     loaded = undefined;
     throw error;
   }));
+}
+
+type ExternalChat = Pick<NameComponentConfig, "corpId" | "agentId" | "nonceStr" | "timestamp" | "corpSignature" | "agentSignature" | "expiresAt"> & { recipientRef: string };
+
+export async function openWecomExternalChat(input: ExternalChat, signal: AbortSignal) {
+  const { wx } = await loadWecomSdk();
+  const check = () => {
+    signal.throwIfAborted();
+    if (Date.now() >= input.expiresAt) throw new Error("expired");
+  };
+  function step(start: (callbacks: Callbacks) => void) {
+    check();
+    return new Promise<void>((resolve, reject) => {
+      const finish = (error?: Error) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+        if (error) reject(error);
+        else resolve();
+      };
+      const abort = () => finish(new Error("aborted"));
+      const timer = setTimeout(() => finish(new Error("timeout")), 8000);
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        start({ success: () => finish(), fail: () => finish(new Error("rejected")) });
+      } catch {
+        finish(new Error("rejected"));
+      }
+    });
+  }
+  const api = ["openEnterpriseChat"];
+  const shared = { nonceStr: input.nonceStr, timestamp: input.timestamp, jsApiList: api };
+  await step(({ success, fail }) => {
+    wx.config({ ...shared, beta: true, debug: false, appId: input.corpId, signature: input.corpSignature });
+    wx.ready(success);
+    wx.error(fail);
+  });
+  await step(callbacks => wx.agentConfig({ ...shared, ...callbacks, corpid: input.corpId,
+    agentid: input.agentId, signature: input.agentSignature }));
+  const open = wx.openEnterpriseChat;
+  if (!open) throw new Error("unsupported");
+  await step(callbacks => open.call(wx, { ...callbacks, cancel: callbacks.fail, externalUserIds: input.recipientRef }));
 }
 function usesNativeAndroidOpenData() {
   const ua = globalThis.navigator?.userAgent ?? "";

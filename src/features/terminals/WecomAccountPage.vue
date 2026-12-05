@@ -7,6 +7,7 @@ import { ApiFailure } from "../../auth/session";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import BindingCodeForm from "./BindingCodeForm.vue";
+import { openWecomExternalChat } from "../contacts/wecom-sdk";
 import { readWecomAccountEntry, wecomAccountPath, wecomAuthorizationDestination } from "./wecom-binding-route";
 
 const props = defineProps<{
@@ -20,6 +21,8 @@ const pending = ref(false);
 const message = ref("");
 const accessDenied = ref(false);
 const bindingCode = ref("");
+const chatBusy = ref(false);
+const chatMessage = ref("");
 const lifetime = new globalThis.AbortController();
 const title = computed(() => account.value?.state === "unbound" && !pending.value ? "账号绑定" : "企微账号");
 watchEffect(() => { globalThis.document.title = title.value; });
@@ -137,6 +140,25 @@ function checkStatus() {
   void readStatus();
 }
 
+async function openTrialChat() {
+  if (!props.api || !context || chatBusy.value || account.value?.state !== "bound" || !account.value.trialTask) return;
+  chatBusy.value = true;
+  chatMessage.value = "";
+  try {
+    const { chatLaunch } = await props.api.getWecomAccountStatus(context, lifetime.signal, true);
+    if (!chatLaunch) throw new Error("unavailable");
+    await openWecomExternalChat(chatLaunch, lifetime.signal);
+    chatMessage.value = "已打开聊天。请在企微会话中输入任务正文并发送一次。";
+  } catch (error) {
+    if (!lifetime.signal.aborted)
+      chatMessage.value = error instanceof ApiFailure && error.status === 401
+        ? "企微认证已过期。请重新打开账号页。"
+        : "未能打开企鹅的单聊，请稍后重试。";
+  } finally {
+    chatBusy.value = false;
+  }
+}
+
 function dispose() {
   lifetime.abort();
   globalThis.clearTimeout(statusTimer);
@@ -251,6 +273,32 @@ onBeforeUnmount(() => {
           重新认证
         </button>
       </div>
+    </section>
+    <section
+      v-if="account?.state === 'bound' && account.trialTask"
+      class="panel notice account-panel"
+      aria-labelledby="trial-task-title"
+    >
+      <h2 id="trial-task-title">
+        测试任务
+      </h2>
+      <p>
+        给 <button
+          type="button"
+          :disabled="chatBusy"
+          @click="openTrialChat"
+        >
+          {{ account.trialTask.recipient }}
+        </button>
+        发消息
+      </p>
+      <p>{{ account.trialTask.text }}</p>
+      <p
+        v-if="chatBusy || chatMessage"
+        role="status"
+      >
+        {{ chatBusy ? "正在打开聊天…" : chatMessage }}
+      </p>
     </section>
   </main>
 </template>
