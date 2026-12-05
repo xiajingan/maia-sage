@@ -38,6 +38,11 @@ const reasonText: Record<string, string> = {
   DEVICE_EXIT_FAILED: "Celt 未能完成退出，请核对终端状态。",
   EXIT_RESULT_UNVERIFIED: "终端尚未回报已退出。",
   EXIT_EXPIRED: "退出操作已过期。",
+  TERMINAL_EXIT_UNSUPPORTED: "当前 Celt 版本尚不支持从 Sage 退出企业微信。",
+  SIGN_OUT_TARGET_UNVERIFIED: "Celt 未能核对当前企微身份或退出控件。",
+  SIGN_OUT_CLAIM_REFUSED: "Celt 未取得本次退出授权。",
+  SIGN_OUT_AUTHORIZATION_REFUSED: "本次退出授权已失效。",
+  SIGN_OUT_RESULT_UNCONFIRMED: "Celt 尚未核对到企微待登录页面。",
 };
 const reason = computed(() => {
   const code = props.operation?.reason;
