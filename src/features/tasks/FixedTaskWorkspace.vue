@@ -14,6 +14,7 @@ const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
   workspaceId: string;
   taskId: string;
+  backLabel: string;
 }>();
 const emit = defineEmits<{ back: [] }>();
 const { result, busy, failure, read } = useWorkspaceRead<GetFixedTaskResponse>(
@@ -87,7 +88,7 @@ onMounted(() => void load());
   >
     <template #breadcrumb>
       <Button
-        label="返回终端"
+        :label="backLabel"
         text
         @click="emit('back')"
       />

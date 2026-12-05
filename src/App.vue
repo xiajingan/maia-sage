@@ -19,7 +19,8 @@ import TerminalWorkspace from "./features/terminals/TerminalWorkspace.vue";
 import AccountWorkspace from "./features/accounts/AccountWorkspace.vue";
 import AccountReadinessWorkspace from "./features/terminals/AccountReadinessWorkspace.vue";
 import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
-import { fixedTaskPath } from "./features/tasks/fixed-task-read";
+import FixedTasksWorkspace from "./features/tasks/FixedTasksWorkspace.vue";
+import { fixedTaskPath, fixedTasksPath } from "./features/tasks/fixed-task-read";
 import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
@@ -49,6 +50,9 @@ const wecomInstanceRoute = computed(() =>
 const fixedTaskRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/fixed-tasks\/([1-9]\d*)$/.exec(path.value),
 );
+const fixedTasksRoute = computed(() =>
+  /^\/workspaces\/([1-9]\d*)\/fixed-tasks$/.exec(path.value),
+);
 const accountRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/accounts\/([1-9]\d*)\/readiness$/.exec(path.value),
 );
@@ -77,7 +81,7 @@ function normalizeBusinessUrl() {
     (path.value === "/terminals" || contactsRoute.value ||
       installRoute.value ||
       wecomInstanceRoute.value ||
-      fixedTaskRoute.value || accountRoute.value || accountsRoute.value) &&
+      fixedTaskRoute.value || fixedTasksRoute.value || accountRoute.value || accountsRoute.value) &&
     (globalThis.location.search || globalThis.location.hash)
   )
     globalThis.history.replaceState(null, "", globalThis.location.pathname);
@@ -105,6 +109,10 @@ function wecomPath() {
 }
 function accountsPath() {
   return `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/accounts`;
+}
+function tasksPath() {
+  const workspaceId = props.controller?.state.session?.rootWorkspace.id;
+  return workspaceId ? fixedTasksPath(workspaceId) : "/";
 }
 function operationPath(id: string) {
   const target = `${wecomPath()}/install-operations/${id}`;
@@ -190,7 +198,7 @@ watch(
         >空间概览</a>
         <a
           href="/terminals"
-          :aria-current="path === '/terminals' || fixedTaskRoute ? 'page' : undefined"
+          :aria-current="path === '/terminals' ? 'page' : undefined"
           @click="followWorkspace($event, '/terminals')"
         >终端</a>
         <a
@@ -199,6 +207,12 @@ watch(
           :aria-current="accountsRoute || accountRoute ? 'page' : undefined"
           @click="followWorkspace($event, accountsPath())"
         >账号</a>
+        <a
+          v-if="api?.listFixedTasks"
+          :href="tasksPath()"
+          :aria-current="fixedTasksRoute || fixedTaskRoute ? 'page' : undefined"
+          @click="followWorkspace($event, tasksPath())"
+        >任务</a>
         <a
           v-if="api"
           :href="wecomPath()"
@@ -268,7 +282,18 @@ watch(
           :get-task="api.getFixedTask"
           :workspace-id="fixedTaskRoute[1]!"
           :task-id="fixedTaskRoute[2]!"
-          @back="navigate('/terminals')"
+          :back-label="api.listFixedTasks ? '返回任务列表' : '返回终端'"
+          @back="navigate(api.listFixedTasks ? tasksPath() : '/terminals')"
+        />
+        <FixedTasksWorkspace
+          v-else-if="fixedTasksRoute && api?.listFixedTasks && controller.state.session"
+          :key="path"
+          :controller="controller"
+          :workspace-id="fixedTasksRoute[1]!"
+          :list-tasks="api.listFixedTasks"
+          :get-options="api.getFixedTaskOptions"
+          :publish-task="api.publishFixedTask"
+          @open-task="openFixedTask"
         />
         <AccountWorkspace
           v-else-if="accountsRoute && api?.listAccounts && controller.state.session"

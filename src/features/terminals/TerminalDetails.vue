@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import type { GetTerminalResponse } from "maia-mud-client";
-import type { AccountResourceApi, FixedTaskApi, TerminalAccessApi } from "../../api/mud";
+import type { AccountResourceApi, TerminalAccessApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
 import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
@@ -14,10 +14,8 @@ const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
   getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
   publishFixedTaskConfiguration?: TerminalAccessApi["publishFixedTaskConfiguration"];
-  getFixedTaskTrial?: FixedTaskApi["getFixedTaskTrial"];
-  submitFixedTaskTrial?: FixedTaskApi["submitFixedTaskTrial"];
 }>();
-const emit = defineEmits<{ configurationPublished: []; openTask: [taskId: string] }>();
+const emit = defineEmits<{ configurationPublished: [] }>();
 const publication = ref<"publishing" | "published" | "failed">();
 const publishSignal = new globalThis.AbortController();
 onBeforeUnmount(() => publishSignal.abort());
@@ -25,46 +23,12 @@ const canPublish = computed(() => !!props.publishFixedTaskConfiguration && props
   props.terminal.terminalType !== "sandbox" &&
   props.terminal.access?.allowedActions.includes("revoke") &&
   props.terminal.binding?.state === "bound" &&
-  (props.terminal.readiness?.configuration.expected?.version ?? 0) < 2);
-const trial = ref<Awaited<ReturnType<FixedTaskApi["getFixedTaskTrial"]>>>();
-const trialTaskId = ref<string>();
-const submittingTask = ref(false);
-const taskMessage = ref("");
-
-onMounted(async () => {
-  const preview = props.getFixedTaskTrial;
-  if (!preview || props.terminal.binding?.state !== "bound" ||
-      !props.terminal.access?.allowedActions.includes("revoke")) return;
-  const signal = publishSignal.signal;
-  try {
-    const result = await props.controller.withAccess(signal, (token) => preview(token, props.terminal.terminalId, signal));
-    if (!signal.aborted) trial.value = result;
-  } catch {
-    // The test is only offered for the configured terminal and its owner.
-  }
-});
-
-async function createTrialTask() {
-  const submit = props.submitFixedTaskTrial;
-  if (!submit || submittingTask.value || trialTaskId.value) return;
-  const signal = publishSignal.signal;
-  submittingTask.value = true;
-  taskMessage.value = "";
-  try {
-    const result = await props.controller.withAccess(signal, (token) => submit(token, props.terminal.terminalId, signal));
-    if (signal.aborted || !result) return;
-    trialTaskId.value = result.taskId;
-    taskMessage.value = "任务已创建。请让终端的企业微信消息主窗口保持在前台，等待 Celt 执行。";
-  } catch {
-    if (!signal.aborted) taskMessage.value = "暂未确认任务创建，请核对终端的固定任务配置后重试。";
-  } finally {
-    submittingTask.value = false;
-  }
-}
+  (props.terminal.readiness?.configuration.expected?.version ?? 0) <= 2);
+const configApplied = computed(() => props.terminal.readiness?.configuration.state === "applied");
 
 async function publishConfiguration() {
   const publish = props.publishFixedTaskConfiguration;
-  if (!publish || !canPublish.value || publication.value === "publishing" || publication.value === "published") return;
+  if (!publish || !canPublish.value || publication.value === "publishing") return;
   publication.value = "publishing";
   const signal = publishSignal.signal;
   try {
@@ -93,33 +57,6 @@ const capabilityLabels: Record<string, string> = {
     <div>
       <dt>接入状态</dt>
       <dd>{{ access }}</dd>
-    </div>
-    <div v-if="trial">
-      <dt>固定发送测试</dt>
-      <dd>
-        <p>向「{{ trial.recipient }}」发送「{{ trial.text }}」</p>
-        <button
-          v-if="trialTaskId"
-          type="button"
-          @click="emit('openTask', trialTaskId)"
-        >
-          查看任务
-        </button>
-        <button
-          v-else
-          type="button"
-          :disabled="submittingTask || !current || (terminal.readiness?.configuration.applied?.version ?? 0) < 2"
-          @click="createTrialTask"
-        >
-          创建 Celt 自动发送任务
-        </button>
-        <p
-          v-if="taskMessage"
-          role="status"
-        >
-          {{ taskMessage }}
-        </p>
-      </dd>
     </div>
     <div>
       <dt>企微登录</dt>
@@ -202,18 +139,18 @@ const capabilityLabels: Record<string, string> = {
       <dt>固定任务配置</dt>
       <dd>
         <button
-          v-if="canPublish && publication !== 'published'"
+          v-if="canPublish"
           type="button"
           :disabled="publication === 'publishing'"
           @click="publishConfiguration"
         >
-          发布固定任务配置
+          同步固定任务配置
         </button>
         <p
           v-if="publication"
           role="status"
         >
-          {{ { publishing: "正在发布…", published: "配置已发布，等待 Celt 应用。", failed: "暂未确认配置已发布，请刷新状态或重试。" }[publication] }}
+          {{ { publishing: "正在同步…", published: configApplied ? "Celt 已应用当前配置。" : "配置已发布，等待 Celt 应用。", failed: "暂未确认配置已同步，请刷新状态或重试。" }[publication] }}
         </p>
       </dd>
     </div>

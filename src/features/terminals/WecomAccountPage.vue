@@ -14,8 +14,10 @@ const props = defineProps<{
   api?: WecomAccountApi;
   entry: ReturnType<typeof readWecomAccountEntry>;
 }>();
-type Account = Awaited<ReturnType<WecomAccountApi["getWecomAccountStatus"]>>["account"];
+type AccountStatus = Awaited<ReturnType<WecomAccountApi["getWecomAccountStatus"]>>;
+type Account = AccountStatus["account"];
 const account = shallowRef<Account>();
+const currentTask = shallowRef<AccountStatus["currentTask"]>();
 const busy = ref(false);
 const pending = ref(false);
 const message = ref("");
@@ -31,6 +33,54 @@ const connectionLabel = { online: "在线", offline: "离线", unknown: "待确�
 const invalidBinding = "未能完成绑定，请核对绑定码和 Sage 中的本轮状态。";
 let context: string | undefined;
 let statusTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
+let taskTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
+let readingTask = false;
+const taskRefreshDelayMs = 2500;
+
+function updateCurrentTask(task?: AccountStatus["currentTask"]) {
+  if (task?.taskId !== currentTask.value?.taskId || task?.stage !== currentTask.value?.stage) {
+    handoffCode.value = "";
+    chatMessage.value = "";
+  }
+  currentTask.value = task;
+}
+
+function loseAccountSession() {
+  account.value = undefined;
+  context = undefined;
+  pending.value = false;
+  updateCurrentTask();
+  message.value = "企微认证已失效，请重新认证。";
+}
+
+function scheduleTaskRefresh(delay = taskRefreshDelayMs) {
+  globalThis.clearTimeout(taskTimer);
+  if (lifetime.signal.aborted || account.value?.state !== "bound" || !account.value.trialTask) return;
+  taskTimer = globalThis.setTimeout(() => void refreshCurrentTask(), delay);
+}
+
+async function refreshCurrentTask() {
+  if (!props.api || !context || lifetime.signal.aborted) return;
+  if (readingTask || busy.value || chatBusy.value) {
+    scheduleTaskRefresh();
+    return;
+  }
+  readingTask = true;
+  try {
+    const result = await props.api.getWecomAccountStatus(context, lifetime.signal);
+    if (lifetime.signal.aborted) return;
+    account.value = result.account;
+    updateCurrentTask(result.account.state === "bound" ? result.currentTask : undefined);
+  } catch (error) {
+    if (lifetime.signal.aborted) return;
+    if (error instanceof ApiFailure && [401, 403, 410].includes(error.status))
+      loseAccountSession();
+    else updateCurrentTask();
+  } finally {
+    readingTask = false;
+    scheduleTaskRefresh();
+  }
+}
 
 async function authorize() {
   if (busy.value || lifetime.signal.aborted) return;
@@ -62,6 +112,7 @@ async function completeAuthorization() {
     if (lifetime.signal.aborted) return;
     context = result.context;
     account.value = result.account;
+    updateCurrentTask(result.currentTask);
   } catch (error) {
     if (lifetime.signal.aborted) return;
     if (error instanceof ApiFailure && error.status === 403) {
@@ -76,7 +127,10 @@ async function completeAuthorization() {
       message.value = "暂时无法完成企微认证，请稍后重试。";
     }
   } finally {
-    if (!lifetime.signal.aborted) busy.value = false;
+    if (!lifetime.signal.aborted) {
+      busy.value = false;
+      scheduleTaskRefresh(0);
+    }
   }
 }
 
@@ -88,17 +142,18 @@ async function readStatus(remaining = 0) {
     const result = await props.api.getWecomAccountStatus(context, lifetime.signal);
     if (lifetime.signal.aborted) return;
     account.value = result.account;
-    if (result.account.state === "bound") pending.value = false;
-    else if (remaining > 0)
+    updateCurrentTask(result.account.state === "bound" ? result.currentTask : undefined);
+    if (result.account.state === "bound") {
+      pending.value = false;
+      scheduleTaskRefresh();
+    } else if (remaining > 0)
       statusTimer = globalThis.setTimeout(() => void readStatus(remaining - 1), 2000);
   } catch (error) {
     if (lifetime.signal.aborted) return;
     if (error instanceof ApiFailure && [401, 403, 410].includes(error.status)) {
-      account.value = undefined;
-      context = undefined;
-      pending.value = false;
-      message.value = "企微认证已失效，请重新认证。";
+      loseAccountSession();
     } else {
+      updateCurrentTask();
       message.value = "暂时无法核对账号状态，请稍后再检查。";
     }
   } finally {
@@ -136,13 +191,14 @@ async function submit() {
 }
 
 function checkStatus() {
-  if (busy.value) return;
+  if (busy.value || chatBusy.value || readingTask) return;
   globalThis.clearTimeout(statusTimer);
   void readStatus();
 }
 
 async function openTrialChat(code: string) {
-  if (!props.api || !context || chatBusy.value || account.value?.state !== "bound" || !account.value.trialTask) return;
+  if (!props.api || !context || chatBusy.value || account.value?.state !== "bound" ||
+      !account.value.trialTask || currentTask.value?.stage !== "preparing") return;
   chatBusy.value = true;
   chatMessage.value = "";
   try {
@@ -155,7 +211,7 @@ async function openTrialChat(code: string) {
     if (!lifetime.signal.aborted)
       chatMessage.value = error instanceof ApiFailure && error.status === 401
         ? "企微认证已过期。请重新打开账号页。"
-        : "未能打开企鹅的单聊，请稍后重试。";
+        : "未能打开任务会话。";
   } finally {
     chatBusy.value = false;
   }
@@ -163,7 +219,7 @@ async function openTrialChat(code: string) {
 
 function submitHandoff() {
   const code = handoffCode.value;
-  if (!/^[a-f0-9]{32}$/.test(code) || chatBusy.value) return;
+  if (!/^[a-f0-9]{32}$/.test(code) || chatBusy.value || currentTask.value?.stage !== "preparing") return;
   handoffCode.value = "";
   void openTrialChat(code);
 }
@@ -171,7 +227,9 @@ function submitHandoff() {
 function dispose() {
   lifetime.abort();
   globalThis.clearTimeout(statusTimer);
+  globalThis.clearTimeout(taskTimer);
   account.value = undefined;
+  updateCurrentTask();
   context = undefined;
   bindingCode.value = "";
   handoffCode.value = "";
@@ -205,13 +263,22 @@ onBeforeUnmount(() => {
       class="panel notice account-panel"
     >
       <template v-if="account?.state === 'bound'">
-        <div role="status">
-          <StatusText
-            label="已绑定企微账号"
-            tone="success"
-          />
+        <div class="account-status-header">
+          <div role="status">
+            <StatusText
+              label="已绑定企微账号"
+              tone="success"
+            />
+          </div>
+          <button
+            type="button"
+            :disabled="busy"
+            @click="checkStatus"
+          >
+            刷新状态
+          </button>
         </div>
-        <dl class="terminal-facts">
+        <dl class="terminal-facts account-state-facts">
           <div v-if="account.corporationName">
             <dt>企业</dt>
             <dd>{{ account.corporationName }}</dd>
@@ -229,15 +296,6 @@ onBeforeUnmount(() => {
             <dd>{{ connectionLabel[account.connection] }}</dd>
           </div>
         </dl>
-        <div>
-          <button
-            type="button"
-            :disabled="busy"
-            @click="checkStatus"
-          >
-            刷新状态
-          </button>
-        </div>
       </template>
       <template v-else-if="pending">
         <p role="status">
@@ -285,36 +343,76 @@ onBeforeUnmount(() => {
       </div>
     </section>
     <section
-      v-if="account?.state === 'bound' && account.trialTask"
-      class="panel notice account-panel"
-      aria-labelledby="trial-task-title"
+      v-if="account?.state === 'bound' && currentTask"
+      class="panel notice account-panel current-task"
+      aria-labelledby="current-task-title"
+      :data-task-id="currentTask.taskId"
+      :data-task-stage="currentTask.stage"
     >
-      <h2 id="trial-task-title">
-        任务会话
-      </h2>
-      <form @submit.prevent="submitHandoff">
-        <label for="fixed-chat-handoff">任务会话码</label>
-        <input
-          id="fixed-chat-handoff"
-          v-model="handoffCode"
-          autocomplete="off"
-          maxlength="32"
-          :spellcheck="false"
-          :disabled="chatBusy"
+      <div class="current-task-header">
+        <h2 id="current-task-title">
+          当前任务
+        </h2>
+        <StatusText
+          :label="currentTask.stage === 'preparing' ? '准备执行' : '执行中'"
+          tone="info"
+          role="status"
+        />
+      </div>
+      <div class="current-task-summary">
+        <h3>{{ currentTask.name }}</h3>
+        <p class="muted">
+          任务编号 {{ currentTask.taskId }}
+        </p>
+      </div>
+      <div v-if="currentTask.stage === 'preparing'">
+        <form
+          class="current-task-handoff"
+          @submit.prevent="submitHandoff"
         >
-        <button
-          type="submit"
-          :disabled="chatBusy"
-        >
-          打开任务会话
-        </button>
-      </form>
+          <label for="fixed-chat-handoff">任务会话码</label>
+          <input
+            id="fixed-chat-handoff"
+            v-model="handoffCode"
+            autocomplete="off"
+            maxlength="32"
+            :spellcheck="false"
+            :disabled="chatBusy"
+          >
+          <button
+            type="submit"
+            :disabled="chatBusy"
+          >
+            打开任务会话
+          </button>
+        </form>
+      </div>
+      <dl class="terminal-facts">
+        <div>
+          <dt>收件人</dt>
+          <dd>{{ currentTask.recipient }}</dd>
+        </div>
+        <div>
+          <dt>消息</dt>
+          <dd>{{ currentTask.text }}</dd>
+        </div>
+      </dl>
       <p
         v-if="chatBusy || chatMessage"
         role="status"
       >
         {{ chatBusy ? "正在打开聊天…" : chatMessage }}
       </p>
+    </section>
+    <section
+      v-else-if="account?.state === 'bound' && account.trialTask"
+      class="panel notice account-panel"
+      aria-labelledby="empty-task-title"
+    >
+      <h2 id="empty-task-title">
+        当前任务
+      </h2>
+      <p>暂无正在执行的任务。</p>
     </section>
   </main>
 </template>
@@ -325,5 +423,47 @@ onBeforeUnmount(() => {
 }
 .account-panel {
   overflow-wrap: anywhere;
+}
+.account-status-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.account-state-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin-block: 0;
+}
+.current-task {
+  margin-block-start: var(--space-3);
+  border-inline-start: var(--line-accent) solid var(--color-active-line);
+  background: var(--color-soft);
+}
+.current-task-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.current-task-header h2,
+.current-task-summary :is(h3, p) {
+  margin: 0;
+}
+.current-task-handoff {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: end;
+  gap: var(--space-2);
+}
+.current-task-handoff label {
+  grid-column: 1 / -1;
+}
+.current-task-handoff input {
+  min-inline-size: 0;
+  inline-size: 100%;
 }
 </style>

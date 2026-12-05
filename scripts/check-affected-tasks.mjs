@@ -130,7 +130,9 @@ export async function checkAffectedTasks({
 
   const recoveredAt = "2026-11-05T08:01:00.000Z";
   recoverTerminal(recoveredAt);
-  await button("返回终端").click();
+  await button("返回任务列表").click();
+  await expect(page).toHaveURL(`${origin}/workspaces/1/fixed-tasks`);
+  await page.getByRole("link", { name: "终端", exact: true }).click();
   await expect(card("102").getByText("在线", { exact: true })).toBeVisible();
   await card("102").getByRole("button", { name: "详情" }).click();
   await expect(card("102").locator(`time[datetime="${recoveredAt}"]`)).toBeVisible();

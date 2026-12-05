@@ -1,0 +1,477 @@
+<script setup lang="ts">
+import Button from "primevue/button";
+import { computed, nextTick, onMounted, onScopeDispose, ref, useTemplateRef, watch } from "vue";
+import type { FixedTaskApi } from "../../api/mud";
+import { ApiFailure, type createSessionController } from "../../auth/session";
+import { useWorkspaceRead } from "../../auth/workspace-read";
+import PageHeader from "../../ui/PageHeader.vue";
+import StatusText from "../../ui/StatusText.vue";
+import { fixedTaskPath } from "./fixed-task-read";
+
+type Options = Awaited<ReturnType<FixedTaskApi["getFixedTaskOptions"]>>;
+type TaskPage = Awaited<ReturnType<FixedTaskApi["listFixedTasks"]>>;
+type PublishInput = Parameters<FixedTaskApi["publishFixedTask"]>[1];
+
+const props = defineProps<{
+  controller: ReturnType<typeof createSessionController>;
+  workspaceId: string;
+  listTasks: FixedTaskApi["listFixedTasks"];
+  getOptions?: FixedTaskApi["getFixedTaskOptions"];
+  publishTask?: FixedTaskApi["publishFixedTask"];
+}>();
+const emit = defineEmits<{ openTask: [taskId: string] }>();
+const tasks = useWorkspaceRead<TaskPage>(props.controller, props.workspaceId);
+const options = useWorkspaceRead<Options>(props.controller, props.workspaceId);
+const cursor = ref<string>();
+const publishOpen = ref(false);
+const publishTitle = useTemplateRef("publishTitle");
+const selectedAccount = ref("");
+const selectedType = ref("");
+const requestId = ref("");
+const pending = ref<PublishInput>();
+const publishing = ref(false);
+const publishMessage = ref("");
+const publishedId = ref<string>();
+let publishRequest: globalThis.AbortController | undefined;
+
+const statusLabel = {
+  queued: "排队中",
+  running: "执行中",
+  succeeded: "已完成",
+  failed: "失败",
+  needs_attention: "需要处理",
+} satisfies Record<TaskPage["items"][number]["status"], string>;
+const statusTone = {
+  queued: "info",
+  running: "info",
+  succeeded: "success",
+  failed: "danger",
+  needs_attention: "warning",
+} as const satisfies Record<TaskPage["items"][number]["status"], string>;
+const waitingLabel = {
+  terminal_offline: "等待终端上线",
+  configuration_pending: "等待终端同步配置",
+  terminal_not_ready: "等待终端具备执行条件",
+};
+const typeLabel = { fixed_test_send: "固定测试发送", send_message: "发送文本消息" };
+const dateFormat = new Intl.DateTimeFormat("zh-CN", {
+  dateStyle: "medium",
+  timeStyle: "medium",
+});
+const formatDate = (value: string) => dateFormat.format(new Date(value));
+const taskType = computed(() => options.result.value?.types.find(({ type }) => type === selectedType.value));
+const account = computed(() => options.result.value?.accounts.find(({ accountId }) => accountId === selectedAccount.value));
+const canPublish = computed(() => Boolean(account.value && taskType.value && requestId.value && !publishing.value));
+const previewText = computed(() => taskType.value && requestId.value
+  ? `${taskType.value.text} #${requestId.value.slice(-6).toUpperCase()}`
+  : "");
+
+function load(next = cursor.value) {
+  if (tasks.busy.value) return;
+  cursor.value = next;
+  return tasks.read((token, signal) => props.listTasks(token, next, signal));
+}
+function firstPage() {
+  cursor.value = undefined;
+  void load();
+}
+
+function pendingKey() {
+  const session = props.controller.state.session;
+  if (session?.rootWorkspace.id !== props.workspaceId) return;
+  return `sage.fixed-tasks.pending.${props.workspaceId}.${session.user.id}`;
+}
+
+function loadPending(key: string | undefined) {
+  if (!key) return;
+  try {
+    const value: unknown = JSON.parse(globalThis.sessionStorage.getItem(key) ?? "null");
+    if (value && typeof value === "object" && "requestId" in value &&
+        typeof value.requestId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.requestId) &&
+        "accountId" in value && typeof value.accountId === "string" && /^[1-9]\d{0,18}$/.test(value.accountId) &&
+        "type" in value && value.type === "fixed_test_send")
+      return { requestId: value.requestId, accountId: value.accountId, type: value.type } satisfies PublishInput;
+  } catch { /* Session storage may be disabled. */ }
+}
+
+function savePending(key: string | undefined, input?: PublishInput) {
+  if (!key) return;
+  try {
+    if (input) globalThis.sessionStorage.setItem(key, JSON.stringify(input));
+    else globalThis.sessionStorage.removeItem(key);
+  } catch { /* Preserve correlation in memory for this visit. */ }
+}
+
+async function loadOptions() {
+  const get = props.getOptions;
+  if (!get) return;
+  await options.read(get);
+  if (!publishOpen.value || pending.value) return;
+  selectedAccount.value = options.result.value?.accounts[0]?.accountId ?? "";
+  selectedType.value = options.result.value?.types[0]?.type ?? "";
+}
+
+async function openPublish() {
+  if (publishOpen.value) return;
+  pending.value ??= loadPending(pendingKey());
+  requestId.value = pending.value?.requestId ?? globalThis.crypto.randomUUID();
+  selectedAccount.value = pending.value?.accountId ?? "";
+  selectedType.value = pending.value?.type ?? "";
+  publishMessage.value = pending.value ? "上次发布结果待确认，继续提交将核对原请求。" : "";
+  publishedId.value = undefined;
+  publishOpen.value = true;
+  await nextTick();
+  publishTitle.value?.focus();
+  await loadOptions();
+}
+
+async function publish() {
+  const submit = props.publishTask;
+  if (!submit || !canPublish.value || taskType.value?.type !== "fixed_test_send") return;
+  const key = pendingKey();
+  if (!key) return;
+  const input = pending.value ?? {
+    accountId: selectedAccount.value,
+    type: taskType.value.type,
+    requestId: requestId.value,
+  };
+  pending.value = input;
+  savePending(key, input);
+  publishRequest = new globalThis.AbortController();
+  const signal = publishRequest.signal;
+  publishing.value = true;
+  publishMessage.value = "";
+  try {
+    const result = await props.controller.withAccess(signal, (token) => submit(token, input, signal));
+    if (signal.aborted || pendingKey() !== key) return;
+    if (!result) {
+      publishMessage.value = "暂未确认发布结果，可继续提交同一请求。";
+      return;
+    }
+    pending.value = undefined;
+    savePending(key);
+    publishedId.value = result.taskId;
+    publishOpen.value = false;
+    firstPage();
+  } catch (error) {
+    if (signal.aborted) return;
+    publishMessage.value = error instanceof ApiFailure && [403, 404].includes(error.status)
+      ? "当前无法使用该账号发布任务。"
+      : "暂未确认发布结果，可继续提交同一请求。";
+  } finally {
+    if (!signal.aborted) publishing.value = false;
+  }
+}
+
+function clearPublish() {
+  publishRequest?.abort();
+  publishRequest = undefined;
+  pending.value = undefined;
+  publishing.value = false;
+  publishOpen.value = false;
+  publishedId.value = undefined;
+  publishMessage.value = "";
+}
+function closePublish() {
+  publishOpen.value = false;
+  void nextTick(() => globalThis.document.getElementById("publish-task-toggle")?.focus());
+}
+watch(() => props.controller.state.session, clearPublish, { flush: "sync" });
+onScopeDispose(clearPublish);
+onMounted(() => void load());
+</script>
+
+<template>
+  <PageHeader
+    title="任务"
+    focus-title
+  >
+    <template #actions>
+      <Button
+        label="刷新任务"
+        severity="secondary"
+        outlined
+        :disabled="tasks.busy.value"
+        @click="load()"
+      />
+      <Button
+        v-if="getOptions && publishTask"
+        id="publish-task-toggle"
+        label="发布任务"
+        :disabled="publishOpen"
+        @click="openPublish"
+      />
+    </template>
+  </PageHeader>
+  <section
+    v-if="publishOpen"
+    class="panel notice publish-panel"
+    aria-labelledby="publish-task-title"
+  >
+    <h2
+      id="publish-task-title"
+      ref="publishTitle"
+      tabindex="-1"
+    >
+      发布任务
+    </h2>
+    <p
+      v-if="options.busy.value"
+      role="status"
+    >
+      正在读取可用账号和任务类型…
+    </p>
+    <template v-else-if="options.failure.value">
+      <p role="alert">
+        暂时无法读取发布选项。
+      </p>
+      <div>
+        <Button
+          label="重试读取"
+          severity="secondary"
+          outlined
+          @click="loadOptions"
+        />
+        <Button
+          label="关闭发布表单"
+          severity="secondary"
+          text
+          @click="closePublish"
+        />
+      </div>
+    </template>
+    <template v-else-if="!options.result.value?.accounts.length || !options.result.value?.types.length">
+      <p>当前没有可用的绑定账号和任务类型。</p>
+      <div>
+        <Button
+          label="关闭发布表单"
+          severity="secondary"
+          text
+          @click="closePublish"
+        />
+      </div>
+    </template>
+    <form
+      v-else
+      class="publish-form"
+      @submit.prevent="publish"
+    >
+      <div class="publish-fields">
+        <label for="publish-account">执行账号</label>
+        <select
+          id="publish-account"
+          v-model="selectedAccount"
+          :disabled="publishing || !!pending"
+          required
+        >
+          <option
+            v-for="item in options.result.value.accounts"
+            :key="item.accountId"
+            :value="item.accountId"
+          >
+            {{ item.label }}
+          </option>
+        </select>
+        <label for="publish-type">任务类型</label>
+        <select
+          id="publish-type"
+          v-model="selectedType"
+          :disabled="publishing || !!pending"
+          required
+        >
+          <option
+            v-for="item in options.result.value.types"
+            :key="item.type"
+            :value="item.type"
+          >
+            {{ item.label }}
+          </option>
+        </select>
+      </div>
+      <dl
+        v-if="taskType"
+        class="terminal-facts"
+      >
+        <div>
+          <dt>收件人</dt>
+          <dd>{{ taskType.recipient }}</dd>
+        </div>
+        <div>
+          <dt>消息</dt>
+          <dd>{{ previewText }}</dd>
+        </div>
+      </dl>
+      <p>终端暂未就绪时，任务会排队至就绪或超过截止时间。</p>
+      <div class="actions">
+        <Button
+          :label="pending ? '继续提交原请求' : '立即执行'"
+          type="submit"
+          :disabled="!canPublish"
+          :loading="publishing"
+        />
+        <Button
+          label="关闭发布表单"
+          severity="secondary"
+          text
+          :disabled="publishing"
+          @click="closePublish"
+        />
+      </div>
+    </form>
+    <p
+      v-if="publishMessage"
+      role="status"
+    >
+      {{ publishMessage }}
+    </p>
+  </section>
+  <div
+    v-if="publishedId"
+    class="panel notice publish-panel"
+    role="status"
+  >
+    <p>任务已发布。</p>
+    <div>
+      <a
+        :href="fixedTaskPath(workspaceId, publishedId)"
+        @click.left.exact.prevent="emit('openTask', publishedId)"
+      >查看已发布任务</a>
+    </div>
+  </div>
+  <section
+    class="panel"
+    aria-label="任务列表"
+    :aria-busy="tasks.busy.value"
+  >
+    <p
+      v-if="tasks.busy.value"
+      class="notice"
+      role="status"
+    >
+      正在读取任务…
+    </p>
+    <p
+      v-else-if="tasks.failure.value"
+      class="notice"
+      role="alert"
+    >
+      {{ tasks.failure.value === "denied" ? "当前空间无法访问任务。" : "暂时无法读取任务，请刷新。" }}
+    </p>
+    <div
+      v-else-if="tasks.result.value?.items.length"
+      class="table-scroll"
+      tabindex="0"
+    >
+      <table aria-label="任务">
+        <thead>
+          <tr>
+            <th scope="col">
+              任务名称
+            </th>
+            <th scope="col">
+              任务类型
+            </th>
+            <th scope="col">
+              执行账号
+            </th>
+            <th scope="col">
+              任务状态
+            </th>
+            <th scope="col">
+              发布时间
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="task in tasks.result.value.items"
+            :key="task.taskId"
+          >
+            <td>
+              <a
+                :href="fixedTaskPath(workspaceId, task.taskId)"
+                @click.left.exact.prevent="emit('openTask', task.taskId)"
+              >{{ task.name }}</a>
+            </td>
+            <td>{{ typeLabel[task.type] }}</td>
+            <td>{{ task.accountId }}</td>
+            <td>
+              <StatusText
+                :label="statusLabel[task.status]"
+                :tone="statusTone[task.status]"
+              />
+              <div
+                v-if="task.status === 'queued'"
+                class="muted"
+              >
+                <div v-if="task.waitingReason">
+                  {{ waitingLabel[task.waitingReason] }}
+                </div>
+                截止 <time :datetime="task.expiresAt">{{ formatDate(task.expiresAt) }}</time>
+              </div>
+            </td>
+            <td><time :datetime="task.createdAt">{{ formatDate(task.createdAt) }}</time></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p
+      v-else-if="tasks.result.value"
+      class="notice"
+    >
+      {{ cursor ? "当前页暂无任务。" : "还没有任务。" }}
+    </p>
+    <div
+      v-if="cursor || tasks.result.value?.nextCursor"
+      class="notice actions pagination"
+    >
+      <Button
+        v-if="cursor"
+        label="返回第一页"
+        severity="secondary"
+        text
+        :disabled="tasks.busy.value"
+        @click="firstPage"
+      />
+      <Button
+        v-if="tasks.result.value?.nextCursor"
+        label="下一页"
+        severity="secondary"
+        outlined
+        :disabled="tasks.busy.value"
+        @click="load(tasks.result.value.nextCursor)"
+      />
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.publish-panel {
+  margin-block-end: var(--space-4);
+}
+.publish-panel :is(h2, p) {
+  margin: 0;
+}
+.publish-form {
+  display: grid;
+  gap: var(--space-4);
+}
+.publish-fields {
+  display: grid;
+  gap: var(--space-2);
+  max-inline-size: var(--reading-width);
+}
+.publish-fields select {
+  inline-size: 100%;
+  min-block-size: var(--control-height);
+  padding-inline: var(--space-3);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+}
+.pagination {
+  flex-direction: row;
+}
+</style>

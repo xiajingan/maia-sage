@@ -61,7 +61,7 @@ const server = createServer(async (request, response) => {
       "/account",
       "/wecom/terminal-binding",
       "/wecom/terminal-binding/return",
-    ].includes(path) || /^\/workspaces\/[1-9]\d*\/(?:fixed-tasks\/[1-9]\d*|accounts(?:\/[1-9]\d*\/readiness)?)$/.test(path)
+    ].includes(path) || /^\/workspaces\/[1-9]\d*\/(?:fixed-tasks(?:\/[1-9]\d*)?|accounts(?:\/[1-9]\d*\/readiness)?)$/.test(path)
   ) {
     const nonce = randomBytes(18).toString("base64url");
     response.writeHead(200, {
@@ -342,6 +342,38 @@ try {
   await page.goto(`${origin}/account?state=${providerState}&code=provider-code`);
   await expect(page.getByRole("alert")).toContainText("暂时无法完成企微认证");
   await expect(button("重新认证")).toBeVisible();
+
+  // The account consumes only its current task, including workbench claim transitions.
+  const taskAccount = { ...currentAccount, trialTask: { recipient: "企鹅", text: "maia 任务实测" } };
+  let currentTask;
+  await page.unroute(`${accountApi}/complete`);
+  await page.route(`${accountApi}/complete`, (route) =>
+    route.fulfill({ json: { context: authorizedContext, account: taskAccount } }));
+  await page.unroute(`${accountApi}/status`);
+  await page.route(`${accountApi}/status`, (route) => {
+    assert.deepEqual(route.request().postDataJSON(), { context: authorizedContext });
+    assert.equal(route.request().headers().authorization, undefined);
+    return route.fulfill({ json: { account: taskAccount, currentTask } });
+  });
+  await page.goto(`${origin}/account`);
+  await expect(page.getByText("暂无正在执行的任务。")).toBeVisible();
+  const handoffField = page.getByRole("textbox", { name: "任务会话码" });
+  await expect(handoffField).toHaveCount(0);
+  currentTask = {
+    taskId: "501", name: "给企鹅发送固定测试消息", type: "fixed_test_send",
+    stage: "preparing", recipient: "企鹅", text: "maia 任务实测 #ABC123",
+  };
+  const taskCard = page.getByRole("region", { name: "当前任务" });
+  await expect(taskCard.getByText("准备执行")).toBeVisible();
+  await expect(taskCard.getByText("任务编号 501", { exact: true })).toBeVisible();
+  await expect(taskCard.getByText("maia 任务实测 #ABC123", { exact: true })).toBeVisible();
+  await expect(handoffField).toHaveAttribute("id", "fixed-chat-handoff");
+  await expect(taskCard.getByRole("button", { name: "打开任务会话" })).toBeVisible();
+  currentTask = { ...currentTask, stage: "running" };
+  await expect(taskCard.getByText("执行中")).toBeVisible();
+  await expect(handoffField).toHaveCount(0);
+  currentTask = undefined;
+  await expect(page.getByText("暂无正在执行的任务。")).toBeVisible();
 
   await page.clock.install();
   await page.goto(origin);
@@ -847,6 +879,57 @@ try {
   await expect(page.getByText("已绑定终端", { exact: true })).toBeVisible();
   await expect(page.getByText("未绑定终端", { exact: true })).toBeVisible();
   await expect(page.getByText("还没有工作账号")).toHaveCount(0);
+
+  // The independent task workspace can queue against an offline terminal and retry the original request.
+  const endpoint = "**/api/mud/v1/fixed-tasks";
+  const taskPath = `${origin}/workspaces/1/fixed-tasks`;
+  const sent = [];
+  const testLabel = "给企鹅发送固定测试消息";
+  let published = false;
+  await page.route(endpoint + "/options", (route) => route.fulfill({ json: {
+    accounts: [{ accountId: "125", label: "彦祖" }],
+    types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
+  } }));
+  await page.route(endpoint + "/publish", (route) => {
+    assert.equal(route.request().headers().authorization, "Bearer browser-fixture");
+    sent.push(route.request().postDataJSON());
+    if (sent.length === 1) return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+    published = true;
+    return route.fulfill({ json: { taskId: "501", todoId: "601" } });
+  });
+  await page.route(endpoint + "{,?*}", (route) => route.fulfill({ json: {
+    items: published ? [{
+      taskId: "501", name: testLabel, type: "fixed_test_send", accountId: "125",
+      status: "queued", waitingReason: "terminal_offline",
+      createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
+    }] : [],
+  } }));
+  const tasksTab = page.getByRole("link", { name: "任务", exact: true });
+  await tasksTab.click();
+  await expect(page).toHaveURL(taskPath);
+  await expect(tasksTab).toHaveAttribute("aria-current", "page");
+  await button("发布任务").click();
+  await expect(page.getByRole("combobox", { name: "执行账号" })).toHaveValue("125");
+  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("fixed_test_send");
+  const preview = page.getByText(/^maia 任务实测 #[A-F0-9]{6}$/);
+  await expect(preview).toBeVisible();
+  const firstPreview = (await preview.textContent()).trim();
+  await button("立即执行").click();
+  await expect(page.getByText("暂未确认发布结果，可继续提交同一请求。")).toBeVisible();
+  await page.reload();
+  await button("发布任务").click();
+  await expect(preview).toHaveText(firstPreview);
+  await button("继续提交原请求").click();
+  await expect(page.getByText("任务已发布。", { exact: true })).toBeVisible();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], { accountId: "125", type: "fixed_test_send", requestId: sent[1].requestId });
+  assert.equal(firstPreview, `maia 任务实测 #${sent[0].requestId.slice(-6).toUpperCase()}`);
+  await expect(page.getByRole("table", { name: "任务" })).toContainText("等待终端上线");
+  await expect(page.getByRole("table", { name: "任务" })).toContainText("截止");
+  await page.getByRole("link", { name: testLabel }).click();
+  await expect(page).toHaveURL(`${taskPath}/501`);
+  await button("返回任务列表").click();
+  await expect(page).toHaveURL(taskPath);
   assert.deepEqual(errors, []);
   console.log(
     `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微账号页、专属 ZIP、键盘与移动布局通过`,

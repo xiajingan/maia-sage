@@ -68,10 +68,13 @@ import {
   type ChangeTerminalAccessData,
   type ChangeTerminalAccessResponse,
   listAffectedFixedTasks,
-  getFixedTaskTrial,
-  submitFixedTaskTrial,
-  type GetFixedTaskTrialResponse,
-  type SubmitFixedTaskTrialResponse,
+  getFixedTaskOptions,
+  publishFixedTask,
+  listFixedTasks,
+  type GetFixedTaskOptionsResponse,
+  type PublishFixedTaskData,
+  type PublishFixedTaskResponse,
+  type ListFixedTasksResponse,
   getFixedTask,
   type ListAffectedFixedTasksData,
   type ListAffectedFixedTasksResponse,
@@ -130,7 +133,8 @@ import {
   TerminalRenameViewSchema,
   AffectedTaskResponseSchema,
   FixedTaskDetailResponseSchema,
-  FixedTaskTrialPreviewSchema,
+  FixedTaskOptionsSchema,
+  FixedTaskListViewSchema,
   FixedTaskCreatedSchema,
   BindingOperationViewSchema,
   BindingExitCheckViewSchema,
@@ -379,8 +383,9 @@ export interface TerminalBindingApi {
   ): Promise<CompleteTerminalBindingPageResponse>;
 }
 export interface FixedTaskApi {
-  getFixedTaskTrial(token: string, terminalId: string, signal: AbortSignal): Promise<GetFixedTaskTrialResponse>;
-  submitFixedTaskTrial(token: string, terminalId: string, signal: AbortSignal): Promise<SubmitFixedTaskTrialResponse>;
+  getFixedTaskOptions(token: string, signal: AbortSignal): Promise<GetFixedTaskOptionsResponse>;
+  publishFixedTask(token: string, body: PublishFixedTaskData["body"], signal: AbortSignal): Promise<PublishFixedTaskResponse>;
+  listFixedTasks(token: string, cursor: string | undefined, signal: AbortSignal): Promise<ListFixedTasksResponse>;
   listAffectedFixedTasks(
     token: string,
     body: ListAffectedFixedTasksData["body"],
@@ -864,15 +869,20 @@ export function createMudApi(
         TerminalErrorViewSchema,
       );
     },
-    async getFixedTaskTrial(token, terminalId, signal) {
-      return read<GetFixedTaskTrialResponse>(await getFixedTaskTrial({
-        client, auth: token, path: { terminalId }, cache: "no-store", signal: requestSignal(signal),
-      }), FixedTaskTrialPreviewSchema);
+    async getFixedTaskOptions(token, signal) {
+      return read<GetFixedTaskOptionsResponse>(await getFixedTaskOptions({
+        client, auth: token, cache: "no-store", signal: requestSignal(signal),
+      }), FixedTaskOptionsSchema);
     },
-    async submitFixedTaskTrial(token, terminalId, signal) {
-      return read<SubmitFixedTaskTrialResponse>(await submitFixedTaskTrial({
-        client, auth: token, path: { terminalId }, cache: "no-store", signal: requestSignal(signal),
+    async publishFixedTask(token, body, signal) {
+      return read<PublishFixedTaskResponse>(await publishFixedTask({
+        client, auth: token, body, cache: "no-store", signal: requestSignal(signal),
       }), FixedTaskCreatedSchema);
+    },
+    async listFixedTasks(token, cursor, signal) {
+      return read<ListFixedTasksResponse>(await listFixedTasks({
+        client, auth: token, ...(cursor && { query: { cursor } }), cache: "no-store", signal: requestSignal(signal),
+      }), FixedTaskListViewSchema);
     },
     async listAffectedFixedTasks(token, body, signal) {
       return read<ListAffectedFixedTasksResponse>(

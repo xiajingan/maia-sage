@@ -627,10 +627,7 @@ onBeforeUnmount(dispose);
                 :controller="controller"
                 :get-name-config="wecomNamesEnabled ? api?.getWorkAccountNameConfig : undefined"
                 :publish-fixed-task-configuration="api?.publishFixedTaskConfiguration"
-                :get-fixed-task-trial="api?.getFixedTaskTrial"
-                :submit-fixed-task-trial="api?.submitFixedTaskTrial"
                 @configuration-published="refreshAfterChange"
-                @open-task="emit('openTask', $event)"
               />
             </div>
           </article>

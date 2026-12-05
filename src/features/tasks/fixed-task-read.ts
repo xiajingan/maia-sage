@@ -13,6 +13,10 @@ export const impactReason = {
   string
 >;
 
+export function fixedTasksPath(workspaceId: string) {
+  return `/workspaces/${workspaceId}/fixed-tasks`;
+}
+
 export function fixedTaskPath(workspaceId: string, taskId: string) {
-  return `/workspaces/${workspaceId}/fixed-tasks/${taskId}`;
+  return `${fixedTasksPath(workspaceId)}/${taskId}`;
 }
