@@ -16,6 +16,8 @@ import type {
   AccountResourceApi,
   TerminalAccessApi,
   TerminalBindingApi,
+  WecomExitApi,
+  WecomExitIntent,
   WecomApi,
 } from "../../api/mud";
 import type { ChangeTerminalAccessData, GetTerminalResponse } from "maia-mud-client";
@@ -29,12 +31,14 @@ import TerminalDetails from "./TerminalDetails.vue";
 import TerminalRenameDialog from "./TerminalRenameDialog.vue";
 import TerminalRevokeDialog from "./TerminalRevokeDialog.vue";
 import TerminalUnbindDialog from "./TerminalUnbindDialog.vue";
+import TerminalWecomExitDialog from "./TerminalWecomExitDialog.vue";
+import { createWecomExitPage } from "./wecom-exit";
 import { terminalAccessState, terminalListStatus } from "./terminal-list-status";
 import "./terminal-list.css";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
-  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi>;
+  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const emit = defineEmits<{ openTask: [taskId: string]; openAccount: [accountId: string] }>();
@@ -80,6 +84,23 @@ const {
   closeInstaller,
   dispose,
 } = createTerminalPage(props.controller, accessApi, unbindApi);
+const { createWecomExit, getWecomExit, confirmWecomExit, cancelWecomExit } = props.api ?? {};
+const exitRequests = createWecomExit && getWecomExit && confirmWecomExit && cancelWecomExit ? {
+  create: (id: string, input: WecomExitIntent & { requestId: string }, signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => createWecomExit(token, id, input, signal)),
+  get: (id: string, operationId: string, signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => getWecomExit(token, id, operationId, signal)),
+  confirm: (id: string, operationId: string, digest: string, signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => confirmWecomExit(token, id, operationId, digest, signal)),
+  cancel: (id: string, operationId: string, signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => cancelWecomExit(token, id, operationId, signal)),
+} : undefined;
+const exit = createWecomExitPage(exitRequests, refreshAfterChange, () => {
+  const session = props.controller.state.session;
+  if (session) return `sage.wecom-exit.pending.${session.rootWorkspace.id}.${session.user.id}`;
+});
+exit.restore();
+const exitTarget = exit.active;
 const dialog = useTemplateRef("dialog");
 const accessAction = { pause: "暂停接入", resume: "恢复接入", revoke: "解除接入" };
 const accessMessage = {
@@ -107,6 +128,12 @@ type RevokeInput = Extract<ChangeTerminalAccessData["body"], { action: "revoke" 
 const revoked = (terminal: GetTerminalResponse) => terminalAccessState(terminal) === "revoked";
 const needsAttention = ref(false);
 const current = computed(() => !listError.value && !pollingPaused.value);
+const canViewExit = (terminal?: GetTerminalResponse) => !!terminal?.access?.allowedActions.includes("revoke");
+const canManageExit = (terminal?: GetTerminalResponse) =>
+  terminal && canViewExit(terminal) && terminalAccessState(terminal) === "registered";
+const exitCurrent = computed(() => Boolean(canManageExit(result.value?.items.find(
+  ({ terminalId }) => terminalId === exitTarget.value?.terminalId,
+))));
 const details = ref(new Set<string>());
 const filterButton = useTemplateRef("filterButton");
 const refreshButton = useTemplateRef("refreshButton");
@@ -179,6 +206,7 @@ function renamed(displayName: string) {
 let affectedTrigger: globalThis.HTMLButtonElement | undefined;
 let revokeTrigger: globalThis.HTMLButtonElement | undefined;
 let unbindTrigger: globalThis.HTMLButtonElement | undefined;
+let exitTrigger: globalThis.HTMLButtonElement | undefined;
 const unbindTarget = ref<UnbindInput & { terminalId: string; name: string }>();
 const unbindCurrent = computed(() => !!unbindTarget.value && current.value &&
   canUnbind(unbindTarget.value.terminalId, unbindTarget.value));
@@ -206,6 +234,18 @@ function closeUnbind() {
   unbindTarget.value = undefined;
   restoreRowFocus(unbindTrigger);
   unbindTrigger = undefined;
+}
+
+function closeExit() {
+  exit.close();
+  restoreRowFocus(exitTrigger);
+  exitTrigger = undefined;
+}
+
+function openExit(terminal: GetTerminalResponse, trigger: globalThis.HTMLButtonElement, intent?: WecomExitIntent) {
+  if (!(intent ? canManageExit(terminal) : canViewExit(terminal))) return;
+  exitTrigger = trigger;
+  exit.open(terminal.terminalId, terminal.displayName ?? terminal.hostname, intent);
 }
 
 function confirmUnbind() {
@@ -247,10 +287,13 @@ watch(
     revokeTrigger = undefined;
     unbindTrigger = undefined;
     bindingTrigger = undefined;
+    exitTrigger = undefined;
     details.value.clear();
     needsAttention.value = false;
     clearAccess();
     clearBindings();
+    exit.clear();
+    exit.restore();
   },
   { flush: "sync" },
 );
@@ -303,13 +346,14 @@ function rowActions(terminal: GetTerminalResponse) {
     },
   });
   const binding = terminal.binding;
+  const exitPending = exit.has(terminal.terminalId);
   if (unbindApi && !revoked(terminal) && binding?.state === "bound" &&
       binding.accountId !== null && binding.bindingVersion !== undefined) {
     const input = { accountId: binding.accountId, bindingVersion: binding.bindingVersion };
     actions.push({
       label: "解绑企微账号",
       danger: true,
-      disabled: !current.value || !canUnbind(terminal.terminalId, input),
+      disabled: exitPending || !current.value || !canUnbind(terminal.terminalId, input),
       select: (trigger: globalThis.HTMLButtonElement) => {
         unbindTrigger = trigger;
         unbindTarget.value = {
@@ -317,7 +361,24 @@ function rowActions(terminal: GetTerminalResponse) {
         };
       },
     });
+    if (exitRequests && !exitPending && canManageExit(terminal)) actions.push({
+      label: "解绑并退出企微",
+      danger: true,
+      disabled: !current.value || terminal.connection !== "online" || !canUnbind(terminal.terminalId, input),
+      select: (trigger) => openExit(terminal, trigger, { ...input, mode: "unbind_and_exit" }),
+    });
   }
+  if (exitPending && canViewExit(terminal)) actions.push({
+    label: "查看企微退出操作",
+    select: (trigger) => openExit(terminal, trigger),
+  });
+  else if (exitRequests && canManageExit(terminal) && binding?.state === "unbound" &&
+    terminal.wecomLogin?.state === "signed_in" && terminal.connection === "online") actions.push({
+    label: "退出企微",
+    danger: true,
+    disabled: !current.value,
+    select: (trigger) => openExit(terminal, trigger, { mode: "exit" }),
+  });
   if (!props.api?.listAffectedFixedTasks) return actions;
   return [...actions, {
     label: "查看受影响任务",
@@ -375,7 +436,10 @@ function closeDialog() {
 }
 
 onMounted(() => void refresh());
-onBeforeUnmount(dispose);
+onBeforeUnmount(() => {
+  exit.clear();
+  dispose();
+});
 </script>
 
 <template>
@@ -552,6 +616,7 @@ onBeforeUnmount(dispose);
                   type="button"
                   class="terminal-bind-action"
                   :aria-describedby="`terminal-name-${terminal.terminalId}`"
+                  :disabled="exit.has(terminal.terminalId)"
                   @click="openBinding(terminal.terminalId, $event)"
                 >
                   绑定企微账号
@@ -725,6 +790,21 @@ onBeforeUnmount(dispose);
     :current="unbindCurrent"
     @confirm="confirmUnbind"
     @close="closeUnbind"
+  />
+
+  <TerminalWecomExitDialog
+    v-if="exitTarget"
+    :name="exitTarget.name"
+    :mode="exitTarget.input.mode"
+    :operation="exitTarget.operation"
+    :busy="exitTarget.busy"
+    :issue="exitTarget.issue"
+    :rejected="exitTarget.rejected"
+    :can-manage="exitCurrent"
+    @check="exit.check"
+    @confirm="exitCurrent && exit.confirm($event)"
+    @cancel="exitCurrent && exit.cancel()"
+    @close="closeExit"
   />
 
   <dialog

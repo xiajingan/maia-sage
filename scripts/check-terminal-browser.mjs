@@ -10,6 +10,7 @@ import { build } from "vite";
 import { checkAffectedTasks } from "./check-affected-tasks.mjs";
 import { checkTerminalAccess } from "./check-terminal-access.mjs";
 import { checkTerminalBindingControls } from "./check-terminal-binding-controls.mjs";
+import { checkTerminalWecomExit } from "./check-terminal-wecom-exit.mjs";
 import { checkTerminalWorkbench } from "./check-terminal-workbench.mjs";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-terminal-browser-"));
@@ -404,7 +405,7 @@ try {
   await expect(recipientButton).toHaveText("企鹅");
   await recipientButton.click();
   await expect.poll(() => confirmedChats).toBe(1);
-  assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.lastTaskChat))),
+  assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(globalThis.lastTaskChat))),
     { externalUserIds: "authorized-contact" });
   chatTarget = { chatId: "authorized-group" };
   currentTask = { ...currentTask, taskId: "502", recipient: "测试客户群" };
@@ -412,7 +413,7 @@ try {
   await expect(groupButton).toHaveText("测试客户群");
   await groupButton.click();
   await expect.poll(() => confirmedChats).toBe(2);
-  assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.lastTaskChat))),
+  assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(globalThis.lastTaskChat))),
     { chatId: "authorized-group" });
   currentTask = { ...currentTask, stage: "running" };
   await expect(taskCard.getByText("执行中")).toBeVisible();
@@ -878,7 +879,7 @@ try {
   await expect(account.getByRole("heading", { name: "企微账号", exact: true })).toBeVisible();
   await expect(account).toContainText(boundTerminalName);
   await expect(account).toContainText("当前账号未登录，暂不能发送");
-  await expect(account.getByRole("region", { name: "下一步" })).toContainText("请到绑定终端重新登录此企微账号");
+  await expect(account.getByRole("region", { name: "下一步" })).toContainText("可刷新状态。如需重新绑定，请在「终端」解除绑定后发起绑定。");
   await expect(button("返回账号")).toBeVisible();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= globalThis.innerWidth));
   await expect(account).not.toContainText("配置");
@@ -911,6 +912,7 @@ try {
   await showDetails("102");
   await expect(card("102")).toContainText("已绑定，当前无权查看姓名");
   await checkTerminalBindingControls({ page, card, sample, setTerminals: (items) => { list = items; } });
+  await checkTerminalWecomExit({ page, card, sample, setTerminals: (items) => { list = items; } });
   accountItems = [
     { accountId: "125", channel: "wecom", terminal: { name: "前台电脑" }},
     { accountId: "126", channel: "wecom", terminal: null },
@@ -983,7 +985,7 @@ try {
   await expect(page).toHaveURL(taskPath);
   assert.deepEqual(errors, []);
   console.log(
-    `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微账号页、专属 ZIP、键盘与移动布局通过`,
+    `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微账号页、企微退出确认、专属 ZIP、键盘与移动布局通过`,
   );
 } finally {
   await browser?.close();

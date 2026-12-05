@@ -43,7 +43,7 @@ const runtime = computed(() => {
   return terminal.runtime.state === "passed" ? "通过" : "未通过";
 });
 const checkAction = {
-  wecom_unavailable: "请在终端打开企业微信。",
+  wecom_unavailable: "可刷新状态，等待终端上报企业微信运行情况。",
   desktop_unavailable: "请核对 Windows 桌面会话。",
   check_unavailable: "请在终端核对 Celt 的运行状态。",
 };
@@ -64,7 +64,7 @@ const nextSteps = computed(() => {
     steps.push(checkAction[terminal.runtime.reason]);
   }
   if (login.state === "signed_out") {
-    steps.push("请到绑定终端重新登录此企微账号。");
+    steps.push("可刷新状态。如需重新绑定，请在「终端」解除绑定后发起绑定。");
   }
   return steps;
 });

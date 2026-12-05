@@ -103,7 +103,7 @@ try {
     await button("查看账号状态").click();
     await expect(page.getByRole("heading", { name: "企微账号状态" })).toBeFocused();
     await expect(page.getByRole("region", { name: "下一步" })).toContainText(
-      "请到绑定终端重新登录此企微账号",
+      "可刷新状态。如需重新绑定，请在「终端」解除绑定后发起绑定。",
     );
     await button("返回终端").click();
     await expect(page.getByRole("heading", { name: "终端", exact: true })).toBeVisible();

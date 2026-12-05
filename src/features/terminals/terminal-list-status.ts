@@ -23,7 +23,7 @@ const failureLabel = {
 };
 
 const recovery = {
-  wecom_unavailable: "请在终端打开企业微信。",
+  wecom_unavailable: "可刷新状态。需要绑定时，请从终端列表发起，Celt 会打开企业微信。",
   desktop_unavailable: "请核对终端上的 Windows 桌面会话。",
   check_unavailable: "请在终端核对 Celt 的运行状态。",
 };

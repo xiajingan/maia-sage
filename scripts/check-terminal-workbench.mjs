@@ -112,7 +112,7 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   await refresh();
   await expect(row("101").getByText("在线", { exact: true })).toBeVisible();
   await expect(row("101").getByText("企业微信未打开", { exact: true })).toBeVisible();
-  await expect(row("101").getByText("请在终端打开企业微信。", { exact: true })).toBeVisible();
+  await expect(row("101").getByText("可刷新状态。需要绑定时，请从终端列表发起，Celt 会打开企业微信。", { exact: true })).toBeVisible();
   await expect(currentRow).toHaveAttribute("aria-expanded", "true");
   assert.deepEqual(await order(), ["101", "102", "103"]);
   await button("需处理").click();

@@ -146,7 +146,7 @@ import {
   WecomAccountBindViewSchema,
 } from "maia-mud-client/schemas";
 import { Check } from "typebox/value";
-import type { TSchema } from "typebox";
+import { Type, type Static, type TSchema } from "typebox";
 import {
   ApiFailure,
   LOGOUT_TIMEOUT_MS,
@@ -449,9 +449,41 @@ export interface TerminalAccessApi {
     signal: AbortSignal,
   ): Promise<ChangeTerminalAccessResponse>;
 }
+
+const wecomExitOperationSchema = Type.Object({
+  operationId: Type.String({ minLength: 1 }),
+  terminalId: Type.String({ minLength: 1 }),
+  mode: Type.Union([Type.Literal("exit"), Type.Literal("unbind_and_exit")]),
+  phase: Type.Union([
+    Type.Literal("preparing"), Type.Literal("awaiting_confirmation"),
+    Type.Literal("executing"), Type.Literal("completed"), Type.Literal("failed"),
+    Type.Literal("unknown"), Type.Literal("cancelled"),
+  ]),
+  unbound: Type.Boolean(),
+  expiresAt: Type.String(),
+  evidence: Type.Optional(Type.Object({
+    digest: Type.String({ pattern: "^[a-f0-9]{64}(?![\\s\\S])" }),
+    imageDataUrl: Type.String({ maxLength: 140_000, pattern: "^data:image/png;base64,[A-Za-z0-9+/]+={0,2}(?![\\s\\S])" }),
+  })),
+  reason: Type.Optional(Type.String()),
+});
+
+export type WecomExitOperation = Static<typeof wecomExitOperationSchema>;
+export type WecomExitIntent = { mode: "exit" } | {
+  mode: "unbind_and_exit";
+  accountId: string;
+  bindingVersion: number;
+};
+export interface WecomExitApi {
+  createWecomExit(token: string, terminalId: string, input: WecomExitIntent & { requestId: string }, signal: AbortSignal): Promise<WecomExitOperation>;
+  getWecomExit(token: string, terminalId: string, operationId: string, signal: AbortSignal): Promise<WecomExitOperation>;
+  confirmWecomExit(token: string, terminalId: string, operationId: string, evidenceDigest: string, signal: AbortSignal): Promise<WecomExitOperation>;
+  cancelWecomExit(token: string, terminalId: string, operationId: string, signal: AbortSignal): Promise<WecomExitOperation>;
+}
+
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi {
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & WecomExitApi {
   const client = createClient({ baseUrl });
   function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -485,7 +517,40 @@ export function createMudApi(
     if (!Check(schema, result.data)) throw new ApiFailure(0);
     return result.data as T;
   }
+  async function wecomExitRequest(token: string, terminalId: string, signal: AbortSignal,
+    operationId?: string, action?: "confirm" | "cancel", body?: object,
+  ) {
+    const base = `/api/mud/v1/terminals/${encodeURIComponent(terminalId)}/wecom-exit-operations`;
+    const path = operationId ? `${base}/${encodeURIComponent(operationId)}` : base;
+    const request = new Request(new URL(action ? `${path}/${action}` : path, baseUrl), {
+      method: body ? "POST" : "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+        ...(body && { "Content-Type": "application/json" }),
+      },
+      body: body && JSON.stringify(body),
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: requestSignal(signal),
+    });
+    const response = await globalThis.fetch(request);
+    const payload: unknown = await response.json().catch(() => undefined);
+    return read<WecomExitOperation>({ response, data: payload, error: payload }, wecomExitOperationSchema);
+  }
   return {
+    createWecomExit(token, terminalId, input, signal) {
+      return wecomExitRequest(token, terminalId, signal, undefined, undefined, input);
+    },
+    getWecomExit(token, terminalId, operationId, signal) {
+      return wecomExitRequest(token, terminalId, signal, operationId);
+    },
+    confirmWecomExit(token, terminalId, operationId, evidenceDigest, signal) {
+      return wecomExitRequest(token, terminalId, signal, operationId, "confirm", { evidenceDigest });
+    },
+    cancelWecomExit(token, terminalId, operationId, signal) {
+      return wecomExitRequest(token, terminalId, signal, operationId, "cancel", {});
+    },
     async getWecomInstallRecoverySource(token, id, clientRequestId, signal) {
       return read<GetWecomInstallRecoverySourceResponse>(
         await getWecomInstallRecoverySource({

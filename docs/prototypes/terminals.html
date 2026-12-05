@@ -958,7 +958,7 @@ tbody tr:last-child td {
       <div><dt>运行检查</dt><dd>通过</dd></div>
       <div><dt>企微登录状态</dt><dd>当前账号未登录，暂不能发送</dd></div>
     </dl>
-    <section aria-label="下一步"><h3>下一步</h3><p>请到绑定终端重新登录此企微账号。</p></section>
+    <section aria-label="下一步"><h3>下一步</h3><p>可刷新状态。如需重新绑定，请在「终端」解除绑定后发起绑定。</p></section>
     <p id="account-state-refreshed" role="status" hidden>演示状态已刷新。</p>
   </section>
 </div>
@@ -1170,7 +1170,7 @@ function record(id, name, state, sandbox=false) {
   const offline=state==='offline'||revoked;
   const previous=offline||paused||['paused','degraded'].includes(byId('state').value);
   const runtime=unknown||state==='low'?'运行检查未上报':previous?'运行情况待确认':state==='wecom'?'企业微信未打开':'运行检查通过';
-  const guidance=revoked?'如需重新接入，请从「添加终端」重新下载新版专属 ZIP，解压后双击 Celt.exe。':paused?'当前不能执行任务，恢复接入后可重新检查。':offline?'请在终端启动 Celt 并检查网络连接。':unknown?'请核对终端上的 Celt 是否已启动。':state==='wecom'?'请在终端打开企业微信。':state==='low'?'当前不能执行任务，可查看终端详情。':'';
+  const guidance=revoked?'如需重新接入，请从「添加终端」重新下载新版专属 ZIP，解压后双击 Celt.exe。':paused?'当前不能执行任务，恢复接入后可重新检查。':offline?'请在终端启动 Celt 并检查网络连接。':unknown?'请核对终端上的 Celt 是否已启动。':state==='wecom'?'可刷新状态。需要绑定时，请从终端列表发起，Celt 会打开企业微信。':state==='low'?'当前不能执行任务，可查看终端详情。':'';
   const access=revoked?'已解除接入':paused?'已暂停':'已激活';
   const config=unknown||state==='low'?'未上报':(previous?'配置状态待确认':'待应用')+'<p class="muted">期望第 3 版，发布于 '+seen+'</p><p class="muted">最近应用第 2 版，应用于 '+seen+'</p>';
   const facts=[['接入状态',access],['终端 ID',id],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':(state==='low'?'0.1.0':'0.2.0')+'<p class="muted">最低 Celt 版本为 0.2.0。</p>'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime+(unknown?'':'<p class="muted">'+(previous?'上次检查 ':'检查时间 ')+seen+'</p>')],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
