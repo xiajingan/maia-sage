@@ -1,4 +1,4 @@
-type WorkAccountNamePage = "accounts" | "account_readiness" | "terminal_binding";
+type WorkAccountNamePage = "accounts" | "account_readiness" | "terminal_binding" | "fixed_tasks";
 
 type Phase = "account-list" | "name-config" | "sdk-queue" | "sdk-load" |
   "corp-config" | "agent-config" | "browser-session" | "vue-mount" | "name-render";

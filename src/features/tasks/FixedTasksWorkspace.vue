@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import { computed, nextTick, onMounted, onScopeDispose, ref, useTemplateRef, watch } from "vue";
-import type { FixedTaskApi } from "../../api/mud";
+import type { AccountResourceApi, FixedTaskApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
+import WecomName from "../contacts/WecomName.vue";
+import { useWorkAccountNames } from "../contacts/work-account-names";
 import { fixedTaskPath } from "./fixed-task-read";
 
 type Options = Awaited<ReturnType<FixedTaskApi["getFixedTaskOptions"]>>;
@@ -18,6 +20,7 @@ const props = defineProps<{
   listTasks: FixedTaskApi["listFixedTasks"];
   getOptions?: FixedTaskApi["getFixedTaskOptions"];
   publishTask?: FixedTaskApi["publishFixedTask"];
+  getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
 }>();
 const emit = defineEmits<{ openTask: [taskId: string] }>();
 const tasks = useWorkspaceRead<TaskPage>(props.controller, props.workspaceId);
@@ -32,6 +35,23 @@ const pending = ref<PublishInput>();
 const publishing = ref(false);
 const publishMessage = ref("");
 const publishedId = ref<string>();
+const accountChoices = useTemplateRef("accountChoices");
+const taskRows = useTemplateRef("taskRows");
+const publishedAccountIds = computed(() => tasks.result.value?.items.map((item) => item.accountId) ?? []);
+const optionAccountIds = computed(() => publishOpen.value
+  ? options.result.value?.accounts.map((item) => item.accountId) ?? [] : []);
+const names = useWorkAccountNames(
+  props.controller,
+  () => props.getNameConfig,
+  () => {
+    const accountIds = [...new Set([...optionAccountIds.value, ...publishedAccountIds.value])];
+    return accountIds.length ? { pageKey: "fixed_tasks", accountIds } : undefined;
+  },
+  () => [accountChoices.value, taskRows.value].flatMap((section) =>
+    [...(section?.querySelectorAll("ww-open-data") ?? [])]),
+  undefined,
+  () => JSON.stringify([optionAccountIds.value, tasks.result.value?.items.map(({ taskId }) => taskId)]),
+);
 let publishRequest: globalThis.AbortController | undefined;
 
 const statusLabel = {
@@ -265,21 +285,32 @@ onMounted(() => void load());
       @submit.prevent="publish"
     >
       <div class="publish-fields">
-        <label for="publish-account">执行账号</label>
-        <select
-          id="publish-account"
-          v-model="selectedAccount"
+        <fieldset
+          ref="accountChoices"
+          class="account-choices"
           :disabled="publishing || !!pending"
-          required
         >
-          <option
+          <legend>执行账号</legend>
+          <label
             v-for="item in options.result.value.accounts"
             :key="item.accountId"
-            :value="item.accountId"
+            class="account-choice"
           >
-            {{ item.label }}
-          </option>
-        </select>
+            <input
+              v-model="selectedAccount"
+              type="radio"
+              name="publish-account"
+              :value="item.accountId"
+              required
+            >
+            <WecomName
+              :active="!!names.config.value"
+              :corp-id="names.config.value?.corpId"
+              :reference="names.reference(item.accountId)"
+              :fallback="item.label"
+            />
+          </label>
+        </fieldset>
         <label for="publish-type">任务类型</label>
         <select
           id="publish-type"
@@ -390,7 +421,7 @@ onMounted(() => void load());
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody ref="taskRows">
           <tr
             v-for="task in tasks.result.value.items"
             :key="task.taskId"
@@ -402,7 +433,14 @@ onMounted(() => void load());
               >{{ task.name }}</a>
             </td>
             <td>{{ typeLabel[task.type] }}</td>
-            <td>{{ task.accountId }}</td>
+            <td>
+              <WecomName
+                :active="!!names.config.value"
+                :corp-id="names.config.value?.corpId"
+                :reference="names.reference(task.accountId)"
+                :fallback="names.unavailable(task.accountId)"
+              />
+            </td>
             <td>
               <StatusText
                 :label="statusLabel[task.status]"
@@ -468,6 +506,20 @@ onMounted(() => void load());
   display: grid;
   gap: var(--space-2);
   max-inline-size: var(--reading-width);
+}
+.account-choices {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+.account-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--control-height);
 }
 .publish-fields select {
   inline-size: 100%;

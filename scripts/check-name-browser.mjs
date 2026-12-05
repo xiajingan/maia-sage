@@ -1121,6 +1121,41 @@ try {
   assert.deepEqual(await readAccountTiming(), accountNameTimingMs);
   await accountsPage.close();
 
+  mode = "bound-active";
+  const taskAccountsPage = await context.newPage();
+  const taskAccountRequests = [];
+  await taskAccountsPage.route("**/api/mud/v1/accounts", (route) =>
+    route.fulfill({ json: { items: [], nextCursor: null } }));
+  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks", (route) => route.fulfill({ json: { items: [{
+    taskId: "501", name: "合成任务", type: "fixed_test_send", accountId: "125", status: "queued",
+    createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
+  }] } }));
+  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks/options", (route) => route.fulfill({ json: {
+    accounts: [{ accountId: "125", label: "合成备用名称" }],
+    types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
+  } }));
+  await taskAccountsPage.route("**/api/mud/v1/work-account-name-config", (route) => {
+    const input = route.request().postDataJSON();
+    taskAccountRequests.push(input);
+    return route.fulfill({ json: {
+      pageKey: "fixed_tasks", pageUrl: origin + "/workspaces/1/fixed-tasks",
+      source: "installation_binding", environment: "web",
+      instanceId: "20", scopeVersion: "1", corpId: "synthetic-corp", agentId: "300",
+      timestamp: Math.floor(Date.now() / 1000), nonceStr: "1".repeat(32),
+      corpSignature: "a".repeat(40), agentSignature: "b".repeat(40), expiresAt: Date.now() + 60000,
+      references: [{ accountId: "125", userId: "synthetic-userid", type: "userName" }], nextCursor: null,
+    } });
+  });
+  await taskAccountsPage.goto(origin + "/workspaces/1/fixed-tasks");
+  await expect(taskAccountsPage.getByRole("cell", { name: "合成成员甲" })).toBeVisible();
+  await taskAccountsPage.getByRole("button", { name: "发布任务" }).click();
+  const publishAccount = taskAccountsPage.getByRole("group", { name: "执行账号" });
+  await expect(publishAccount.getByRole("radio", { name: "合成成员甲" })).toBeChecked();
+  assert.ok(taskAccountRequests.length >= 2);
+  assert.ok(taskAccountRequests.every(({ pageKey, accountIds }) =>
+    pageKey === "fixed_tasks" && accountIds.join(",") === "125"));
+  await taskAccountsPage.close();
+
   // TC-SAGE-009: a signed-in overview prepares the exact accounts URL in the
   // background. The account page still reads its own authorized rows.
   mode = "bound-active";

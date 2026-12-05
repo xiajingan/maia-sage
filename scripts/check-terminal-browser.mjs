@@ -66,7 +66,8 @@ const server = createServer(async (request, response) => {
     const nonce = randomBytes(18).toString("base64url");
     response.writeHead(200, {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": `script-src 'self'; style-src 'self' 'nonce-${nonce}'`,
+      "Content-Security-Policy": `script-src 'self'${path === "/account"
+        ? " https://res.wx.qq.com https://open.work.weixin.qq.com" : ""}; style-src 'self' 'nonce-${nonce}'`,
     });
     response.end(
       `<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><meta property="csp-nonce" nonce="${nonce}"><link rel="stylesheet" href="/fixture.css"><div id="app"></div><script type="module" src="/fixture.js"></script></html>`,
@@ -346,13 +347,43 @@ try {
   // The account consumes only its current task, including workbench claim transitions.
   const taskAccount = { ...currentAccount, trialTask: { recipient: "企鹅", text: "maia 任务实测" } };
   let currentTask;
+  let chatTarget = { recipientRef: "authorized-contact" };
+  let confirmedChats = 0;
+  const testHandoff = "d".repeat(32);
+  const handoffReceipt = "e".repeat(64);
+  await page.route("https://res.wx.qq.com/open/js/jweixin-1.2.0.js", (route) => route.fulfill({
+    contentType: "application/javascript",
+    body: `window.wx = {
+      config() {}, ready(callback) { callback(); }, error() {},
+      agentConfig(input) { input.success(); },
+      openEnterpriseChat({ externalUserIds, chatId, success }) {
+        window.lastTaskChat = { externalUserIds, chatId };
+        success();
+      }
+    };`,
+  }));
+  await page.route("https://open.work.weixin.qq.com/wwopen/js/jwxwork-1.0.0.js", (route) =>
+    route.fulfill({ contentType: "application/javascript", body: "" }));
   await page.unroute(`${accountApi}/complete`);
   await page.route(`${accountApi}/complete`, (route) =>
     route.fulfill({ json: { context: authorizedContext, account: taskAccount } }));
   await page.unroute(`${accountApi}/status`);
   await page.route(`${accountApi}/status`, (route) => {
-    assert.deepEqual(route.request().postDataJSON(), { context: authorizedContext });
+    const input = route.request().postDataJSON();
+    assert.equal(input.context, authorizedContext);
     assert.equal(route.request().headers().authorization, undefined);
+    if (input.openTrialChat) {
+      assert.equal(input.handoffCode, testHandoff);
+      return route.fulfill({ json: { account: taskAccount, currentTask, chatLaunch: {
+        ...chatTarget, handoffReceipt, corpId: "corp", agentId: "agent", nonceStr: "nonce",
+        timestamp: 1, corpSignature: "corp-sig", agentSignature: "agent-sig", expiresAt: Date.now() + 60000,
+      } } });
+    }
+    if (input.handoffReceipt) {
+      assert.equal(input.handoffCode, testHandoff);
+      assert.equal(input.handoffReceipt, handoffReceipt);
+      confirmedChats++;
+    }
     return route.fulfill({ json: { account: taskAccount, currentTask } });
   });
   await page.goto(`${origin}/account`);
@@ -368,7 +399,23 @@ try {
   await expect(taskCard.getByText("任务编号 501", { exact: true })).toBeVisible();
   await expect(taskCard.getByText("maia 任务实测 #ABC123", { exact: true })).toBeVisible();
   await expect(handoffField).toHaveAttribute("id", "fixed-chat-handoff");
-  await expect(taskCard.getByRole("button", { name: "打开任务会话" })).toBeVisible();
+  const recipientButton = taskCard.getByRole("button", { name: "打开任务会话：企鹅" });
+  await expect(recipientButton).toBeVisible();
+  await expect(recipientButton).toHaveText("企鹅");
+  await handoffField.fill(testHandoff);
+  await recipientButton.click();
+  await expect.poll(() => confirmedChats).toBe(1);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.lastTaskChat))),
+    { externalUserIds: "authorized-contact" });
+  chatTarget = { chatId: "authorized-group" };
+  currentTask = { ...currentTask, taskId: "502", recipient: "测试客户群" };
+  const groupButton = taskCard.getByRole("button", { name: "打开任务会话：测试客户群" });
+  await expect(groupButton).toHaveText("测试客户群");
+  await handoffField.fill(testHandoff);
+  await groupButton.click();
+  await expect.poll(() => confirmedChats).toBe(2);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.lastTaskChat))),
+    { chatId: "authorized-group" });
   currentTask = { ...currentTask, stage: "running" };
   await expect(taskCard.getByText("执行中")).toBeVisible();
   await expect(handoffField).toHaveCount(0);
@@ -910,7 +957,9 @@ try {
   await expect(page).toHaveURL(taskPath);
   await expect(tasksTab).toHaveAttribute("aria-current", "page");
   await button("发布任务").click();
-  await expect(page.getByRole("combobox", { name: "执行账号" })).toHaveValue("125");
+  const accounts = page.getByRole("group", { name: "执行账号" });
+  await expect(accounts.getByRole("radio")).toBeChecked();
+  await expect(accounts).toContainText("彦祖");
   await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("fixed_test_send");
   const preview = page.getByText(/^maia 任务实测 #[A-F0-9]{6}$/);
   await expect(preview).toBeVisible();

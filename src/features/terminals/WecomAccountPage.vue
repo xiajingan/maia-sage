@@ -7,7 +7,7 @@ import { ApiFailure } from "../../auth/session";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import BindingCodeForm from "./BindingCodeForm.vue";
-import { openWecomExternalChat } from "../contacts/wecom-sdk";
+import { openWecomTaskChat } from "../contacts/wecom-sdk";
 import { readWecomAccountEntry, wecomAccountPath, wecomAuthorizationDestination } from "./wecom-binding-route";
 
 const props = defineProps<{
@@ -204,7 +204,7 @@ async function openTrialChat(code: string) {
   try {
     const { chatLaunch } = await props.api.getWecomAccountStatus(context, lifetime.signal, true, { code });
     if (!chatLaunch?.handoffReceipt) throw new Error("unavailable");
-    await openWecomExternalChat(chatLaunch, lifetime.signal);
+    await openWecomTaskChat(chatLaunch, lifetime.signal);
     await props.api.getWecomAccountStatus(context, lifetime.signal, undefined, { code, receipt: chatLaunch.handoffReceipt });
     chatMessage.value = "已打开聊天，等待 Celt 执行。";
   } catch (error) {
@@ -365,30 +365,34 @@ onBeforeUnmount(() => {
           任务编号 {{ currentTask.taskId }}
         </p>
       </div>
-      <div v-if="currentTask.stage === 'preparing'">
-        <form
-          class="current-task-handoff"
-          @submit.prevent="submitHandoff"
+      <form
+        v-if="currentTask.stage === 'preparing'"
+        class="current-task-handoff"
+        @submit.prevent="submitHandoff"
+      >
+        <label for="fixed-chat-handoff">任务会话码</label>
+        <input
+          id="fixed-chat-handoff"
+          v-model="handoffCode"
+          autocomplete="off"
+          maxlength="32"
+          :spellcheck="false"
+          :disabled="chatBusy"
         >
-          <label for="fixed-chat-handoff">任务会话码</label>
-          <input
-            id="fixed-chat-handoff"
-            v-model="handoffCode"
-            autocomplete="off"
-            maxlength="32"
-            :spellcheck="false"
-            :disabled="chatBusy"
-          >
+        <div class="task-recipient">
+          <span class="muted">收件人</span>
           <button
             type="submit"
+            class="action-link"
+            :aria-label="`打开任务会话：${currentTask.recipient}`"
             :disabled="chatBusy"
           >
-            打开任务会话
+            {{ currentTask.recipient }}
           </button>
-        </form>
-      </div>
+        </div>
+      </form>
       <dl class="terminal-facts">
-        <div>
+        <div v-if="currentTask.stage !== 'preparing'">
           <dt>收件人</dt>
           <dd>{{ currentTask.recipient }}</dd>
         </div>
@@ -455,15 +459,20 @@ onBeforeUnmount(() => {
 }
 .current-task-handoff {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  align-items: end;
   gap: var(--space-2);
-}
-.current-task-handoff label {
-  grid-column: 1 / -1;
 }
 .current-task-handoff input {
   min-inline-size: 0;
   inline-size: 100%;
+}
+.task-recipient {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.task-recipient button {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 </style>

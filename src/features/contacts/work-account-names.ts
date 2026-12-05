@@ -17,6 +17,7 @@ export function useWorkAccountNames(
   selection: () => Selection | undefined,
   getElements: () => Element[],
   takeAccountReadStart?: () => number | undefined,
+  mountKey?: () => string,
 ) {
   const config = shallowRef<GetWorkAccountNameConfigResponse>();
   const failure = ref<string>();
@@ -151,7 +152,7 @@ export function useWorkAccountNames(
   }
 
   watch(
-    [() => controller.state.session, getConfig, () => JSON.stringify(selection())],
+    [() => controller.state.session, getConfig, () => JSON.stringify(selection()), () => mountKey?.()],
     () => {
       clear();
       void refresh();

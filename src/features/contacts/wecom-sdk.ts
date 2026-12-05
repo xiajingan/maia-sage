@@ -27,7 +27,8 @@ export type NameRenderStatus = {
 };
 type Callbacks = { success: () => void; fail: () => void };
 interface Wx {
-  openEnterpriseChat?(input: Callbacks & { externalUserIds: string; cancel: () => void }): void;
+  openEnterpriseChat?(input: Callbacks & ({ externalUserIds: string } | { chatId: string })
+    & { cancel: () => void }): void;
   config(input: {
     beta: true;
     debug: false;
@@ -102,9 +103,10 @@ export function loadWecomSdk(): Promise<WecomSdk> {
   }));
 }
 
-type ExternalChat = Pick<NameComponentConfig, "corpId" | "agentId" | "nonceStr" | "timestamp" | "corpSignature" | "agentSignature" | "expiresAt"> & { recipientRef: string };
+type TaskChat = Pick<NameComponentConfig, "corpId" | "agentId" | "nonceStr" | "timestamp" | "corpSignature" | "agentSignature" | "expiresAt">
+  & ({ recipientRef: string } | { chatId: string });
 
-export async function openWecomExternalChat(input: ExternalChat, signal: AbortSignal) {
+export async function openWecomTaskChat(input: TaskChat, signal: AbortSignal) {
   const { wx } = await loadWecomSdk();
   const check = () => {
     signal.throwIfAborted();
@@ -140,7 +142,8 @@ export async function openWecomExternalChat(input: ExternalChat, signal: AbortSi
     agentid: input.agentId, signature: input.agentSignature }));
   const open = wx.openEnterpriseChat;
   if (!open) throw new Error("unsupported");
-  await step(callbacks => open.call(wx, { ...callbacks, cancel: callbacks.fail, externalUserIds: input.recipientRef }));
+  const target = "chatId" in input ? { chatId: input.chatId } : { externalUserIds: input.recipientRef };
+  await step(callbacks => open.call(wx, { ...callbacks, cancel: callbacks.fail, ...target }));
 }
 function usesNativeAndroidOpenData() {
   const ua = globalThis.navigator?.userAgent ?? "";

@@ -4,7 +4,7 @@ const lock = readFileSync(
   new URL("../pnpm-lock.yaml", import.meta.url),
   "utf8",
 );
-const current = "0.28.0";
+const current = "0.29.0";
 for (const [version, sha256, sha512] of [
   [
     "0.5.0",
@@ -44,6 +44,7 @@ for (const [version, sha256, sha512] of [
   ["0.26.0", "d9c000b6e7135ece6ee6a16bb22a43f57b32e06d9f7bcd61c9e2e228affff537", "19ae236fb5388cae606167fb0740cb32ee6524887699275cdcfabb12979c44da988b1fcf577b16063275178c6e957629128aead629cb8bb9febcb15d7c59f35e"],
   ["0.27.0", "729e6853d83f9c88d524700991c8e84130df07b80e94507efe3ffa049dd24062", "06db67e946eefdaee1a937f4a3f19bd578ae34e84f541b70cc601594ffdd63a6e3468bd53971a89a6e8665943132f95c73f1f36076e479d674d013d2df782f6d"],
   ["0.28.0", "44147fad731c2625412b389403faf09ae1b18b316f5a60a52f5ce827cc550f4a", "b6b6c402352dabb97f71ec9f1a7830c34dfc722ea724b7ff6e106b4d11baf86733d929ac9a220183f6d7836516e1329871480ecba34f699ba3e3dbe9f3fe5a72"],
+  ["0.29.0", "e65351b070f63d00c29a5524394b48e8cffe9a945e471b1cf26ad359263c69f2", "aa7a4dae2753717e531dae0a9db3a5f4122dd98017f28942131f183e9c746867e204bf1da0c9184615e63f10d60fb32ac6870335c19038ae822428ad1ff01e39"],
 ]) {
   const data = readFileSync(
     new URL(`../vendor/maia-mud-client-${version}.tgz`, import.meta.url),
