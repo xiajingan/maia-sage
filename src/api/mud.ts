@@ -68,6 +68,10 @@ import {
   type ChangeTerminalAccessData,
   type ChangeTerminalAccessResponse,
   listAffectedFixedTasks,
+  getFixedTaskTrial,
+  submitFixedTaskTrial,
+  type GetFixedTaskTrialResponse,
+  type SubmitFixedTaskTrialResponse,
   getFixedTask,
   type ListAffectedFixedTasksData,
   type ListAffectedFixedTasksResponse,
@@ -126,6 +130,8 @@ import {
   TerminalRenameViewSchema,
   AffectedTaskResponseSchema,
   FixedTaskDetailResponseSchema,
+  FixedTaskTrialPreviewSchema,
+  FixedTaskCreatedSchema,
   BindingOperationViewSchema,
   BindingExitCheckViewSchema,
   BindingPageStartViewSchema,
@@ -373,6 +379,8 @@ export interface TerminalBindingApi {
   ): Promise<CompleteTerminalBindingPageResponse>;
 }
 export interface FixedTaskApi {
+  getFixedTaskTrial(token: string, terminalId: string, signal: AbortSignal): Promise<GetFixedTaskTrialResponse>;
+  submitFixedTaskTrial(token: string, terminalId: string, signal: AbortSignal): Promise<SubmitFixedTaskTrialResponse>;
   listAffectedFixedTasks(
     token: string,
     body: ListAffectedFixedTasksData["body"],
@@ -394,7 +402,7 @@ export interface WecomAccountApi {
     context: string,
     signal: AbortSignal,
     openTrialChat?: true,
-    handoff?: { code: string; receipt?: string } | { queue: true },
+    handoff?: { code: string; receipt?: string },
   ): Promise<GetWecomAccountStatusResponse>;
   bindWecomAccount(context: string, bindingCode: string, signal: AbortSignal): Promise<BindWecomAccountResponse>;
 }
@@ -856,6 +864,16 @@ export function createMudApi(
         TerminalErrorViewSchema,
       );
     },
+    async getFixedTaskTrial(token, terminalId, signal) {
+      return read<GetFixedTaskTrialResponse>(await getFixedTaskTrial({
+        client, auth: token, path: { terminalId }, cache: "no-store", signal: requestSignal(signal),
+      }), FixedTaskTrialPreviewSchema);
+    },
+    async submitFixedTaskTrial(token, terminalId, signal) {
+      return read<SubmitFixedTaskTrialResponse>(await submitFixedTaskTrial({
+        client, auth: token, path: { terminalId }, cache: "no-store", signal: requestSignal(signal),
+      }), FixedTaskCreatedSchema);
+    },
     async listAffectedFixedTasks(token, body, signal) {
       return read<ListAffectedFixedTasksResponse>(
         await listAffectedFixedTasks({
@@ -977,8 +995,8 @@ export function createMudApi(
     async getWecomAccountStatus(context, signal, openTrialChat, handoff) {
       return read<GetWecomAccountStatusResponse>(await getWecomAccountStatus({
         client, body: { context, ...(openTrialChat && { openTrialChat }),
-          ...(handoff && ("code" in handoff ? { handoffCode: handoff.code,
-            ...(handoff.receipt && { handoffReceipt: handoff.receipt }) } : { queueTrial: handoff.queue })) },
+          ...(handoff && { handoffCode: handoff.code,
+            ...(handoff.receipt && { handoffReceipt: handoff.receipt }) }) },
         credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomAccountStatusViewSchema);
     },
