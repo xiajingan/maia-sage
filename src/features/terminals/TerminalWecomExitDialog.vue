@@ -11,7 +11,7 @@ const props = defineProps<{
   rejected?: boolean;
   canManage: boolean;
 }>();
-const emit = defineEmits<{ confirm: [digest: string]; cancel: []; check: []; close: [] }>();
+const emit = defineEmits<{ confirm: [digest: string]; cancel: []; check: []; close: []; dismiss: [] }>();
 const dialog = useTemplateRef("dialog");
 const loadedImage = useTemplateRef("evidenceImage");
 const imageState = shallowRef<{ digest: string; loaded: boolean }>();
@@ -23,7 +23,7 @@ const imageReady = computed(() => imageState.value?.digest === evidence.value?.d
 const imageFailed = computed(() => imageState.value?.digest === evidence.value?.digest && imageState.value?.loaded === false);
 const status = computed(() => ({
   preparing: "正在获取终端上的企微登录身份…",
-  awaiting_confirmation: evidence.value ? "请确认截图中的登录身份。" : "当前无法核对登录身份。",
+  awaiting_confirmation: evidence.value ? "请核对截图中的公司名称、用户名和头像。" : "当前无法核对登录身份。",
   executing: "Celt 正在退出企业微信…",
   completed: "企业微信已退出。",
   failed: "企业微信退出未完成。",
@@ -124,9 +124,10 @@ onBeforeUnmount(() => dialog.value?.close());
         <button
           type="button"
           autofocus
-          @click="emit('close')"
+          :disabled="phase === 'unknown' && busy"
+          @click="phase === 'unknown' ? emit('dismiss') : emit('close')"
         >
-          关闭
+          {{ phase === "unknown" ? "结束查看" : "关闭" }}
         </button>
         <button
           v-if="canManage && operation && ['preparing', 'awaiting_confirmation'].includes(phase) && !issue"

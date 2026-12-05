@@ -84,4 +84,16 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
   await expect(exit).toContainText("退出操作已取消");
   await expect(exit.getByRole("img")).toHaveCount(0);
   await exit.getByRole("button", { name: "关闭", exact: true }).click();
+
+  operation = { ...operation, phase: "unknown" };
+  await chooseTerminalAction(page, row, "退出企微");
+  await expect(exit.getByRole("button", { name: "查询原操作", exact: true })).toBeEnabled();
+  await exit.getByRole("button", { name: "结束查看", exact: true }).click();
+  operation = { ...operation, phase: "awaiting_confirmation", evidence };
+  await chooseTerminalAction(page, row, "退出企微");
+  await expect(exit).toContainText("请核对截图中的公司名称、用户名和头像");
+  assert.equal(writes, 1);
+  await exit.getByRole("button", { name: "取消操作", exact: true }).click();
+  await expect(exit).toContainText("退出操作已取消");
+  await exit.getByRole("button", { name: "关闭", exact: true }).click();
 }

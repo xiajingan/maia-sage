@@ -163,12 +163,12 @@ export function createWecomExitPage(
     void check();
   }
 
-  function close() {
+  function close(dismissUnknown = false) {
     const record = active.value;
     clearTimeout(timer);
     if (!record) return;
     hideEvidence(record);
-    if (finished(record)) {
+    if (finished(record) || (dismissUnknown && record.operation?.phase === "unknown" && !record.busy)) {
       records.delete(record.terminalId);
       remember(record, true);
     }
