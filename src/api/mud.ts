@@ -389,7 +389,12 @@ export interface WecomAccountApi {
     body: CompleteWecomAccountAuthorizationData["body"],
     signal: AbortSignal,
   ): Promise<CompleteWecomAccountAuthorizationResponse>;
-  getWecomAccountStatus(context: string, signal: AbortSignal, openTrialChat?: true): Promise<GetWecomAccountStatusResponse>;
+  getWecomAccountStatus(
+    context: string,
+    signal: AbortSignal,
+    openTrialChat?: true,
+    handoff?: { code: string; receipt?: string } | { queue: true },
+  ): Promise<GetWecomAccountStatusResponse>;
   bindWecomAccount(context: string, bindingCode: string, signal: AbortSignal): Promise<BindWecomAccountResponse>;
 }
 export interface AccountResourceApi {
@@ -957,9 +962,12 @@ export function createMudApi(
         client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomAccountCompleteViewSchema);
     },
-    async getWecomAccountStatus(context, signal, openTrialChat) {
+    async getWecomAccountStatus(context, signal, openTrialChat, handoff) {
       return read<GetWecomAccountStatusResponse>(await getWecomAccountStatus({
-        client, body: { context, ...(openTrialChat && { openTrialChat }) }, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+        client, body: { context, ...(openTrialChat && { openTrialChat }),
+          ...(handoff && ("code" in handoff ? { handoffCode: handoff.code,
+            ...(handoff.receipt && { handoffReceipt: handoff.receipt }) } : { queueTrial: handoff.queue })) },
+        credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomAccountStatusViewSchema);
     },
     async bindWecomAccount(context, bindingCode, signal) {

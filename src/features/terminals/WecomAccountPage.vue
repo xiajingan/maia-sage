@@ -23,6 +23,8 @@ const accessDenied = ref(false);
 const bindingCode = ref("");
 const chatBusy = ref(false);
 const chatMessage = ref("");
+const handoffCode = ref("");
+const queued = ref(false);
 const lifetime = new globalThis.AbortController();
 const title = computed(() => account.value?.state === "unbound" && !pending.value ? "账号绑定" : "企微账号");
 watchEffect(() => { globalThis.document.title = title.value; });
@@ -140,14 +142,19 @@ function checkStatus() {
   void readStatus();
 }
 
-async function openTrialChat() {
+async function openTrialChat(code?: string) {
   if (!props.api || !context || chatBusy.value || account.value?.state !== "bound" || !account.value.trialTask) return;
   chatBusy.value = true;
   chatMessage.value = "";
   try {
-    const { chatLaunch } = await props.api.getWecomAccountStatus(context, lifetime.signal, true);
-    if (!chatLaunch) throw new Error("unavailable");
+    const { chatLaunch } = await props.api.getWecomAccountStatus(context, lifetime.signal, true, code ? { code } : undefined);
+    if (!chatLaunch || (code && !chatLaunch.handoffReceipt)) throw new Error("unavailable");
     await openWecomExternalChat(chatLaunch, lifetime.signal);
+    if (code && chatLaunch.handoffReceipt) {
+      await props.api.getWecomAccountStatus(context, lifetime.signal, undefined, { code, receipt: chatLaunch.handoffReceipt });
+      chatMessage.value = "已打开聊天，等待 Celt 执行。";
+      return;
+    }
     chatMessage.value = "已打开聊天。请在企微会话中输入任务正文并发送一次。";
   } catch (error) {
     if (!lifetime.signal.aborted)
@@ -159,12 +166,39 @@ async function openTrialChat() {
   }
 }
 
+function submitHandoff() {
+  const code = handoffCode.value;
+  if (!/^[a-f0-9]{32}$/.test(code) || chatBusy.value) return;
+  handoffCode.value = "";
+  void openTrialChat(code);
+}
+
+async function queueTrialTask() {
+  if (!props.api || !context || chatBusy.value || queued.value) return;
+  chatBusy.value = true;
+  chatMessage.value = "";
+  try {
+    const { queuedTrial } = await props.api.getWecomAccountStatus(context, lifetime.signal, undefined, { queue: true });
+    if (!queuedTrial) throw new Error("unavailable");
+    queued.value = true;
+    chatMessage.value = `任务已创建。返回企微主窗口，Celt 将发送「${queuedTrial.text}」。`;
+  } catch (error) {
+    if (!lifetime.signal.aborted)
+      chatMessage.value = error instanceof ApiFailure && error.status === 409
+        ? "终端发送配置尚未就绪。"
+        : "暂未确认任务是否创建，请使用本页重试。";
+  } finally {
+    chatBusy.value = false;
+  }
+}
+
 function dispose() {
   lifetime.abort();
   globalThis.clearTimeout(statusTimer);
   account.value = undefined;
   context = undefined;
   bindingCode.value = "";
+  handoffCode.value = "";
 }
 function restore(event: globalThis.PageTransitionEvent) {
   if (event.persisted) globalThis.location.reload();
@@ -286,13 +320,37 @@ onBeforeUnmount(() => {
         给 <button
           type="button"
           :disabled="chatBusy"
-          @click="openTrialChat"
+          @click="openTrialChat()"
         >
           {{ account.trialTask.recipient }}
         </button>
         发消息
       </p>
       <p>{{ account.trialTask.text }}</p>
+      <button
+        type="button"
+        :disabled="queued || chatBusy"
+        @click="queueTrialTask"
+      >
+        创建 Celt 自动发送任务
+      </button>
+      <form @submit.prevent="submitHandoff">
+        <label for="fixed-chat-handoff">任务会话码</label>
+        <input
+          id="fixed-chat-handoff"
+          v-model="handoffCode"
+          autocomplete="off"
+          maxlength="32"
+          :spellcheck="false"
+          :disabled="chatBusy"
+        >
+        <button
+          type="submit"
+          :disabled="chatBusy"
+        >
+          打开任务会话
+        </button>
+      </form>
       <p
         v-if="chatBusy || chatMessage"
         role="status"
