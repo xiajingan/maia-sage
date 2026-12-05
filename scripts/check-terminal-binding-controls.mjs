@@ -73,7 +73,7 @@ export async function checkTerminalBindingControls({ page, card, sample, setTerm
   });
   await bind.click();
   const bindingDialog = page.getByRole("dialog", { name: /企微账号绑定/ });
-  await expect(bindingDialog).toContainText("请在终端手动退出企业微信");
+  await expect(bindingDialog).toContainText("尚未进入待扫码状态");
   signedOut = true;
   await button(bindingDialog, "发起绑定").click();
   await expect(bindingDialog.getByText(/正在等待终端返回/)).toBeVisible();

@@ -803,7 +803,7 @@ try {
   await expect(bindingDialog.getByRole("button", { name: "重新扫码" })).toHaveCount(0);
   preparation = { stage: "awaiting_exit", confirmationRequired: true };
   await page.clock.fastForward(3000);
-  await expect(bindingDialog).toContainText("请在终端手动退出企业微信");
+  await expect(bindingDialog).toContainText("尚未进入待扫码状态");
   assert.deepEqual(preparationRequests, [{ instanceId: "20" }]);
   preparation = { stage: "opening_configuration" };
   await page.clock.fastForward(3000);

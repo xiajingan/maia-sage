@@ -83,15 +83,15 @@ const bindingReason = {
   wecom_start_unavailable: "终端无法启动受信任的企业微信，请核对企业微信安装。",
   interactive_desktop_unavailable: "终端没有可操作的 Windows 桌面，请解锁后重试。",
   wecom_observation_unavailable: "终端暂时无法判断企业微信的登录状态。",
-  exit_session_unverified: "请在终端手动退出企业微信，再发起绑定。",
-  wecom_exit_unavailable: "请在终端手动退出企业微信，再发起绑定。",
+  exit_session_unverified: "目标终端的企微已登录，尚未进入待扫码状态。",
+  wecom_exit_unavailable: "目标终端的企微已登录，尚未进入待扫码状态。",
   login_qr_unavailable: "终端未能取得有效的企业微信登录二维码。",
 };
 const preparationText = {
   checking_wecom: "正在检查终端上的企业微信…",
   starting_wecom: "正在启动企业微信…",
   checking_login: "正在检查企业微信登录状态…",
-  awaiting_exit: "请在终端手动退出企业微信，再重新发起绑定。",
+  awaiting_exit: "目标终端的企微已登录，尚未进入待扫码状态。",
   exiting_wecom: "正在退出已确认的企业微信会话…",
   preparing_qr: "正在准备登录二维码…",
   refreshing_qr: "正在刷新登录二维码…",

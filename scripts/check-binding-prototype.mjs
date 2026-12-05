@@ -117,7 +117,7 @@ try {
   await button("返回终端").click();
   await expect(button("绑定企微账号")).toBeFocused();
   await button("绑定企微账号").click();
-  await button("已退出，重新发起绑定").click();
+  await button("重新发起绑定").click();
   await expect(page.getByRole("img", { name: /示例登录二维码/ })).toBeVisible();
   await openForm();
   await button("模拟 Celt 填码").click();
@@ -133,7 +133,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests, []);
   console.log(
-    "企微账号页、手动退出提示、独立解绑和本轮结果同步均通过。",
+    "企微账号页、待扫码状态提示、独立解绑和本轮结果同步均通过。",
   );
 } finally {
   await browser.close();

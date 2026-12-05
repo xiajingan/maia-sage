@@ -139,7 +139,7 @@ export function createBindingPage(
           "当前无法发起绑定。请核对终端已在线、空闲、具备绑定能力且没有绑定其他账号。";
         if (status === 409 && error instanceof ApiFailure && error.recovery === EXIT_CHECK_RECOVERY) {
           if (expected.rescanUntil !== undefined) keepWaitingForRescan(expected.instanceId, expected.rescanUntil);
-          else message.value = "请在终端手动退出企业微信，再发起绑定。";
+          else message.value = "目标终端的企微已登录，尚未进入待扫码状态。";
         }
       } else {
         message.value = expected.operationId
@@ -187,7 +187,7 @@ export function createBindingPage(
   function keepWaitingForRescan(instanceId: string, deadline: number) {
     const left = deadline - Date.now();
     if (left <= 0) {
-      message.value = "暂未确认终端退出。请在终端退出企业微信，再发起绑定。";
+      message.value = "目标终端尚未进入待扫码状态，请稍后重新发起绑定。";
       return;
     }
     rescanWaiting.value = true;

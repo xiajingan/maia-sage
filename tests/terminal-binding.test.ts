@@ -30,7 +30,7 @@ test("旧绑定轮要求退出确认时只继续读状态", async () => {
 });
 
 // TC-SAGE-005
-test("已有登录时提示手动退出，普通绑定不请求退出预检", async () => {
+test("已有登录时提示尚未进入待扫码状态，普通绑定不请求退出预检", async () => {
   const { api, session, requests } = await harness((request) => {
     expect(request.url).not.toContain("exit-check");
     return Response.json({ code: "CONFLICT", recovery: EXIT_RECOVERY, message: "冲突", requestId: "exit" }, { status: 409 });
@@ -38,7 +38,7 @@ test("已有登录时提示手动退出，普通绑定不请求退出预检", as
   const page = createBindingPage(api, session, "101");
   await page.issue("20");
   expect(requests).toHaveLength(1);
-  expect(page.message.value).toContain("手动退出企业微信");
+  expect(page.message.value).toContain("尚未进入待扫码状态");
   page.dispose();
 });
 
