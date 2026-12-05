@@ -8,6 +8,7 @@ export const impactReason = {
   device_unknown: "终端无法确认执行结果",
   terminal_paused: "终端已暂停",
   terminal_revoked: "终端已解除接入",
+  retry_wait: "准备执行时中断，等待自动重试",
 } satisfies Record<
   ListAffectedFixedTasksResponse["items"][number]["reason"],
   string

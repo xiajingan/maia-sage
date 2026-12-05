@@ -26,10 +26,12 @@ export function useWorkspaceRead<T>(
 
   async function read(
     load: (token: string, signal: AbortSignal) => Promise<T>,
+    retainResult = false,
   ) {
     if (busy.value) return;
-    clear();
+    if (!retainResult) clear();
     if (controller.state.session?.rootWorkspace.id !== workspaceId) {
+      clear();
       failure.value = "denied";
       return;
     }
@@ -42,15 +44,21 @@ export function useWorkspaceRead<T>(
         load(token, signal),
       );
       if (!signal.aborted) {
-        result.value = response;
-        if (response === undefined) failure.value = "unavailable";
+        if (response === undefined) {
+          failure.value = "unavailable";
+        } else {
+          result.value = response;
+          failure.value = undefined;
+        }
       }
     } catch (error) {
-      if (!signal.aborted)
+      if (!signal.aborted) {
         failure.value =
           error instanceof ApiFailure && [403, 404].includes(error.status)
             ? "denied"
             : "unavailable";
+        if (failure.value === "denied") result.value = undefined;
+      }
     } finally {
       if (pending === request) {
         pending = undefined;

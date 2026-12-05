@@ -52,6 +52,7 @@ const waitingLabel = {
   terminal_offline: "等待终端上线",
   configuration_pending: "等待终端同步配置",
   terminal_not_ready: "等待终端具备执行条件",
+  retry_wait: "准备执行时中断，等待自动重试",
 };
 const typeLabel = { fixed_test_send: "固定测试发送", send_message: "发送文本消息" };
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
@@ -66,10 +67,10 @@ const previewText = computed(() => taskType.value && requestId.value
   ? `${taskType.value.text} #${requestId.value.slice(-6).toUpperCase()}`
   : "");
 
-function load(next = cursor.value) {
+function load(next = cursor.value, background = false) {
   if (tasks.busy.value) return;
   cursor.value = next;
-  return tasks.read((token, signal) => props.listTasks(token, next, signal));
+  return tasks.read((token, signal) => props.listTasks(token, next, signal), background);
 }
 function firstPage() {
   cursor.value = undefined;
@@ -178,6 +179,13 @@ function closePublish() {
 }
 watch(() => props.controller.state.session, clearPublish, { flush: "sync" });
 onScopeDispose(clearPublish);
+let refreshTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
+watch([tasks.result, tasks.busy], ([page, reading]) => {
+  globalThis.clearTimeout(refreshTimer);
+  if (!reading && page?.items.some(task => task.status === "queued" || task.status === "running"))
+    refreshTimer = globalThis.setTimeout(() => void load(cursor.value, true), 4000);
+});
+onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
 onMounted(() => void load());
 </script>
 
@@ -344,14 +352,14 @@ onMounted(() => void load());
     :aria-busy="tasks.busy.value"
   >
     <p
-      v-if="tasks.busy.value"
+      v-if="tasks.busy.value && !tasks.result.value"
       class="notice"
       role="status"
     >
       正在读取任务…
     </p>
     <p
-      v-else-if="tasks.failure.value"
+      v-else-if="tasks.failure.value && !tasks.result.value"
       class="notice"
       role="alert"
     >

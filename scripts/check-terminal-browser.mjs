@@ -886,6 +886,7 @@ try {
   const sent = [];
   const testLabel = "给企鹅发送固定测试消息";
   let published = false;
+  let waitingReason = "terminal_offline";
   await page.route(endpoint + "/options", (route) => route.fulfill({ json: {
     accounts: [{ accountId: "125", label: "彦祖" }],
     types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
@@ -900,7 +901,7 @@ try {
   await page.route(endpoint + "{,?*}", (route) => route.fulfill({ json: {
     items: published ? [{
       taskId: "501", name: testLabel, type: "fixed_test_send", accountId: "125",
-      status: "queued", waitingReason: "terminal_offline",
+      status: "queued", waitingReason,
       createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
     }] : [],
   } }));
@@ -926,8 +927,16 @@ try {
   assert.equal(firstPreview, `maia 任务实测 #${sent[0].requestId.slice(-6).toUpperCase()}`);
   await expect(page.getByRole("table", { name: "任务" })).toContainText("等待终端上线");
   await expect(page.getByRole("table", { name: "任务" })).toContainText("截止");
+  waitingReason = "retry_wait";
+  await expect(page.getByRole("table", { name: "任务" })).toContainText("准备执行时中断，等待自动重试", { timeout: 6500 });
+  await page.route(endpoint + "/501", (route) => route.fulfill({ json: {
+    taskId: "501", status: "queued", todo: { todoId: "601", status: "queued", reason: "retry_wait" },
+    execution: { executionId: "701", status: "failed", startedAt: null },
+  } }));
   await page.getByRole("link", { name: testLabel }).click();
   await expect(page).toHaveURL(`${taskPath}/501`);
+  await expect(page.getByText("准备执行时中断，等待自动重试")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "上一次执行 701" })).toBeVisible();
   await button("返回任务列表").click();
   await expect(page).toHaveURL(taskPath);
   assert.deepEqual(errors, []);

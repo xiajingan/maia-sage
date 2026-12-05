@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import { useWorkspaceRead } from "../../auth/workspace-read";
-import { computed, onMounted } from "vue";
+import { computed, onMounted, onScopeDispose, watch } from "vue";
 import type { GetFixedTaskResponse } from "maia-mud-client";
 import type { FixedTaskApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
@@ -70,15 +70,22 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   timeStyle: "medium",
 });
 
-function load() {
+function load(background = false) {
   return read(async (token, signal) => {
     const task = await props.getTask(token, props.taskId, signal);
     if (task.taskId !== props.taskId) throw new ApiFailure(0);
     return task;
-  });
+  }, background);
 }
 
+let refreshTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
+watch([result, busy], ([task, reading]) => {
+  globalThis.clearTimeout(refreshTimer);
+  if (!reading && (task?.status === "queued" || task?.status === "running"))
+    refreshTimer = globalThis.setTimeout(() => void load(true), 4000);
+});
 onMounted(() => void load());
+onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
 </script>
 
 <template>
@@ -111,7 +118,7 @@ onMounted(() => void load());
   >
     <div class="notice">
       <div
-        v-if="busy"
+        v-if="busy && !result"
         role="status"
       >
         <StatusText
@@ -120,7 +127,7 @@ onMounted(() => void load());
         />
       </div>
       <div
-        v-else-if="failure"
+        v-else-if="failure && !result"
         role="alert"
       >
         <StatusText
@@ -160,7 +167,7 @@ onMounted(() => void load());
           v-if="result.execution"
           aria-label="执行记录"
         >
-          <h3>执行记录 {{ result.execution.executionId }}</h3>
+          <h3>{{ result.todo.reason === "retry_wait" ? "上一次执行" : "执行记录" }} {{ result.execution.executionId }}</h3>
           <dl class="terminal-facts">
             <div>
               <dt>执行状态</dt>
