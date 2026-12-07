@@ -881,7 +881,7 @@ tbody tr:last-child td {
       <div class="terminal-actions"><button id="keep-wecom-login">返回终端</button><button id="retry-after-manual-exit">重新发起绑定</button></div>
     </div>
     <div id="binding-login">
-      <p>请用手机企业微信扫描这台电脑的登录码。</p>
+      <p>请在手机企业微信中选择「青禾科技」后扫码。</p>
       <img
         src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2033%2033%22%20shape-rendering%3D%22crispEdges%22%3E%3Cpath%20fill%3D%22%23ffffff%22%20d%3D%22M0%200h33v33H0z%22%2F%3E%3Cpath%20stroke%3D%22%23000000%22%20d%3D%22M4%204.5h7m3%200h1m1%200h2m1%200h2m1%200h7M4%205.5h1m5%200h1m2%200h1m5%200h1m2%200h1m5%200h1M4%206.5h1m1%200h3m1%200h1m1%200h1m3%200h1m2%200h2m1%200h1m1%200h3m1%200h1M4%207.5h1m1%200h3m1%200h1m1%200h1m4%200h2m3%200h1m1%200h3m1%200h1M4%208.5h1m1%200h3m1%200h1m1%200h1m1%200h2m1%200h1m1%200h2m1%200h1m1%200h3m1%200h1M4%209.5h1m5%200h1m1%200h1m1%200h2m3%200h2m1%200h1m5%200h1M4%2010.5h7m1%200h1m1%200h1m1%200h1m1%200h1m1%200h1m1%200h7M12%2011.5h1m2%200h1M4%2012.5h1m1%200h5m2%200h2m1%200h2m1%200h2m1%200h5M6%2013.5h2m1%200h1m1%200h1m1%200h2m1%200h3m3%200h5M8%2014.5h3m1%200h1m1%200h2m4%200h2m1%200h1m3%200h2M4%2015.5h1m1%200h2m1%200h1m1%200h1m1%200h3m1%200h2m1%200h2m3%200h2M4%2016.5h1m5%200h2m1%200h1m2%200h1m2%200h2m1%200h3m2%200h2M4%2017.5h1m1%200h2m3%200h1m1%200h1m5%200h1m1%200h1m1%200h1m1%200h2m1%200h1M4%2018.5h1m2%200h1m1%200h3m2%200h4m2%200h2m1%200h2m1%200h1M4%2019.5h1m1%200h3m2%200h1m3%200h1m7%200h1M4%2020.5h1m1%200h2m1%200h7m1%200h1m2%200h8M12%2021.5h1m1%200h1m1%200h1m2%200h2m3%200h1m2%200h1M4%2022.5h7m2%200h2m2%200h1m2%200h1m1%200h1m1%200h3M4%2023.5h1m5%200h1m1%200h3m1%200h2m1%200h2m3%200h3m1%200h1M4%2024.5h1m1%200h3m1%200h1m1%200h3m1%200h1m3%200h5m1%200h1m1%200h1M4%2025.5h1m1%200h3m1%200h1m1%200h3m2%200h3m1%200h1m2%200h1m1%200h3M4%2026.5h1m1%200h3m1%200h1m1%200h1m1%200h3m1%200h3m3%200h1m3%200h1M4%2027.5h1m5%200h1m2%200h1m1%200h1m4%200h4m1%200h1M4%2028.5h7m1%200h1m1%200h3m2%200h2m5%200h1m1%200h1%22%2F%3E%3C%2Fsvg%3E%0A"
         width="128"
@@ -906,6 +906,7 @@ tbody tr:last-child td {
     <div class="terminal-actions">
       <button id="app-unbound">打开账号页（未绑定）</button>
       <button id="app-bound">打开账号页（已绑定）</button>
+      <button id="app-other-enterprise">打开账号页（其他企业）</button>
     </div>
     <div id="binding-app" hidden>
       <h3 id="app-heading" tabindex="-1">企微账号</h3>
@@ -920,6 +921,7 @@ tbody tr:last-child td {
       </div>
       <form id="binding-form" class="panel" hidden>
         <div class="notice">
+          <p id="form-enterprise"></p>
           <p>当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。</p>
           <div><label for="binding-code">绑定码</label> <input id="binding-code" required autocomplete="off" /></div>
           <div class="terminal-actions"><button type="submit" class="primary">提交</button><button type="button" id="celt-fill">模拟 Celt 填码</button></div>
@@ -988,6 +990,7 @@ tbody tr:last-child td {
         code: "DEMO-" + serial,
         submitted: false,
         bound: false,
+        failed: false,
       };
       if (!restart && element("state").value === "binding-signed-in") {
         element("binding-status").textContent = "企微已登录，终端尚未绑定。";
@@ -1013,11 +1016,13 @@ tbody tr:last-child td {
       element("binding-heading").focus();
     }
 
-    function openApp(bound) {
+    function openApp(bound, enterprise = "青禾科技") {
       element("binding-app").hidden = false;
       element("app-heading").textContent = bound ? "企微账号" : "账号绑定";
       element("app-bound-account").hidden = !bound;
       element("binding-form").hidden = bound;
+      round.enterprise = enterprise;
+      element("form-enterprise").textContent = `当前企微企业「${enterprise}」`;
       element("binding-code").value = "";
       element("form-status").textContent = "";
       (bound ? element("app-heading") : element("binding-code")).focus();
@@ -1025,13 +1030,22 @@ tbody tr:last-child td {
 
     element("app-unbound").onclick = () => openApp(Boolean(round?.bound));
     element("app-bound").onclick = () => openApp(true);
+    element("app-other-enterprise").onclick = () => openApp(false, "明川科技");
     element("celt-fill").onclick = () => {
       element("binding-code").value = round.code;
     };
     element("binding-form").onsubmit = (event) => {
       event.preventDefault();
-      if (element("binding-code").value.trim() !== round.code) {
+      if (round.failed || element("binding-code").value.trim() !== round.code) {
         element("form-status").textContent = "本轮无法绑定，请核对有效绑定码。";
+        return;
+      }
+      if (round.enterprise !== "青禾科技") {
+        round.failed = true;
+        element("binding-code").value = "";
+        element("form-status").textContent = "本轮需绑定「青禾科技」，请在 Sage 重新发起绑定，并使用该企业的企微账号扫码。";
+        element("binding-status").textContent = "本轮需绑定「青禾科技」，请使用该企业的企微账号重新扫码。";
+        element("binding-login").hidden = true;
         return;
       }
       round.submitted = true;

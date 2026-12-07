@@ -64,15 +64,24 @@ watch(
 function enterpriseName(name?: string) {
   return name?.trim() || "企业名称暂不可用";
 }
-const currentEnterprise = computed(() =>
-  enterpriseName(selectable.value.find(({ instanceId }) =>
+const currentEnterpriseName = computed(() =>
+  selectable.value.find(({ instanceId }) =>
     instanceId === operation.value?.instanceId,
-  )?.corporationName),
+  )?.corporationName?.trim(),
 );
-const bindingReason = {
+const currentEnterprise = computed(() => enterpriseName(currentEnterpriseName.value));
+const scanInstructions = computed(() => currentEnterpriseName.value
+  ? `请在手机企业微信中选择「${currentEnterpriseName.value}」后扫码。`
+  : "请使用所选企业的企微账号扫描该终端的登录二维码。",
+);
+const bindingReason = computed(() => ({
   authorization_lost: "当前授权已失效，请核对终端和企业微信实例的权限。",
   device_session_changed: "终端的连接会话已变化，请重新发起绑定。",
+  device_bound_other_workspace: "这台设备已在其他工作空间绑定企微账号，请在原工作空间解除绑定后重试。",
   member_out_of_scope: "当前企微成员不在所选实例的有效授权范围内。",
+  enterprise_mismatch: currentEnterpriseName.value
+    ? `本轮需绑定「${currentEnterpriseName.value}」，请使用该企业的企微账号重新扫码。`
+    : "本轮要求使用另一家企业的企微账号，请核对绑定企业后重新扫码。",
   account_bound_elsewhere: "当前企微账号已绑定其他终端，请先解除原绑定。",
   authorization_rejected: "企业微信未能完成本轮成员授权。",
   exchange_unknown: "本轮成员授权结果待核实。",
@@ -86,7 +95,7 @@ const bindingReason = {
   exit_session_unverified: "目标终端的企微已登录，尚未进入待扫码状态。",
   wecom_exit_unavailable: "目标终端的企微已登录，尚未进入待扫码状态。",
   login_qr_unavailable: "终端未能取得有效的企业微信登录二维码。",
-};
+}));
 const preparationText = {
   checking_wecom: "正在检查终端上的企业微信…",
   starting_wecom: "正在启动企业微信…",
@@ -232,7 +241,7 @@ onBeforeUnmount(() => {
           }}
         </p>
         <template v-if="qr">
-          <p>请使用手机企业微信扫描该终端的登录二维码。</p>
+          <p>{{ scanInstructions }}</p>
           <img
             class="terminal-login-qr"
             :src="qr"

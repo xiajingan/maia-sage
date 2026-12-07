@@ -34,6 +34,10 @@ type ExitRecord = PendingExit & {
 };
 
 const POLL_MS = 2_000;
+const deviceRejections = new Set([
+  "这台设备已在其他工作空间绑定企微账号，请在原工作空间处理。",
+  "终端尚未同步设备身份，请等待 Celt 在线同步后重试。",
+]);
 
 function finished(record: ExitRecord) {
   return record.rejected || (record.operation &&
@@ -128,9 +132,12 @@ export function createWecomExitPage(
       const failure = error instanceof ApiFailure ? error : undefined;
       const missing = kind === "get" && failure?.status === 404;
       const rejected = kind === "create" && [400, 403, 404, 409].includes(failure?.status ?? 0);
-      record.rejected = missing || rejected;
+      const deviceRejection = failure?.status === 409 && failure.recovery && deviceRejections.has(failure.recovery)
+        ? failure.recovery : undefined;
+      record.rejected = missing || rejected || Boolean(deviceRejection);
       record.issue = {
         message: missing ? "原操作已无法查看，请核对当前终端的登录和绑定状态。"
+          : deviceRejection ? deviceRejection
           : rejected ? failure?.recovery ?? "暂时无法发起企微退出，请核对终端状态和管理权限。"
           : "暂时无法确认退出操作的状态，请查询原操作。",
         requestId: failure?.requestId,

@@ -30,6 +30,8 @@ const title = computed(() => account.value?.state === "unbound" && !pending.valu
 watchEffect(() => { globalThis.document.title = title.value; });
 const connectionLabel = { online: "在线", offline: "离线", unknown: "待确认" };
 const invalidBinding = "未能完成绑定，请核对绑定码和 Sage 中的本轮状态。";
+const unnamedEnterpriseMismatch = "本轮要求使用另一家企业的企微账号，请在 Sage 核对绑定企业后重新扫码。";
+const namedEnterpriseMismatch = /^本轮需绑定「[^\r\n]+」，请在 Sage 重新发起绑定，并使用该企业的企微账号扫码。$/u;
 let context: string | undefined;
 let statusTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
 let taskTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
@@ -177,7 +179,12 @@ async function submit() {
   } catch (error) {
     if (lifetime.signal.aborted) return;
     if (error instanceof ApiFailure && [400, 403, 404, 409, 410].includes(error.status)) {
-      message.value = invalidBinding;
+      const recovery = error.recovery;
+      if (error.status === 403 && error.code === "FORBIDDEN" && recovery &&
+          (recovery === unnamedEnterpriseMismatch || namedEnterpriseMismatch.test(recovery))) {
+        bindingCode.value = "";
+        message.value = recovery;
+      } else message.value = invalidBinding;
     } else {
       bindingCode.value = "";
       pending.value = true;
@@ -304,6 +311,9 @@ onBeforeUnmount(() => {
         </div>
       </template>
       <template v-else-if="account?.state === 'unbound'">
+        <p v-if="account.corporationName">
+          当前企微企业「{{ account.corporationName }}」
+        </p>
         <p>当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。</p>
         <BindingCodeForm
           v-model="bindingCode"

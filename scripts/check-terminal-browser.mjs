@@ -243,6 +243,7 @@ try {
     state: "bound", accountId: "125", memberId: "synthetic-member",
     corporationName: "青禾科技", connection: "online",
   };
+  const unboundAccount = { state: "unbound", corporationName: "江苏微盛武汉分公司" };
   let accountAuthorizations = 0;
   let accountCompletions = 0;
   let accountBinds = 0;
@@ -263,7 +264,7 @@ try {
     await accountReturned;
     if (accountCompletionError) return route.fulfill({ status: accountCompletionError });
     return route.fulfill({ json: {
-      context: authorizedContext, account: boundAccount ? currentAccount : { state: "unbound" },
+      context: authorizedContext, account: boundAccount ? currentAccount : unboundAccount,
     } });
   });
   await page.route(`${accountApi}/bind`, (route) => {
@@ -278,6 +279,13 @@ try {
       assert.deepEqual(input, { context: authorizedContext, bindingCode: "8".repeat(32) });
       return route.fulfill({ status: 503 });
     }
+    if (input.bindingCode === "7".repeat(32)) {
+      assert.deepEqual(input, { context: authorizedContext, bindingCode: "7".repeat(32) });
+      return route.fulfill({ status: 403, json: {
+        code: "FORBIDDEN", message: "当前访问权无效", requestId: "wrong-enterprise",
+        recovery: "本轮需绑定「微盛产品试用」，请在 Sage 重新发起绑定，并使用该企业的企微账号扫码。",
+      } });
+    }
     assert.deepEqual(input, { context: authorizedContext, bindingCode: "1".repeat(32) });
     boundAccount = true;
     return route.fulfill({ json: { phase: "completed" } });
@@ -285,7 +293,7 @@ try {
   await page.route(`${accountApi}/status`, (route) => {
     assert.equal(route.request().headers().authorization, undefined);
     assert.deepEqual(route.request().postDataJSON(), { context: authorizedContext });
-    return route.fulfill({ json: { account: boundAccount ? currentAccount : { state: "unbound" } } });
+    return route.fulfill({ json: { account: boundAccount ? currentAccount : unboundAccount } });
   });
   await page.goto(`${origin}/account`);
   const bindingCode = page.getByRole("textbox", { name: "绑定码", exact: true });
@@ -299,6 +307,11 @@ try {
   await expect(page).toHaveTitle("账号绑定");
   await expect(bindingCode).toHaveAttribute("id", "binding-code");
   await expect(button("提交")).toBeEnabled();
+  await expect(page.getByText("当前企微企业「江苏微盛武汉分公司」", { exact: true })).toBeVisible();
+  await bindingCode.fill("7".repeat(32));
+  await button("提交").click();
+  await expect(page.getByRole("alert")).toContainText("本轮需绑定「微盛产品试用」");
+  await expect(bindingCode).toHaveValue("");
   await bindingCode.fill("9".repeat(32));
   await button("提交").click();
   await expect(page.getByRole("alert")).toContainText("未能完成绑定，请核对绑定码");
@@ -308,13 +321,13 @@ try {
   await expect(page.getByRole("status")).toContainText("正在核对本轮绑定结果");
   await page.getByRole("link", { name: "重新认证" }).click();
   await expect(bindingCode).toBeEnabled();
-  assert.equal(accountBinds, 2);
+  assert.equal(accountBinds, 3);
   await bindingCode.fill("1".repeat(32));
   await button("提交").click();
   await expect(page.getByRole("status")).toContainText("已绑定企微账号");
   await expect(page.getByText("synthetic-member", { exact: true })).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
-  assert.equal(accountBinds, 3);
+  assert.equal(accountBinds, 4);
 
   await page.goto(`${origin}/account`);
   await expect.poll(() => accountAuthorizations).toBe(3);
@@ -631,6 +644,7 @@ try {
   let verified = false;
   let loginQrAvailable = false;
   let refuseBinding = false;
+  let failureReason = "binding_host_unverified";
   let bindingReads = 0;
   const bindingIssues = [];
   const refused = {
@@ -691,6 +705,7 @@ try {
   await page.clock.fastForward(3000);
   await expect.poll(() => bindingReads).toBe(1);
   await expect(loginQr).toBeVisible();
+  await expect(bindingDialog).toContainText("请在手机企业微信中选择「青禾科技」后扫码。");
   await expect(bindingDialog).not.toContainText("已绑定企微账号");
   await page.clock.fastForward(7000);
   await expect(loginQr).toHaveCount(0);
@@ -719,7 +734,7 @@ try {
   await expect(bindingDialog).toHaveCount(0);
   await page.route("**/api/mud/v1/terminals/101/binding-operations/121", (route) =>
     route.fulfill({ json: {
-      ...refused, loginQr: null, phase: "failed", safeReason: "binding_host_unverified",
+      ...refused, loginQr: null, phase: "failed", safeReason: failureReason,
     } }),
   );
   refuseBinding = true;
@@ -736,13 +751,21 @@ try {
   await expect(bindingDialog.getByRole("button", { name: "取消绑定" })).toHaveCount(0);
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
 
+  failureReason = "enterprise_mismatch";
+  await card("101").getByRole("button", { name: "绑定企微账号" }).click();
+  await expect(loginQr).toBeVisible();
+  await page.clock.fastForward(3000);
+  await expect(bindingDialog).toContainText("本轮需绑定「青禾科技」");
+  await expect(loginQr).toHaveCount(0);
+  await bindingDialog.getByRole("button", { name: "关闭" }).click();
+
   instanceNextCursor = "next-instance-page";
   await card("101").getByRole("button", { name: "绑定企微账号" }).click();
   const instanceSelect = bindingDialog.getByRole("combobox", { name: "绑定企业" });
   const issueBinding = bindingDialog.getByRole("button", { name: "发起绑定" });
   await expect(instanceSelect).toHaveValue("");
   await expect(issueBinding).toBeDisabled();
-  assert.equal(bindingIssues.length, 3);
+  assert.equal(bindingIssues.length, 4);
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
 
   instanceNextCursor = null;
@@ -757,7 +780,7 @@ try {
   await expect(issueBinding).toBeDisabled();
   await instanceSelect.selectOption("21");
   await expect(issueBinding).toBeEnabled();
-  assert.equal(bindingIssues.length, 3);
+  assert.equal(bindingIssues.length, 4);
   await issueBinding.click();
   await expect.poll(() => bindingIssues.at(-1)).toEqual({ instanceId: "21" });
   await expect(bindingDialog.getByRole("alert")).toContainText("当前无法发起绑定");

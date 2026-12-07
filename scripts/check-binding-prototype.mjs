@@ -50,6 +50,17 @@ try {
   const submit = button(appControls.submit_account_binding_code);
   const source = page.getByRole("combobox", { name: "演示数据来源" });
 
+  await page.goto(url);
+  await button("绑定企微账号").click();
+  await expect(page.getByText("请在手机企业微信中选择「青禾科技」后扫码。")).toBeVisible();
+  await button("打开账号页（其他企业）").click();
+  await expect(page.getByText("当前企微企业「明川科技」")).toBeVisible();
+  await button("模拟 Celt 填码").click();
+  await submit.click();
+  await expect(status).toHaveText("本轮需绑定「青禾科技」，请使用该企业的企微账号重新扫码。");
+  await expect(page.getByText("本轮需绑定「青禾科技」，请在 Sage 重新发起绑定")).toBeVisible();
+  await expect(page.getByRole("img", { name: /示例登录二维码/ })).toBeHidden();
+
   async function openForm() {
     await button("打开账号页（未绑定）").click();
     await expect(page.getByRole("heading", { name: "账号绑定", exact: true })).toBeVisible();
