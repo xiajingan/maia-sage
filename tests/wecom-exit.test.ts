@@ -78,7 +78,7 @@ test("只确认当前截图，确认超时后查询原操作并分别更新解�
   expect(page.has("101")).toBe(false);
 });
 
-test("发起超时后重用请求编号，关闭弹窗清除截图，重新查看仍可取消", async () => {
+test("发起超时后重用请求编号，关闭弹窗取消未确认操作并清除截图", async () => {
   vi.useFakeTimers();
   const create = vi.fn().mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce(awaiting);
   const get = vi.fn().mockResolvedValue(awaiting);
@@ -94,10 +94,50 @@ test("发起超时后重用请求编号，关闭弹窗清除截图，重新查�
 
   page.close();
   expect(page.active.value).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(cancel).toHaveBeenCalledExactlyOnceWith("101", "110", expect.any(AbortSignal));
+  expect(page.has("101")).toBe(false);
+  expect(get).not.toHaveBeenCalled();
+  page.clear();
+});
+
+test("关闭期间等在途初次发起完成，再取消原操作一次", async () => {
+  vi.useFakeTimers();
+  let completeCreate!: (value: WecomExitOperation) => void;
+  const request = new Promise<WecomExitOperation>((resolve) => { completeCreate = resolve; });
+  const cancel = vi.fn().mockResolvedValue({ ...awaiting, phase: "cancelled", evidence: undefined });
+  const confirm = vi.fn();
+  const page = createWecomExitPage({ create: vi.fn().mockReturnValue(request), get: vi.fn(), confirm, cancel }, vi.fn());
+  page.open("101", "测试终端", intent);
+  page.close();
+  expect(page.active.value).toBeUndefined();
+  expect(cancel).not.toHaveBeenCalled();
+  completeCreate(awaiting);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(page.has("101")).toBe(false);
+  page.clear();
+});
+
+test("确认提交后关闭保留原操作，供结果待核实时重新查看", async () => {
+  vi.useFakeTimers();
+  let completeConfirm!: (value: WecomExitOperation) => void;
+  const request = new Promise<WecomExitOperation>((resolve) => { completeConfirm = resolve; });
+  const unknown = { ...awaiting, phase: "unknown" as const, evidence: undefined };
+  const cancel = vi.fn();
+  const get = vi.fn().mockResolvedValue(unknown);
+  const page = createWecomExitPage({ create: vi.fn().mockResolvedValue(awaiting), get, confirm: vi.fn().mockReturnValue(request), cancel }, vi.fn());
+  page.open("101", "测试终端", intent);
+  await vi.advanceTimersByTimeAsync(0);
+  const confirmation = page.confirm(evidence.digest);
+  page.close();
+  completeConfirm(unknown);
+  await confirmation;
+  expect(cancel).not.toHaveBeenCalled();
+  expect(page.has("101")).toBe(true);
   page.open("101", "测试终端");
   await vi.advanceTimersByTimeAsync(0);
-  await page.cancel();
-  expect(cancel).toHaveBeenCalledExactlyOnceWith("101", "110", expect.any(AbortSignal));
-  expect(page.active.value?.operation?.phase).toBe("cancelled");
+  expect(page.active.value?.operation?.phase).toBe("unknown");
   page.clear();
 });

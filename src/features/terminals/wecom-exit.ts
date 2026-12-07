@@ -31,6 +31,8 @@ type ExitRecord = PendingExit & {
   busy?: boolean;
   issue?: { message: string; requestId?: string };
   rejected?: boolean;
+  closeRequested?: boolean;
+  confirmSent?: boolean;
 };
 
 const POLL_MS = 2_000;
@@ -81,6 +83,18 @@ export function createWecomExitPage(
     if (record.operation?.evidence) record.operation = { ...record.operation, evidence: undefined };
   }
 
+  function manageClosed(record: ExitRecord): void {
+    if (record.busy) return;
+    if (finished(record) && active.value !== record) {
+      records.delete(record.terminalId);
+      remember(record, true);
+    } else if (record.closeRequested) {
+      record.closeRequested = false;
+      if (!record.confirmSent) void run(record, "cancel");
+      if (!record.busy) schedule(record);
+    }
+  }
+
   function schedule(record: ExitRecord) {
     if (active.value !== record || record.issue || finished(record)) return;
     const operation = record.operation;
@@ -99,11 +113,12 @@ export function createWecomExitPage(
     const digest = operation?.evidence?.digest;
     if (kind === "confirm" && (!digest || !operation || operation.phase !== "awaiting_confirmation" ||
       Date.parse(operation.expiresAt) <= Date.now() || record.issue)) return;
-    if (kind === "cancel" && (!operation || !["preparing", "awaiting_confirmation"].includes(operation.phase) || record.issue)) return;
+    if (kind === "cancel" && (!operation || !["preparing", "awaiting_confirmation"].includes(operation.phase))) return;
     if (kind !== "create" && !operationId) return;
 
     clearTimeout(timer);
     record.busy = true;
+    if (kind === "confirm") record.confirmSent = true;
     const signal = lifetime.signal;
     try {
       const updated = !operationId ? await requests.create(record.terminalId, record.input, signal)
@@ -146,7 +161,8 @@ export function createWecomExitPage(
     } finally {
       if (!signal.aborted) {
         record.busy = false;
-        schedule(record);
+        if (record.closeRequested || active.value !== record) manageClosed(record);
+        else schedule(record);
       }
     }
   }
@@ -170,16 +186,14 @@ export function createWecomExitPage(
     void check();
   }
 
-  function close(dismissUnknown = false) {
+  function close() {
     const record = active.value;
     clearTimeout(timer);
     if (!record) return;
     hideEvidence(record);
-    if (finished(record) || (dismissUnknown && record.operation?.phase === "unknown" && !record.busy)) {
-      records.delete(record.terminalId);
-      remember(record, true);
-    }
     activeId.value = undefined;
+    record.closeRequested = true;
+    manageClosed(record);
   }
 
   function clear() {
@@ -195,6 +209,5 @@ export function createWecomExitPage(
     active, open, close, clear, restore, check,
     has: (terminalId: string) => records.has(terminalId) || pending.value.some((item) => item.terminalId === terminalId),
     confirm: (digest: string) => active.value?.operation?.evidence?.digest === digest && run(active.value, "confirm"),
-    cancel: () => active.value && run(active.value, "cancel"),
   };
 }

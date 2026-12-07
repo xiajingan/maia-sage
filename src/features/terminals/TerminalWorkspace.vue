@@ -236,8 +236,8 @@ function closeUnbind() {
   unbindTrigger = undefined;
 }
 
-function closeExit(dismissUnknown = false) {
-  exit.close(dismissUnknown);
+function closeExit() {
+  exit.close();
   restoreRowFocus(exitTrigger);
   exitTrigger = undefined;
 }
@@ -803,9 +803,7 @@ onBeforeUnmount(() => {
     :can-manage="exitCurrent"
     @check="exit.check"
     @confirm="exitCurrent && exit.confirm($event)"
-    @cancel="exitCurrent && exit.cancel()"
     @close="closeExit()"
-    @dismiss="closeExit(true)"
   />
 
   <dialog

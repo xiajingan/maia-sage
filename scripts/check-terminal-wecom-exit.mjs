@@ -20,6 +20,7 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
     imageDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhakAAAAASUVORK5CYII=",
   };
   let writes = 0;
+  let cancellations = 0;
   let operation;
   let blockedAt;
   const workspaceConflict = {
@@ -48,6 +49,7 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
   await page.route(`${endpoint}/110/cancel`, async (route) => {
     assert.deepEqual(route.request().postDataJSON(), {});
     operation = { ...operation, phase: "cancelled", evidence: undefined };
+    cancellations++;
     await route.fulfill({ json: operation });
   });
 
@@ -69,9 +71,11 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
   await chooseTerminalAction(page, row, "解绑并退出企微");
   const unbindExit = page.getByRole("dialog", { name: "解绑并退出企微" });
   await expect(unbindExit.getByRole("img", { name: "终端上当前登录的企微身份" })).toBeVisible();
-  await unbindExit.getByRole("button", { name: "确认解绑并退出企微", exact: true }).click();
+  await expect(unbindExit.getByRole("button")).toHaveText(["取消", "确认"]);
+  await unbindExit.getByRole("button", { name: "确认", exact: true }).click();
   await expect(unbindExit.getByRole("img")).toHaveCount(0);
-  await unbindExit.getByRole("button", { name: "关闭", exact: true }).click();
+  await unbindExit.getByRole("button", { name: "取消", exact: true }).click();
+  assert.equal(cancellations, 0);
   const pending = await page.evaluate(() => JSON.parse(sessionStorage.getItem("sage.wecom-exit.pending.1.2")));
   assert.equal(pending[0].operationId, "110");
   assert.doesNotMatch(JSON.stringify(pending), /data:image|digest|[a-zA-Z]DataUrl/);
@@ -81,42 +85,52 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
   await expect(unbindExit).toContainText("已解绑");
   await expect(unbindExit).toContainText("企业微信退出未完成");
   assert.equal(writes, 1);
-  await unbindExit.getByRole("button", { name: "关闭", exact: true }).click();
+  await unbindExit.getByRole("button", { name: "确认", exact: true }).click();
 
   operation = { ...operation, mode: "exit", phase: "awaiting_confirmation", unbound: false, reason: undefined, evidence };
   await chooseTerminalAction(page, row, "退出企微");
   const exit = page.getByRole("dialog", { name: "退出企微" });
   await expect(exit.getByRole("img")).toBeVisible();
-  await exit.getByRole("button", { name: "取消操作", exact: true }).click();
-  await expect(exit).toContainText("退出操作已取消");
-  await expect(exit.getByRole("img")).toHaveCount(0);
-  await exit.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(exit.getByRole("button")).toHaveText(["取消", "确认"]);
+  await exit.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(exit).toHaveCount(0);
+  await expect.poll(() => cancellations).toBe(1);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("sage.wecom-exit.pending.1.2"))).toBeNull();
 
   operation = { ...operation, phase: "unknown" };
   await chooseTerminalAction(page, row, "退出企微");
-  await expect(exit.getByRole("button", { name: "查询原操作", exact: true })).toBeEnabled();
-  await exit.getByRole("button", { name: "结束查看", exact: true }).click();
+  await expect(exit).toContainText("点击「确认」可查询原操作");
+  await exit.getByRole("button", { name: "取消", exact: true }).click();
+  assert.equal(cancellations, 1);
+  await chooseTerminalAction(page, row, "查看企微退出操作");
+  await expect(exit).toContainText("尚未确认企业微信是否已退出");
+  operation = { ...operation, phase: "failed" };
+  await exit.getByRole("button", { name: "确认", exact: true }).click();
+  await expect(exit).toContainText("企业微信退出未完成");
+  await exit.getByRole("button", { name: "确认", exact: true }).click();
   operation = { ...operation, phase: "awaiting_confirmation", evidence };
   await chooseTerminalAction(page, row, "退出企微");
   await expect(exit).toContainText("请核对截图中的公司名称、用户名和头像");
   assert.equal(writes, 1);
-  await exit.getByRole("button", { name: "取消操作", exact: true }).click();
-  await expect(exit).toContainText("退出操作已取消");
-  await exit.getByRole("button", { name: "关闭", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(exit).toHaveCount(0);
+  await expect.poll(() => cancellations).toBe(2);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("sage.wecom-exit.pending.1.2"))).toBeNull();
 
   operation = { ...operation, phase: "awaiting_confirmation", evidence };
   blockedAt = "start";
   await chooseTerminalAction(page, row, "退出企微");
   await expect(exit.getByRole("alert")).toContainText(workspaceConflict.recovery);
   await expect(exit.getByRole("img")).toHaveCount(0);
-  await exit.getByRole("button", { name: "关闭", exact: true }).click();
+  await exit.getByRole("button", { name: "确认", exact: true }).click();
 
   blockedAt = "confirm";
   await chooseTerminalAction(page, row, "退出企微");
   await expect(exit.getByRole("img")).toBeVisible();
-  await exit.getByRole("button", { name: "确认退出企微", exact: true }).click();
+  await exit.getByRole("button", { name: "确认", exact: true }).click();
   await expect(exit.getByRole("alert")).toContainText(workspaceConflict.recovery);
   await expect(exit.getByRole("img")).toHaveCount(0);
-  await expect(exit.getByRole("button", { name: "查询原操作", exact: true })).toHaveCount(0);
-  await exit.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(exit.getByRole("button")).toHaveText(["取消", "确认"]);
+  await exit.getByRole("button", { name: "确认", exact: true }).click();
+  assert.equal(cancellations, 2);
 }

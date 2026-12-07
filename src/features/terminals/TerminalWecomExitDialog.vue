@@ -11,7 +11,7 @@ const props = defineProps<{
   rejected?: boolean;
   canManage: boolean;
 }>();
-const emit = defineEmits<{ confirm: [digest: string]; cancel: []; check: []; close: []; dismiss: [] }>();
+const emit = defineEmits<{ confirm: [digest: string]; check: []; close: [] }>();
 const dialog = useTemplateRef("dialog");
 const loadedImage = useTemplateRef("evidenceImage");
 const imageState = shallowRef<{ digest: string; loaded: boolean }>();
@@ -21,13 +21,16 @@ const evidence = computed(() => props.canManage && phase.value === "awaiting_con
   ? props.operation?.evidence : undefined);
 const imageReady = computed(() => imageState.value?.digest === evidence.value?.digest && imageState.value?.loaded);
 const imageFailed = computed(() => imageState.value?.digest === evidence.value?.digest && imageState.value?.loaded === false);
+const acknowledge = computed(() => props.rejected || (!props.issue && ["completed", "failed", "cancelled"].includes(phase.value)));
+const shouldCheck = computed(() => !props.rejected && (Boolean(props.issue) || phase.value === "unknown"));
+const canConfirm = computed(() => !props.busy && (acknowledge.value || shouldCheck.value || (evidence.value && imageReady.value)));
 const status = computed(() => ({
   preparing: "正在获取终端上的企微登录身份…",
   awaiting_confirmation: evidence.value ? "请核对截图中的公司名称、用户名和头像。" : "当前无法核对登录身份。",
   executing: "Celt 正在退出企业微信…",
   completed: "企业微信已退出。",
   failed: "企业微信退出未完成。",
-  unknown: "尚未确认企业微信是否已退出。",
+  unknown: "尚未确认企业微信是否已退出。点击「确认」可查询原操作。",
   cancelled: "退出操作已取消。",
 })[phase.value]);
 const reasonText: Record<string, string> = {
@@ -57,6 +60,15 @@ function recordImageLoad(event: globalThis.Event, loaded: boolean) {
 }
 
 function confirm() {
+  if (!canConfirm.value) return;
+  if (acknowledge.value) {
+    emit("close");
+    return;
+  }
+  if (shouldCheck.value) {
+    emit("check");
+    return;
+  }
   const image = loadedImage.value;
   if (!props.busy && evidence.value && imageReady.value && image?.complete && image.naturalWidth > 0 && image.src === evidence.value.imageDataUrl) {
     emit("confirm", evidence.value.digest);
@@ -124,35 +136,17 @@ onBeforeUnmount(() => dialog.value?.close());
         <button
           type="button"
           autofocus
-          :disabled="phase === 'unknown' && busy"
-          @click="phase === 'unknown' ? emit('dismiss') : emit('close')"
+          @click="emit('close')"
         >
-          {{ phase === "unknown" ? "结束查看" : "关闭" }}
+          取消
         </button>
         <button
-          v-if="canManage && operation && ['preparing', 'awaiting_confirmation'].includes(phase) && !issue"
           type="button"
-          :disabled="busy"
-          @click="emit('cancel')"
-        >
-          取消操作
-        </button>
-        <button
-          v-if="!rejected && (issue || phase === 'unknown')"
-          type="button"
-          :disabled="busy"
-          @click="emit('check')"
-        >
-          查询原操作
-        </button>
-        <button
-          v-if="evidence"
-          type="button"
-          class="terminal-danger-action"
-          :disabled="busy || !imageReady"
+          :class="{ 'terminal-danger-action': evidence && !issue }"
+          :disabled="!canConfirm"
           @click="confirm"
         >
-          确认{{ title }}
+          确认
         </button>
       </div>
     </div>
