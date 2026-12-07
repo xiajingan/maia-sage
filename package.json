@@ -19,16 +19,19 @@
     "check:browser": "node scripts/browser-check.mjs",
     "check:terminal-browser": "node scripts/check-terminal-browser.mjs",
     "prototype": "node scripts/prototype.mjs",
+    "check:binding-prototype": "node scripts/check-binding-prototype.mjs",
     "check:prototype": "node scripts/prototype.mjs --check",
     "check:wecom-browser": "node scripts/check-wecom-browser.mjs",
     "check:name-browser": "node scripts/check-name-browser.mjs",
     "check:name-recovery-browser": "node scripts/check-name-recovery-browser.mjs"
   },
   "dependencies": {
+    "@primeuix/themes": "2.0.3",
     "@wecom/jssdk": "2.4.4",
     "jose": "6.2.13",
-    "maia-mud-client": "file:vendor/maia-mud-client-0.7.0.tgz",
+    "maia-mud-client": "file:vendor/maia-mud-client-0.31.0.tgz",
     "oidc-client-ts": "3.5.0",
+    "primevue": "4.5.5",
     "qrcode": "1.5.4",
     "typebox": "1.3.34",
     "vue": "3.5.43"

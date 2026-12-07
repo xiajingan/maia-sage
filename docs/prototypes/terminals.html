@@ -1,23 +1,28 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 终端 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */
 :root {
-  --color-page: #edf2f7;
+  --color-page: #f6f8fa;
+  --color-workspace-chrome: #edf1f4;
   --color-surface: #ffffff;
-  --color-ink: #182f48;
-  --color-muted: #52677d;
-  --color-line: #cedae6;
+  --color-surface-muted: #f0f4f8;
+  --color-ink: #172b40;
+  --color-muted: #455a72;
+  --color-line: #d7e1eb;
   --color-action: #164f8a;
   --color-action-hover: #103e6e;
-  --color-soft: #e6eff8;
+  --color-soft: #eaf2fa;
+  --color-active-line: var(--color-action);
   --color-success: #236449;
+  --color-success-bg: #e8f4ed;
   --color-warning: #795010;
   --color-warning-bg: #fff5df;
   --color-danger: #973d43;
+  --color-danger-bg: #faecee;
   --font-body: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-heading: "Songti SC", "STSong", serif;
-  --text-small: 0.875rem;
-  --text-body: 1rem;
-  --text-section: 1.25rem;
-  --text-title: clamp(1.8rem, 4vw, 2.75rem);
+  --font-heading: var(--font-body);
+  --text-small: 0.8125rem;
+  --text-body: 0.875rem;
+  --text-section: 1rem;
+  --text-title: 1.5rem;
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 650;
@@ -38,12 +43,18 @@
   --focus-width: 3px;
   --focus-offset: 3px;
   --contacts-table-width: 54rem;
-  --content-width: 70rem;
+  --content-width: 100rem;
+  --workspace-sidebar-width: 12.5rem;
+  --department-sidebar-width: 13rem;
+  --text-workspace-title: var(--text-title);
   --reading-width: 42rem;
-  --control-height: 2.75rem;
-  --header-height: 5rem;
-  --line-body: 1.7;
-  --line-heading: 1.25;
+  --control-height: 2.25rem;
+  --touch-target: 2.75rem;
+  --header-height: 3.25rem;
+  --resource-row-min: 3rem;
+  --resource-row-attention-min: 4rem;
+  --line-body: 1.57;
+  --line-heading: 1.33;
   --opacity-muted: 0.6;
   --z-skip: 10;
 }
@@ -65,7 +76,7 @@ a {
 }
 button {
   min-height: var(--control-height);
-  padding: var(--space-2) var(--space-5);
+  padding: var(--space-1) var(--space-3);
   border: var(--line-thin) solid var(--color-line);
   border-radius: var(--radius-control);
   background: var(--color-surface);
@@ -134,7 +145,7 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-1) var(--space-5);
 }
 .brand {
   font-size: var(--text-section);
@@ -144,30 +155,27 @@ p {
   gap: var(--space-3);
 }
 .brand-mark {
-  border: var(--line-thin) solid var(--color-action);
+  display: grid;
+  place-items: center;
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
   border-radius: var(--radius-control);
-  padding: var(--space-1) var(--space-3);
-  color: var(--color-action);
+  background: var(--color-action);
+  color: var(--color-surface);
 }
 main {
   max-width: var(--content-width);
   margin: auto;
-  padding: var(--space-7) var(--space-6) var(--space-8);
+  padding: var(--space-5) var(--space-5) var(--space-8);
+  min-width: 0;
 }
 .intro {
-  padding: var(--space-5) var(--space-0) var(--space-7);
-  border-left: var(--line-accent) solid var(--color-action);
-  padding-left: var(--space-5);
+  padding-block-end: var(--space-4);
 }
 .intro p {
   color: var(--color-muted);
-  margin-top: var(--space-4);
-}
-.context {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-top: var(--space-5);
+  margin-top: var(--space-2);
+  overflow-wrap: anywhere;
 }
 .pill {
   font-size: var(--text-small);
@@ -187,7 +195,7 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-3) var(--space-4);
   border-bottom: var(--line-thin) solid var(--color-line);
 }
 .muted {
@@ -210,7 +218,7 @@ th {
 }
 th,
 td {
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-3) var(--space-4);
   border-bottom: var(--line-thin) solid var(--color-line);
   overflow-wrap: anywhere;
 }
@@ -229,7 +237,7 @@ tbody tr:last-child td {
   color: var(--color-success);
 }
 .notice {
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4);
   display: grid;
   gap: var(--space-4);
 }
@@ -244,9 +252,12 @@ tbody tr:last-child td {
   margin-top: var(--space-5);
 }
 .landing {
-  padding: var(--space-7);
+  max-width: var(--reading-width);
+  margin-inline: auto;
+  padding: var(--space-6);
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
 }
 .skeleton {
   min-height: var(--control-height);
@@ -259,13 +270,16 @@ tbody tr:last-child td {
   color: var(--color-muted);
   font-size: var(--text-small);
 }
+@media (max-width: 48rem), (pointer: coarse) {
+  :root { --control-height: var(--touch-target); }
+}
 @media (max-width: 40rem) {
   .topbar-inner {
-    padding: var(--space-3) var(--space-4);
+    padding-inline: var(--space-4);
     flex-wrap: wrap;
   }
   main {
-    padding: var(--space-6) var(--space-4);
+    padding: var(--space-4);
   }
   .intro {
     padding-bottom: var(--space-5);
@@ -273,7 +287,7 @@ tbody tr:last-child td {
   .panel-heading,
   .notice,
   .landing {
-    padding: var(--space-5);
+    padding: var(--space-4);
   }
   th,
   td {
@@ -285,7 +299,6 @@ tbody tr:last-child td {
   }
 }
 
-.workspace-nav,
 .terminal-actions,
 .terminal-title {
   display: flex;
@@ -293,15 +306,241 @@ tbody tr:last-child td {
   align-items: center;
   gap: var(--space-3);
 }
+:is(body, #app):has(> .topbar + .workspace-layout) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+}
+.topbar:has(+ .workspace-layout) {
+  position: relative;
+  background: var(--color-workspace-chrome);
+  border-block-end: 0;
+}
+.topbar:has(+ .workspace-layout) .topbar-inner {
+  max-width: none;
+}
+.topbar:has(+ .workspace-layout)::after {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: var(--workspace-sidebar-width) 0;
+  border-block-end: var(--line-thin) solid var(--color-line);
+  pointer-events: none;
+  content: "";
+}
+.workspace-layout {
+  display: grid;
+  flex: 1;
+  grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
+}
+.workspace-layout > main, .workspace-main {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+.workspace-main { padding: var(--space-5); }
+.workspace-layout .intro {
+  padding: var(--space-0) var(--space-0) var(--space-4);
+  border: 0;
+}
+.workspace-layout .intro h1 {
+  font-family: var(--font-body);
+  font-size: var(--text-workspace-title);
+}
+.workspace-sidebar {
+  min-width: 0;
+  padding: var(--space-5) var(--space-3);
+  border-inline-end: var(--line-thin) solid var(--color-line);
+  background: var(--color-workspace-chrome);
+}
+.workspace-context {
+  margin-block-end: var(--space-4);
+  padding-inline: var(--space-3);
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+.workspace-context small {
+  display: block;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-normal);
+  margin-block-end: var(--space-1);
+}
 .workspace-nav {
-  margin-bottom: var(--space-5);
+  display: grid;
+  gap: var(--space-1);
 }
-.workspace-nav button[aria-current="page"] {
-  border-color: var(--color-action);
+.workspace-nav a {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-3);
+  border-inline-start: var(--focus-width) solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  text-decoration: none;
+  font-weight: var(--weight-medium);
+}
+.workspace-nav a:hover,
+.workspace-nav a[aria-current="page"] {
   background: var(--color-soft);
+  color: var(--color-action);
 }
+.workspace-nav a[aria-current="page"] {
+  border-inline-start-color: var(--color-active-line);
+  font-weight: var(--weight-strong);
+}
+@media (max-width: 48rem) {
+  .topbar:has(+ .workspace-layout)::after {
+    display: none;
+  }
+  .workspace-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .workspace-sidebar {
+    border-inline-end: 0;
+    border-block-end: var(--line-thin) solid var(--color-line);
+    padding: var(--space-3) var(--space-4);
+  }
+  .workspace-context { margin-block-end: var(--space-2); }
+  .workspace-nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .workspace-nav a {
+    flex: auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: center;
+    padding-inline: var(--space-2);
+    justify-content: center;
+  }
+}
+.page-header { margin-block-end: var(--space-4); }
+.landing > .page-header { margin-block-end: 0; }
+.page-header-row,
+.page-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.page-header-row { justify-content: space-between; }
+.page-heading { min-width: 0; }
+.page-description { margin-block-start: var(--space-1); color: var(--color-muted); }
+.page-breadcrumb {
+  margin-block-end: var(--space-2);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.page-breadcrumb :is(a, button) { color: var(--color-action); }
+.status-text {
+  display: inline-block;
+  padding: var(--space-0) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+.status-text[data-tone="success"] { background: var(--color-success-bg); color: var(--color-success); }
+.status-text[data-tone="warning"] { background: var(--color-warning-bg); color: var(--color-warning); }
+.status-text[data-tone="danger"] { background: var(--color-danger-bg); color: var(--color-danger); }
+.status-text[data-tone="info"] { background: var(--color-soft); color: var(--color-action); }
 .terminal-heading {
   flex-wrap: wrap;
+}
+.contact-directory-layout:has(.department-filter:not([hidden])) {
+  display: grid;
+  grid-template-columns: var(--department-sidebar-width) minmax(0, 1fr);
+  border-block-start: var(--line-thin) solid var(--color-line);
+}
+.contact-directory-results {
+  min-width: 0;
+}
+.contact-directory-results .contacts-table {
+  min-width: 0;
+}
+.contact-directory-results .contacts-table th:first-child {
+  width: var(--space-8);
+}
+.department-filter {
+  min-width: 0;
+  padding: var(--space-4) var(--space-3);
+  border-inline-end: var(--line-thin) solid var(--color-line);
+  background: var(--color-page);
+}
+.department-filter h3 {
+  margin: var(--space-0) var(--space-3) var(--space-3);
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+.department-options {
+  list-style: none;
+  max-block-size: var(--department-sidebar-width);
+  overflow: auto;
+  margin: var(--space-0);
+  padding: var(--space-1);
+}
+.department-options [role="treeitem"] {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  padding-inline-start: min(calc(var(--space-5) * var(--department-depth, 0)), 55%);
+  border-inline-start: var(--line-accent) solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.department-options [role="treeitem"][hidden] { display: none; }
+.department-options [role="treeitem"]:hover {
+  background: var(--color-surface);
+}
+.department-options [aria-selected="true"] {
+  border-inline-start-color: var(--color-action);
+  background: var(--color-soft);
+  color: var(--color-action);
+  font-weight: var(--weight-strong);
+}
+.department-options [role="treeitem"]:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+.department-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.department-toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--space-6);
+  align-self: stretch;
+}
+.department-chevron {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-block-start: var(--line-thin) solid currentColor;
+  border-inline-end: var(--line-thin) solid currentColor;
+  transform: rotate(45deg);
+}
+[aria-expanded="true"] > .department-toggle .department-chevron {
+  transform: rotate(135deg);
+}
+@media (max-width: 56rem) {
+  .contact-directory-layout:has(.department-filter:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+  .department-filter {
+    border-inline-end: 0;
+    border-block-end: var(--line-thin) solid var(--color-line);
+  }
+}
+@media (max-width: 40rem) {
+  .contact-directory > .panel-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 .terminal-list {
   display: grid;
@@ -357,8 +596,11 @@ tbody tr:last-child td {
   margin-top: var(--space-5);
 }
 .action-link {
-  display: inline-block;
-  padding: var(--space-2) var(--space-5);
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  max-inline-size: 100%;
+  padding: var(--space-1) var(--space-3);
   border: var(--line-thin) solid var(--color-line);
   border-radius: var(--radius-control);
   color: var(--color-action);
@@ -368,54 +610,800 @@ tbody tr:last-child td {
 .contacts-table {
   min-width: var(--contacts-table-width);
 }
-</style></head><body>
+
+.terminal-collection {
+  container: terminal-list / inline-size;
+  min-inline-size: 0;
+}
+
+.terminal-toolbar,
+.terminal-list-footer,
+.terminal-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.terminal-toolbar,
+.terminal-record-header,
+.terminal-record-summary,
+.terminal-detail-panel,
+.terminal-list-footer {
+  padding-inline: var(--space-4);
+}
+
+.terminal-toolbar,
+.terminal-list-footer {
+  justify-content: space-between;
+  padding-block: var(--space-2);
+}
+
+.terminal-toolbar {
+  border-block-end: var(--line-thin) solid var(--color-line);
+}
+
+.terminal-toolbar > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+
+.terminal-toolbar button[aria-pressed="true"] {
+  border-color: var(--color-action);
+  background: var(--color-soft);
+  font-weight: var(--weight-strong);
+}
+
+.terminal-records {
+  margin: var(--space-0);
+  padding: var(--space-0);
+  list-style: none;
+}
+
+.terminal-records > li + li,
+.terminal-list-footer {
+  border-block-start: var(--line-thin) solid var(--color-line);
+}
+
+.terminal-record-header,
+.terminal-record-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.55fr) minmax(0, 1.35fr) minmax(0, 15.5rem);
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+.terminal-record-header {
+  border-block-end: var(--line-thin) solid var(--color-line);
+  padding-block: var(--space-2);
+  background: var(--color-surface-muted);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+}
+
+.terminal-record-header > :last-child {
+  text-align: end;
+}
+
+.terminal-record-summary {
+  min-block-size: var(--resource-row-min);
+  padding-block: var(--space-1);
+}
+
+.terminal-record-summary[data-attention] {
+  min-block-size: var(--resource-row-attention-min);
+}
+
+.terminal-record-summary > *,
+.terminal-record-feedback,
+.terminal-detail-panel {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.terminal-record-name {
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+  line-height: inherit;
+}
+
+.terminal-record-kind,
+.terminal-record-guidance,
+.terminal-record-field > .terminal-mobile-label,
+.terminal-notice-caption {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.terminal-record-kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+
+.terminal-mobile-label {
+  position: absolute;
+  overflow: hidden;
+  inline-size: var(--line-thin);
+  block-size: var(--line-thin);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.terminal-record-actions {
+  justify-content: end;
+}
+
+.terminal-record-actions button {
+  max-inline-size: 100%;
+  padding-inline: var(--space-2);
+}
+
+.terminal-record-actions .terminal-bind-action {
+  border-color: var(--color-action);
+  background: var(--color-soft);
+}
+
+.terminal-record-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-4) var(--space-2);
+  color: var(--color-muted);
+}
+
+.terminal-detail-panel {
+  padding-block: var(--space-3);
+  border-block-start: var(--line-thin) solid var(--color-line);
+  background: var(--color-surface-muted);
+}
+
+.terminal-detail-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: var(--space-0);
+}
+
+.terminal-detail-facts dd {
+  margin: var(--space-0);
+}
+
+.terminal-detail-facts dt {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.terminal-audit {
+  margin-block-start: var(--space-4);
+  border-block-start: var(--line-thin) solid var(--color-line);
+  padding-block-start: var(--space-3);
+}
+
+.terminal-audit h3 {
+  margin-block-end: var(--space-2);
+  font-size: var(--text-body);
+}
+
+.terminal-audit-reason {
+  grid-column: 1 / -1;
+}
+
+@container terminal-list (width < 42rem) {
+  .terminal-record-header {
+    display: none;
+  }
+
+  .terminal-record-summary {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr);
+    row-gap: var(--space-2);
+    padding-block: var(--space-3);
+  }
+
+  .terminal-record-identity,
+  .terminal-record-actions {
+    grid-column: 1 / -1;
+  }
+
+  .terminal-record-field {
+    align-self: start;
+  }
+
+  .terminal-mobile-label {
+    position: static;
+    display: block;
+    overflow: visible;
+    inline-size: auto;
+    block-size: auto;
+    clip-path: none;
+    white-space: normal;
+  }
+
+  .terminal-record-actions {
+    justify-content: start;
+  }
+}
+
+@media (pointer: coarse) {
+  .terminal-collection button {
+    min-block-size: var(--touch-target);
+  }
+}
+
+.terminal-dialog {
+  overflow-wrap: anywhere;
+}
+
+.terminal-dialog button.terminal-danger-action {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.terminal-dialog button.terminal-danger-action:hover:not(:disabled) {
+  background: var(--color-danger-bg);
+}
+
+#revoke-reason { min-height: var(--control-height); min-width: 0; padding: var(--space-2) var(--space-3); border: var(--line-thin) solid var(--color-line); border-radius: var(--radius-control); font: inherit; }
+.preview-menu-anchor { position: relative; }
+.preview-menu { position: absolute; z-index: var(--z-skip); inset-block-start: 100%; inset-inline-end: 0; min-inline-size: max-content; padding: var(--space-2); background: var(--color-surface); }
+.preview-menu button { display: block; inline-size: 100%; text-align: start; }
+.preview-menu button + button { margin-block-start: var(--space-1); }</style></head><body>
 <a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark" aria-hidden="true">M</span><span>Maia</span></div><button id="logout">退出登录</button></div></header>
-<main id="main" tabindex="-1">
-<nav class="workspace-nav" aria-label="工作空间"><button id="workspace">个人工作空间</button><button aria-current="page">终端</button></nav>
-<section class="intro"><h1>终端</h1><p>接入装有 Celt 的 Windows 电脑，查看连接、版本和本机能力。</p></section>
-<p class="footnote">原型仅展示示例数据。 <label>预览状态 <select id="state"><option value="ready">在线</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
-<section class="panel" aria-labelledby="terminals-title">
-<div class="panel-heading terminal-heading"><h2 id="terminals-title">已接入终端</h2><button class="primary" id="add">添加终端</button></div>
-<div id="view"></div><div class="notice terminal-actions"><button id="refresh">刷新终端</button></div>
+<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html" aria-current="page">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a></nav></aside><main id="main" tabindex="-1">
+<div id="terminal-overview">
+<header class="page-header"><div class="page-header-row"><h1 id="terminal-page-title">终端</h1><div class="page-actions"><button class="primary" id="add">添加终端</button></div></div></header>
+<section class="panel terminal-collection" aria-labelledby="terminal-page-title">
+  <div class="terminal-toolbar"><div><button id="attention" aria-pressed="false">需处理</button><button id="clear-attention" hidden>清除筛选</button><p id="attention-count" role="status" class="terminal-notice-caption" hidden></p></div><button id="refresh">刷新终端</button></div>
+  <div id="view"></div>
 </section>
+<p class="footnote">示例数据。 <label>预览状态 <select id="state"><option value="ready">日常列表</option><option value="binding-signed-in">终端已有企微登录</option><option value="long">长名称与原因</option><option value="access-paused">接入已暂停</option><option value="access-revoked">已解除接入</option><option value="access-use">仅有使用权</option><option value="access-unknown">接入变更结果未知</option><option value="access-conflict">接入状态冲突</option><option value="access-unavailable">解除暂未完成</option><option value="mixed">个人与沙箱终端</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
+<section
+  id="binding-panel"
+  class="panel feature-section"
+  aria-labelledby="binding-heading"
+  hidden
+>
+  <div class="panel-heading">
+    <h2 id="binding-heading" tabindex="-1">前台电脑 · 企微账号绑定</h2>
+  </div>
+  <div class="notice">
+    <p>发起人：林青 · 个人工作空间</p>
+    <p>绑定企业 · 青禾科技</p>
+    <p id="binding-status" role="status"></p>
+    <div id="binding-exit" hidden>
+      <p>目标终端的企微已登录，尚未进入待扫码状态。</p>
+      <div class="terminal-actions"><button id="keep-wecom-login">返回终端</button><button id="retry-after-manual-exit">重新发起绑定</button></div>
+    </div>
+    <div id="binding-login">
+      <p>请在手机企业微信中选择「青禾科技」后扫码。</p>
+      <img
+        src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2033%2033%22%20shape-rendering%3D%22crispEdges%22%3E%3Cpath%20fill%3D%22%23ffffff%22%20d%3D%22M0%200h33v33H0z%22%2F%3E%3Cpath%20stroke%3D%22%23000000%22%20d%3D%22M4%204.5h7m3%200h1m1%200h2m1%200h2m1%200h7M4%205.5h1m5%200h1m2%200h1m5%200h1m2%200h1m5%200h1M4%206.5h1m1%200h3m1%200h1m1%200h1m3%200h1m2%200h2m1%200h1m1%200h3m1%200h1M4%207.5h1m1%200h3m1%200h1m1%200h1m4%200h2m3%200h1m1%200h3m1%200h1M4%208.5h1m1%200h3m1%200h1m1%200h1m1%200h2m1%200h1m1%200h2m1%200h1m1%200h3m1%200h1M4%209.5h1m5%200h1m1%200h1m1%200h2m3%200h2m1%200h1m5%200h1M4%2010.5h7m1%200h1m1%200h1m1%200h1m1%200h1m1%200h1m1%200h7M12%2011.5h1m2%200h1M4%2012.5h1m1%200h5m2%200h2m1%200h2m1%200h2m1%200h5M6%2013.5h2m1%200h1m1%200h1m1%200h2m1%200h3m3%200h5M8%2014.5h3m1%200h1m1%200h2m4%200h2m1%200h1m3%200h2M4%2015.5h1m1%200h2m1%200h1m1%200h1m1%200h3m1%200h2m1%200h2m3%200h2M4%2016.5h1m5%200h2m1%200h1m2%200h1m2%200h2m1%200h3m2%200h2M4%2017.5h1m1%200h2m3%200h1m1%200h1m5%200h1m1%200h1m1%200h1m1%200h2m1%200h1M4%2018.5h1m2%200h1m1%200h3m2%200h4m2%200h2m1%200h2m1%200h1M4%2019.5h1m1%200h3m2%200h1m3%200h1m7%200h1M4%2020.5h1m1%200h2m1%200h7m1%200h1m2%200h8M12%2021.5h1m1%200h1m1%200h1m2%200h2m3%200h1m2%200h1M4%2022.5h7m2%200h2m2%200h1m2%200h1m1%200h1m1%200h3M4%2023.5h1m5%200h1m1%200h3m1%200h2m1%200h2m3%200h3m1%200h1M4%2024.5h1m1%200h3m1%200h1m1%200h3m1%200h1m3%200h5m1%200h1m1%200h1M4%2025.5h1m1%200h3m1%200h1m1%200h3m2%200h3m1%200h1m2%200h1m1%200h3M4%2026.5h1m1%200h3m1%200h1m1%200h1m1%200h3m1%200h3m3%200h1m3%200h1M4%2027.5h1m5%200h1m2%200h1m1%200h1m4%200h4m1%200h1M4%2028.5h7m1%200h1m1%200h3m2%200h2m5%200h1m1%200h1%22%2F%3E%3C%2Fsvg%3E%0A"
+        width="128"
+        height="128"
+        alt="示例登录二维码，仅编码演示文字"
+      />
+    </div>
+    <div><button id="binding-reset">重新扫码</button><button id="show-account-state" class="primary" hidden>查看账号状态</button></div>
+  </div>
+</section>
+<section
+  id="binding-lab"
+  class="panel feature-section"
+  aria-labelledby="binding-lab-heading"
+  hidden
+>
+  <div class="panel-heading">
+    <h2 id="binding-lab-heading">绑定演练 · 合成数据</h2>
+  </div>
+  <div class="notice">
+    <p>在企微工作台打开「智能待办应用」，账号页先核验当前企微身份。</p>
+    <div class="terminal-actions">
+      <button id="app-unbound">打开账号页（未绑定）</button>
+      <button id="app-bound">打开账号页（已绑定）</button>
+      <button id="app-other-enterprise">打开账号页（其他企业）</button>
+    </div>
+    <div id="binding-app" hidden>
+      <h3 id="app-heading" tabindex="-1">企微账号</h3>
+      <div id="app-bound-account" class="notice" hidden>
+        <span class="status-text" data-tone="success">已绑定企微账号</span>
+        <dl class="terminal-facts">
+          <div><dt>企业</dt><dd>青禾科技</dd></div>
+          <div><dt>企微成员</dt><dd>孙八</dd></div>
+          <div><dt>绑定账号</dt><dd>125</dd></div>
+          <div><dt>绑定终端连接</dt><dd>在线</dd></div>
+        </dl>
+      </div>
+      <form id="binding-form" class="panel" hidden>
+        <div class="notice">
+          <p id="form-enterprise"></p>
+          <p>当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。</p>
+          <div><label for="binding-code">绑定码</label> <input id="binding-code" required autocomplete="off" /></div>
+          <div class="terminal-actions"><button type="submit" class="primary">提交</button><button type="button" id="celt-fill">模拟 Celt 填码</button></div>
+          <div role="status"><span id="form-status" class="status-text" data-tone="info"></span></div>
+        </div>
+      </form>
+    </div>
+    <div>
+      <label
+        >演示数据来源
+        <select id="binding-evidence">
+          <option value="current">Mud 已确认本轮绑定</option>
+          <option value="contact">通讯录中的同名成员</option>
+          <option value="other">Mud 已确认另一台同名终端</option>
+          <option value="previous">Mud 已确认旧轮次</option>
+        </select>
+      </label>
+      <button id="deliver-evidence">送达演示结果</button>
+      <p id="evidence-status" role="status"></p>
+    </div>
+  </div>
+</section>
+<div id="account-state-view" hidden>
+  <header class="page-header">
+    <div class="page-breadcrumb"><button id="return-account-state">返回终端</button></div>
+    <div class="page-header-row">
+      <div class="page-heading"><h1 tabindex="-1">企微账号状态</h1></div>
+      <div class="page-actions"><button id="refresh-account-state">刷新状态</button></div>
+    </div>
+  </header>
+  <section class="panel notice" aria-label="账号状态">
+    <div class="terminal-title"><h2>账号 125</h2><span class="status-text" data-tone="success">已绑定终端</span></div>
+    <dl class="terminal-facts">
+      <div><dt>绑定终端</dt><dd>前台电脑</dd></div>
+      <div><dt>连接</dt><dd><span class="status-text" data-tone="success">在线</span></dd></div>
+      <div><dt>运行检查</dt><dd>通过</dd></div>
+      <div><dt>企微登录状态</dt><dd>当前账号未登录，暂不能发送</dd></div>
+    </dl>
+    <section aria-label="下一步"><h3>下一步</h3><p>可刷新状态。如需重新绑定，请在「终端」解除绑定后发起绑定。</p></section>
+    <p id="account-state-refreshed" role="status" hidden>演示状态已刷新。</p>
+  </section>
+</div>
+<script>
+  const terminalBinding = (() => {
+    const element = (id) => document.getElementById(id);
+    const terminalId = "101";
+    let serial = 0;
+    let round;
+    // The fixture bus delivers synthetic observations to the prototype.
+    const feed = new EventTarget();
+
+    function reset() {
+      round = undefined;
+      element("binding-panel").hidden = true;
+      element("binding-lab").hidden = true;
+      element("binding-exit").hidden = true;
+    }
+
+    function start(restart = false) {
+      const startButton = element("start-binding");
+      if (startButton) startButton.hidden = true;
+      element("binding-panel").hidden = false;
+      serial++;
+      round = {
+        id: serial,
+        code: "DEMO-" + serial,
+        submitted: false,
+        bound: false,
+        failed: false,
+      };
+      if (!restart && element("state").value === "binding-signed-in") {
+        element("binding-status").textContent = "企微已登录，终端尚未绑定。";
+        element("binding-exit").hidden = false;
+        element("binding-login").hidden = true;
+        element("binding-reset").hidden = true;
+        element("keep-wecom-login").focus();
+        return;
+      }
+      showQr();
+    }
+
+    function showQr() {
+      element("binding-exit").hidden = true;
+      element("binding-lab").hidden = false;
+      element("binding-login").hidden = false;
+      element("binding-status").textContent = "等待扫码及服务端确认绑定。";
+      element("binding-app").hidden = true;
+      element("binding-evidence").value = "current";
+      element("evidence-status").textContent = "";
+      element("binding-reset").hidden = false;
+      element("show-account-state").hidden = true;
+      element("binding-heading").focus();
+    }
+
+    function openApp(bound, enterprise = "青禾科技") {
+      element("binding-app").hidden = false;
+      element("app-heading").textContent = bound ? "企微账号" : "账号绑定";
+      element("app-bound-account").hidden = !bound;
+      element("binding-form").hidden = bound;
+      round.enterprise = enterprise;
+      element("form-enterprise").textContent = `当前企微企业「${enterprise}」`;
+      element("binding-code").value = "";
+      element("form-status").textContent = "";
+      (bound ? element("app-heading") : element("binding-code")).focus();
+    }
+
+    element("app-unbound").onclick = () => openApp(Boolean(round?.bound));
+    element("app-bound").onclick = () => openApp(true);
+    element("app-other-enterprise").onclick = () => openApp(false, "明川科技");
+    element("celt-fill").onclick = () => {
+      element("binding-code").value = round.code;
+    };
+    element("binding-form").onsubmit = (event) => {
+      event.preventDefault();
+      if (round.failed || element("binding-code").value.trim() !== round.code) {
+        element("form-status").textContent = "本轮无法绑定，请核对有效绑定码。";
+        return;
+      }
+      if (round.enterprise !== "青禾科技") {
+        round.failed = true;
+        element("binding-code").value = "";
+        element("form-status").textContent = "本轮需绑定「青禾科技」，请在 Sage 重新发起绑定，并使用该企业的企微账号扫码。";
+        element("binding-status").textContent = "本轮需绑定「青禾科技」，请使用该企业的企微账号重新扫码。";
+        element("binding-login").hidden = true;
+        return;
+      }
+      round.submitted = true;
+      element("form-status").textContent = "已提交，等待服务端核验。";
+    };
+
+    feed.addEventListener("observation", (event) => {
+      const result = event.detail;
+      if (
+        !round ||
+        round.bound ||
+        result.kind !== "mud-bound" ||
+        result.terminalId !== terminalId ||
+        result.roundId !== round.id
+      )
+        return;
+      round.bound = true;
+      element("binding-status").textContent =
+        "已绑定：" + result.memberName + " · " + result.company;
+      element("binding-login").hidden = true;
+      element("binding-reset").hidden = true;
+      element("show-account-state").hidden = false;
+      if (!element("binding-app").hidden) openApp(true);
+      render();
+    });
+
+    element("show-account-state").onclick = () => {
+      reset();
+      const overview = element("terminal-overview");
+      const detail = element("account-state-view");
+      overview.after(detail);
+      overview.hidden = true;
+      detail.hidden = false;
+      element("account-state-refreshed").hidden = true;
+      detail.querySelector("h1").focus();
+    };
+    element("return-account-state").onclick = () => {
+      element("account-state-view").hidden = true;
+      element("terminal-overview").hidden = false;
+      render();
+      element("terminal-more-101")?.focus();
+    };
+    element("refresh-account-state").onclick = () => {
+      element("account-state-refreshed").hidden = false;
+    };
+
+    element("deliver-evidence").onclick = () => {
+      const scenario = element("binding-evidence").value;
+      if (scenario === "current" && !round.submitted) {
+        element("evidence-status").textContent =
+          "请先在企微应用中提交本轮绑定码。";
+        return;
+      }
+      feed.dispatchEvent(
+        new CustomEvent("observation", {
+          detail: {
+            kind: scenario === "contact" ? "directory-member" : "mud-bound",
+            terminalId: scenario === "other" ? "102" : terminalId,
+            roundId: scenario === "previous" ? round.id - 1 : round.id,
+            memberName: "孙八",
+            company: "青禾科技",
+          },
+        }),
+      );
+      element("evidence-status").textContent = "演示结果已送达。";
+    };
+    element("binding-reset").onclick = () => start(true);
+    element("keep-wecom-login").onclick = () => {
+      reset();
+      const trigger = element("start-binding");
+      trigger.hidden = false;
+      trigger.focus();
+    };
+    element("retry-after-manual-exit").onclick = () => start(true);
+    element("view").addEventListener("click", (event) => {
+      if (event.target.id === "start-binding") start();
+    });
+    return {
+      reset,
+      get bound() {
+        return round?.bound === true;
+      },
+      get active() {
+        return Boolean(round);
+      },
+    };
+  })();
+</script>
+
+</div>
 <dialog id="dialog" class="panel terminal-dialog" aria-labelledby="terminal-dialog-title"><div class="notice">
-<h2 id="terminal-dialog-title">添加终端</h2><p>在要接入的电脑上打开 Celt，并输入这个一次性激活码。</p><div id="activation"></div>
-<div class="terminal-actions"><button id="close" autofocus>关闭</button><button class="primary" id="renew" hidden>重新生成</button></div></div></dialog>
-</main><script>
+<h2 id="terminal-dialog-title">添加终端</h2><p>在要接入的 Windows 电脑上下载专属 ZIP，解压到要保留的文件夹。双击解压目录里的 Celt.exe，电脑会自动登记到当前工作空间。以后也从这个目录启动 Celt.exe。</p><div id="installer-download"></div>
+<div class="terminal-actions"><button id="close" autofocus>关闭</button><button class="primary" id="get-installer">下载专属 ZIP</button></div></div></dialog>
+<dialog id="rename-dialog" class="panel terminal-dialog" aria-labelledby="rename-title">
+  <form id="rename-form" class="notice">
+    <h2 id="rename-title">重命名终端</h2>
+    <label for="rename-name">终端名称</label>
+    <input id="rename-name" maxlength="64" required>
+    <p class="muted">输入 1 至 64 个字符。</p>
+    <div class="terminal-actions"><button type="button" id="cancel-rename">取消</button><button class="primary">保存名称</button></div>
+  </form>
+</dialog>
+<dialog id="revoke-dialog" class="panel terminal-dialog" aria-labelledby="revoke-title">
+  <form id="revoke-form" class="notice">
+    <h2 id="revoke-title">解除终端接入</h2>
+    <p id="revoke-target"></p>
+    <p>解除后此终端的客户端将失效，已绑定的账号会解绑。再次接入时，请从「添加终端」重新下载新版专属 ZIP，解压后双击 Celt.exe。</p>
+    <label for="revoke-reason">解除原因</label>
+    <input id="revoke-reason" maxlength="256" required>
+    <div class="terminal-actions"><button type="button" id="cancel-revoke" autofocus>取消</button><button class="terminal-danger-action" id="confirm-revoke" disabled>确认解除接入</button></div>
+  </form>
+</dialog>
+<dialog id="unbind-dialog" class="panel terminal-dialog" aria-labelledby="unbind-title">
+  <form id="unbind-form" class="notice">
+    <h2 id="unbind-title">解绑企微账号</h2>
+    <p>将解除「前台电脑」与当前企微账号的绑定。此账号会留在账号列表，重新绑定终端前无法执行任务。Celt 将继续接入。</p>
+    <div class="terminal-actions"><button type="button" id="cancel-unbind" autofocus>取消</button><button class="terminal-danger-action">确认解绑</button></div>
+  </form>
+</dialog>
+<script>
 const byId=(id)=>document.getElementById(id);
 const seen='<time datetime="2026-11-05T08:00:00.000Z">2026年11月5日 16:00:00</time>';
-function card(state){
-  const unknown=state==='unknown', offline=state==='offline', low=state==='low';
-  const facts=[['连接状态',unknown?'待确认':offline?'离线':'在线'],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':low?'0.1.0':'0.2.0'],['Windows 版本',unknown?'待确认':'Windows 11'],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
-  const warning=offline||low?'<p class="notice warning terminal-eligibility">当前不能执行任务。最低 Celt 版本为 0.2.0。</p>':'';
-  return '<div class="terminal-list"><article class="terminal-card" data-terminal-id="101"><div class="terminal-title"><h3>前台电脑</h3><span class="pill">已激活</span></div><dl class="terminal-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+warning+'</article></div>';
+const longName='WindowsTerminal'.repeat(4);
+const details=new Set();
+const demoStates=new Map();
+const auditReasons=new Map();
+const terminalNames=new Map();
+let renameId;
+let needsAttention=false;
+let revokeId;
+const status=(label, tone='neutral')=>'<span class="status-text" data-tone="'+tone+'">'+label+'</span>';
+function record(id, name, state, sandbox=false) {
+  const revoked=state==='access-revoked';
+  const paused=['access-paused','access-conflict','access-unavailable'].includes(state);
+  const unknown=state==='unknown';
+  const offline=state==='offline'||revoked;
+  const previous=offline||paused||['paused','degraded'].includes(byId('state').value);
+  const runtime=unknown||state==='low'?'运行检查未上报':previous?'运行情况待确认':state==='wecom'?'企业微信未打开':'运行检查通过';
+  const guidance=revoked?'如需重新接入，请从「添加终端」重新下载新版专属 ZIP，解压后双击 Celt.exe。':paused?'当前不能执行任务，恢复接入后可重新检查。':offline?'请在终端启动 Celt 并检查网络连接。':unknown?'请核对终端上的 Celt 是否已启动。':state==='wecom'?'可刷新状态。需要绑定时，请从终端列表发起，Celt 会打开企业微信。':state==='low'?'当前不能执行任务，可查看终端详情。':'';
+  const access=revoked?'已解除接入':paused?'已暂停':'已激活';
+  const config=unknown||state==='low'?'未上报':(previous?'配置状态待确认':'待应用')+'<p class="muted">期望第 3 版，发布于 '+seen+'</p><p class="muted">最近应用第 2 版，应用于 '+seen+'</p>';
+  const facts=[['接入状态',access],['终端 ID',id],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':(state==='low'?'0.1.0':'0.2.0')+'<p class="muted">最低 Celt 版本为 0.2.0。</p>'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime+(unknown?'':'<p class="muted">'+(previous?'上次检查 ':'检查时间 ')+seen+'</p>')],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
+  const displayName=terminalNames.get(id);
+  if(displayName){
+    facts.splice(1,0,['Windows 设备名',name]);
+    const escaped=document.createElement('span');
+    escaped.textContent=displayName;
+    name=escaped.innerHTML;
+  }
+  const binding=terminalBinding.bound && id==='101' ? '<span class="terminal-record-kind"><span class="status-text" data-tone="success">已绑定</span>企业微信</span>' : !revoked && id==='101' && !terminalBinding.active ? '<button id="start-binding" class="terminal-bind-action">绑定企微账号</button>' : '';
+  const unknownAccess=state==='access-unknown';
+  const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="rename">重命名</button><button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
+  const unbind=terminalBinding.bound&&id==='101'&&state!=='access-use'&&!revoked?'<button data-access="unbind">解绑企微账号</button>':'';
+  const menu='<div class="preview-menu-anchor"><button id="terminal-more-'+id+'" data-menu="'+id+'" aria-expanded="false" aria-controls="preview-menu-'+id+'">更多</button><div class="panel preview-menu" id="preview-menu-'+id+'" hidden>'+accessActions+unbind+'<button '+(id==='101'?'id="show-affected-tasks"':'')+' data-affected>查看受影响任务</button></div></div>';
+  const message={
+    'access-unknown':'接入变更结果未知，请核对当前终端状态。',
+    'access-conflict':'接入状态已变化，已核对当前状态。',
+    'access-unavailable':'本次操作暂未完成，请稍后重试。',
+  }[state];
+  const feedback=message?'<div class="terminal-record-feedback"><p role="status">'+message+'</p>'+(unknownAccess?'<button data-access="check">核对接入状态</button>':'')+'</div>':'';
+  const history=revoked?'<section class="terminal-audit" aria-label="接入变更记录"><h3>接入变更记录</h3><dl class="terminal-detail-facts"><div><dt>解除时间</dt><dd>'+seen+'</dd></div><div><dt>操作人 ID</dt><dd>2</dd></div><div class="terminal-audit-reason"><dt>解除原因</dt><dd data-audit-reason="'+id+'"></dd></div></dl></section>':'';
+  const attention=Boolean(guidance||message);
+  const open=details.has(id);
+  const html='<li><article aria-labelledby="terminal-name-'+id+'" data-terminal-id="'+id+'"><div class="terminal-record-summary" '+(attention?'data-attention':'')+'><div class="terminal-record-identity"><h2 class="terminal-record-name" id="terminal-name-'+id+'">'+name+'</h2><div class="terminal-record-kind"><span>'+(sandbox?'沙箱终端':'个人终端')+'</span>'+(revoked||paused?status(access,'warning'):'')+'</div></div><div class="terminal-record-field"><span class="terminal-mobile-label">连接</span>'+status(unknown?'待确认':offline?'离线':'在线',unknown?'neutral':offline?'warning':'success')+'</div><div class="terminal-record-field"><span class="terminal-mobile-label">运行检查</span>'+status(runtime,state==='wecom'?'warning':runtime==='运行检查通过'?'success':'neutral')+(guidance?'<p class="terminal-record-guidance">'+guidance+'</p>':'')+'</div><div class="terminal-record-actions">'+binding+'<button data-details="'+id+'" aria-expanded="'+open+'" aria-controls="terminal-detail-'+id+'">详情</button>'+menu+'</div></div>'+feedback+'<div id="terminal-detail-'+id+'" class="terminal-detail-panel" '+(open?'':'hidden')+'><dl class="terminal-detail-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+history+'</div></article></li>';
+  return { html, attention };
 }
 function render(){
   const state=byId('state').value;
+  const first=record('101', '前台电脑', demoStates.get('101')??(state==='mixed'||state==='paused'||state==='degraded'||state==='long'?'ready':state));
+  const other=record('102', state==='mixed'?'前台电脑':state==='long'?longName:'财务电脑',demoStates.get('102')??(state==='long'?'access-revoked':'ready'),state==='mixed');
+  const records=['empty','loading','error'].includes(state)?[]:[first,other,record('103','会议室电脑',demoStates.get('103')??'wecom')];
+  const visible=needsAttention?records.filter(item=>item.attention):records;
+  const heading='<div class="terminal-record-header" aria-hidden="true"><span>名称</span><span>连接</span><span>运行检查</span><span>操作</span></div>';
+  const list=() => visible.length?heading+'<ul class="terminal-records" role="list">'+visible.map(({html})=>html).join('')+'</ul>':'<p class="notice">'+(needsAttention?'当前页没有需处理的终端。':'暂无终端。选择“添加终端”开始接入。')+'</p>';
   const views={
-    empty:'<div class="notice"><p>暂无终端。选择“添加终端”开始接入。</p></div>',
     loading:'<div class="notice" role="status">正在读取终端…</div><div class="skeleton" aria-hidden="true"></div>',
     error:'<div class="notice warning" role="alert"><p>暂时无法读取终端，请重试。</p></div>',
-    degraded:'<div class="notice warning" role="alert"><p>暂时无法刷新终端，以下显示上次读取的状态。</p></div>'+card('ready'),
-    paused:card('ready')+'<p class="notice muted" role="status">自动刷新已暂停，当前显示上次读取的状态。可手动刷新终端。</p>',
+    degraded:'<div class="notice warning" role="alert"><p>暂时无法刷新终端，以下显示上次读取的状态。</p></div>'+list(),
+    paused:'<p class="notice muted" role="status">自动刷新已暂停，当前显示上次读取的状态。可手动刷新终端。</p>'+list(),
   };
-  byId('view').innerHTML=views[state]??card(state);
+  byId('view').innerHTML=views[state]??list();
+  for(const cell of byId('view').querySelectorAll('[data-audit-reason]')) cell.textContent=auditReasons.get(cell.dataset.auditReason)??(state==='long'&&cell.dataset.auditReason==='102'?'维护记录需保留。'.repeat(22):'电脑丢失');
+  byId('attention').hidden=!records.length&&!needsAttention;
+  byId('attention').setAttribute('aria-pressed',String(needsAttention));
+  byId('clear-attention').hidden=!needsAttention;
+  byId('attention-count').hidden=!needsAttention;
+  byId('attention-count').textContent='当前页 '+visible.length+' 台需处理';
   byId('refresh').disabled=state==='loading';
 }
 let expiry;
-function issue(){
+let transfer;
+function previewDownload(){
   clearTimeout(expiry);
-  byId('renew').hidden=true;
-  byId('activation').innerHTML='<output class="activation-code" aria-label="一次性激活码">DEMO-ONLY</output><p>过期时间 <time datetime="2026-11-05T08:10:00.000Z">2026年11月5日 16:10:00</time></p><p class="muted">请妥善保管。关闭此对话框后将清除这里显示的激活码。</p>';
-  expiry=setTimeout(()=>{byId('activation').innerHTML='<p role="alert">激活码已过期，请重新生成。</p>';byId('renew').hidden=false},15000);
+  byId('get-installer').disabled=true;
+  byId('installer-download').innerHTML='<p role="status">正在下载专属 ZIP…</p><p><progress aria-label="专属 ZIP 下载进度" value="50" max="100"></progress> <span aria-hidden="true">50%</span></p>';
+  transfer=setTimeout(()=>{
+    byId('get-installer').disabled=false;
+    byId('installer-download').innerHTML='<p>原型预览。请在 <time datetime="2026-11-05T08:10:00.000Z">2026年11月5日 16:10:00</time> 前双击 Celt.exe 完成登记。</p><p class="muted">此 ZIP 只用于接入你的个人终端，请勿转发。</p>';
+    expiry=setTimeout(()=>{byId('installer-download').innerHTML='<p role="alert">专属 ZIP 已过期，请重新下载。</p>'},15000);
+  },1500);
 }
-byId('state').onchange=render;
-byId('add').onclick=()=>{byId('dialog').showModal();if(byId('state').value==='paused'){byId('state').value='ready';render()}issue()};
-byId('dialog').onclose=()=>{clearTimeout(expiry);byId('activation').textContent=''};
+byId('state').onchange=()=>{terminalBinding.reset();demoStates.clear();auditReasons.clear();details.clear();render()};
+byId('attention').onclick=()=>{needsAttention=!needsAttention;render()};
+byId('clear-attention').onclick=()=>{needsAttention=false;render();byId('attention').focus()};
+byId('add').onclick=()=>byId('dialog').showModal();
+byId('dialog').onclose=()=>{clearTimeout(transfer);clearTimeout(expiry);byId('get-installer').disabled=false;byId('installer-download').textContent=''};
 byId('close').onclick=()=>byId('dialog').close();
-byId('renew').onclick=issue;
-byId('refresh').onclick=()=>{byId('state').value='ready';render()};
-byId('workspace').onclick=()=>{location.href='personal-workspace.html'};
+byId('get-installer').onclick=previewDownload;
+byId('refresh').onclick=()=>{if(['paused','degraded','error','loading'].includes(byId('state').value))byId('state').value='ready';else if(demoStates.get('101')==='wecom')demoStates.delete('101');else demoStates.set('101','wecom');render()};
+function closeMenu(trigger){
+  byId(trigger.getAttribute('aria-controls')).hidden=true;
+  trigger.setAttribute('aria-expanded','false');
+}
+byId('view').addEventListener('click',(event)=>{
+  const button=event.target.closest('button');
+  if(!button) return;
+  const id=button.closest('[data-terminal-id]')?.dataset.terminalId;
+  if(button.dataset.menu){
+    const menu=byId(button.getAttribute('aria-controls'));
+    if(menu.hidden){menu.hidden=false;button.setAttribute('aria-expanded','true');menu.querySelector('button:not(:disabled)')?.focus()}
+    else closeMenu(button);
+  }
+  if(button.dataset.details){
+    const panel=byId(button.getAttribute('aria-controls'));
+    if(details.has(id)) details.delete(id);else details.add(id);
+    panel.hidden=!details.has(id);
+    button.setAttribute('aria-expanded',String(details.has(id)));
+  }
+  const action=button.dataset.access;
+  if(!action&&!button.hasAttribute('data-affected')) return;
+  const trigger=byId('terminal-more-'+id);
+  closeMenu(trigger);
+  trigger.focus();
+  if(button.hasAttribute('data-affected')) affectedTasks.open();
+  if(action==='rename'){
+    renameId=id;
+    byId('rename-name').value=byId('terminal-name-'+id).textContent;
+    byId('rename-dialog').showModal();
+    byId('rename-name').select();
+  }
+  if(action==='revoke'){
+    revokeId=id;
+    byId('revoke-target').textContent='终端：'+byId('terminal-name-'+id).textContent+'（ID '+id+'）';
+    byId('revoke-dialog').showModal();
+  }
+  if(action==='unbind') byId('unbind-dialog').showModal();
+  if(action==='pause'||action==='resume'||action==='check'){
+    demoStates.set(id,action==='resume'?'ready':'access-paused');
+    render();
+    byId('terminal-more-'+id)?.focus();
+  }
+});
+byId('view').addEventListener('keydown',(event)=>{
+  if(event.key!=='Escape') return;
+  const trigger=event.target.closest('.preview-menu-anchor')?.querySelector('[data-menu][aria-expanded="true"]');
+  if(trigger){closeMenu(trigger);trigger.focus()}
+});
+byId('cancel-rename').onclick=()=>byId('rename-dialog').close();
+byId('rename-dialog').onclose=()=>byId('terminal-more-'+renameId)?.focus();
+byId('rename-form').onsubmit=(event)=>{
+  event.preventDefault();
+  const name=byId('rename-name').value.trim();
+  if(!name) return;
+  terminalNames.set(renameId,name);
+  byId('rename-dialog').close();
+  render();
+};
+byId('cancel-revoke').onclick=()=>byId('revoke-dialog').close();
+byId('cancel-unbind').onclick=()=>byId('unbind-dialog').close();
+byId('unbind-dialog').onclose=()=>byId('terminal-more-101')?.focus();
+byId('unbind-form').onsubmit=(event)=>{
+  event.preventDefault();
+  terminalBinding.reset();
+  byId('unbind-dialog').close();
+  render();
+};
+byId('revoke-dialog').onclose=()=>{byId('revoke-form').reset();byId('confirm-revoke').disabled=true;byId('terminal-more-'+revokeId)?.focus()};
+byId('revoke-reason').oninput=(event)=>{byId('confirm-revoke').disabled=!event.target.value.trim()};
+byId('revoke-form').onsubmit=(event)=>{
+  event.preventDefault();
+  const reason=byId('revoke-reason').value.trim();
+  if(!reason) return;
+  auditReasons.set(revokeId,reason);
+  demoStates.set(revokeId,'access-revoked');
+  byId('revoke-dialog').close();
+  render();
+};
 byId('logout').onclick=()=>{location.href='personal-workspace.html#signed-out'};
 render();
-</script></body></html>
+</script><dialog id="affected-task-dialog" class="panel terminal-dialog" aria-labelledby="affected-tasks-title">
+  <div class="notice">
+    <div><h2 id="affected-tasks-title">受影响任务</h2><p class="muted">前台电脑</p></div>
+    <label>预览任务状态 <select id="affected-task-state">
+      <option value="ready">正常</option><option value="loading">加载</option><option value="empty">空</option>
+      <option value="error">错误</option><option value="denied">无权</option>
+    </select></label>
+    <div id="affected-task-results"></div>
+    <div class="terminal-actions" id="affected-task-actions"></div>
+  </div>
+</dialog>
+<div id="task-detail-view" hidden>
+  <header class="page-header">
+    <div class="page-breadcrumb"><button data-back-task>返回终端</button></div>
+    <div class="page-header-row">
+      <h1 tabindex="-1">任务详情</h1>
+      <div class="page-actions"><button data-refresh-task>刷新任务详情</button></div>
+    </div>
+  </header>
+  <section class="panel" aria-label="任务状态"><div id="task-detail-content" class="notice"></div></section>
+</div>
+<script>
+const affectedTasks = (() => {
+  const dialog = byId('affected-task-dialog');
+  const state = byId('affected-task-state');
+  const detail = byId('task-detail-view');
+  const terminals = byId('terminal-overview');
+  let secondPage = false;
+  let taskId;
+  function render() {
+    const copy = {
+      loading: '<p role="status">正在读取受影响任务…</p>',
+      empty: '<p role="status">当前页没有可查看的受影响任务。</p>',
+      error: '<p role="alert">暂时无法读取受影响任务，请重试。</p>',
+      denied: '<p role="alert">当前无法查看此范围的受影响任务。</p>',
+    };
+    const id = secondPage ? '502' : '501';
+    const reason = secondPage ? '终端不具备执行条件' : '执行期间终端连接中断';
+    byId('affected-task-results').innerHTML = copy[state.value] ?? '<p role="status">当前范围可查看 2 条记录。</p><div class="table-scroll"><table><thead><tr><th scope="col">任务或待办</th><th scope="col">影响原因</th></tr></thead><tbody><tr><th scope="row"><a href="#task-'+id+'" data-task="'+id+'">任务 '+id+'</a></th><td>'+reason+'</td></tr></tbody></table></div>';
+    const pageAction = state.value === 'ready' ? (secondPage ? '<button data-first>任务列表首页</button>' : '<button data-next>下一页任务</button>') : '';
+    byId('affected-task-actions').innerHTML = '<button data-close-tasks autofocus>关闭</button>'+(state.value === 'denied' ? '' : '<button data-refresh-tasks '+(state.value === 'loading' ? 'disabled' : '')+'>'+(state.value === 'error' ? '重试读取' : '刷新任务列表')+'</button>')+pageAction;
+  }
+  function renderDetail() {
+    const unknown = taskId === '501';
+    byId('task-detail-content').innerHTML = '<div class="terminal-title"><h2>任务 '+taskId+'</h2><span class="status-text" data-tone="warning">需要处理</span></div><section aria-label="待办"><h3>待办 '+(unknown ? '601' : '602')+'</h3><dl class="terminal-facts"><div><dt>待办状态</dt><dd>'+(unknown ? '结果未知' : '需要处理')+'</dd></div><div><dt>影响原因</dt><dd>'+(unknown ? '执行期间终端连接中断' : '终端不具备执行条件')+'</dd></div></dl></section>'+(unknown ? '<section aria-label="执行记录"><h3>执行记录 701</h3><dl class="terminal-facts"><div><dt>执行状态</dt><dd>结果未知</dd></div><div><dt>开始时间</dt><dd>'+seen+'</dd></div></dl></section><section aria-label="下一步"><h3>下一步</h3><p>可刷新任务详情，核对同一任务的执行结果。</p></section>' : '<p>暂无执行记录。</p>');
+  }
+  state.onchange = render;
+  dialog.onclick = (event) => {
+    const target = event.target;
+    if (target.hasAttribute('data-close-tasks')) dialog.close();
+    if (target.hasAttribute('data-refresh-tasks')) { state.value = 'ready'; render(); }
+    if (target.hasAttribute('data-first') || target.hasAttribute('data-next')) { secondPage = target.hasAttribute('data-next'); render(); }
+    if (target.dataset.task) {
+      event.preventDefault();
+      taskId = target.dataset.task;
+      dialog.close();
+      terminals.hidden = true;
+      detail.hidden = false;
+      renderDetail();
+      detail.querySelector('h1').focus();
+    }
+  };
+  detail.querySelector('[data-back-task]').onclick = () => {
+    detail.hidden = true;
+    terminals.hidden = false;
+    byId('terminal-more-101')?.focus();
+  };
+  detail.onclick = (event) => { if (event.target.hasAttribute('data-refresh-task')) renderDetail() };
+  return { open() { state.value = 'ready'; secondPage = false; render(); dialog.showModal(); } };
+})();
+</script>
+</main></div></body></html>

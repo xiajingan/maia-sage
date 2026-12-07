@@ -1,0 +1,271 @@
+<section
+  id="binding-panel"
+  class="panel feature-section"
+  aria-labelledby="binding-heading"
+  hidden
+>
+  <div class="panel-heading">
+    <h2 id="binding-heading" tabindex="-1">前台电脑 · 企微账号绑定</h2>
+  </div>
+  <div class="notice">
+    <p>发起人：林青 · 个人工作空间</p>
+    <p>绑定企业 · 青禾科技</p>
+    <p id="binding-status" role="status"></p>
+    <div id="binding-exit" hidden>
+      <p>目标终端的企微已登录，尚未进入待扫码状态。</p>
+      <div class="terminal-actions"><button id="keep-wecom-login">返回终端</button><button id="retry-after-manual-exit">重新发起绑定</button></div>
+    </div>
+    <div id="binding-login">
+      <p>请在手机企业微信中选择「青禾科技」后扫码。</p>
+      <img
+        src="__DEMO_LOGIN_QR__"
+        width="128"
+        height="128"
+        alt="示例登录二维码，仅编码演示文字"
+      />
+    </div>
+    <div><button id="binding-reset">重新扫码</button><button id="show-account-state" class="primary" hidden>查看账号状态</button></div>
+  </div>
+</section>
+<section
+  id="binding-lab"
+  class="panel feature-section"
+  aria-labelledby="binding-lab-heading"
+  hidden
+>
+  <div class="panel-heading">
+    <h2 id="binding-lab-heading">绑定演练 · 合成数据</h2>
+  </div>
+  <div class="notice">
+    <p>在企微工作台打开「智能待办应用」，账号页先核验当前企微身份。</p>
+    <div class="terminal-actions">
+      <button id="app-unbound">打开账号页（未绑定）</button>
+      <button id="app-bound">打开账号页（已绑定）</button>
+      <button id="app-other-enterprise">打开账号页（其他企业）</button>
+    </div>
+    <div id="binding-app" hidden>
+      <h3 id="app-heading" tabindex="-1">企微账号</h3>
+      <div id="app-bound-account" class="notice" hidden>
+        <span class="status-text" data-tone="success">已绑定企微账号</span>
+        <dl class="terminal-facts">
+          <div><dt>企业</dt><dd>青禾科技</dd></div>
+          <div><dt>企微成员</dt><dd>孙八</dd></div>
+          <div><dt>绑定账号</dt><dd>125</dd></div>
+          <div><dt>绑定终端连接</dt><dd>在线</dd></div>
+        </dl>
+      </div>
+      <form id="binding-form" class="panel" hidden>
+        <div class="notice">
+          <p id="form-enterprise"></p>
+          <p>当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。</p>
+          <div><label for="binding-code">绑定码</label> <input id="binding-code" required autocomplete="off" /></div>
+          <div class="terminal-actions"><button type="submit" class="primary">提交</button><button type="button" id="celt-fill">模拟 Celt 填码</button></div>
+          <div role="status"><span id="form-status" class="status-text" data-tone="info"></span></div>
+        </div>
+      </form>
+    </div>
+    <div>
+      <label
+        >演示数据来源
+        <select id="binding-evidence">
+          <option value="current">Mud 已确认本轮绑定</option>
+          <option value="contact">通讯录中的同名成员</option>
+          <option value="other">Mud 已确认另一台同名终端</option>
+          <option value="previous">Mud 已确认旧轮次</option>
+        </select>
+      </label>
+      <button id="deliver-evidence">送达演示结果</button>
+      <p id="evidence-status" role="status"></p>
+    </div>
+  </div>
+</section>
+<div id="account-state-view" hidden>
+  <header class="page-header">
+    <div class="page-breadcrumb"><button id="return-account-state">返回终端</button></div>
+    <div class="page-header-row">
+      <div class="page-heading"><h1 tabindex="-1">企微账号状态</h1></div>
+      <div class="page-actions"><button id="refresh-account-state">刷新状态</button></div>
+    </div>
+  </header>
+  <section class="panel notice" aria-label="账号状态">
+    <div class="terminal-title"><h2>账号 125</h2><span class="status-text" data-tone="success">已绑定终端</span></div>
+    <dl class="terminal-facts">
+      <div><dt>绑定终端</dt><dd>前台电脑</dd></div>
+      <div><dt>连接</dt><dd><span class="status-text" data-tone="success">在线</span></dd></div>
+      <div><dt>运行检查</dt><dd>通过</dd></div>
+      <div><dt>企微登录状态</dt><dd>当前账号未登录，暂不能发送</dd></div>
+    </dl>
+    <section aria-label="下一步"><h3>下一步</h3><p>可刷新状态。如需重新绑定，请在「终端」解除绑定后发起绑定。</p></section>
+    <p id="account-state-refreshed" role="status" hidden>演示状态已刷新。</p>
+  </section>
+</div>
+<script>
+  const terminalBinding = (() => {
+    const element = (id) => document.getElementById(id);
+    const terminalId = "101";
+    let serial = 0;
+    let round;
+    // The fixture bus delivers synthetic observations to the prototype.
+    const feed = new EventTarget();
+
+    function reset() {
+      round = undefined;
+      element("binding-panel").hidden = true;
+      element("binding-lab").hidden = true;
+      element("binding-exit").hidden = true;
+    }
+
+    function start(restart = false) {
+      const startButton = element("start-binding");
+      if (startButton) startButton.hidden = true;
+      element("binding-panel").hidden = false;
+      serial++;
+      round = {
+        id: serial,
+        code: "DEMO-" + serial,
+        submitted: false,
+        bound: false,
+        failed: false,
+      };
+      if (!restart && element("state").value === "binding-signed-in") {
+        element("binding-status").textContent = "企微已登录，终端尚未绑定。";
+        element("binding-exit").hidden = false;
+        element("binding-login").hidden = true;
+        element("binding-reset").hidden = true;
+        element("keep-wecom-login").focus();
+        return;
+      }
+      showQr();
+    }
+
+    function showQr() {
+      element("binding-exit").hidden = true;
+      element("binding-lab").hidden = false;
+      element("binding-login").hidden = false;
+      element("binding-status").textContent = "等待扫码及服务端确认绑定。";
+      element("binding-app").hidden = true;
+      element("binding-evidence").value = "current";
+      element("evidence-status").textContent = "";
+      element("binding-reset").hidden = false;
+      element("show-account-state").hidden = true;
+      element("binding-heading").focus();
+    }
+
+    function openApp(bound, enterprise = "青禾科技") {
+      element("binding-app").hidden = false;
+      element("app-heading").textContent = bound ? "企微账号" : "账号绑定";
+      element("app-bound-account").hidden = !bound;
+      element("binding-form").hidden = bound;
+      round.enterprise = enterprise;
+      element("form-enterprise").textContent = `当前企微企业「${enterprise}」`;
+      element("binding-code").value = "";
+      element("form-status").textContent = "";
+      (bound ? element("app-heading") : element("binding-code")).focus();
+    }
+
+    element("app-unbound").onclick = () => openApp(Boolean(round?.bound));
+    element("app-bound").onclick = () => openApp(true);
+    element("app-other-enterprise").onclick = () => openApp(false, "明川科技");
+    element("celt-fill").onclick = () => {
+      element("binding-code").value = round.code;
+    };
+    element("binding-form").onsubmit = (event) => {
+      event.preventDefault();
+      if (round.failed || element("binding-code").value.trim() !== round.code) {
+        element("form-status").textContent = "本轮无法绑定，请核对有效绑定码。";
+        return;
+      }
+      if (round.enterprise !== "青禾科技") {
+        round.failed = true;
+        element("binding-code").value = "";
+        element("form-status").textContent = "本轮需绑定「青禾科技」，请在 Sage 重新发起绑定，并使用该企业的企微账号扫码。";
+        element("binding-status").textContent = "本轮需绑定「青禾科技」，请使用该企业的企微账号重新扫码。";
+        element("binding-login").hidden = true;
+        return;
+      }
+      round.submitted = true;
+      element("form-status").textContent = "已提交，等待服务端核验。";
+    };
+
+    feed.addEventListener("observation", (event) => {
+      const result = event.detail;
+      if (
+        !round ||
+        round.bound ||
+        result.kind !== "mud-bound" ||
+        result.terminalId !== terminalId ||
+        result.roundId !== round.id
+      )
+        return;
+      round.bound = true;
+      element("binding-status").textContent =
+        "已绑定：" + result.memberName + " · " + result.company;
+      element("binding-login").hidden = true;
+      element("binding-reset").hidden = true;
+      element("show-account-state").hidden = false;
+      if (!element("binding-app").hidden) openApp(true);
+      render();
+    });
+
+    element("show-account-state").onclick = () => {
+      reset();
+      const overview = element("terminal-overview");
+      const detail = element("account-state-view");
+      overview.after(detail);
+      overview.hidden = true;
+      detail.hidden = false;
+      element("account-state-refreshed").hidden = true;
+      detail.querySelector("h1").focus();
+    };
+    element("return-account-state").onclick = () => {
+      element("account-state-view").hidden = true;
+      element("terminal-overview").hidden = false;
+      render();
+      element("terminal-more-101")?.focus();
+    };
+    element("refresh-account-state").onclick = () => {
+      element("account-state-refreshed").hidden = false;
+    };
+
+    element("deliver-evidence").onclick = () => {
+      const scenario = element("binding-evidence").value;
+      if (scenario === "current" && !round.submitted) {
+        element("evidence-status").textContent =
+          "请先在企微应用中提交本轮绑定码。";
+        return;
+      }
+      feed.dispatchEvent(
+        new CustomEvent("observation", {
+          detail: {
+            kind: scenario === "contact" ? "directory-member" : "mud-bound",
+            terminalId: scenario === "other" ? "102" : terminalId,
+            roundId: scenario === "previous" ? round.id - 1 : round.id,
+            memberName: "孙八",
+            company: "青禾科技",
+          },
+        }),
+      );
+      element("evidence-status").textContent = "演示结果已送达。";
+    };
+    element("binding-reset").onclick = () => start(true);
+    element("keep-wecom-login").onclick = () => {
+      reset();
+      const trigger = element("start-binding");
+      trigger.hidden = false;
+      trigger.focus();
+    };
+    element("retry-after-manual-exit").onclick = () => start(true);
+    element("view").addEventListener("click", (event) => {
+      if (event.target.id === "start-binding") start();
+    });
+    return {
+      reset,
+      get bound() {
+        return round?.bound === true;
+      },
+      get active() {
+        return Boolean(round);
+      },
+    };
+  })();
+</script>

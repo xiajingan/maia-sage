@@ -3,6 +3,7 @@ import type { CreateNameContextResponse } from "maia-mud-client";
 import { Check } from "typebox/value";
 import { NameContextViewSchema } from "maia-mud-client/schemas";
 import type { NameComponentConfig } from "./wecom-sdk";
+import { nameConfigFailure } from "./name-unavailable";
 import type { NameApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import { businessReturnPath } from "../../auth/oidc";
@@ -12,7 +13,28 @@ export type NameSelection = {
   instanceId: string;
   scopeVersion: string;
   cursor?: string;
+  departmentId?: string;
+  departmentIds?: string[];
+  directoryVersion?: string;
 };
+export type DepartmentNameSelection = {
+  instanceId: string;
+  scopeVersion: string;
+  syncId?: string;
+  directoryVersion?: string;
+  departmentIds: string[];
+};
+function namePageBody(selection: NameSelection) {
+  const { cursor, departmentId, departmentIds, directoryVersion } = selection;
+  return {
+    pageKey: "instance_contacts" as const,
+    limit: 20,
+    ...(cursor ? { cursor } : {}),
+    ...(departmentId ? { departmentId } : {}),
+    ...(departmentIds?.length ? { departmentIds } : {}),
+    ...(directoryVersion ? { directoryVersion } : {}),
+  };
+}
 type Session = ReturnType<typeof createSessionController>;
 type Operation = CreateNameContextResponse;
 const returnKey = "sage.wecom.name-return";
@@ -308,6 +330,7 @@ export function createNameContextController({
   ) {
     if (
       config.instanceId !== selected.instanceId ||
+      config.pageKey !== "instance_contacts" ||
       config.pageUrl !== window.location.href ||
       config.expiresAt <= Date.now()
     )
@@ -322,6 +345,13 @@ export function createNameContextController({
         onScopeChange?.(selected.scopeVersion);
       throw new ApiFailure(403);
     }
+    if (
+      config.directoryVersion !== selected.directoryVersion ||
+      config.departmentReferences?.some(
+        (ref) => !selected.departmentIds?.includes(ref.departmentId),
+      )
+    )
+      throw new ApiFailure(403);
     if (previous && config.expiresAt <= previous.expiresAt)
       throw new ApiFailure(403);
     state.config = config;
@@ -332,27 +362,26 @@ export function createNameContextController({
       return;
     await run(
       async (signal, selected) => {
+        state.message = undefined;
         const config = await session.withAccess(signal, (token) =>
           api.getBoundNameComponentConfig(
             token,
             {
               path: { id: selected.instanceId },
-              body: {
-                pageKey: "instance_contacts",
-                limit: 20,
-                ...(selected.cursor ? { cursor: selected.cursor } : {}),
-              },
+              body: namePageBody(selected),
             },
             signal,
           ),
         );
-        if (!config || signal.aborted || !valid()) return;
+        if (signal.aborted || !valid()) return;
+        if (!config) throw new ApiFailure(0);
         applyConfig(config, selected, previous);
       },
-      () => {
-        // An explicit browser authorization starts its own gated operation.
-        // Preserve any outstanding manual operation for reconciliation.
-        if (!state.pendingCreate && !state.operation) state.blocked = false;
+      (error) => {
+        if (!state.pendingCreate && !state.operation) {
+          state.blocked = false;
+          state.message = nameConfigFailure(error);
+        }
       },
     );
   }
@@ -399,9 +428,7 @@ export function createNameContextController({
               path: { id: selected.instanceId },
               body: {
                 operationId: op.operationId,
-                pageKey: "instance_contacts",
-                limit: 20,
-                ...(selected.cursor ? { cursor: selected.cursor } : {}),
+                ...namePageBody(selected),
               },
             },
             signal,

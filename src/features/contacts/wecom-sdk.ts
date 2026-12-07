@@ -1,9 +1,12 @@
 import type {
   GetNameComponentConfigResponse,
   GetBoundNameComponentConfigResponse,
+  GetTerminalBindingNameConfigResponse,
+  GetWorkAccountNameConfigResponses,
 } from "maia-mud-client";
 export type NameComponentConfig =
-  GetNameComponentConfigResponse | GetBoundNameComponentConfigResponse;
+  GetNameComponentConfigResponse | GetBoundNameComponentConfigResponse |
+  GetTerminalBindingNameConfigResponse | GetWorkAccountNameConfigResponses[200];
 type NameSetupStep = "load" | "config" | "agentConfig" | "checkSession";
 type ConfigRejection = "signature" | "domain" | "permission" | "rejected";
 export type NameRenderStatus = {
@@ -24,6 +27,8 @@ export type NameRenderStatus = {
 };
 type Callbacks = { success: () => void; fail: () => void };
 interface Wx {
+  openEnterpriseChat?(input: Callbacks & ({ externalUserIds: string } | { chatId: string })
+    & { cancel: () => void }): void;
   config(input: {
     beta: true;
     debug: false;
@@ -33,7 +38,7 @@ interface Wx {
     signature: string;
     jsApiList: string[];
   }): void;
-  ready(callback: () => void): void;
+  ready(callback: (value?: unknown) => void): void;
   error(callback: (response?: unknown) => void): void;
   agentConfig(
     input: Callbacks & {
@@ -49,8 +54,8 @@ interface Wx {
 interface OpenData {
   bind(element: Element): void;
   checkSession?(input: Callbacks): void;
-  on?(event: "error" | "update", callback: () => void): void;
-  off?(event: "error" | "update", callback: () => void): void;
+  on?(event: "error" | "update", callback: (value?: unknown) => void): void;
+  off?(event: "error" | "update", callback: (value?: unknown) => void): void;
 }
 export interface WecomSdk {
   wx: Wx;
@@ -92,7 +97,53 @@ export function loadWecomSdk(): Promise<WecomSdk> {
     if (!globals.wx || typeof globals.wx.agentConfig !== "function")
       throw new Error("load");
     return { wx: globals.wx, openData: () => globals.WWOpenData };
-  })());
+  })().catch((error: unknown) => {
+    loaded = undefined;
+    throw error;
+  }));
+}
+
+type TaskChat = Pick<NameComponentConfig, "corpId" | "agentId" | "nonceStr" | "timestamp" | "corpSignature" | "agentSignature" | "expiresAt">
+  & ({ recipientRef: string } | { chatId: string });
+
+export async function openWecomTaskChat(input: TaskChat, signal: AbortSignal) {
+  const { wx } = await loadWecomSdk();
+  const check = () => {
+    signal.throwIfAborted();
+    if (Date.now() >= input.expiresAt) throw new Error("expired");
+  };
+  function step(start: (callbacks: Callbacks) => void) {
+    check();
+    return new Promise<void>((resolve, reject) => {
+      const finish = (error?: Error) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+        if (error) reject(error);
+        else resolve();
+      };
+      const abort = () => finish(new Error("aborted"));
+      const timer = setTimeout(() => finish(new Error("timeout")), 8000);
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        start({ success: () => finish(), fail: () => finish(new Error("rejected")) });
+      } catch {
+        finish(new Error("rejected"));
+      }
+    });
+  }
+  const api = ["openEnterpriseChat"];
+  const shared = { nonceStr: input.nonceStr, timestamp: input.timestamp, jsApiList: api };
+  await step(({ success, fail }) => {
+    wx.config({ ...shared, beta: true, debug: false, appId: input.corpId, signature: input.corpSignature });
+    wx.ready(success);
+    wx.error(fail);
+  });
+  await step(callbacks => wx.agentConfig({ ...shared, ...callbacks, corpid: input.corpId,
+    agentid: input.agentId, signature: input.agentSignature }));
+  const open = wx.openEnterpriseChat;
+  if (!open) throw new Error("unsupported");
+  const target = "chatId" in input ? { chatId: input.chatId } : { externalUserIds: input.recipientRef };
+  await step(callbacks => open.call(wx, { ...callbacks, cancel: callbacks.fail, ...target }));
 }
 function usesNativeAndroidOpenData() {
   const ua = globalThis.navigator?.userAgent ?? "";
@@ -102,6 +153,22 @@ function usesNativeAndroidOpenData() {
     minor = Number(version[2]),
     patch = Number(version[3]);
   return major > 3 || (major === 3 && (minor > 0 || patch >= 24));
+}
+let webScriptsPreloaded = false;
+export function preloadWebNameSdk(): void {
+  if (typeof document === "undefined" || webScriptsPreloaded || loaded ||
+      usesNativeAndroidOpenData()) return;
+  // Fetch both public resources while Mud signs the page. Only bindNames may
+  // run the scripts and configure the provider with the resulting grant.
+  webScriptsPreloaded = true;
+  for (const src of scripts) {
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "script";
+    link.href = src;
+    link.referrerPolicy = "origin";
+    document.head.append(link);
+  }
 }
 let handledRegistrationFailures: WeakSet<object> | undefined;
 function handleDetachedRegistrationFailure(reason: unknown) {
@@ -123,6 +190,8 @@ export interface NameBinding {
   elements?: Element[];
   mount?: () => Promise<Element[]>;
   unmount?: () => void;
+  onDepartmentBindingReady?(bind: (element: Element) => void): void;
+  onElementFailure?(element: Element, reason: "unavailable" | "timeout"): void;
   signal: AbortSignal;
   onStatus?(status: NameRenderStatus): void;
   sdk?: WecomSdk;
@@ -141,11 +210,37 @@ function classifyConfigRejection(response: unknown): ConfigRejection {
     return "permission";
   return "rejected";
 }
+function matchesNameReference(input: NameComponentConfig, element: Element) {
+  if (!element.isConnected || element.getAttribute("corpid") !== input.corpId)
+    return false;
+  const type = element.getAttribute("type");
+  const id = element.getAttribute("openid");
+  if (type === "userName")
+    return input.references.some((ref) => ref.userId === id);
+  return (
+    type === "departmentName" &&
+    input.pageKey === "instance_contacts" &&
+    Boolean(input.departmentReferences?.some((ref) => ref.departmentId === id))
+  );
+}
+function readElementEvent(event: unknown) {
+  const detail =
+    event && typeof event === "object" && "detail" in event
+      ? event.detail
+      : undefined;
+  if (!detail || typeof detail !== "object") return {};
+  const target = "element" in detail ? detail.element : "el" in detail ? detail.el : undefined;
+  return {
+    element: target && typeof target === "object" ? target as Element : undefined,
+    hasData: "hasData" in detail ? detail.hasData : undefined,
+  };
+}
 // wx has global callbacks without an unregister API. Serialize init; an interrupted
 // config/agentConfig must reload before reusing that global SDK for another scope.
-let initializing = false;
+let initializing: Promise<void> | undefined;
 let uncertain = false;
-let nativeRegistrationStarted = false;
+let nativeScriptLoaded = false;
+let nativeRegistration: { pageUrl: string; scope: string; openData: OpenData } | undefined;
 export async function bindNames(
   input: NameComponentConfig,
   binding: NameBinding,
@@ -155,6 +250,7 @@ export async function bindNames(
   let stage: NameRenderStatus["stage"] = "load";
   let stepInProgress: NonNullable<NameRenderStatus["failedAt"]> = "load";
   let configRejection: ConfigRejection | undefined;
+  let providerSetupDispatched = false;
   const report = (
     next: NameRenderStatus["stage"],
     failedAt?: NameRenderStatus["failedAt"],
@@ -176,7 +272,11 @@ export async function bindNames(
     return status;
   };
   if (signal.aborted) return { stage: "cancelled", realNameVerified: false };
-  if (uncertain || initializing) return report("reload_required");
+  while (initializing && !signal.aborted) await initializing;
+  if (signal.aborted) return { stage: "cancelled", realNameVerified: false };
+  if (uncertain) return report("reload_required");
+  const memberHost = input.environment === "member" ||
+    ("source" in input && /wxwork/i.test(globalThis.navigator?.userAgent ?? ""));
   let retired = false;
   const current = () =>
     !retired &&
@@ -185,35 +285,63 @@ export async function bindNames(
     input.pageUrl === location.href;
   if (!current())
     return report(input.expiresAt <= Date.now() ? "expired" : "invalid");
-  if (
-    elements.some(
-      (element) =>
-        !element.isConnected ||
-        element.getAttribute("corpid") !== input.corpId ||
-        element.getAttribute("type") !== "userName" ||
-        !input.references.some(
-          (ref) => ref.userId === element.getAttribute("openid"),
-        ),
-    )
-  )
+  if (elements.some((element) => !matchesNameReference(input, element)))
     return report("invalid");
   let openData: OpenData | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
-  const update = () => {
+  const bound = new WeakSet<Element>();
+  const elementTimers = new Map<Element, ReturnType<typeof setTimeout>>();
+  function clearElementTimer(element: Element) {
+    clearTimeout(elementTimers.get(element));
+    elementTimers.delete(element);
+  }
+  function failElement(element: Element, reason: "unavailable" | "timeout") {
+    if (!binding.onElementFailure) return false;
+    clearElementTimer(element);
+    bound.delete(element);
+    if (element.isConnected) binding.onElementFailure(element, reason);
+    return true;
+  }
+  const update = (event?: unknown) => {
     if (retired || signal.aborted) return;
-    if (current()) report("update");
-    else {
+    const { element, hasData } = readElementEvent(event);
+    if (!element || !bound.has(element)) return;
+    if (!current()) {
       report(input.expiresAt <= Date.now() ? "expired" : "invalid");
       cleanup();
+    } else if (hasData === true) {
+      clearElementTimer(element);
+      if (!element.isConnected) return;
+      report("update");
+    } else if (hasData === false) {
+      error(event);
     }
   };
-  const error = () => {
-    if (!signal.aborted && !retired) report("error", "bind");
+  const error = (event?: unknown) => {
+    if (retired || signal.aborted) return;
+    const { element } = readElementEvent(event);
+    if (element && (!bound.has(element) || failElement(element, "unavailable"))) return;
+    report("error", "bind");
     cleanup();
   };
+  function bindElement(element: Element) {
+    bound.add(element);
+    if (binding.onElementFailure && openData?.on && openData.off) {
+      elementTimers.set(element, setTimeout(() => {
+        if (current() && bound.has(element)) failElement(element, "timeout");
+      }, 10000));
+    }
+    try {
+      openData?.bind(element);
+    } catch {
+      error({ detail: { element } });
+    }
+  }
   function cleanup() {
     retired = true;
     clearTimeout(expiry);
+    for (const timer of elementTimers.values()) clearTimeout(timer);
+    elementTimers.clear();
     try {
       openData?.off?.("error", error);
       openData?.off?.("update", update);
@@ -250,6 +378,7 @@ export async function bindNames(
       );
       signal.addEventListener("abort", cancel, { once: true });
       try {
+        providerSetupDispatched = next === "config" || next === "agentConfig";
         start({ success: () => finish(), fail: () => finish(failureReason) });
       } catch {
         finish("error");
@@ -257,40 +386,59 @@ export async function bindNames(
     });
     if (!current()) throw new Error(signal.aborted ? "cancelled" : "expired");
   }
-  initializing = true;
+  function checkSession(openData: OpenData | undefined) {
+    return step(
+      "checkSession",
+      (callbacks) => {
+        if (openData?.checkSession) openData.checkSession(callbacks);
+        else callbacks.fail();
+      },
+      "source" in input ? "browser_session_unavailable" : "error",
+    );
+  }
+  let finishSetup!: () => void;
+  initializing = new Promise<void>((resolve) => { finishSetup = resolve; });
   try {
     report("load");
     if (
       !binding.sdk &&
-      input.environment === "member" &&
+      memberHost &&
       usesNativeAndroidOpenData()
     ) {
-      // The official SDK caches agent configuration by URL, even if register
-      // receives a new signature for that URL. A fresh document clears the cache.
-      if (nativeRegistrationStarted) return report("reload_required");
-      const sdk = await import("@wecom/jssdk");
-      await loadScript(scripts[1]);
-      await step("agentConfig", ({ success, fail }) => {
-        nativeRegistrationStarted = true;
-        sdk.register({
-          corpId: input.corpId,
-          agentId: input.agentId,
-          onAgentConfigFail: handleDetachedRegistrationFailure,
-          getAgentConfigSignature: (url) => {
-            if (!current() || url !== input.pageUrl) throw new Error("invalid");
-            return {
-              timestamp: input.timestamp,
-              nonceStr: input.nonceStr,
-              signature: input.agentSignature,
-            };
-          },
+      const scope = JSON.stringify([input.pageUrl, input.instanceId, input.corpId, input.agentId]);
+      if (nativeRegistration?.scope === scope) {
+        openData = nativeRegistration.openData;
+      } else {
+        // The provider invalidates its configuration task on URL change. A
+        // different application at the same URL still requires a new document.
+        if (nativeRegistration?.pageUrl === input.pageUrl) return report("reload_required");
+        const sdk = await import("@wecom/jssdk");
+        if (!nativeScriptLoaded) {
+          await loadScript(scripts[1]);
+          nativeScriptLoaded = true;
+        }
+        await step("agentConfig", ({ success, fail }) => {
+          sdk.register({
+            corpId: input.corpId,
+            agentId: input.agentId,
+            onAgentConfigFail: handleDetachedRegistrationFailure,
+            getAgentConfigSignature: (url) => {
+              if (!current() || url !== input.pageUrl) throw new Error("invalid");
+              return {
+                timestamp: input.timestamp,
+                nonceStr: input.nonceStr,
+                signature: input.agentSignature,
+              };
+            },
+          });
+          void sdk.initOpenData().then(success, fail);
         });
-        void sdk.initOpenData().then(success, fail);
-      });
-      openData = readOpenData();
+        openData = readOpenData();
+        if (openData) nativeRegistration = { pageUrl: input.pageUrl, scope, openData };
+      }
     } else {
       const sdk = binding.sdk ?? (await loadWecomSdk());
-      if (input.environment === "member")
+      if (memberHost)
         await step("config", (callbacks) => {
           sdk.wx.config({
             beta: true,
@@ -307,31 +455,40 @@ export async function bindNames(
             callbacks.fail();
           });
         });
-      await step("agentConfig", (callbacks) =>
-        sdk.wx.agentConfig({
-          ...callbacks,
-          corpid: input.corpId,
-          agentid: input.agentId,
-          nonceStr: input.nonceStr,
-          timestamp: input.timestamp,
-          signature: input.agentSignature,
-          jsApiList: [],
-        }),
-      );
+      let rejected = false;
+      try {
+        await step("agentConfig", (callbacks) =>
+          sdk.wx.agentConfig({
+            ...callbacks,
+            fail: () => {
+              rejected = true;
+              callbacks.fail();
+            },
+            corpid: input.corpId,
+            agentid: input.agentId,
+            nonceStr: input.nonceStr,
+            timestamp: input.timestamp,
+            signature: input.agentSignature,
+            jsApiList: [],
+          }),
+        );
+      } catch (cause) {
+        if (memberHost || !("source" in input) || !rejected) throw cause;
+        // The ordinary browser has completed the request. It may reject
+        // agentConfig before a missing provider session can be reported.
+        providerSetupDispatched = false;
+        openData = sdk.openData();
+        if (openData?.checkSession) await checkSession(openData);
+        stepInProgress = "agentConfig";
+        throw cause;
+      }
       openData = sdk.openData();
     }
     stepInProgress = "bind";
     if (!openData || typeof openData.bind !== "function")
       throw new Error("error");
-    if (openData.checkSession || "source" in input)
-      await step(
-        "checkSession",
-        (callbacks) => {
-          if (openData!.checkSession) openData!.checkSession(callbacks);
-          else callbacks.fail();
-        },
-        "source" in input ? "browser_session_unavailable" : "error",
-      );
+    if (openData.checkSession || ("source" in input && !memberHost))
+      await checkSession(openData);
     stepInProgress = "bind";
     if (!current()) throw new Error("expired");
     // Old clients may lack on/off; only subscribe when both lifecycle operations exist.
@@ -350,25 +507,27 @@ export async function bindNames(
       return { stage, realNameVerified: false };
     }
     if (!current()) throw new Error(signal.aborted ? "cancelled" : "expired");
-    if (
-      elements.some(
-        (element) =>
-          !element.isConnected ||
-          element.getAttribute("corpid") !== input.corpId ||
-          element.getAttribute("type") !== "userName" ||
-          !input.references.some(
-            (ref) => ref.userId === element.getAttribute("openid"),
-          ),
-      )
-    )
+    if (elements.some((element) => !matchesNameReference(input, element)))
       throw new Error("error");
     for (const element of elements) {
       if (!current()) break;
-      openData.bind(element);
+      bindElement(element);
+    }
+    if (current() && input.pageKey === "instance_contacts" && binding.unmount) {
+      // Tree children mount on expansion. Reuse the verified SDK session and grant.
+      binding.onDepartmentBindingReady?.((element) => {
+        if (
+          !current() ||
+          bound.has(element) ||
+          element.getAttribute("type") !== "departmentName" ||
+          !matchesNameReference(input, element)
+        ) return;
+        bindElement(element);
+      });
     }
     return retired ? { stage, realNameVerified: false } : report("bound");
   } catch (failure) {
-    const interruptedGlobal = ["load", "config", "agentConfig"].includes(stage);
+    const interruptedGlobal = providerSetupDispatched;
     if (interruptedGlobal) uncertain = true;
     cleanup();
     const reason = failure instanceof Error ? failure.message : "error";
@@ -382,6 +541,7 @@ export async function bindNames(
       stepInProgress,
     );
   } finally {
-    initializing = false;
+    initializing = undefined;
+    finishSetup();
   }
 }

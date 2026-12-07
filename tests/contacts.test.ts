@@ -466,3 +466,34 @@ test("a current denial while rechecking an old sync still clears replacement pag
   expect(page.state.syncing).toBe(false);
   page.dispose();
 });
+
+// TC-SAGE-003
+test("部门筛选从首页读取，忽略切换后的旧结果并在授权版本变化时清除筛选", async () => {
+  let finishOld: ((response: Response) => void) | undefined;
+  let scopeVersion = "1";
+  const h = await harness((request) => {
+    const url = new URL(request.url);
+    if (url.searchParams.get("departmentId") === "18")
+      return new Promise<Response>((resolve) => { finishOld = resolve; });
+    return Response.json({ ...contacts, scopeVersion });
+  });
+  const page = createContactPage(h);
+  await page.select("1", "20");
+  await page.refresh("previous-page");
+  const old = page.selectDepartment("18");
+  await vi.waitFor(() => expect(finishOld).toBeTypeOf("function"));
+  await page.selectDepartment("19");
+  const current = new URL(h.requests.at(-1)!.url);
+  expect(current.searchParams.get("departmentId")).toBe("19");
+  expect(current.searchParams.has("cursor")).toBe(false);
+  finishOld!(Response.json({ ...contacts, items: [] }));
+  await old;
+  expect(page.state.departmentId).toBe("19");
+  expect(page.state.page?.items).toEqual(contacts.items);
+  scopeVersion = "2";
+  await page.refreshAfterScopeChange("1");
+  expect(new URL(h.requests.at(-1)!.url).searchParams.has("departmentId")).toBe(false);
+  expect(page.state.departmentId).toBeUndefined();
+  expect(page.state.page?.scopeVersion).toBe("2");
+  page.dispose();
+});

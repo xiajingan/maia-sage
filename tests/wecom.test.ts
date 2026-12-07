@@ -29,6 +29,98 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+// TC-SAGE-003
+test("成员扫码恢复后自动核查原操作，只完成一次并在可信结果后停止", async () => {
+  vi.useFakeTimers();
+  const storage = memoryStorage();
+  const awaiting = {
+    ...install,
+    phase: "awaiting_authorization",
+    nextAction: "authorize",
+    safeReason: null,
+    expiresAt: Date.now() + 60_000,
+    launch: { kind: "member", url: "https://synthetic.example/member" },
+  };
+  let authorized = false;
+  const { api, session, requests } = await harness((request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/complete"))
+      return Response.json({
+        ...awaiting,
+        phase: "completed",
+        nextAction: "none",
+        launch: null,
+        instanceId: "20",
+      });
+    if (authorized)
+      return Response.json({
+        ...awaiting,
+        phase: "awaiting_verification",
+        nextAction: "complete",
+        launch: null,
+        rowVersion: "3",
+      });
+    return Response.json(awaiting);
+  });
+  const initial = createWecomPage({ api, session, storage, pollMember: true });
+  await initial.start("member");
+  initial.dispose();
+
+  const reopened = createWecomPage({ api, session, storage, pollMember: true });
+  await reopened.resume("10");
+  expect(reopened.state.operation?.phase).toBe("awaiting_authorization");
+  authorized = true;
+  await vi.advanceTimersByTimeAsync(3001);
+  expect(reopened.state.operation).toMatchObject({
+    phase: "completed",
+    instanceId: "20",
+  });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(
+    requests.map((request) => [request.method, new URL(request.url).pathname]),
+  ).toEqual([
+    ["POST", "/api/mud/v1/workspaces/1/wecom/install-operations"],
+    ["GET", "/api/mud/v1/wecom/install-operations/10"],
+    ["GET", "/api/mud/v1/wecom/install-operations/10"],
+    ["POST", "/api/mud/v1/wecom/install-operations/10/complete"],
+  ]);
+  expect(await requests[3]!.json()).toEqual({ rowVersion: "3" });
+  reopened.dispose();
+});
+
+// TC-SAGE-003
+test("自动完成响应未知时不重放，刷新和显式检查仍只读本次接入", async () => {
+  vi.useFakeTimers();
+  const storage = memoryStorage();
+  const verified = {
+    ...install,
+    nextAction: "complete",
+    safeReason: null,
+    expiresAt: Date.now() + 60_000,
+  };
+  const { api, session, requests } = await harness((request) =>
+    new URL(request.url).pathname.endsWith("/complete")
+      ? new Response(null, { status: 503 })
+      : Response.json(verified),
+  );
+  const initial = createWecomPage({ api, session, storage, pollMember: true });
+  await initial.start("member");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(initial.state.mustQuery).toBe(true);
+  expect(initial.state.message).toContain("结果待核实");
+  initial.dispose();
+
+  const reopened = createWecomPage({ api, session, storage, pollMember: true });
+  await reopened.resume("10");
+  await reopened.query();
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(reopened.state.operation?.phase).toBe("awaiting_verification");
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(
+    2,
+  );
+  reopened.dispose();
+});
 // TC-SAGE-003
 test("unknown_keeps_operation", async () => {
   const { api, session, requests } = await harness((request) =>

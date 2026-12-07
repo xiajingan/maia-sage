@@ -15,6 +15,15 @@ import {
   completeNameContext,
   getNameComponentConfig,
   getBoundNameComponentConfig,
+  getTerminalBindingNameConfig,
+  getWorkAccountNameConfig,
+  type GetWorkAccountNameConfigData,
+  type GetWorkAccountNameConfigResponses,
+  listAccounts,
+  type ListAccountsResponse,
+  getAccountReadiness,
+  type GetAccountReadinessResponse,
+  type GetTerminalBindingNameConfigResponse,
   type CreateNameContextData,
   type CreateNameContextResponse,
   type GetNameContextData,
@@ -29,7 +38,10 @@ import {
   getWecomInstallOperation,
   completeWecomInstallOperation,
   listChannelAppInstances,
+  getChannelAppInstance,
   listContacts,
+  listContactDepartments,
+  type ListContactDepartmentsResponse,
   requestContactSync,
   getContactSync,
   type CreateWecomInstallOperationData,
@@ -38,15 +50,57 @@ import {
   type CompleteWecomInstallOperationData,
   type CompleteWecomInstallOperationResponse,
   type ListChannelAppInstancesResponse,
+  type GetChannelAppInstanceResponse,
   type ListContactsResponse,
   type RequestContactSyncData,
   type RequestContactSyncResponse,
   type GetContactSyncResponse,
   getSession,
   listMembers,
-  issueTerminalActivation,
+  downloadTerminalInstaller,
   listTerminals,
-  type IssueTerminalActivationResponse,
+  getTerminal,
+  publishTerminalConfiguration,
+  changeTerminalAccess,
+  renameTerminal,
+  type RenameTerminalResponse,
+  type GetTerminalResponse,
+  type ChangeTerminalAccessData,
+  type ChangeTerminalAccessResponse,
+  listAffectedFixedTasks,
+  getFixedTaskOptions,
+  publishFixedTask,
+  listFixedTasks,
+  type GetFixedTaskOptionsResponse,
+  type PublishFixedTaskData,
+  type PublishFixedTaskResponse,
+  type ListFixedTasksResponse,
+  getFixedTask,
+  type ListAffectedFixedTasksData,
+  type ListAffectedFixedTasksResponse,
+  type GetFixedTaskResponse,
+  issueTerminalBindingOperation,
+  checkTerminalBindingExit,
+  unbindTerminalAccount,
+  getTerminalBindingOperation,
+  cancelTerminalBindingOperation,
+  startTerminalBindingPage,
+  completeTerminalBindingPage,
+  startWecomAccountAuthorization,
+  completeWecomAccountAuthorization,
+  getWecomAccountStatus,
+  bindWecomAccount,
+  type StartWecomAccountAuthorizationResponse,
+  type CompleteWecomAccountAuthorizationData,
+  type CompleteWecomAccountAuthorizationResponse,
+  type GetWecomAccountStatusResponse,
+  type BindWecomAccountResponse,
+  type IssueTerminalBindingOperationResponse,
+  type CheckTerminalBindingExitResponse,
+  type UnbindTerminalAccountData,
+  type CompleteTerminalBindingPageData,
+  type CompleteTerminalBindingPageResponse,
+  type StartTerminalBindingPageResponse,
   type ListTerminalsResponse,
   logout,
   type GetSessionResponse,
@@ -56,29 +110,128 @@ import {
   NameContextViewSchema,
   NameComponentConfigSchema,
   BoundNameComponentConfigSchema,
+  TerminalBindingNameConfigSchema,
+  WorkAccountNameConfigSchema,
+  AccountPageSchema,
+  AccountReadinessViewSchema,
   InstallViewSchema,
   InstallRecoveryViewSchema,
   InstallRecoverySourceViewSchema,
   ChannelInstancesViewSchema,
+  ChannelInstanceViewSchema,
   ContactPageSchema,
+  ContactDepartmentPageSchema,
   SyncViewSchema,
   SessionViewSchema,
   MembersViewSchema,
   LogoutViewSchema,
   ErrorViewSchema,
-  ActivationViewSchema,
   TerminalErrorViewSchema,
   TerminalPageSchema,
+  TerminalViewSchema,
+  TerminalAccessViewSchema,
+  TerminalRenameViewSchema,
+  AffectedTaskResponseSchema,
+  FixedTaskDetailResponseSchema,
+  FixedTaskOptionsSchema,
+  FixedTaskListViewSchema,
+  FixedTaskCreatedSchema,
+  BindingOperationViewSchema,
+  BindingExitCheckViewSchema,
+  BindingPageStartViewSchema,
+  BindingPageCompleteViewSchema,
+  WecomAccountAuthorizeViewSchema,
+  WecomAccountCompleteViewSchema,
+  WecomAccountStatusViewSchema,
+  WecomAccountBindViewSchema,
 } from "maia-mud-client/schemas";
 import { Check } from "typebox/value";
-import type { TSchema } from "typebox";
-import { ApiFailure, LOGOUT_TIMEOUT_MS, type Api } from "../auth/session";
+import { Type, type Static, type TSchema } from "typebox";
+import {
+  ApiFailure,
+  LOGOUT_TIMEOUT_MS,
+  TerminalInstallerExpired,
+  type Api,
+  type TerminalInstallerProgress,
+} from "../auth/session";
 // Carries only the validated transport distinction needed for legacy route discovery.
 export class MudNotFound extends ApiFailure {}
 const REQUEST_TIMEOUT_MS = 10_000;
+const INSTALLER_STALL_MS = 20_000;
+const MAX_INSTALLER_BYTES = 129 * 1024 * 1024;
+const bindingPreparationHeaders = { "x-maia-wecom-login": "1" } as const;
+const terminalReadHeaders = {
+  ...bindingPreparationHeaders,
+  "x-maia-terminal-details": "1",
+  "x-maia-terminal-access": "1",
+  "x-maia-terminal-display-name": "1",
+  "x-maia-terminal-binding": "1",
+} as const;
 
 function requestSignal(signal: AbortSignal) {
   return AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+}
+
+function createInstallerDeadline(signal: AbortSignal) {
+  const deadline = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    signal: AbortSignal.any([signal, deadline.signal]),
+    reset(expiresAt = Infinity) {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        deadline.abort(Date.now() >= expiresAt ? new TerminalInstallerExpired() : new ApiFailure(0));
+      }, Math.max(0, Math.min(INSTALLER_STALL_MS, expiresAt - Date.now())));
+    },
+    close() {
+      clearTimeout(timer);
+      deadline.abort();
+    },
+  };
+}
+
+async function readInstaller(
+  response: Response,
+  deadline: ReturnType<typeof createInstallerDeadline>,
+  onProgress?: TerminalInstallerProgress,
+) {
+  const header = response.headers.get("Content-Length");
+  const length = header && /^\d+$/.test(header) ? Number(header) : NaN;
+  const expiresAt = response.headers.get("Maia-Enrollment-Expires");
+  const expiry = expiresAt ? Date.parse(expiresAt) : NaN;
+  if (response.status !== 200 || response.headers.has("Content-Range") ||
+      response.headers.get("Content-Type")?.toLowerCase() !== "application/zip" || !response.body ||
+      !Number.isFinite(length) || length < 22 || length > MAX_INSTALLER_BYTES ||
+      !expiresAt || !Number.isFinite(expiry)) throw new ApiFailure(0);
+  if (expiry <= Date.now()) throw new TerminalInstallerExpired();
+
+  deadline.reset(expiry);
+  let downloaded = 0;
+  let percent = 0;
+  onProgress?.(percent);
+  const monitor = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      if (expiry <= Date.now()) throw new TerminalInstallerExpired();
+      if (!chunk.byteLength) return;
+      downloaded += chunk.byteLength;
+      if (downloaded > length) throw new ApiFailure(0);
+      deadline.reset(expiry);
+      const progress = Math.floor(downloaded * 100 / length);
+      if (percent !== progress) {
+        percent = progress;
+        onProgress?.(progress);
+      }
+      controller.enqueue(chunk);
+    },
+    flush() {
+      if (expiry <= Date.now()) throw new TerminalInstallerExpired();
+      if (downloaded !== length) throw new ApiFailure(0);
+    },
+  });
+  const stream = response.body.pipeThrough(monitor, { signal: deadline.signal });
+  const archive = await new Response(stream, { headers: { "Content-Type": "application/zip" } }).blob();
+  deadline.signal.throwIfAborted();
+  return { archive, expiresAt };
 }
 
 export interface WecomApi {
@@ -128,12 +281,22 @@ export interface WecomApi {
     cursor: string | undefined,
     signal: AbortSignal,
   ): Promise<ListChannelAppInstancesResponse>;
+  getChannelAppInstance(
+    token: string,
+    workspaceId: string,
+    instanceId: string,
+    signal: AbortSignal,
+  ): Promise<GetChannelAppInstanceResponse>;
   listContacts(
     token: string,
     id: string,
     cursor: string | undefined,
     signal: AbortSignal,
+    departmentId?: string,
   ): Promise<ListContactsResponse>;
+  listContactDepartments?(
+    token: string, instanceId: string, cursor: string | undefined, signal: AbortSignal,
+  ): Promise<ListContactDepartmentsResponse>;
   requestContactSync(
     token: string,
     id: string,
@@ -148,6 +311,9 @@ export interface WecomApi {
   ): Promise<GetContactSyncResponse>;
 }
 export interface NameApi {
+  getTerminalBindingNameConfig(
+    token: string, terminalId: string, operationId: string, signal: AbortSignal,
+  ): Promise<GetTerminalBindingNameConfigResponse>;
   getBoundNameComponentConfig(
     token: string,
     input: Pick<GetBoundNameComponentConfigData, "path" | "body">,
@@ -174,16 +340,159 @@ export interface NameApi {
     signal: AbortSignal,
   ): Promise<GetNameComponentConfigResponse>;
 }
-export function createMudApi(baseUrl: string): Api & WecomApi & NameApi {
+export interface TerminalBindingApi {
+  unbindTerminalBinding?(
+    token: string,
+    terminalId: string,
+    body: UnbindTerminalAccountData["body"],
+    signal: AbortSignal,
+  ): Promise<true>;
+  checkTerminalBindingExit?(
+    token: string,
+    terminalId: string,
+    instanceId: string,
+    signal: AbortSignal,
+    operationId?: string,
+  ): Promise<CheckTerminalBindingExitResponse>;
+  issueTerminalBindingOperation(
+    token: string,
+    terminalId: string,
+    instanceId: string,
+    signal: AbortSignal,
+    exitConfirmation?: string,
+  ): Promise<IssueTerminalBindingOperationResponse>;
+  getTerminalBindingOperation(
+    token: string,
+    terminalId: string,
+    operationId: string,
+    signal: AbortSignal,
+  ): Promise<IssueTerminalBindingOperationResponse>;
+  cancelTerminalBindingOperation(
+    token: string,
+    terminalId: string,
+    operationId: string,
+    signal: AbortSignal,
+  ): Promise<IssueTerminalBindingOperationResponse>;
+  startTerminalBindingPage(
+    bindingCode: string,
+    signal: AbortSignal,
+  ): Promise<StartTerminalBindingPageResponse>;
+  completeTerminalBindingPage(
+    body: CompleteTerminalBindingPageData["body"],
+    signal: AbortSignal,
+  ): Promise<CompleteTerminalBindingPageResponse>;
+}
+export interface FixedTaskApi {
+  getFixedTaskOptions(token: string, signal: AbortSignal): Promise<GetFixedTaskOptionsResponse>;
+  publishFixedTask(token: string, body: PublishFixedTaskData["body"], signal: AbortSignal): Promise<PublishFixedTaskResponse>;
+  listFixedTasks(token: string, cursor: string | undefined, signal: AbortSignal): Promise<ListFixedTasksResponse>;
+  listAffectedFixedTasks(
+    token: string,
+    body: ListAffectedFixedTasksData["body"],
+    signal: AbortSignal,
+  ): Promise<ListAffectedFixedTasksResponse>;
+  getFixedTask(
+    token: string,
+    taskId: string,
+    signal: AbortSignal,
+  ): Promise<GetFixedTaskResponse>;
+}
+export interface WecomAccountApi {
+  startWecomAccountAuthorization(signal: AbortSignal): Promise<StartWecomAccountAuthorizationResponse>;
+  completeWecomAccountAuthorization(
+    body: CompleteWecomAccountAuthorizationData["body"],
+    signal: AbortSignal,
+  ): Promise<CompleteWecomAccountAuthorizationResponse>;
+  getWecomAccountStatus(
+    context: string,
+    signal: AbortSignal,
+    openTrialChat?: true,
+    handoff?: { taskId: string; receipt?: string },
+  ): Promise<GetWecomAccountStatusResponse>;
+  bindWecomAccount(context: string, bindingCode: string, signal: AbortSignal): Promise<BindWecomAccountResponse>;
+}
+export interface AccountResourceApi {
+  listAccounts(token: string, cursor: string | undefined, signal: AbortSignal):
+    Promise<ListAccountsResponse>;
+  prepareWorkAccountNames(token: string, accountIds: string[], signal: AbortSignal):
+    Promise<boolean>;
+  getWorkAccountNameConfig(
+    token: string, body: GetWorkAccountNameConfigData["body"], signal: AbortSignal,
+  ): Promise<GetWorkAccountNameConfigResponses[200]>;
+}
+export interface AccountReadinessApi {
+  getAccountReadiness(
+    token: string, accountId: string, signal: AbortSignal,
+  ): Promise<GetAccountReadinessResponse>;
+}
+export interface TerminalAccessApi {
+  publishFixedTaskConfiguration(
+    token: string,
+    terminalId: string,
+    signal: AbortSignal,
+  ): Promise<void>;
+  renameTerminal(
+    token: string,
+    terminalId: string,
+    displayName: string,
+    signal: AbortSignal,
+  ): Promise<RenameTerminalResponse>;
+  getTerminal(
+    token: string,
+    terminalId: string,
+    signal: AbortSignal,
+  ): Promise<GetTerminalResponse>;
+  changeTerminalAccess(
+    token: string,
+    terminalId: string,
+    body: ChangeTerminalAccessData["body"],
+    signal: AbortSignal,
+  ): Promise<ChangeTerminalAccessResponse>;
+}
+
+const wecomExitOperationSchema = Type.Object({
+  operationId: Type.String({ minLength: 1 }),
+  terminalId: Type.String({ minLength: 1 }),
+  mode: Type.Union([Type.Literal("exit"), Type.Literal("unbind_and_exit")]),
+  phase: Type.Union([
+    Type.Literal("preparing"), Type.Literal("awaiting_confirmation"),
+    Type.Literal("executing"), Type.Literal("completed"), Type.Literal("failed"),
+    Type.Literal("unknown"), Type.Literal("cancelled"),
+  ]),
+  unbound: Type.Boolean(),
+  expiresAt: Type.String(),
+  evidence: Type.Optional(Type.Object({
+    digest: Type.String({ pattern: "^[a-f0-9]{64}(?![\\s\\S])" }),
+    imageDataUrl: Type.String({ maxLength: 140_000, pattern: "^data:image/png;base64,[A-Za-z0-9+/]+={0,2}(?![\\s\\S])" }),
+  })),
+  reason: Type.Optional(Type.String()),
+});
+
+export type WecomExitOperation = Static<typeof wecomExitOperationSchema>;
+export type WecomExitIntent = { mode: "exit" } | {
+  mode: "unbind_and_exit";
+  accountId: string;
+  bindingVersion: number;
+};
+export interface WecomExitApi {
+  createWecomExit(token: string, terminalId: string, input: WecomExitIntent & { requestId: string }, signal: AbortSignal): Promise<WecomExitOperation>;
+  getWecomExit(token: string, terminalId: string, operationId: string, signal: AbortSignal): Promise<WecomExitOperation>;
+  confirmWecomExit(token: string, terminalId: string, operationId: string, evidenceDigest: string, signal: AbortSignal): Promise<WecomExitOperation>;
+  cancelWecomExit(token: string, terminalId: string, operationId: string, signal: AbortSignal): Promise<WecomExitOperation>;
+}
+
+export function createMudApi(
+  baseUrl: string,
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & WecomExitApi {
   const client = createClient({ baseUrl });
-  function read<T>(
+  function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
-    schema: TSchema,
     errorSchema = ErrorViewSchema as
       typeof ErrorViewSchema | typeof TerminalErrorViewSchema,
-  ): T {
+  ) {
     if (!result.response?.ok) {
       const error = result.error;
+      const validated = Check(errorSchema, error) ? error : undefined;
       const Failure =
         result.response?.status === 404 &&
         Check(ErrorViewSchema, error) &&
@@ -192,14 +501,56 @@ export function createMudApi(baseUrl: string): Api & WecomApi & NameApi {
           : ApiFailure;
       throw new Failure(
         result.response?.status ?? 0,
-        Check(errorSchema, error) ? error.requestId : undefined,
+        validated?.requestId,
         Check(ErrorViewSchema, error) ? error.recovery : undefined,
+        validated?.code,
       );
     }
+    return result.response;
+  }
+  function read<T>(
+    result: { data?: unknown; error?: unknown; response?: Response },
+    schema: TSchema,
+    errorSchema?: typeof ErrorViewSchema | typeof TerminalErrorViewSchema,
+  ): T {
+    requireOk(result, errorSchema);
     if (!Check(schema, result.data)) throw new ApiFailure(0);
     return result.data as T;
   }
+  async function wecomExitRequest(token: string, terminalId: string, signal: AbortSignal,
+    operationId?: string, action?: "confirm" | "cancel", body?: object,
+  ) {
+    const base = `/api/mud/v1/terminals/${encodeURIComponent(terminalId)}/wecom-exit-operations`;
+    const path = operationId ? `${base}/${encodeURIComponent(operationId)}` : base;
+    const request = new Request(new URL(action ? `${path}/${action}` : path, baseUrl), {
+      method: body ? "POST" : "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+        ...(body && { "Content-Type": "application/json" }),
+      },
+      body: body && JSON.stringify(body),
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: requestSignal(signal),
+    });
+    const response = await globalThis.fetch(request);
+    const payload: unknown = await response.json().catch(() => undefined);
+    return read<WecomExitOperation>({ response, data: payload, error: payload }, wecomExitOperationSchema);
+  }
   return {
+    createWecomExit(token, terminalId, input, signal) {
+      return wecomExitRequest(token, terminalId, signal, undefined, undefined, input);
+    },
+    getWecomExit(token, terminalId, operationId, signal) {
+      return wecomExitRequest(token, terminalId, signal, operationId);
+    },
+    confirmWecomExit(token, terminalId, operationId, evidenceDigest, signal) {
+      return wecomExitRequest(token, terminalId, signal, operationId, "confirm", { evidenceDigest });
+    },
+    cancelWecomExit(token, terminalId, operationId, signal) {
+      return wecomExitRequest(token, terminalId, signal, operationId, "cancel", {});
+    },
     async getWecomInstallRecoverySource(token, id, clientRequestId, signal) {
       return read<GetWecomInstallRecoverySourceResponse>(
         await getWecomInstallRecoverySource({
@@ -307,6 +658,50 @@ export function createMudApi(baseUrl: string): Api & WecomApi & NameApi {
         BoundNameComponentConfigSchema,
       );
     },
+    async getTerminalBindingNameConfig(token, terminalId, operationId, signal) {
+      return read<GetTerminalBindingNameConfigResponse>(
+        await getTerminalBindingNameConfig({
+          client, auth: token, path: {id: terminalId, operationId},
+          cache: "no-store", credentials: "same-origin", signal: requestSignal(signal),
+        }),
+        TerminalBindingNameConfigSchema,
+      );
+    },
+    async listAccounts(token, cursor, signal) {
+      return read<ListAccountsResponse>(
+        await listAccounts({
+          client, auth: token, query: cursor ? { cursor } : undefined,
+          cache: "no-store", signal: requestSignal(signal),
+        }),
+        AccountPageSchema,
+      );
+    },
+    async prepareWorkAccountNames(token, accountIds, signal) {
+      const result = await getWorkAccountNameConfig({
+        client, auth: token, body: { pageKey: "accounts", accountIds }, cache: "no-store",
+        credentials: "same-origin", signal: requestSignal(signal),
+        headers: { "x-maia-name-preparation": "1" },
+      });
+      return result.response?.status === 204;
+    },
+    async getWorkAccountNameConfig(token, body, signal) {
+      return read<GetWorkAccountNameConfigResponses[200]>(
+        await getWorkAccountNameConfig({
+          client, auth: token, body, cache: "no-store",
+          credentials: "same-origin", signal: requestSignal(signal),
+        }),
+        WorkAccountNameConfigSchema,
+      );
+    },
+    async getAccountReadiness(token, accountId, signal) {
+      return read<GetAccountReadinessResponse>(
+        await getAccountReadiness({
+          client, auth: token, path: { accountId }, cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        AccountReadinessViewSchema,
+      );
+    },
     async getNameComponentConfig(token, input, signal) {
       return read<GetNameComponentConfigResponse>(
         await getNameComponentConfig({
@@ -365,7 +760,7 @@ export function createMudApi(baseUrl: string): Api & WecomApi & NameApi {
       return read<ListChannelAppInstancesResponse>(
         await listChannelAppInstances({
           client,
-          headers: { "X-Maia-Wecom-Binding": "1" },
+          headers: { "X-Maia-Wecom-Binding": "1", "x-maia-wecom-display": "1" },
           auth: token,
           path: { workspaceId },
           query: { cursor },
@@ -375,18 +770,40 @@ export function createMudApi(baseUrl: string): Api & WecomApi & NameApi {
         ChannelInstancesViewSchema,
       );
     },
-    async listContacts(token, id, cursor, signal) {
+    async getChannelAppInstance(token, workspaceId, instanceId, signal) {
+      return read<GetChannelAppInstanceResponse>(
+        await getChannelAppInstance({
+          client,
+          headers: { "X-Maia-Wecom-Binding": "1", "x-maia-wecom-display": "1" },
+          auth: token,
+          path: { workspaceId, instanceId },
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        ChannelInstanceViewSchema,
+      );
+    },
+    async listContacts(token, id, cursor, signal, departmentId) {
       return read<ListContactsResponse>(
         await listContacts({
           client,
           headers: { "X-Maia-Wecom-Binding": "1" },
           auth: token,
           path: { id },
-          query: { cursor, limit: 20 },
+          query: { cursor, limit: 20, departmentId },
           cache: "no-store",
           signal: requestSignal(signal),
         }),
         ContactPageSchema,
+      );
+    },
+    async listContactDepartments(token, id, cursor, signal) {
+      return read<ListContactDepartmentsResponse>(
+        await listContactDepartments({
+          client, auth: token, path: { id }, query: { cursor, limit: 50 },
+          cache: "no-store", signal: requestSignal(signal),
+        }),
+        ContactDepartmentPageSchema,
       );
     },
     async requestContactSync(token, id, body, signal) {
@@ -436,18 +853,26 @@ export function createMudApi(baseUrl: string): Api & WecomApi & NameApi {
         MembersViewSchema,
       );
     },
-    async issueTerminalActivation(token, signal) {
-      return read<IssueTerminalActivationResponse>(
-        await issueTerminalActivation({
+    async downloadTerminalInstaller(token, signal, onProgress) {
+      const deadline = createInstallerDeadline(signal);
+      deadline.reset();
+      try {
+        const result = await downloadTerminalInstaller({
           client,
           auth: token,
           body: {},
           cache: "no-store",
-          signal: requestSignal(signal),
-        }),
-        ActivationViewSchema,
-        TerminalErrorViewSchema,
-      );
+          parseAs: "stream",
+          signal: deadline.signal,
+        });
+        deadline.signal.throwIfAborted();
+        return await readInstaller(requireOk(result, TerminalErrorViewSchema), deadline, onProgress);
+      } catch (error) {
+        deadline.signal.throwIfAborted();
+        throw error;
+      } finally {
+        deadline.close();
+      }
     },
     async listTerminals(token, cursor, signal) {
       return read<ListTerminalsResponse>(
@@ -455,12 +880,205 @@ export function createMudApi(baseUrl: string): Api & WecomApi & NameApi {
           client,
           auth: token,
           query: { limit: 20, cursor },
+          headers: terminalReadHeaders,
           cache: "no-store",
           signal: requestSignal(signal),
         }),
         TerminalPageSchema,
         TerminalErrorViewSchema,
       );
+    },
+    async getTerminal(token, terminalId, signal) {
+      const detail = read<GetTerminalResponse>(
+        await getTerminal({
+          client,
+          auth: token,
+          path: { terminalId },
+          headers: terminalReadHeaders,
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        TerminalViewSchema,
+        TerminalErrorViewSchema,
+      );
+      if (detail.terminalId !== terminalId) throw new ApiFailure(0);
+      return detail;
+    },
+    async renameTerminal(token, terminalId, displayName, signal) {
+      return read<RenameTerminalResponse>(
+        await renameTerminal({
+          client, auth: token, path: { terminalId }, body: { displayName },
+          cache: "no-store", signal: requestSignal(signal),
+        }),
+        TerminalRenameViewSchema,
+        TerminalErrorViewSchema,
+      );
+    },
+    async publishFixedTaskConfiguration(token, terminalId, signal) {
+      requireOk(await publishTerminalConfiguration({
+        client, auth: token, path: { terminalId }, body: { version: 2 },
+        cache: "no-store", signal: requestSignal(signal),
+      }));
+    },
+    async changeTerminalAccess(token, terminalId, body, signal) {
+      return read<ChangeTerminalAccessResponse>(
+        await changeTerminalAccess({
+          client,
+          auth: token,
+          path: { terminalId },
+          body,
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        TerminalAccessViewSchema,
+        TerminalErrorViewSchema,
+      );
+    },
+    async getFixedTaskOptions(token, signal) {
+      return read<GetFixedTaskOptionsResponse>(await getFixedTaskOptions({
+        client, auth: token, cache: "no-store", signal: requestSignal(signal),
+      }), FixedTaskOptionsSchema);
+    },
+    async publishFixedTask(token, body, signal) {
+      return read<PublishFixedTaskResponse>(await publishFixedTask({
+        client, auth: token, body, cache: "no-store", signal: requestSignal(signal),
+      }), FixedTaskCreatedSchema);
+    },
+    async listFixedTasks(token, cursor, signal) {
+      return read<ListFixedTasksResponse>(await listFixedTasks({
+        client, auth: token, ...(cursor && { query: { cursor } }), cache: "no-store", signal: requestSignal(signal),
+      }), FixedTaskListViewSchema);
+    },
+    async listAffectedFixedTasks(token, body, signal) {
+      return read<ListAffectedFixedTasksResponse>(
+        await listAffectedFixedTasks({
+          client,
+          auth: token,
+          body,
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        AffectedTaskResponseSchema,
+      );
+    },
+    async getFixedTask(token, taskId, signal) {
+      return read<GetFixedTaskResponse>(
+        await getFixedTask({
+          client,
+          auth: token,
+          path: { taskId },
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        FixedTaskDetailResponseSchema,
+      );
+    },
+    async unbindTerminalBinding(token, terminalId, body, signal) {
+      const response = requireOk(await unbindTerminalAccount({
+        client, auth: token, path: { terminalId }, body,
+        cache: "no-store", signal: requestSignal(signal),
+      }), TerminalErrorViewSchema);
+      if (response.status !== 204) throw new ApiFailure(0);
+      return true;
+    },
+    async checkTerminalBindingExit(token, terminalId, instanceId, signal, operationId) {
+      return read<CheckTerminalBindingExitResponse>(await checkTerminalBindingExit({
+        client, auth: token, path: { terminalId }, body: { instanceId, ...(operationId ? { operationId } : {}) },
+        cache: "no-store", signal: requestSignal(signal),
+      }), BindingExitCheckViewSchema);
+    },
+    async issueTerminalBindingOperation(token, terminalId, instanceId, signal, exitConfirmation) {
+      return read<IssueTerminalBindingOperationResponse>(
+        await issueTerminalBindingOperation({
+          client,
+          auth: token,
+          headers: bindingPreparationHeaders,
+          path: { terminalId },
+          body: { instanceId, ...(exitConfirmation ? { exitConfirmation } : {}) },
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        BindingOperationViewSchema,
+      );
+    },
+    async getTerminalBindingOperation(token, terminalId, operationId, signal) {
+      return read<IssueTerminalBindingOperationResponse>(
+        await getTerminalBindingOperation({
+          client,
+          auth: token,
+          headers: bindingPreparationHeaders,
+          path: { terminalId, operationId },
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        BindingOperationViewSchema,
+      );
+    },
+    async cancelTerminalBindingOperation(
+      token,
+      terminalId,
+      operationId,
+      signal,
+    ) {
+      return read<IssueTerminalBindingOperationResponse>(
+        await cancelTerminalBindingOperation({
+          client,
+          auth: token,
+          headers: bindingPreparationHeaders,
+          path: { terminalId, operationId },
+          body: {},
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        BindingOperationViewSchema,
+      );
+    },
+    async startTerminalBindingPage(bindingCode, signal) {
+      return read<StartTerminalBindingPageResponse>(
+        await startTerminalBindingPage({
+          client,
+          body: { bindingCode },
+          credentials: "include",
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        BindingPageStartViewSchema,
+      );
+    },
+    async completeTerminalBindingPage(body, signal) {
+      return read<CompleteTerminalBindingPageResponse>(
+        await completeTerminalBindingPage({
+          client,
+          body,
+          credentials: "include",
+          cache: "no-store",
+          signal: requestSignal(signal),
+        }),
+        BindingPageCompleteViewSchema,
+      );
+    },
+    async startWecomAccountAuthorization(signal) {
+      return read<StartWecomAccountAuthorizationResponse>(await startWecomAccountAuthorization({
+        client, body: {}, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomAccountAuthorizeViewSchema);
+    },
+    async completeWecomAccountAuthorization(body, signal) {
+      return read<CompleteWecomAccountAuthorizationResponse>(await completeWecomAccountAuthorization({
+        client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomAccountCompleteViewSchema);
+    },
+    async getWecomAccountStatus(context, signal, openTrialChat, handoff) {
+      return read<GetWecomAccountStatusResponse>(await getWecomAccountStatus({
+        client, body: { context, ...(openTrialChat && { openTrialChat }),
+          ...(handoff && { taskId: handoff.taskId,
+            ...(handoff.receipt && { handoffReceipt: handoff.receipt }) }) },
+        credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomAccountStatusViewSchema);
+    },
+    async bindWecomAccount(context, bindingCode, signal) {
+      return read<BindWecomAccountResponse>(await bindWecomAccount({
+        client, body: { context, bindingCode }, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomAccountBindViewSchema);
     },
     async logout(input, signal) {
       read(

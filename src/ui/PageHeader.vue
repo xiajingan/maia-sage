@@ -1,0 +1,48 @@
+<script setup lang="ts">
+import { onMounted, ref } from "vue";
+
+const props = defineProps<{
+  title: string;
+  description?: string;
+  focusTitle?: boolean;
+  titleId?: string;
+}>();
+const titleElement = ref<globalThis.HTMLHeadingElement>();
+onMounted(() => {
+  if (props.focusTitle) titleElement.value?.focus();
+});
+</script>
+
+<template>
+  <header class="page-header">
+    <div
+      v-if="$slots.breadcrumb"
+      class="page-breadcrumb"
+    >
+      <slot name="breadcrumb" />
+    </div>
+    <div class="page-header-row">
+      <div class="page-heading">
+        <h1
+          :id="titleId"
+          ref="titleElement"
+          :tabindex="focusTitle ? -1 : undefined"
+        >
+          {{ title }}
+        </h1>
+        <p
+          v-if="description"
+          class="page-description"
+        >
+          {{ description }}
+        </p>
+      </div>
+      <div
+        v-if="$slots.actions"
+        class="page-actions"
+      >
+        <slot name="actions" />
+      </div>
+    </div>
+  </header>
+</template>

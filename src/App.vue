@@ -1,16 +1,32 @@
 <script setup lang="ts">
 import { clearNameReturn } from "./features/contacts/name-context";
-import { ref, watch, onBeforeUnmount, computed } from "vue";
+import { ref, watch, onBeforeUnmount, computed, nextTick } from "vue";
 import type { createSessionController } from "./auth/session";
-import type { WecomApi, NameApi } from "./api/mud";
+import type {
+  WecomApi,
+  NameApi,
+  TerminalBindingApi,
+  FixedTaskApi,
+  AccountReadinessApi,
+  AccountResourceApi,
+  TerminalAccessApi,
+  WecomExitApi,
+} from "./api/mud";
 import WecomWorkspace from "./features/wecom/WecomWorkspace.vue";
+import WecomInstanceWorkspace from "./features/wecom/WecomInstanceWorkspace.vue";
 import ContactWorkspace from "./features/contacts/ContactWorkspace.vue";
 import PersonalWorkspace from "./features/governance/PersonalWorkspace.vue";
 import TerminalWorkspace from "./features/terminals/TerminalWorkspace.vue";
+import AccountWorkspace from "./features/accounts/AccountWorkspace.vue";
+import AccountReadinessWorkspace from "./features/terminals/AccountReadinessWorkspace.vue";
+import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
+import FixedTasksWorkspace from "./features/tasks/FixedTasksWorkspace.vue";
+import { fixedTaskPath, fixedTasksPath } from "./features/tasks/fixed-task-read";
+import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(
@@ -18,6 +34,7 @@ const path = ref(
     ? "/"
     : globalThis.location.pathname,
 );
+const appHome = computed(() => path.value === "/" || path.value === "/home");
 const contactsRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/channel-app-instances\/([1-9]\d*)\/contacts$/.exec(
     path.value,
@@ -28,6 +45,21 @@ const installRoute = computed(() =>
     path.value,
   ),
 );
+const wecomInstanceRoute = computed(() =>
+  /^\/workspaces\/([1-9]\d*)\/wecom\/instances\/([1-9]\d*)$/.exec(path.value),
+);
+const fixedTaskRoute = computed(() =>
+  /^\/workspaces\/([1-9]\d*)\/fixed-tasks\/([1-9]\d*)$/.exec(path.value),
+);
+const fixedTasksRoute = computed(() =>
+  /^\/workspaces\/([1-9]\d*)\/fixed-tasks$/.exec(path.value),
+);
+const accountRoute = computed(() =>
+  /^\/workspaces\/([1-9]\d*)\/accounts\/([1-9]\d*)\/readiness$/.exec(path.value),
+);
+const accountsRoute = computed(() =>
+  /^\/workspaces\/([1-9]\d*)\/accounts$/.exec(path.value),
+);
 function signIn() {
   clearNameReturn();
   void props.controller?.signIn();
@@ -37,9 +69,20 @@ function navigate(target: string) {
   if (typeof globalThis.history !== "undefined")
     globalThis.history.pushState(null, "", target);
 }
+function followWorkspace(event: globalThis.MouseEvent, target: string) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+    return;
+  event.preventDefault();
+  if (path.value === target) return;
+  navigate(target);
+  void nextTick(focusMain);
+}
 function normalizeBusinessUrl() {
   if (
-    (contactsRoute.value || installRoute.value) &&
+    (path.value === "/terminals" || contactsRoute.value ||
+      installRoute.value ||
+      wecomInstanceRoute.value ||
+      fixedTaskRoute.value || fixedTasksRoute.value || accountRoute.value || accountsRoute.value) &&
     (globalThis.location.search || globalThis.location.hash)
   )
     globalThis.history.replaceState(null, "", globalThis.location.pathname);
@@ -65,6 +108,13 @@ onBeforeUnmount(() => {
 function wecomPath() {
   return `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/wecom`;
 }
+function accountsPath() {
+  return `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/accounts`;
+}
+function tasksPath() {
+  const workspaceId = props.controller?.state.session?.rootWorkspace.id;
+  return workspaceId ? fixedTasksPath(workspaceId) : "/";
+}
 function operationPath(id: string) {
   const target = `${wecomPath()}/install-operations/${id}`;
   path.value = target;
@@ -76,6 +126,20 @@ function contactsPath(instanceId: string) {
     `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/channel-app-instances/${instanceId}/contacts`,
   );
 }
+function instancePath(instanceId: string) {
+  navigate(`${wecomPath()}/instances/${instanceId}`);
+}
+function openFixedTask(taskId: string) {
+  const workspaceId = props.controller?.state.session?.rootWorkspace.id;
+  if (workspaceId) navigate(fixedTaskPath(workspaceId, taskId));
+}
+function openAccount(accountId: string) {
+  const workspaceId = props.controller?.state.session?.rootWorkspace.id;
+  if (workspaceId) navigate(`/workspaces/${workspaceId}/accounts/${accountId}/readiness`);
+}
+const wecomRoute = computed(
+  () => installRoute.value || wecomInstanceRoute.value,
+);
 watch(
   () => props.controller?.state.session,
   (value, previous) => {
@@ -98,197 +162,278 @@ watch(
           aria-hidden="true"
         >M</span><span>Maia</span>
       </div>
-      <button
-        v-if="controller?.state.canLogout"
-        @click="
-          clearNameReturn();
-          controller.logout();
-        "
-      >
-        退出登录
-      </button><span
-        v-else
-        class="muted"
-      >个人办公空间</span>
+      <div class="terminal-actions">
+        <button
+          v-if="controller?.state.canLogout"
+          @click="
+            clearNameReturn();
+            controller.logout();
+          "
+        >
+          退出登录
+        </button>
+        <span
+          v-else
+          class="muted"
+        >个人办公空间</span>
+      </div>
     </div>
   </header>
-  <main
-    id="main"
-    tabindex="-1"
-  >
-    <section
-      v-if="bootError"
-      class="panel landing"
-      role="alert"
+  <div :class="{ 'workspace-layout': controller?.state.session && !bootError }">
+    <aside
+      v-if="controller?.state.session && !bootError"
+      class="workspace-sidebar"
     >
-      <h1>暂时无法打开 Maia</h1>
-      <p>运行配置缺失或无效，请联系管理员核对后重新打开。</p>
-    </section>
-    <template v-else-if="controller">
+      <div class="workspace-context">
+        <small>当前工作空间</small>
+        {{ controller.state.session.rootWorkspace.name }}
+      </div>
       <nav
-        v-if="controller.state.session"
         class="workspace-nav"
         aria-label="工作空间"
       >
-        <button
-          :aria-current="path === '/' ? 'page' : undefined"
-          @click="navigate('/')"
-        >
-          个人工作空间
-        </button>
-        <button
+        <a
+          href="/"
+          :aria-current="appHome ? 'page' : undefined"
+          @click="followWorkspace($event, '/')"
+        >空间概览</a>
+        <a
+          href="/terminals"
           :aria-current="path === '/terminals' ? 'page' : undefined"
-          @click="navigate('/terminals')"
-        >
-          终端
-        </button>
-        <button
+          @click="followWorkspace($event, '/terminals')"
+        >终端</a>
+        <a
+          v-if="api?.listAccounts"
+          :href="accountsPath()"
+          :aria-current="accountsRoute || accountRoute ? 'page' : undefined"
+          @click="followWorkspace($event, accountsPath())"
+        >账号</a>
+        <a
+          v-if="api?.listFixedTasks"
+          :href="tasksPath()"
+          :aria-current="fixedTasksRoute || fixedTaskRoute ? 'page' : undefined"
+          @click="followWorkspace($event, tasksPath())"
+        >任务</a>
+        <a
           v-if="api"
-          :aria-current="installRoute || contactsRoute ? 'page' : undefined"
-          @click="navigate(wecomPath())"
-        >
-          企业微信接入
-        </button>
+          :href="wecomPath()"
+          :aria-current="wecomRoute || contactsRoute ? 'page' : undefined"
+          @click="followWorkspace($event, wecomPath())"
+        >工作环境</a>
       </nav>
-      <ContactWorkspace
-        v-if="contactsRoute && api && controller.state.session"
-        :key="path"
-        :wecom-names-enabled="wecomNamesEnabled"
-        :api="api"
-        :session="controller"
-        :workspace-id="contactsRoute[1]!"
-        :instance-id="contactsRoute[2]!"
-        @back="navigate(wecomPath())"
-      />
-      <WecomWorkspace
-        v-else-if="installRoute && api && controller.state.session"
-        :key="installRoute[1]"
-        :api="api"
-        :session="controller"
-        :workspace-id="installRoute[1]!"
-        :operation-id="installRoute[2]"
-        @operation="operationPath"
-        @contacts="contactsPath"
-      />
-      <TerminalWorkspace
-        v-else-if="path === '/terminals' && controller.state.session"
-        :controller="controller"
-      />
-      <PersonalWorkspace
-        v-else-if="
-          controller.state.session || controller.state.phase === 'loading'
-        "
-        :state="controller.state"
-        @reload="controller.load()"
-      />
+    </aside>
+    <main
+      id="main"
+      tabindex="-1"
+    >
       <section
-        v-else
+        v-if="bootError"
         class="panel landing"
-        :aria-busy="
-          ['authenticating', 'logout-pending'].includes(controller.state.phase)
-        "
+        role="alert"
       >
-        <template v-if="controller.state.phase === 'authenticating'">
-          <h1>正在连接你的工作空间</h1>
-          <p role="status">
-            正在安全验证登录身份…
-          </p>
-        </template>
-        <template v-else-if="controller.state.phase === 'logout-pending'">
-          <h1>本机已退出</h1>
-          <p role="status">
-            正在核实原会话已撤销…
-          </p>
-          <div>
-            <button @click="signIn">
-              重新登录
-            </button>
-          </div>
-        </template>
-        <template v-else-if="controller.state.phase === 'logout-unknown'">
-          <h1>本机已退出</h1>
-          <p role="status">
-            {{ controller.state.message }}
-          </p>
-          <div class="actions">
-            <button
-              class="primary"
-              @click="controller.retryLogout()"
-            >
-              重试核实退出
-            </button><button @click="signIn">
-              重新登录
-            </button>
-          </div>
-        </template>
-        <template v-else-if="controller.state.phase === 'forbidden'">
-          <h1>无法访问此工作空间</h1>
-          <p role="alert">
-            {{ controller.state.message }}
-          </p>
-          <div>
-            <button
-              class="primary"
-              @click="signIn"
-            >
-              使用其他账号登录
-            </button>
-          </div>
-        </template>
-        <template v-else-if="controller.state.phase === 'error'">
-          <h1>暂时无法进入工作空间</h1>
-          <p role="alert">
-            {{ controller.state.message }}
-          </p>
-          <p
-            v-if="controller.state.requestId"
-            class="muted"
-          >
-            关联编号：{{ controller.state.requestId }}
-          </p>
-          <div class="actions">
-            <button
-              v-if="controller.state.canReload"
-              class="primary"
-              @click="controller.load()"
-            >
-              重试读取
-            </button><button @click="signIn">
-              重新登录
-            </button>
-          </div>
-        </template>
-        <template v-else>
-          <h1>你的个人工作空间</h1>
-          <p>登录后直接进入自己的空间，你是这里的唯一管理者。</p>
-          <p
-            v-if="controller.state.message"
-            role="status"
-          >
-            {{ controller.state.message }}
-          </p>
-          <div>
-            <button
-              class="primary"
-              @click="signIn"
-            >
-              登录或注册
-            </button>
-          </div>
-          <p class="muted">
-            账号与密码将在 Maia 认证页面填写。
-          </p>
-        </template>
+        <PageHeader title="暂时无法打开 Maia" />
+        <p>运行配置缺失或无效，请联系管理员核对后重新打开。</p>
       </section>
-      <p
-        v-if="
-          controller.state.requestId &&
-            ['forbidden', 'signed-out'].includes(controller.state.phase)
-        "
-        class="footnote"
-      >
-        关联编号：{{ controller.state.requestId }}
-      </p>
-    </template>
-  </main>
+      <template v-else-if="controller">
+        <ContactWorkspace
+          v-if="contactsRoute && api && controller.state.session"
+          :key="path"
+          :wecom-names-enabled="wecomNamesEnabled"
+          :api="api"
+          :session="controller"
+          :workspace-id="contactsRoute[1]!"
+          :instance-id="contactsRoute[2]!"
+          @back="instancePath(contactsRoute[2]!)"
+        />
+        <WecomInstanceWorkspace
+          v-else-if="wecomInstanceRoute && api && controller.state.session"
+          :key="path"
+          :api="api"
+          :session="controller"
+          :workspace-id="wecomInstanceRoute[1]!"
+          :instance-id="wecomInstanceRoute[2]!"
+          @contacts="contactsPath(wecomInstanceRoute[2]!)"
+          @back="navigate(wecomPath())"
+        />
+        <WecomWorkspace
+          v-else-if="installRoute && api && controller.state.session"
+          :key="installRoute[1]"
+          :api="api"
+          :session="controller"
+          :workspace-id="installRoute[1]!"
+          :operation-id="installRoute[2]"
+          @operation="operationPath"
+          @contacts="contactsPath"
+          @instance="instancePath"
+        />
+        <TerminalWorkspace
+          v-else-if="path === '/terminals' && controller.state.session"
+          :controller="controller"
+          :api="api"
+          :wecom-names-enabled="wecomNamesEnabled"
+          @open-task="openFixedTask"
+          @open-account="openAccount"
+        />
+        <FixedTaskWorkspace
+          v-else-if="
+            fixedTaskRoute && api?.getFixedTask && controller.state.session
+          "
+          :key="path"
+          :controller="controller"
+          :get-task="api.getFixedTask"
+          :workspace-id="fixedTaskRoute[1]!"
+          :task-id="fixedTaskRoute[2]!"
+          :back-label="api.listFixedTasks ? '返回任务列表' : '返回终端'"
+          @back="navigate(api.listFixedTasks ? tasksPath() : '/terminals')"
+        />
+        <FixedTasksWorkspace
+          v-else-if="fixedTasksRoute && api?.listFixedTasks && controller.state.session"
+          :key="path"
+          :controller="controller"
+          :workspace-id="fixedTasksRoute[1]!"
+          :list-tasks="api.listFixedTasks"
+          :get-options="api.getFixedTaskOptions"
+          :publish-task="api.publishFixedTask"
+          :get-name-config="wecomNamesEnabled ? api.getWorkAccountNameConfig : undefined"
+          @open-task="openFixedTask"
+        />
+        <AccountWorkspace
+          v-else-if="accountsRoute && api?.listAccounts && controller.state.session"
+          :key="path"
+          :controller="controller"
+          :workspace-id="accountsRoute[1]!"
+          :list-accounts="api.listAccounts"
+          :get-name-config="wecomNamesEnabled ? api.getWorkAccountNameConfig : undefined"
+          @terminals="navigate('/terminals')"
+          @open-account="openAccount"
+        />
+        <AccountReadinessWorkspace
+          v-else-if="accountRoute && api?.getAccountReadiness && controller.state.session"
+          :key="path"
+          :controller="controller"
+          :get-account="api.getAccountReadiness"
+          :workspace-id="accountRoute[1]!"
+          :account-id="accountRoute[2]!"
+          :get-name-config="wecomNamesEnabled ? api.getWorkAccountNameConfig : undefined"
+          :accounts-available="typeof api.listAccounts === 'function'"
+          @back="navigate(api.listAccounts ? accountsPath() : '/terminals')"
+        />
+        <PersonalWorkspace
+          v-else-if="
+            controller.state.session || controller.state.phase === 'loading'
+          "
+          :state="controller.state"
+          @reload="controller.load()"
+        />
+        <section
+          v-else
+          class="panel landing"
+          :aria-busy="
+            ['authenticating', 'logout-pending'].includes(controller.state.phase)
+          "
+        >
+          <template v-if="controller.state.phase === 'authenticating'">
+            <PageHeader title="正在连接你的工作空间" />
+            <p role="status">
+              正在安全验证登录身份…
+            </p>
+          </template>
+          <template v-else-if="controller.state.phase === 'logout-pending'">
+            <PageHeader title="本机已退出" />
+            <p role="status">
+              正在核实原会话已撤销…
+            </p>
+            <div>
+              <button @click="signIn">
+                重新登录
+              </button>
+            </div>
+          </template>
+          <template v-else-if="controller.state.phase === 'logout-unknown'">
+            <PageHeader title="本机已退出" />
+            <p role="status">
+              {{ controller.state.message }}
+            </p>
+            <div class="actions">
+              <button
+                class="primary"
+                @click="controller.retryLogout()"
+              >
+                重试核实退出
+              </button><button @click="signIn">
+                重新登录
+              </button>
+            </div>
+          </template>
+          <template v-else-if="controller.state.phase === 'forbidden'">
+            <PageHeader title="无法访问此工作空间" />
+            <p role="alert">
+              {{ controller.state.message }}
+            </p>
+            <div>
+              <button
+                class="primary"
+                @click="signIn"
+              >
+                使用其他账号登录
+              </button>
+            </div>
+          </template>
+          <template v-else-if="controller.state.phase === 'error'">
+            <PageHeader title="暂时无法进入工作空间" />
+            <p role="alert">
+              {{ controller.state.message }}
+            </p>
+            <p
+              v-if="controller.state.requestId"
+              class="muted"
+            >
+              关联编号：{{ controller.state.requestId }}
+            </p>
+            <div class="actions">
+              <button
+                v-if="controller.state.canReload"
+                class="primary"
+                @click="controller.load()"
+              >
+                重试读取
+              </button><button @click="signIn">
+                重新登录
+              </button>
+            </div>
+          </template>
+          <template v-else>
+            <PageHeader title="你的个人工作空间" />
+            <p>登录后直接进入自己的空间，你是这里的唯一管理者。</p>
+            <p
+              v-if="controller.state.message"
+              role="status"
+            >
+              {{ controller.state.message }}
+            </p>
+            <div>
+              <button
+                class="primary"
+                @click="signIn"
+              >
+                登录或注册
+              </button>
+            </div>
+            <p class="muted">
+              账号与密码将在 Maia 认证页面填写。
+            </p>
+          </template>
+        </section>
+        <p
+          v-if="
+            controller.state.requestId &&
+              ['forbidden', 'signed-out'].includes(controller.state.phase)
+          "
+          class="footnote"
+        >
+          关联编号：{{ controller.state.requestId }}
+        </p>
+      </template>
+    </main>
+  </div>
 </template>

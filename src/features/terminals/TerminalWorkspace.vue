@@ -1,11 +1,60 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import type { createSessionController } from "../../auth/session";
-import { createTerminalPage } from "./terminal-page";
+import type {
+  AccountReadinessApi,
+  FixedTaskApi,
+  NameApi,
+  AccountResourceApi,
+  TerminalAccessApi,
+  TerminalBindingApi,
+  WecomExitApi,
+  WecomExitIntent,
+  WecomApi,
+} from "../../api/mud";
+import type { ChangeTerminalAccessData, GetTerminalResponse } from "maia-mud-client";
+import PageHeader from "../../ui/PageHeader.vue";
+import ResourceMenu from "../../ui/ResourceMenu.vue";
+import StatusText from "../../ui/StatusText.vue";
+import AffectedTasksDialog from "../tasks/AffectedTasksDialog.vue";
+import { createTerminalPage, type UnbindInput } from "./terminal-page";
+import TerminalBindingDialog from "./TerminalBindingDialog.vue";
+import TerminalDetails from "./TerminalDetails.vue";
+import TerminalRenameDialog from "./TerminalRenameDialog.vue";
+import TerminalRevokeDialog from "./TerminalRevokeDialog.vue";
+import TerminalUnbindDialog from "./TerminalUnbindDialog.vue";
+import TerminalWecomExitDialog from "./TerminalWecomExitDialog.vue";
+import { createWecomExitPage } from "./wecom-exit";
+import { terminalAccessState, terminalListStatus } from "./terminal-list-status";
+import "./terminal-list.css";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
+  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi>;
+  wecomNamesEnabled?: boolean;
 }>();
+const emit = defineEmits<{ openTask: [taskId: string]; openAccount: [accountId: string] }>();
+const { getTerminal, changeTerminalAccess, unbindTerminalBinding } = props.api ?? {};
+const readTerminal = getTerminal && ((id: string, signal: globalThis.AbortSignal) =>
+  props.controller.withAccess(signal, (token) => getTerminal(token, id, signal)));
+const accessApi = readTerminal && changeTerminalAccess ? {
+  get: readTerminal,
+  change: (id: string, input: ChangeTerminalAccessData["body"], signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => changeTerminalAccess(token, id, input, signal)),
+} : undefined;
+const unbindApi = readTerminal && unbindTerminalBinding ? {
+  get: readTerminal,
+  submit: (id: string, input: UnbindInput, signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => unbindTerminalBinding(token, id, input, signal)),
+} : undefined;
 const {
   result,
   loading,
@@ -13,79 +62,459 @@ const {
   pollingPaused,
   cursor,
   refresh,
-  activation,
-  activationError,
-  activationExpired,
+  refreshAfterChange,
+  applyDisplayName,
+  accessNotices,
+  inaccessible,
+  canChangeAccess,
+  changeAccess,
+  checkAccess,
+  clearAccess,
+  bindingNotices,
+  canUnbind,
+  unbindAccount,
+  checkBinding,
+  clearBindings,
+  installerExpiresAt,
+  installerError,
+  installerExpired,
+  installerProgress,
   issuing,
   issue,
-  closeActivation,
+  closeInstaller,
   dispose,
-} = createTerminalPage(props.controller);
+} = createTerminalPage(props.controller, accessApi, unbindApi);
+const { createWecomExit, getWecomExit, confirmWecomExit, cancelWecomExit } = props.api ?? {};
+const exitRequests = createWecomExit && getWecomExit && confirmWecomExit && cancelWecomExit ? {
+  create: (id: string, input: WecomExitIntent & { requestId: string }, signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => createWecomExit(token, id, input, signal)),
+  get: (id: string, operationId: string, signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => getWecomExit(token, id, operationId, signal)),
+  confirm: (id: string, operationId: string, digest: string, signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => confirmWecomExit(token, id, operationId, digest, signal)),
+  cancel: (id: string, operationId: string, signal: globalThis.AbortSignal) =>
+    props.controller.withAccess(signal, (token) => cancelWecomExit(token, id, operationId, signal)),
+} : undefined;
+const exit = createWecomExitPage(exitRequests, refreshAfterChange, () => {
+  const session = props.controller.state.session;
+  if (session) return `sage.wecom-exit.pending.${session.rootWorkspace.id}.${session.user.id}`;
+});
+exit.restore();
+const exitTarget = exit.active;
 const dialog = useTemplateRef("dialog");
-const connection = { online: "在线", offline: "离线", unknown: "待确认" };
+const accessAction = { pause: "暂停接入", resume: "恢复接入", revoke: "解除接入" };
+const accessMessage = {
+  submitting: "正在提交接入变更…",
+  checking: {
+    unknown: "接入变更结果未知，正在核对当前终端状态…",
+    conflict: "接入状态已变化，正在核对当前状态…",
+    denied: "正在核对当前接入管理权限…",
+  },
+  updated: "接入状态已更新。",
+  failed: "本次操作暂未完成，请稍后重试。",
+  checked: {
+    unknown: "已核对当前终端接入状态。",
+    conflict: "接入状态已变化，已核对当前状态。",
+    denied: "已失去接入管理权限，请核对当前权限。",
+  },
+  unverified: {
+    unknown: "接入变更结果未知，请核对当前终端状态。",
+    conflict: "接入状态已变化，暂时无法读取当前状态。",
+    denied: "无法确认当前接入管理权限，请核对终端状态。",
+  },
+};
+type AccessAction = ChangeTerminalAccessData["body"]["action"];
+type RevokeInput = Extract<ChangeTerminalAccessData["body"], { action: "revoke" }>;
+const revoked = (terminal: GetTerminalResponse) => terminalAccessState(terminal) === "revoked";
+const needsAttention = ref(false);
+const current = computed(() => !listError.value && !pollingPaused.value);
+const canViewExit = (terminal?: GetTerminalResponse) => !!terminal?.access?.allowedActions.includes("revoke");
+const canManageExit = (terminal?: GetTerminalResponse) =>
+  terminal && canViewExit(terminal) && terminalAccessState(terminal) === "registered";
+const exitCurrent = computed(() => Boolean(canManageExit(result.value?.items.find(
+  ({ terminalId }) => terminalId === exitTarget.value?.terminalId,
+))));
+const details = ref(new Set<string>());
+const filterButton = useTemplateRef("filterButton");
+const refreshButton = useTemplateRef("refreshButton");
+const records = computed(() => result.value?.items.map((terminal) => {
+  const status = terminalListStatus(terminal, current.value);
+  const notice = accessNotices.get(terminal.terminalId);
+  const bindingNotice = bindingNotices.get(terminal.terminalId);
+  return {
+    terminal,
+    status,
+    notice,
+    bindingNotice,
+    actions: rowActions(terminal),
+    attention: Boolean(status.guidance || notice?.phase === "unverified" || notice?.phase === "failed" || bindingNotice?.unverified),
+  };
+}) ?? []);
+const visibleRecords = computed(() => needsAttention.value
+  ? records.value.filter((record) => record.attention)
+  : records.value,
+);
+watch(cursor, () => details.value.clear());
+
+function toggleDetails(terminalId: string) {
+  if (details.value.has(terminalId)) details.value.delete(terminalId);
+  else details.value.add(terminalId);
+}
+
+function clearFilter() {
+  needsAttention.value = false;
+  filterButton.value?.focus();
+}
+function noticeText(notice: NonNullable<ReturnType<typeof accessNotices.get>>) {
+  if (notice.phase === "checking" || notice.phase === "checked" || notice.phase === "unverified")
+    return accessMessage[notice.phase][notice.reason ?? "unknown"];
+  return accessMessage[notice.phase];
+}
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "medium",
   timeStyle: "medium",
 });
+const bindingTerminalId = ref<string>();
+let bindingTrigger: globalThis.HTMLButtonElement | undefined;
+const affectedTerminalId = ref<string>();
+const renameTarget = ref<{ terminalId: string; name: string }>();
+let renameTrigger: globalThis.HTMLButtonElement | undefined;
+const canRename = (terminal: GetTerminalResponse) =>
+  Boolean(props.api?.renameTerminal &&
+    terminal.terminalType !== "sandbox" && !revoked(terminal) &&
+    terminal.access?.allowedActions.includes("revoke"));
+const renameCurrent = computed(() => {
+  const terminal = result.value?.items.find(({ terminalId }) => terminalId === renameTarget.value?.terminalId);
+  return terminal ? canRename(terminal) : false;
+});
+const saveName = (displayName: string, signal: globalThis.AbortSignal) => {
+  const terminalId = renameTarget.value?.terminalId;
+  const rename = props.api?.renameTerminal;
+  if (!terminalId || !rename) return Promise.resolve(undefined);
+  return props.controller.withAccess(signal, (token) => rename(token, terminalId, displayName, signal));
+};
+function closeRename() {
+  renameTarget.value = undefined;
+  restoreRowFocus(renameTrigger);
+  renameTrigger = undefined;
+}
+function renamed(displayName: string) {
+  const id = renameTarget.value?.terminalId;
+  if (id) applyDisplayName(id, displayName);
+  closeRename();
+}
+let affectedTrigger: globalThis.HTMLButtonElement | undefined;
+let revokeTrigger: globalThis.HTMLButtonElement | undefined;
+let unbindTrigger: globalThis.HTMLButtonElement | undefined;
+let exitTrigger: globalThis.HTMLButtonElement | undefined;
+const unbindTarget = ref<UnbindInput & { terminalId: string; name: string }>();
+const unbindCurrent = computed(() => !!unbindTarget.value && current.value &&
+  canUnbind(unbindTarget.value.terminalId, unbindTarget.value));
+
+function restoreRowFocus(trigger?: globalThis.HTMLButtonElement) {
+  void nextTick(() => {
+    if (trigger?.isConnected) trigger.focus();
+    else refreshButton.value?.focus();
+  });
+}
+
+function closeAffected() {
+  affectedTerminalId.value = undefined;
+  restoreRowFocus(affectedTrigger);
+  affectedTrigger = undefined;
+}
+
+function closeRevoke() {
+  revokeTarget.value = undefined;
+  restoreRowFocus(revokeTrigger);
+  revokeTrigger = undefined;
+}
+
+function closeUnbind() {
+  unbindTarget.value = undefined;
+  restoreRowFocus(unbindTrigger);
+  unbindTrigger = undefined;
+}
+
+function closeExit(dismissUnknown = false) {
+  exit.close(dismissUnknown);
+  restoreRowFocus(exitTrigger);
+  exitTrigger = undefined;
+}
+
+function openExit(terminal: GetTerminalResponse, trigger: globalThis.HTMLButtonElement, intent?: WecomExitIntent) {
+  if (!(intent ? canManageExit(terminal) : canViewExit(terminal))) return;
+  exitTrigger = trigger;
+  exit.open(terminal.terminalId, terminal.displayName ?? terminal.hostname, intent);
+}
+
+function confirmUnbind() {
+  const target = unbindTarget.value;
+  if (!target || !unbindCurrent.value) return;
+  closeUnbind();
+  void unbindAccount(target.terminalId, {
+    accountId: target.accountId, bindingVersion: target.bindingVersion,
+  });
+}
+const affectedTerminal = computed(() =>
+  result.value?.items.find(
+    (item) => item.terminalId === affectedTerminalId.value,
+  ),
+);
+const bindingTerminal = computed(() =>
+  result.value?.items.find((item) =>
+    item.terminalId === bindingTerminalId.value && !revoked(item),
+  ),
+);
+const bindingApi = computed(() => {
+  const api = props.api;
+  return api?.issueTerminalBindingOperation &&
+    api.getTerminalBindingOperation &&
+    api.cancelTerminalBindingOperation
+    ? (api as WecomApi & TerminalBindingApi)
+    : undefined;
+});
+watch(
+  () => props.controller.state.session,
+  () => {
+    bindingTerminalId.value = undefined;
+    affectedTerminalId.value = undefined;
+    revokeTarget.value = undefined;
+    unbindTarget.value = undefined;
+    renameTarget.value = undefined;
+    renameTrigger = undefined;
+    affectedTrigger = undefined;
+    revokeTrigger = undefined;
+    unbindTrigger = undefined;
+    bindingTrigger = undefined;
+    exitTrigger = undefined;
+    details.value.clear();
+    needsAttention.value = false;
+    clearAccess();
+    clearBindings();
+    exit.clear();
+    exit.restore();
+  },
+  { flush: "sync" },
+);
+watch(affectedTerminal, (terminal) => {
+  if (!terminal && affectedTerminalId.value) closeAffected();
+});
+function closeBinding() {
+  bindingTerminalId.value = undefined;
+  restoreRowFocus(bindingTrigger);
+  bindingTrigger = undefined;
+}
+function openBinding(terminalId: string, event: globalThis.MouseEvent) {
+  if (event.currentTarget instanceof globalThis.HTMLButtonElement) bindingTrigger = event.currentTarget;
+  bindingTerminalId.value = terminalId;
+}
+watch(bindingTerminal, (terminal) => {
+  if (!terminal && bindingTerminalId.value) closeBinding();
+});
+
+const revokeTarget = ref<{ terminalId: string; hostname: string; version: number }>();
+const revokeCurrent = computed(() =>
+  !!revokeTarget.value && canChangeAccess(revokeTarget.value.terminalId, {
+    action: "revoke",
+    expectedVersion: revokeTarget.value.version,
+  }),
+);
+watch(result, (page) => {
+  const id = revokeTarget.value?.terminalId;
+  if (id && !page?.items.some((terminal) => terminal.terminalId === id)) closeRevoke();
+});
+
+function rowActions(terminal: GetTerminalResponse) {
+  const { access } = terminal;
+  const actions: Array<{
+    label: string;
+    disabled?: boolean;
+    danger?: boolean;
+    select: (trigger: globalThis.HTMLButtonElement) => void;
+  }> = accessApi && access && !revoked(terminal) ? access.allowedActions.map((action) => ({
+    label: accessAction[action],
+    disabled: !canChangeAccess(terminal.terminalId, { action, expectedVersion: access.version }),
+    danger: action === "revoke",
+    select: (trigger: globalThis.HTMLButtonElement) => act(terminal, action, trigger),
+  })) : [];
+  if (canRename(terminal)) actions.push({
+    label: "重命名",
+    select: (trigger: globalThis.HTMLButtonElement) => {
+      renameTrigger = trigger;
+      renameTarget.value = { terminalId: terminal.terminalId, name: terminal.displayName ?? terminal.hostname };
+    },
+  });
+  const binding = terminal.binding;
+  const exitPending = exit.has(terminal.terminalId);
+  if (unbindApi && !revoked(terminal) && binding?.state === "bound" &&
+      binding.accountId !== null && binding.bindingVersion !== undefined) {
+    const input = { accountId: binding.accountId, bindingVersion: binding.bindingVersion };
+    actions.push({
+      label: "解绑企微账号",
+      danger: true,
+      disabled: exitPending || !current.value || !canUnbind(terminal.terminalId, input),
+      select: (trigger: globalThis.HTMLButtonElement) => {
+        unbindTrigger = trigger;
+        unbindTarget.value = {
+          ...input, terminalId: terminal.terminalId, name: terminal.displayName ?? terminal.hostname,
+        };
+      },
+    });
+    if (exitRequests && !exitPending && canManageExit(terminal)) actions.push({
+      label: "解绑并退出企微",
+      danger: true,
+      disabled: !current.value || terminal.connection !== "online" || !canUnbind(terminal.terminalId, input),
+      select: (trigger) => openExit(terminal, trigger, { ...input, mode: "unbind_and_exit" }),
+    });
+  }
+  if (exitPending && canViewExit(terminal)) actions.push({
+    label: "查看企微退出操作",
+    select: (trigger) => openExit(terminal, trigger),
+  });
+  else if (exitRequests && canManageExit(terminal) && binding?.state === "unbound" &&
+    terminal.wecomLogin?.state === "signed_in" && terminal.connection === "online") actions.push({
+    label: "退出企微",
+    danger: true,
+    disabled: !current.value,
+    select: (trigger) => openExit(terminal, trigger, { mode: "exit" }),
+  });
+  if (!props.api?.listAffectedFixedTasks) return actions;
+  return [...actions, {
+    label: "查看受影响任务",
+    select: (trigger: globalThis.HTMLButtonElement) => {
+      affectedTrigger = trigger;
+      affectedTerminalId.value = terminal.terminalId;
+    },
+  }];
+}
+
+function act(terminal: GetTerminalResponse, action: AccessAction, trigger: globalThis.HTMLButtonElement) {
+  if (!terminal.access) return;
+  const expectedVersion = terminal.access.version;
+  if (!canChangeAccess(terminal.terminalId, { action, expectedVersion })) return;
+  if (action !== "revoke") {
+    void changeAccess(terminal.terminalId, { action, expectedVersion });
+    return;
+  }
+  revokeTrigger = trigger;
+  revokeTarget.value = {
+    terminalId: terminal.terminalId,
+    hostname: terminal.displayName ?? terminal.hostname,
+    version: expectedVersion,
+  };
+}
+
+function confirmRevoke(input: RevokeInput) {
+  const id = revokeTarget.value?.terminalId;
+  if (!id || !revokeCurrent.value) return;
+  closeRevoke();
+  void changeAccess(id, input);
+}
 
 function addTerminal() {
   dialog.value?.showModal();
-  void issue();
+}
+
+async function downloadInstaller() {
+  const archive = await issue();
+  const expiresAt = installerExpiresAt.value;
+  if (!archive || !dialog.value?.open || !expiresAt || Date.parse(expiresAt) <= Date.now()) return;
+  const url = globalThis.URL.createObjectURL(archive);
+  const link = globalThis.document.createElement("a");
+  link.href = url;
+  link.download = "Celt-Windows.zip";
+  globalThis.document.body.append(link);
+  link.click();
+  link.remove();
+  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1_000);
 }
 
 function closeDialog() {
-  closeActivation();
+  closeInstaller();
   dialog.value?.close();
 }
 
 onMounted(() => void refresh());
-onBeforeUnmount(dispose);
+onBeforeUnmount(() => {
+  exit.clear();
+  dispose();
+});
 </script>
 
 <template>
-  <section class="intro">
-    <h1>终端</h1>
-    <p>接入装有 Celt 的 Windows 电脑，查看连接、版本和本机能力。</p>
-  </section>
-  <section
-    class="panel"
-    aria-labelledby="terminals-title"
+  <PageHeader
+    title="终端"
+    title-id="terminal-page-title"
   >
-    <div class="panel-heading terminal-heading">
-      <h2 id="terminals-title">
-        已接入终端
-      </h2>
+    <template #actions>
       <button
+        type="button"
         class="primary"
         @click="addTerminal"
       >
         添加终端
       </button>
+    </template>
+  </PageHeader>
+
+  <section
+    class="panel terminal-collection"
+    aria-labelledby="terminal-page-title"
+  >
+    <div class="terminal-toolbar">
+      <div v-if="records.length || needsAttention">
+        <button
+          ref="filterButton"
+          type="button"
+          :aria-pressed="needsAttention"
+          @click="needsAttention = !needsAttention"
+        >
+          需处理
+        </button>
+        <button
+          v-if="needsAttention"
+          type="button"
+          @click="clearFilter"
+        >
+          清除筛选
+        </button>
+        <p
+          v-if="needsAttention"
+          class="terminal-notice-caption"
+          role="status"
+        >
+          当前页 {{ visibleRecords.length }} 台需处理
+        </p>
+      </div>
+      <button
+        ref="refreshButton"
+        type="button"
+        :disabled="loading"
+        @click="refresh()"
+      >
+        刷新终端
+      </button>
     </div>
-    <div
-      v-if="loading && !result && !listError"
-      class="notice"
-      role="status"
-    >
-      正在读取终端…
-    </div>
-    <div
-      v-if="loading && !result && !listError"
-      class="skeleton"
-      aria-hidden="true"
-    />
+
+    <template v-if="loading && !result && !listError">
+      <p
+        class="notice"
+        role="status"
+      >
+        正在读取终端…
+      </p>
+      <div
+        class="skeleton"
+        aria-hidden="true"
+      />
+    </template>
     <div
       v-if="listError"
       class="notice warning"
       role="alert"
     >
-      <p>
-        {{
-          result
-            ? "暂时无法刷新终端，以下显示上次读取的状态。"
-            : "暂时无法读取终端，请重试。"
-        }}
-      </p>
+      <p>{{ result ? "暂时无法刷新终端，以下显示上次读取的状态。" : "暂时无法读取终端，请重试。" }}</p>
       <p
         v-if="listError.requestId"
         class="muted"
@@ -94,82 +523,17 @@ onBeforeUnmount(dispose);
       </p>
     </div>
     <div
-      v-if="result?.items.length"
-      class="terminal-list"
+      v-if="inaccessible"
+      class="notice warning"
+      role="alert"
     >
-      <article
-        v-for="terminal in result.items"
-        :key="terminal.terminalId"
-        class="terminal-card"
-        :data-terminal-id="terminal.terminalId"
+      <p>当前无法查看该终端，请核对权限。</p>
+      <p
+        v-if="inaccessible.requestId"
+        class="muted"
       >
-        <div class="terminal-title">
-          <h3>{{ terminal.hostname }}</h3>
-          <span class="pill">已激活</span>
-        </div>
-        <dl class="terminal-facts">
-          <div>
-            <dt>连接状态</dt>
-            <dd>{{ connection[terminal.connection] }}</dd>
-          </div>
-          <div>
-            <dt>最后在线</dt>
-            <dd>
-              <time
-                v-if="terminal.lastSeenAt"
-                :datetime="terminal.lastSeenAt"
-              >{{ dateFormat.format(new Date(terminal.lastSeenAt)) }}</time>
-              <template v-else>
-                待确认
-              </template>
-            </dd>
-          </div>
-          <div>
-            <dt>Celt 版本</dt>
-            <dd>{{ terminal.celtVersion ?? "待确认" }}</dd>
-          </div>
-          <div>
-            <dt>Windows 版本</dt>
-            <dd>{{ terminal.windowsVersion ?? "待确认" }}</dd>
-          </div>
-          <div>
-            <dt>本机能力</dt>
-            <dd v-if="terminal.capabilities.length">
-              <ul class="terminal-capabilities">
-                <li
-                  v-for="capability in terminal.capabilities"
-                  :key="capability"
-                >
-                  {{
-                    capability === "wecom.send_message"
-                      ? "发送文本消息"
-                      : capability
-                  }}
-                </li>
-              </ul>
-            </dd>
-            <dd v-else>
-              {{
-                terminal.connection === "unknown" ? "待确认" : "暂无已上报能力"
-              }}
-            </dd>
-          </div>
-        </dl>
-        <p
-          v-if="terminal.connection !== 'unknown' && !terminal.eligible"
-          class="notice warning terminal-eligibility"
-        >
-          当前不能执行任务。<template v-if="terminal.minimumCeltVersion">
-            最低 Celt 版本为 {{ terminal.minimumCeltVersion }}。
-          </template>
-        </p>
-      </article>
-    </div>
-    <div
-      v-else-if="result && !listError"
-      class="notice"
-    >
-      <p>暂无终端。选择“添加终端”开始接入。</p>
+        关联编号：{{ inaccessible.requestId }}
+      </p>
     </div>
     <p
       v-if="pollingPaused && result && !listError"
@@ -178,35 +542,271 @@ onBeforeUnmount(dispose);
     >
       自动刷新已暂停，当前显示上次读取的状态。可手动刷新终端。
     </p>
-    <div class="notice terminal-actions">
-      <button
-        :disabled="loading"
-        @click="refresh()"
+
+    <template v-if="visibleRecords.length">
+      <div
+        class="terminal-record-header"
+        aria-hidden="true"
       >
-        刷新终端
-      </button>
-      <button
-        v-if="cursor"
-        :disabled="loading"
-        @click="refresh(null)"
+        <span>名称</span>
+        <span>连接</span>
+        <span>运行检查</span>
+        <span>操作</span>
+      </div>
+      <ul
+        class="terminal-records"
+        role="list"
       >
-        返回首页
-      </button>
-      <button
-        v-if="result?.nextCursor"
-        :disabled="loading"
-        @click="refresh(result.nextCursor)"
-      >
-        下一页
-      </button>
-    </div>
+        <li
+          v-for="{ terminal, status, notice, bindingNotice, attention, actions } in visibleRecords"
+          :key="terminal.terminalId"
+        >
+          <article
+            :aria-labelledby="`terminal-name-${terminal.terminalId}`"
+            :data-terminal-id="terminal.terminalId"
+          >
+            <div
+              class="terminal-record-summary"
+              :data-attention="attention ? '' : undefined"
+            >
+              <div class="terminal-record-identity">
+                <h2
+                  :id="`terminal-name-${terminal.terminalId}`"
+                  class="terminal-record-name"
+                >
+                  {{ terminal.displayName ?? terminal.hostname }}
+                </h2>
+                <div class="terminal-record-kind">
+                  <span>{{ terminal.terminalType === "sandbox" ? "沙箱终端" : "个人终端" }}</span>
+                  <StatusText
+                    v-if="status.showAccess"
+                    :label="status.access"
+                    tone="warning"
+                  />
+                  <StatusText v-bind="status.wecomLogin" />
+                </div>
+              </div>
+              <div class="terminal-record-field">
+                <span class="terminal-mobile-label">连接</span>
+                <StatusText v-bind="status.connection" />
+              </div>
+              <div class="terminal-record-field">
+                <span class="terminal-mobile-label">运行检查</span>
+                <StatusText v-bind="status.runtime" />
+                <p
+                  v-if="status.guidance"
+                  class="terminal-record-guidance"
+                >
+                  {{ status.guidance }}
+                </p>
+              </div>
+              <div class="terminal-record-actions">
+                <span
+                  v-if="terminal.binding?.state === 'bound'"
+                  class="terminal-record-kind"
+                >
+                  <StatusText
+                    label="已绑定"
+                    tone="success"
+                  />
+                  <span>企业微信</span>
+                </span>
+                <button
+                  v-else-if="bindingApi && !revoked(terminal) && terminal.binding?.state === 'unbound'"
+                  type="button"
+                  class="terminal-bind-action"
+                  :aria-describedby="`terminal-name-${terminal.terminalId}`"
+                  :disabled="exit.has(terminal.terminalId)"
+                  @click="openBinding(terminal.terminalId, $event)"
+                >
+                  绑定企微账号
+                </button>
+                <button
+                  type="button"
+                  :aria-expanded="details.has(terminal.terminalId)"
+                  :aria-controls="`terminal-detail-${terminal.terminalId}`"
+                  :aria-describedby="`terminal-name-${terminal.terminalId}`"
+                  @click="toggleDetails(terminal.terminalId)"
+                >
+                  详情
+                </button>
+                <ResourceMenu
+                  v-if="actions.length"
+                  :items="actions"
+                  :describedby="`terminal-name-${terminal.terminalId}`"
+                />
+              </div>
+            </div>
+            <div
+              v-if="bindingNotice"
+              class="terminal-record-feedback"
+            >
+              <div role="status">
+                <p>{{ bindingNotice.message }}</p>
+                <p
+                  v-if="bindingNotice.requestId"
+                  class="terminal-notice-caption"
+                >
+                  关联编号：{{ bindingNotice.requestId }}
+                </p>
+              </div>
+              <button
+                v-if="bindingNotice.unverified"
+                type="button"
+                @click="checkBinding(terminal.terminalId)"
+              >
+                核对绑定状态
+              </button>
+            </div>
+            <div
+              v-if="notice"
+              class="terminal-record-feedback"
+            >
+              <div role="status">
+                <p>{{ noticeText(notice) }}</p>
+                <p
+                  v-if="notice.requestId"
+                  class="terminal-notice-caption"
+                >
+                  关联编号：{{ notice.requestId }}
+                </p>
+              </div>
+              <button
+                v-if="notice.phase === 'unverified'"
+                type="button"
+                @click="checkAccess(terminal.terminalId)"
+              >
+                核对接入状态
+              </button>
+            </div>
+            <div
+              :id="`terminal-detail-${terminal.terminalId}`"
+              :hidden="!details.has(terminal.terminalId)"
+              class="terminal-detail-panel"
+            >
+              <TerminalDetails
+                v-if="details.has(terminal.terminalId)"
+                :terminal="terminal"
+                :current="current"
+                :access="status.access"
+                :controller="controller"
+                :get-name-config="wecomNamesEnabled ? api?.getWorkAccountNameConfig : undefined"
+                :publish-fixed-task-configuration="api?.publishFixedTaskConfiguration"
+                @configuration-published="refreshAfterChange"
+              />
+            </div>
+          </article>
+        </li>
+      </ul>
+    </template>
     <p
-      v-if="result?.nextCursor"
-      class="notice muted"
+      v-else-if="result && (needsAttention || !listError)"
+      class="notice"
     >
-      新接入的终端显示在列表末尾，可翻页查看。
+      {{ needsAttention ? "当前页没有需处理的终端。" : "暂无终端。选择“添加终端”开始接入。" }}
     </p>
+    <div
+      v-if="cursor || result?.nextCursor"
+      class="terminal-list-footer"
+    >
+      <p
+        v-if="result?.nextCursor"
+        class="terminal-notice-caption"
+      >
+        新接入的终端显示在列表末尾，可翻页查看。
+      </p>
+      <div class="terminal-record-actions">
+        <button
+          v-if="cursor"
+          type="button"
+          :disabled="loading"
+          @click="refresh(null)"
+        >
+          返回首页
+        </button>
+        <button
+          v-if="result?.nextCursor"
+          type="button"
+          :disabled="loading"
+          @click="refresh(result.nextCursor)"
+        >
+          下一页
+        </button>
+      </div>
+    </div>
   </section>
+
+  <TerminalBindingDialog
+    v-if="bindingTerminal && bindingApi"
+    :key="bindingTerminal.terminalId"
+    :terminal="bindingTerminal"
+    :api="bindingApi"
+    :controller="controller"
+    :get-bound-name="wecomNamesEnabled ? api?.getTerminalBindingNameConfig : undefined"
+    :get-account-name="wecomNamesEnabled ? api?.getWorkAccountNameConfig : undefined"
+    :account-readiness-available="typeof api?.getAccountReadiness === 'function'"
+    @open-account="emit('openAccount', $event)"
+    @bound="refreshAfterChange"
+    @close="closeBinding"
+  />
+
+  <AffectedTasksDialog
+    v-if="
+      affectedTerminal && api?.listAffectedFixedTasks && controller.state.session
+    "
+    :key="affectedTerminal.terminalId"
+    :controller="controller"
+    :list-affected-tasks="api.listAffectedFixedTasks"
+    :workspace-id="controller.state.session.rootWorkspace.id"
+    :scope="{ type: 'terminal', terminalId: affectedTerminal.terminalId }"
+    :scope-label="affectedTerminal.displayName ?? affectedTerminal.hostname"
+    @open-task="emit('openTask', $event)"
+    @close="closeAffected"
+  />
+
+  <TerminalRenameDialog
+    v-if="renameTarget"
+    :key="renameTarget.terminalId"
+    :terminal-id="renameTarget.terminalId"
+    :current-name="renameTarget.name"
+    :current="renameCurrent"
+    :save="saveName"
+    @saved="renamed"
+    @check="refreshAfterChange"
+    @close="closeRename"
+  />
+
+  <TerminalRevokeDialog
+    v-if="revokeTarget"
+    :target="revokeTarget"
+    :current="revokeCurrent"
+    @confirm="confirmRevoke"
+    @close="closeRevoke"
+  />
+
+  <TerminalUnbindDialog
+    v-if="unbindTarget"
+    :name="unbindTarget.name"
+    :current="unbindCurrent"
+    @confirm="confirmUnbind"
+    @close="closeUnbind"
+  />
+
+  <TerminalWecomExitDialog
+    v-if="exitTarget"
+    :name="exitTarget.name"
+    :mode="exitTarget.input.mode"
+    :operation="exitTarget.operation"
+    :busy="exitTarget.busy"
+    :issue="exitTarget.issue"
+    :rejected="exitTarget.rejected"
+    :can-manage="exitCurrent"
+    @check="exit.check"
+    @confirm="exitCurrent && exit.confirm($event)"
+    @cancel="exitCurrent && exit.cancel()"
+    @close="closeExit()"
+    @dismiss="closeExit(true)"
+  />
 
   <dialog
     ref="dialog"
@@ -218,46 +818,48 @@ onBeforeUnmount(dispose);
       <h2 id="terminal-dialog-title">
         添加终端
       </h2>
-      <p>在要接入的电脑上打开 Celt，并输入这个一次性激活码。</p>
-      <p
-        v-if="issuing"
-        role="status"
-      >
-        正在生成激活码…
-      </p>
-      <template v-if="activation">
-        <output
-          class="activation-code"
-          aria-label="一次性激活码"
-        >{{
-          activation.code
-        }}</output>
+      <p>在要接入的 Windows 电脑上下载专属 ZIP，解压到要保留的文件夹。双击解压目录里的 Celt.exe，电脑会自动登记到当前工作空间。以后也从这个目录启动 Celt.exe。</p>
+      <div v-if="issuing">
+        <p role="status">
+          {{ installerProgress === undefined ? "正在请求专属 ZIP…" : "正在下载专属 ZIP…" }}
+        </p>
+        <p v-if="installerProgress !== undefined">
+          <progress
+            aria-label="专属 ZIP 下载进度"
+            :value="installerProgress"
+            max="100"
+          />
+          <span aria-hidden="true"> {{ installerProgress }}%</span>
+        </p>
+      </div>
+      <template v-if="installerExpiresAt">
         <p>
-          过期时间
-          <time :datetime="activation.expiresAt">{{
-            dateFormat.format(new Date(activation.expiresAt))
+          请在
+          <time :datetime="installerExpiresAt">{{
+            dateFormat.format(new Date(installerExpiresAt))
           }}</time>
+          前双击 Celt.exe 完成登记。
         </p>
         <p class="muted">
-          请妥善保管。关闭此对话框后将清除这里显示的激活码。
+          此 ZIP 只用于接入你的个人终端，请勿转发。
         </p>
       </template>
       <div
-        v-if="activationExpired || activationError"
+        v-if="installerExpired || installerError"
         role="alert"
       >
         <p>
           {{
-            activationExpired
-              ? "激活码已过期，请重新生成。"
-              : "暂时无法生成激活码，请重试。"
+            installerExpired
+              ? "专属 ZIP 已过期，请重新下载。"
+              : "暂时无法下载专属 ZIP，请重试。"
           }}
         </p>
         <p
-          v-if="activationError?.requestId"
+          v-if="installerError?.requestId"
           class="muted"
         >
-          关联编号：{{ activationError.requestId }}
+          关联编号：{{ installerError.requestId }}
         </p>
       </div>
       <div class="terminal-actions">
@@ -268,11 +870,11 @@ onBeforeUnmount(dispose);
           关闭
         </button>
         <button
-          v-if="activationExpired || activationError"
           class="primary"
-          @click="issue"
+          :disabled="issuing"
+          @click="downloadInstaller"
         >
-          重新生成
+          下载专属 ZIP
         </button>
       </div>
     </div>

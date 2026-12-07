@@ -125,6 +125,8 @@ try {
   const instance = {
     instanceId: "20",
     workspaceId: "1",
+    corporationId: "synthetic-corporation",
+    corporationName: "青禾科技",
     status: "active",
     authorizationVersion: "1",
     scopeVersion: "1",
@@ -179,6 +181,7 @@ try {
     instanceReads = 0,
     syncPosts = 0,
     instancesEmpty = true;
+  let legacyInstanceStatus;
   const syncKeys = [];
   let holdContacts;
   let waitingContacts;
@@ -201,14 +204,35 @@ try {
     if (path.endsWith("/channel-app-instances")) {
       instanceReads++;
       assert.equal(req.headers()["x-maia-wecom-binding"], "1");
+      assert.equal(req.headers()["x-maia-wecom-display"], "1");
       return mode === "instance-error"
         ? route.fulfill({ status: 503, json: safeError })
         : route.fulfill({
             json: {
-              items: instancesEmpty ? [] : [instance],
+              items: instancesEmpty
+                ? []
+                : [
+                    instance,
+                    ...(legacyInstanceStatus
+                      ? [
+                          {
+                            ...instance,
+                            instanceId: "21",
+                            status: legacyInstanceStatus,
+                            corporationId: undefined,
+                            corporationName: undefined,
+                          },
+                        ]
+                      : []),
+                  ],
               nextCursor: instanceNextCursor,
             },
           });
+    }
+    if (path.endsWith("/workspaces/1/channel-app-instances/20")) {
+      assert.equal(req.headers()["x-maia-wecom-binding"], "1");
+      assert.equal(req.headers()["x-maia-wecom-display"], "1");
+      return route.fulfill({ json: instance });
     }
     if (
       path.endsWith("/install-recoveries/11") ||
@@ -368,7 +392,7 @@ try {
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.goto(`${origin}/workspaces/1/wecom`);
   await page
-    .getByRole("heading", { name: "企业微信接入", exact: true })
+    .getByRole("heading", { name: "工作环境", exact: true })
     .waitFor();
   if (process.argv.includes("--inspect")) {
     console.log(await page.locator("main").innerText());
@@ -376,9 +400,9 @@ try {
     await page.locator('[data-contact-id="30"]').waitFor();
     console.log(await page.locator("main").innerText());
   } else {
-    await expect(
-      page.getByText("当前空间暂无企微实例。", { exact: false }),
-    ).toBeVisible();
+    const app = page.getByRole("region", { name: "智能待办应用" });
+    await expect(app.getByText("未安装", { exact: true })).toBeVisible();
+    await expect(app.getByRole("button", { name: "成员扫码接入" })).toBeEnabled();
     await button("成员扫码接入").click();
     await expect(page).toHaveURL(
       `${origin}/workspaces/1/wecom/install-operations/16`,
@@ -406,7 +430,6 @@ try {
         response.request().method() === "GET" &&
         new URL(response.url()).pathname.endsWith("/install-operations/16"),
     );
-    await button("查询原操作").click();
     assert.equal((await queriedMemberInstall).status(), 200);
     await expect(memberCode).toBeVisible();
     await expect(memberCode).toHaveCount(0);
@@ -471,7 +494,7 @@ try {
     await button("查询原操作").click();
     await button("核对并完成接入").click();
     await expect(
-      page.getByText("可信绑定已完成", { exact: true }),
+      page.getByText("企业微信已接入", { exact: true }),
     ).toBeVisible();
     assert.deepEqual(completeBodies, [
       { rowVersion: "2" },
@@ -490,7 +513,7 @@ try {
     mode = "ready";
     await button("查询原操作").click();
     await expect(
-      page.getByText("可信绑定已完成", { exact: true }),
+      page.getByText("企业微信已接入", { exact: true }),
     ).toBeVisible();
     assert.equal(installPosts, 1);
     assert(queryReads >= 4);
@@ -745,16 +768,56 @@ try {
     await button("查询原操作").click();
     await page.setViewportSize({ width: 1280, height: 900 });
     instancesEmpty = false;
-    await button("刷新实例").click();
+    await button("刷新安装状态").click();
     const card = page.locator('[data-instance-id="20"]');
+    await expect(card).toBeInViewport();
+    await expect(page.locator(".page-header").getByRole("button", { name: "刷新安装状态" })).toBeVisible();
+    await expect(card.getByText("青禾科技", { exact: true })).toBeVisible();
     await expect(card).toContainText("部分完成");
     await expect(card.getByText("已绑定", { exact: true })).toBeVisible();
-    await expect(card).toContainText("尚未开通");
-    await expect(card).toContainText("尚未配置");
+    await expect(app.getByText("已安装", { exact: true })).toBeVisible();
     await expect(button("成员扫码接入")).toHaveCount(0);
     await expect(button("管理员接入")).toHaveCount(0);
+    instance.status = "pending_verification";
+    instance.sync = "running";
+    await button("刷新安装状态").click();
+    await expect(card).toContainText("正在同步");
+    await expect(card.getByText("青禾科技", { exact: true })).toBeVisible();
+    await expect(app.getByText("已安装", { exact: true })).toBeVisible();
+    instance.corporationName = undefined;
+    await button("刷新安装状态").click();
+    await expect(
+      card.getByText("企业名称暂不可用", { exact: true }),
+    ).toBeVisible();
+    await expect(app.getByText("已安装", { exact: true })).toBeVisible();
+    instance.corporationName = "青禾科技";
+    instance.status = "active";
+    instance.sync = "partial";
+    legacyInstanceStatus = "active";
+    await button("刷新安装状态").click();
+    const legacyCard = page.locator('[data-instance-id="21"]');
+    await expect(app.getByRole("alert")).toContainText("无法确认当前安装");
+    await expect(card).toHaveCount(0);
+    await expect(legacyCard).toHaveCount(0);
+    await expect(button("管理员接入")).toHaveCount(0);
+    await expect(button("查看内部联系人")).toHaveCount(0);
+    legacyInstanceStatus = "disabled";
+    await button("刷新安装状态").click();
+    await expect(card.getByText("青禾科技", { exact: true })).toBeVisible();
+    await expect(legacyCard).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await expect(app.getByText("已安装", { exact: true })).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty("font-size");
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    legacyInstanceStatus = undefined;
     mode = "instance-error";
-    await button("刷新实例").click();
+    await button("刷新安装状态").click();
     await expect(page.getByRole("alert")).toContainText("上次读取");
     await expect(card).toBeVisible();
     mode = "ready";
@@ -767,10 +830,24 @@ try {
     await expect(row.locator(".avatar-placeholder")).toBeVisible();
     await expect(row.locator(".directory-avatar img")).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "企微实例", exact: true }),
+      page.getByRole("heading", { name: "内部联系人", level: 1 }),
     ).toBeVisible();
-    await expect(page.getByText("实例编号 20", { exact: true })).toBeVisible();
-    await expect(button("返回企微实例")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(button("返回青禾科技")).toBeVisible();
+    await expect(page.getByText("已接入", { exact: true })).toBeVisible();
+    await button("返回青禾科技").click();
+    await expect(page).toHaveURL(`${origin}/workspaces/1/wecom/instances/20`);
+    await expect(
+      page.getByRole("heading", { name: "企业微信接入详情" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("青禾科技", { exact: true }),
+    ).toBeVisible();
+    await page.goto(`${origin}/workspaces/1/channel-app-instances/20/contacts`);
+    await button("返回青禾科技").click();
+    await expect(page).toHaveURL(`${origin}/workspaces/1/wecom/instances/20`);
+    await button("查看内部联系人").click();
+    await expect(row).toBeVisible();
     await page.getByRole("link", { name: "跳到主要内容" }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("main")).toBeFocused();
@@ -789,7 +866,7 @@ try {
       "姓名",
       "职位",
     ]);
-    await expect(row).toContainText("姓名暂不可展示");
+    await expect(row).toContainText("未启用企微通讯录姓名展示");
     await expect(row).not.toContainText(
       /synthetic-member|未获准|未返回|当前可访问/,
     );
@@ -845,9 +922,16 @@ try {
     holdContacts();
     waitingContacts = undefined;
     await expect(button("刷新联系人")).toBeEnabled();
-    contactPage = { ...contactPage, items: [contact] };
+    const longPosition = "工程技术支持".repeat(15);
+    instance.corporationName = "青禾企业科技集团".repeat(12);
+    contactPage = {
+      ...contactPage,
+      items: [{ ...contact, position: longPosition, positionAvailability: "available" }],
+    };
     await button("刷新联系人").click();
     await expect(row).toBeVisible();
+    await expect(row.getByText(longPosition)).toBeVisible();
+    await expect(button(`返回${instance.corporationName}`)).toBeVisible();
     await page.setViewportSize({ width: 375, height: 812 });
     assert(
       await page.evaluate(
@@ -863,6 +947,11 @@ try {
         (element) => element.scrollWidth <= element.clientWidth,
       ),
     );
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await expect(button(`返回${instance.corporationName}`)).toBeVisible();
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
+    instance.corporationName = "青禾科技";
     await mkdir("/tmp/maia-sage-wecom-ui", { recursive: true });
     await page.screenshot({
       path: "/tmp/maia-sage-wecom-ui/contacts-synthetic.png",
@@ -885,7 +974,7 @@ try {
     ).toBeVisible();
     await expect(button("管理员接入")).toHaveCount(0);
     const postsBeforeList = installPosts;
-    await button("企业微信接入").click();
+    await page.getByRole("link", { name: "工作环境", exact: true }).click();
     await expect(page).toHaveURL(`${origin}/workspaces/1/wecom`);
     await expect(card).toBeVisible();
     await expect(button("成员扫码接入")).toHaveCount(0);
@@ -956,7 +1045,7 @@ try {
     assert.equal(retryInstallBodies.length, 2);
     assert.deepEqual(retryInstallBodies[0], retryInstallBodies[1]);
     await page.evaluate(() => sessionStorage.removeItem("sage.wecom.install"));
-    await button("企业微信接入").click();
+    await page.getByRole("link", { name: "工作环境", exact: true }).click();
     await expect(card).toBeVisible();
     await expect(button("管理员接入")).toHaveCount(0);
     sourceUnavailable = false;
@@ -991,14 +1080,20 @@ try {
       await expect(button("准备重新发起")).toHaveCount(0);
     }
     instance.status = "active";
+    legacyInstanceStatus = "active";
+    await page.goto(expiredRoute);
+    await expect(app.getByRole("alert")).toContainText("无法确认当前安装");
+    await expect(button("准备重新发起")).toHaveCount(0);
+    legacyInstanceStatus = undefined;
     instanceNextCursor = "second";
     await page.goto(expiredRoute);
-    await expect(card).toBeVisible();
+    await expect(app.getByRole("alert")).toContainText("无法确认当前安装");
+    await expect(card).toHaveCount(0);
     await expect(button("准备重新发起")).toHaveCount(0);
     instanceNextCursor = null;
     mode = "instance-error";
     await page.goto(expiredRoute);
-    await expect(page.getByRole("alert")).toContainText("暂时无法读取企微实例");
+    await expect(page.getByRole("alert")).toContainText("暂时无法读取安装状态");
     await expect(button("准备重新发起")).toHaveCount(0);
     mode = "ready";
     await page.goto(expiredRoute);
@@ -1021,10 +1116,10 @@ try {
     await expect(button("管理员接入")).toHaveCount(0);
     instance.status = "active";
     assert.equal(installPosts, postsBeforeList + 2);
-    await button("企业微信接入").click();
+    await page.getByRole("link", { name: "工作环境", exact: true }).click();
     instancesEmpty = true;
     mode = "ready";
-    await button("刷新实例").click();
+    await button("刷新安装状态").click();
     await expect(button("管理员接入")).toBeEnabled();
     Object.assign(operation, {
       operationId: "11",
@@ -1063,6 +1158,11 @@ try {
     ).toHaveCount(0);
     for (const prototype of ["wecom-onboarding", "contacts"]) {
       await page.goto(`${origin}/prototypes/${prototype}.html`);
+      if (prototype === "contacts") {
+        await page.getByRole("link", { name: "返回青禾科技" }).click();
+        await expect(page).toHaveURL(`${origin}/prototypes/wecom-onboarding.html#instance-20`);
+        await page.goto(`${origin}/prototypes/${prototype}.html`);
+      }
       for (const state of [
         "ready",
         "empty",

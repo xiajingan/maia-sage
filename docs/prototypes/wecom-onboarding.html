@@ -1,22 +1,27 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 企微接入 · 交互原型</title><style>:root {
-  --color-page: #edf2f7;
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 工作环境 · 交互原型</title><style>:root {
+  --color-page: #f6f8fa;
+  --color-workspace-chrome: #edf1f4;
   --color-surface: #ffffff;
-  --color-ink: #182f48;
-  --color-muted: #52677d;
-  --color-line: #cedae6;
+  --color-surface-muted: #f0f4f8;
+  --color-ink: #172b40;
+  --color-muted: #455a72;
+  --color-line: #d7e1eb;
   --color-action: #164f8a;
   --color-action-hover: #103e6e;
-  --color-soft: #e6eff8;
+  --color-soft: #eaf2fa;
+  --color-active-line: var(--color-action);
   --color-success: #236449;
+  --color-success-bg: #e8f4ed;
   --color-warning: #795010;
   --color-warning-bg: #fff5df;
   --color-danger: #973d43;
+  --color-danger-bg: #faecee;
   --font-body: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-heading: "Songti SC", "STSong", serif;
-  --text-small: 0.875rem;
-  --text-body: 1rem;
-  --text-section: 1.25rem;
-  --text-title: clamp(1.8rem, 4vw, 2.75rem);
+  --font-heading: var(--font-body);
+  --text-small: 0.8125rem;
+  --text-body: 0.875rem;
+  --text-section: 1rem;
+  --text-title: 1.5rem;
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 650;
@@ -37,12 +42,18 @@
   --focus-width: 3px;
   --focus-offset: 3px;
   --contacts-table-width: 54rem;
-  --content-width: 70rem;
+  --content-width: 100rem;
+  --workspace-sidebar-width: 12.5rem;
+  --department-sidebar-width: 13rem;
+  --text-workspace-title: var(--text-title);
   --reading-width: 42rem;
-  --control-height: 2.75rem;
-  --header-height: 5rem;
-  --line-body: 1.7;
-  --line-heading: 1.25;
+  --control-height: 2.25rem;
+  --touch-target: 2.75rem;
+  --header-height: 3.25rem;
+  --resource-row-min: 3rem;
+  --resource-row-attention-min: 4rem;
+  --line-body: 1.57;
+  --line-heading: 1.33;
   --opacity-muted: 0.6;
   --z-skip: 10;
 }
@@ -64,7 +75,7 @@ a {
 }
 button {
   min-height: var(--control-height);
-  padding: var(--space-2) var(--space-5);
+  padding: var(--space-1) var(--space-3);
   border: var(--line-thin) solid var(--color-line);
   border-radius: var(--radius-control);
   background: var(--color-surface);
@@ -133,7 +144,7 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-1) var(--space-5);
 }
 .brand {
   font-size: var(--text-section);
@@ -143,30 +154,27 @@ p {
   gap: var(--space-3);
 }
 .brand-mark {
-  border: var(--line-thin) solid var(--color-action);
+  display: grid;
+  place-items: center;
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
   border-radius: var(--radius-control);
-  padding: var(--space-1) var(--space-3);
-  color: var(--color-action);
+  background: var(--color-action);
+  color: var(--color-surface);
 }
 main {
   max-width: var(--content-width);
   margin: auto;
-  padding: var(--space-7) var(--space-6) var(--space-8);
+  padding: var(--space-5) var(--space-5) var(--space-8);
+  min-width: 0;
 }
 .intro {
-  padding: var(--space-5) var(--space-0) var(--space-7);
-  border-left: var(--line-accent) solid var(--color-action);
-  padding-left: var(--space-5);
+  padding-block-end: var(--space-4);
 }
 .intro p {
   color: var(--color-muted);
-  margin-top: var(--space-4);
-}
-.context {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-top: var(--space-5);
+  margin-top: var(--space-2);
+  overflow-wrap: anywhere;
 }
 .pill {
   font-size: var(--text-small);
@@ -186,7 +194,7 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-3) var(--space-4);
   border-bottom: var(--line-thin) solid var(--color-line);
 }
 .muted {
@@ -209,7 +217,7 @@ th {
 }
 th,
 td {
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-3) var(--space-4);
   border-bottom: var(--line-thin) solid var(--color-line);
   overflow-wrap: anywhere;
 }
@@ -228,7 +236,7 @@ tbody tr:last-child td {
   color: var(--color-success);
 }
 .notice {
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4);
   display: grid;
   gap: var(--space-4);
 }
@@ -243,9 +251,12 @@ tbody tr:last-child td {
   margin-top: var(--space-5);
 }
 .landing {
-  padding: var(--space-7);
+  max-width: var(--reading-width);
+  margin-inline: auto;
+  padding: var(--space-6);
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
 }
 .skeleton {
   min-height: var(--control-height);
@@ -258,13 +269,16 @@ tbody tr:last-child td {
   color: var(--color-muted);
   font-size: var(--text-small);
 }
+@media (max-width: 48rem), (pointer: coarse) {
+  :root { --control-height: var(--touch-target); }
+}
 @media (max-width: 40rem) {
   .topbar-inner {
-    padding: var(--space-3) var(--space-4);
+    padding-inline: var(--space-4);
     flex-wrap: wrap;
   }
   main {
-    padding: var(--space-6) var(--space-4);
+    padding: var(--space-4);
   }
   .intro {
     padding-bottom: var(--space-5);
@@ -272,7 +286,7 @@ tbody tr:last-child td {
   .panel-heading,
   .notice,
   .landing {
-    padding: var(--space-5);
+    padding: var(--space-4);
   }
   th,
   td {
@@ -284,7 +298,6 @@ tbody tr:last-child td {
   }
 }
 
-.workspace-nav,
 .terminal-actions,
 .terminal-title {
   display: flex;
@@ -292,15 +305,241 @@ tbody tr:last-child td {
   align-items: center;
   gap: var(--space-3);
 }
+:is(body, #app):has(> .topbar + .workspace-layout) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+}
+.topbar:has(+ .workspace-layout) {
+  position: relative;
+  background: var(--color-workspace-chrome);
+  border-block-end: 0;
+}
+.topbar:has(+ .workspace-layout) .topbar-inner {
+  max-width: none;
+}
+.topbar:has(+ .workspace-layout)::after {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: var(--workspace-sidebar-width) 0;
+  border-block-end: var(--line-thin) solid var(--color-line);
+  pointer-events: none;
+  content: "";
+}
+.workspace-layout {
+  display: grid;
+  flex: 1;
+  grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
+}
+.workspace-layout > main, .workspace-main {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+.workspace-main { padding: var(--space-5); }
+.workspace-layout .intro {
+  padding: var(--space-0) var(--space-0) var(--space-4);
+  border: 0;
+}
+.workspace-layout .intro h1 {
+  font-family: var(--font-body);
+  font-size: var(--text-workspace-title);
+}
+.workspace-sidebar {
+  min-width: 0;
+  padding: var(--space-5) var(--space-3);
+  border-inline-end: var(--line-thin) solid var(--color-line);
+  background: var(--color-workspace-chrome);
+}
+.workspace-context {
+  margin-block-end: var(--space-4);
+  padding-inline: var(--space-3);
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+.workspace-context small {
+  display: block;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-normal);
+  margin-block-end: var(--space-1);
+}
 .workspace-nav {
-  margin-bottom: var(--space-5);
+  display: grid;
+  gap: var(--space-1);
 }
-.workspace-nav button[aria-current="page"] {
-  border-color: var(--color-action);
+.workspace-nav a {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-3);
+  border-inline-start: var(--focus-width) solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  text-decoration: none;
+  font-weight: var(--weight-medium);
+}
+.workspace-nav a:hover,
+.workspace-nav a[aria-current="page"] {
   background: var(--color-soft);
+  color: var(--color-action);
 }
+.workspace-nav a[aria-current="page"] {
+  border-inline-start-color: var(--color-active-line);
+  font-weight: var(--weight-strong);
+}
+@media (max-width: 48rem) {
+  .topbar:has(+ .workspace-layout)::after {
+    display: none;
+  }
+  .workspace-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .workspace-sidebar {
+    border-inline-end: 0;
+    border-block-end: var(--line-thin) solid var(--color-line);
+    padding: var(--space-3) var(--space-4);
+  }
+  .workspace-context { margin-block-end: var(--space-2); }
+  .workspace-nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .workspace-nav a {
+    flex: auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: center;
+    padding-inline: var(--space-2);
+    justify-content: center;
+  }
+}
+.page-header { margin-block-end: var(--space-4); }
+.landing > .page-header { margin-block-end: 0; }
+.page-header-row,
+.page-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.page-header-row { justify-content: space-between; }
+.page-heading { min-width: 0; }
+.page-description { margin-block-start: var(--space-1); color: var(--color-muted); }
+.page-breadcrumb {
+  margin-block-end: var(--space-2);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.page-breadcrumb :is(a, button) { color: var(--color-action); }
+.status-text {
+  display: inline-block;
+  padding: var(--space-0) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+.status-text[data-tone="success"] { background: var(--color-success-bg); color: var(--color-success); }
+.status-text[data-tone="warning"] { background: var(--color-warning-bg); color: var(--color-warning); }
+.status-text[data-tone="danger"] { background: var(--color-danger-bg); color: var(--color-danger); }
+.status-text[data-tone="info"] { background: var(--color-soft); color: var(--color-action); }
 .terminal-heading {
   flex-wrap: wrap;
+}
+.contact-directory-layout:has(.department-filter:not([hidden])) {
+  display: grid;
+  grid-template-columns: var(--department-sidebar-width) minmax(0, 1fr);
+  border-block-start: var(--line-thin) solid var(--color-line);
+}
+.contact-directory-results {
+  min-width: 0;
+}
+.contact-directory-results .contacts-table {
+  min-width: 0;
+}
+.contact-directory-results .contacts-table th:first-child {
+  width: var(--space-8);
+}
+.department-filter {
+  min-width: 0;
+  padding: var(--space-4) var(--space-3);
+  border-inline-end: var(--line-thin) solid var(--color-line);
+  background: var(--color-page);
+}
+.department-filter h3 {
+  margin: var(--space-0) var(--space-3) var(--space-3);
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+.department-options {
+  list-style: none;
+  max-block-size: var(--department-sidebar-width);
+  overflow: auto;
+  margin: var(--space-0);
+  padding: var(--space-1);
+}
+.department-options [role="treeitem"] {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  padding-inline-start: min(calc(var(--space-5) * var(--department-depth, 0)), 55%);
+  border-inline-start: var(--line-accent) solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.department-options [role="treeitem"][hidden] { display: none; }
+.department-options [role="treeitem"]:hover {
+  background: var(--color-surface);
+}
+.department-options [aria-selected="true"] {
+  border-inline-start-color: var(--color-action);
+  background: var(--color-soft);
+  color: var(--color-action);
+  font-weight: var(--weight-strong);
+}
+.department-options [role="treeitem"]:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+.department-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.department-toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--space-6);
+  align-self: stretch;
+}
+.department-chevron {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-block-start: var(--line-thin) solid currentColor;
+  border-inline-end: var(--line-thin) solid currentColor;
+  transform: rotate(45deg);
+}
+[aria-expanded="true"] > .department-toggle .department-chevron {
+  transform: rotate(135deg);
+}
+@media (max-width: 56rem) {
+  .contact-directory-layout:has(.department-filter:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+  .department-filter {
+    border-inline-end: 0;
+    border-block-end: var(--line-thin) solid var(--color-line);
+  }
+}
+@media (max-width: 40rem) {
+  .contact-directory > .panel-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 .terminal-list {
   display: grid;
@@ -356,8 +595,11 @@ tbody tr:last-child td {
   margin-top: var(--space-5);
 }
 .action-link {
-  display: inline-block;
-  padding: var(--space-2) var(--space-5);
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  max-inline-size: 100%;
+  padding: var(--space-1) var(--space-3);
   border: var(--line-thin) solid var(--color-line);
   border-radius: var(--radius-control);
   color: var(--color-action);
@@ -367,8 +609,31 @@ tbody tr:last-child td {
 .contacts-table {
   min-width: var(--contacts-table-width);
 }
-</style></head><body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark">M</span>Maia</div><a href="personal-workspace.html">个人工作空间</a></div></header><main id="main"><section class="intro"><h1>企业微信接入</h1></section><p class="footnote">合成数据原型，不代表真实安装通过；复制按钮仅演示失败后的手工传递。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="member-scan">等待成员扫码</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="unknown">结果未知</option><option value="administrator">独立管理员身份核验</option><option value="recovery-source">已保存结果可恢复</option><option value="recovery-expired">本轮恢复过期</option><option value="source-expired">已保存结果不可核验</option><option value="copy-failed">复制失败</option><option value="recovery-unknown">核验发起结果未知</option></select></label></p><section id="install-panel" class="panel feature-section"><div class="panel-heading"><h2 id="install-title">本次接入结果</h2></div><div id="operation" class="notice"></div></section><section class="panel feature-section"><div class="panel-heading"><h2>本空间企微实例</h2><button id="refresh">刷新实例</button></div><div id="instances"></div></section></main><script>
+</style></head><body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark">M</span>Maia</div><a href="personal-workspace.html">个人工作空间</a></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html" aria-current="page">工作环境</a></nav></aside><main id="main"><div id="wecom-entry"><header class="page-header"><div class="page-header-row"><div class="page-heading"><h1>工作环境</h1></div><div class="page-actions"><button id="refresh">刷新安装状态</button></div></div></header><p class="footnote">合成数据原型，不代表真实安装通过；复制按钮仅演示失败后的手工传递。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="member-scan">等待成员扫码</option><option value="member-completed">本次接入已完成</option><option value="member-expired">本次接入已过期</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="unknown">结果未知</option><option value="administrator">独立管理员身份核验</option><option value="recovery-source">已保存结果可恢复</option><option value="recovery-expired">本轮恢复过期</option><option value="source-expired">已保存结果不可核验</option><option value="copy-failed">复制失败</option><option value="recovery-unknown">核验发起结果未知</option></select></label></p><section id="instances-panel" class="panel feature-section" aria-labelledby="instances-title"><div class="panel-heading"><h2 id="instances-title">已接入的企业</h2></div><div id="instances"></div></section><section id="install-panel" class="panel feature-section" aria-labelledby="install-title"><div class="panel-heading"><h2 id="install-title">本次接入</h2></div><div id="operation" class="notice"></div></section></div>
+<div id="wecom-details" hidden>
+  <header class="page-header">
+    <div class="page-breadcrumb"><a href="#entry">返回工作环境</a></div>
+    <div class="page-header-row">
+      <div class="page-heading"><h1 tabindex="-1">企业微信接入详情</h1></div>
+      <div class="page-actions"><a class="action-link primary" href="contacts.html">查看内部联系人</a></div>
+    </div>
+  </header>
+  <section class="panel" aria-label="接入状态">
+    <div class="notice">
+      <div class="terminal-title"><h2>青禾科技</h2><span class="status-text" data-tone="success">已接入</span></div>
+      <dl class="terminal-facts"><div><dt>通讯录</dt><dd>正在同步</dd></div><div><dt>授权范围</dt><dd>范围待核对</dd></div></dl>
+    </div>
+  </section>
+</div></main></div><script>
 const selector=document.getElementById('state'),operation=document.getElementById('operation'),instances=document.getElementById('instances');
-const card='<div class="terminal-list"><article class="terminal-card"><h3>企微实例 20</h3><dl class="terminal-facts"><div><dt>安装</dt><dd>可信绑定已完成</dd></div><div><dt>联系人同步</dt><dd>部分完成</dd></div><div><dt>会话存档</dt><dd>尚未开通</dd></div><div><dt>终端条件</dt><dd>尚未配置</dd></div><div><dt>授权范围</dt><dd>范围待核对</dd></div><div><dt>最近可信时间</dt><dd>2026年11月15日 10:00</dd></div></dl><p class="muted">此实例不代表已有可执行账号或 Tea 就绪。</p><div class="actions"><a class="action-link" href="contacts.html">查看内部联系人</a></div></article></div>';
-function render(){const s=selector.value;document.getElementById('install-panel').hidden=['ready','loading','error','degraded'].includes(s);document.getElementById('install-title').textContent=s==='empty'?'接入当前空间':'本次接入结果';operation.innerHTML=s==='empty'?'<p>接入只作用于当前个人工作空间。</p><div class="terminal-actions"><button data-member-start>成员扫码接入</button><button data-start>管理员接入</button></div>':s==='member-scan'?'<h3>等待企微授权</h3><p>用手机企业微信扫一扫。授权完成后，回到此页查询原操作。</p><p class="activation-code">成员授权二维码（示意）</p><div class="terminal-actions"><a class="action-link" href="#operation">在企业微信内继续授权</a><button data-query>查询原操作</button></div>':s==='loading'?'<p role="status">正在核对本次接入…</p><div class="skeleton"></div>':s==='forbidden'?'<p role="alert">当前无权访问此企微接入，请核对工作空间与权限。</p>':s==='recovery-source'||s==='recovery-expired'?'<h3>接入操作已过期</h3><p>只重新核验管理员身份，不会重新安装。</p><div><button data-recover>'+ (s==='recovery-expired'?'重新核验管理员身份':'使用已保存结果重新核验管理员身份') +'</button><button data-query>查询原操作</button></div>':s==='source-expired'?'<h3>接入操作已过期</h3><p>已保存结果已不可核验，请重新取得可信授权。</p><button data-query>查询原操作</button>':s==='recovery-unknown'?'<p>结果待核实，请先核对原核验请求。</p><button data-query>核对原核验请求</button>':s==='administrator'||s==='copy-failed'?'<h3>接入待核对</h3><p>应用授权已收到，还需在本次操作中核验企业管理员身份。</p><div class="terminal-actions"><button data-copy>复制管理员身份核验链接</button><a class="action-link" href="https://synthetic.example/recovery-identity" target="_blank" rel="noopener noreferrer">核验管理员身份</a><button data-query>查询原操作</button></div><p>保留此电脑页面与当前 Maia 登录；把此链接交给本次企业管理员，在手机企业微信内打开完成身份核验，无需在手机登录 Maia。完成后回到此电脑查询原操作。</p>'+(s==='copy-failed'?'<p role="status">复制失败，请选择下方只读链接手工复制。</p><label>管理员身份核验链接（只读）<input readonly value="https://synthetic.example/recovery-identity"></label>':'')+'':s==='unknown'||s==='error'?'<h3>接入待核对</h3><p role="status">结果待核实，请查询原操作。</p><div><button data-query>查询原操作</button></div>':'<h3>可信绑定已完成</h3><p>可信安装绑定已完成。联系人覆盖、存档开通与终端接入需分别核对。</p><div><button data-query>查询原操作</button></div>';instances.innerHTML=s==='forbidden'?'':s==='loading'?'<div class="skeleton"></div>':(s==='empty'||s==='member-scan')?'<p class="notice">当前空间暂无企微实例。</p>':s==='error'?'<p class="notice warning" role="alert">暂时无法读取企微实例，请重试。</p>':(s==='degraded'?'<p class="notice warning">暂时无法读取企微实例，当前保留上次读取的实例状态。</p>':'')+card;document.getElementById('refresh').disabled=s==='loading'||s==='forbidden';}
-selector.onchange=render;document.getElementById('refresh').onclick=()=>{selector.value='ready';render()};operation.onclick=event=>{if(event.target.hasAttribute('data-member-start')){selector.value='member-scan';render()}else if(event.target.hasAttribute('data-start')){selector.value='unknown';render()}else if(event.target.hasAttribute('data-copy')){selector.value='copy-failed';render()}else if(event.target.hasAttribute('data-recover')){selector.value='administrator';render()}else if(event.target.hasAttribute('data-query')){selector.value='ready';render()}};render();</script></body></html>
+const card='<div class="terminal-list"><article class="terminal-card"><div class="terminal-title"><h3>企业微信 · 青禾科技</h3><span class="status-text" data-tone="success">已安装</span></div><dl class="terminal-facts"><div><dt>通讯录</dt><dd>正在同步</dd></div><div><dt>授权范围</dt><dd>范围待核对</dd></div><div><dt>最近可信时间</dt><dd>2026年11月15日 10:00</dd></div></dl><div class="actions"><a class="action-link primary" href="contacts.html">查看内部联系人</a></div></article></div>';
+function render(){const s=selector.value;document.getElementById('install-panel').hidden=['ready','loading','error','degraded'].includes(s);document.getElementById('instances-panel').hidden=['empty','member-scan','member-expired','forbidden'].includes(s);document.getElementById('refresh').hidden=document.getElementById('instances-panel').hidden;document.getElementById('refresh').textContent=['error','degraded'].includes(s)?'重试读取安装状态':'刷新安装状态';document.getElementById('install-title').textContent=s==='empty'?'智能待办应用 · 未安装':s==='forbidden'?'无法访问此接入':'本次接入';operation.innerHTML=s==='empty'?'<p>使用成员扫码，或由企业管理员授权。</p><div class="terminal-actions"><button class="primary" data-member-start>成员扫码接入</button><button data-start>管理员接入</button></div>':s==='member-scan'?'<h3><span class="status-text" data-tone="info">等待企微授权</span></h3><p>用手机企业微信扫码并确认授权。本页会自动检查接入进展。</p><p class="activation-code">成员授权二维码（示意）</p><div class="terminal-actions"><a class="action-link" href="#operation">在企业微信内继续授权</a><button data-member-complete>模拟成员授权完成</button></div>':s==='member-expired'?'<h3><span class="status-text" data-tone="warning">本次接入已过期</span></h3><button data-member-start>重新授权</button>':s==='loading'?'<p role="status">正在核对本次接入…</p><div class="skeleton"></div>':s==='forbidden'?'<p role="alert">当前无权访问此企微接入，请核对工作空间与权限。</p>':s==='recovery-source'||s==='recovery-expired'?'<h3><span class="status-text" data-tone="warning">接入操作已过期</span></h3><p>只重新核验管理员身份，不会重新安装。</p><div><button data-recover>'+ (s==='recovery-expired'?'重新核验管理员身份':'使用已保存结果重新核验管理员身份') +'</button><button data-query>查询原操作</button></div>':s==='source-expired'?'<h3><span class="status-text" data-tone="warning">接入操作已过期</span></h3><p>已保存结果已不可核验，请重新取得可信授权。</p><button data-query>查询原操作</button>':s==='recovery-unknown'?'<p>结果待核实，请先核对原核验请求。</p><button data-query>核对原核验请求</button>':s==='administrator'||s==='copy-failed'?'<h3><span class="status-text" data-tone="warning">接入待核对</span></h3><p>应用授权已收到，还需在本次操作中核验企业管理员身份。</p><div class="terminal-actions"><button data-copy>复制管理员身份核验链接</button><a class="action-link" href="https://synthetic.example/recovery-identity" target="_blank" rel="noopener noreferrer">核验管理员身份</a><button data-query>查询原操作</button></div><p>保留此电脑页面与当前 Maia 登录；把此链接交给本次企业管理员，在手机企业微信内打开完成身份核验，无需在手机登录 Maia。完成后回到此电脑查询原操作。</p>'+(s==='copy-failed'?'<p role="status">复制失败，请选择下方只读链接手工复制。</p><label>管理员身份核验链接（只读）<input readonly value="https://synthetic.example/recovery-identity"></label>':'')+'':s==='unknown'||s==='error'?'<h3><span class="status-text" data-tone="warning">接入待核对</span></h3><p role="status">结果待核实，请查询原操作。</p><div><button data-query>查询原操作</button></div>':'<h3><span class="status-text" data-tone="success">企业微信已接入</span></h3>';instances.innerHTML=s==='forbidden'?'':s==='loading'?'<div class="skeleton"></div>':['empty','member-scan','member-expired'].includes(s)?'':s==='error'?'<p class="notice warning" role="alert">暂时无法读取企微实例，请重试。</p>':(s==='degraded'?'<p class="notice warning">暂时无法读取企微实例，当前保留上次读取的实例状态。</p>':'')+card;document.getElementById('refresh').disabled=s==='loading'||s==='forbidden';}
+function showRoute() {
+  const detail=document.getElementById('wecom-details');
+  detail.hidden=location.hash!=='#instance-20';
+  document.getElementById('wecom-entry').hidden=!detail.hidden;
+  if(!detail.hidden)detail.querySelector('h1').focus();
+}
+window.addEventListener('hashchange',showRoute);
+showRoute();
+selector.onchange=render;document.getElementById('refresh').onclick=()=>{selector.value='ready';render()};operation.onclick=event=>{if(event.target.hasAttribute('data-member-start')){selector.value='member-scan';render()}else if(event.target.hasAttribute('data-member-complete')){selector.value='member-completed';render()}else if(event.target.hasAttribute('data-start')){selector.value='unknown';render()}else if(event.target.hasAttribute('data-copy')){selector.value='copy-failed';render()}else if(event.target.hasAttribute('data-recover')){selector.value='administrator';render()}else if(event.target.hasAttribute('data-query')){selector.value='ready';render()}};render();</script></body></html>

@@ -34,17 +34,18 @@ export function businessReturnPath(
   try {
     const url = new URL(value, origin);
     if (url.origin !== origin || url.search || url.hash) return;
-    if (url.pathname === "/" || url.pathname === "/terminals")
+    if (["/", "/home", "/terminals"].includes(url.pathname))
       return url.pathname;
     const route =
-      /^\/workspaces\/([^/]+)\/(?:wecom(?:\/install-operations\/([^/]+))?|channel-app-instances\/([^/]+)\/contacts)$/.exec(
+      /^\/workspaces\/([^/]+)\/(?:wecom(?:\/(?:install-operations|instances)\/([^/]+))?|channel-app-instances\/([^/]+)\/contacts|fixed-tasks(?:\/([^/]+))?|accounts(?:\/([^/]+)\/readiness)?)$/.exec(
         url.pathname,
       );
     if (
       route &&
       Check(InstallViewSchema.properties.operationId, route[1]) &&
-      (!(route[2] ?? route[3]) ||
-        Check(InstallViewSchema.properties.operationId, route[2] ?? route[3]))
+      route.slice(2).every((part) =>
+        part === undefined || Check(InstallViewSchema.properties.operationId, part),
+      )
     )
       return url.pathname;
   } catch {

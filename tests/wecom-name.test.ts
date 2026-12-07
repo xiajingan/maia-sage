@@ -25,7 +25,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 function fixture() {
-  const events: Record<string, () => void> = {};
+  const events: Record<string, (event?: unknown) => void> = {};
   let ready = () => {};
   const calls: string[] = [];
   const sdk: WecomSdk = {
@@ -80,7 +80,7 @@ test("sdk_ready_is_not_real_name config完成后agentConfig，挂载后bind；up
   f.ready();
   expect(await pending).toEqual({ stage: "bound", realNameVerified: false });
   expect(f.calls).toEqual(["config", "agentConfig", "checkSession", "bind"]);
-  f.events.update?.();
+  f.events.update?.({ type: "update", detail: { element: f.element, hasData: true } });
   expect(statuses.at(-1)).toBe("update");
   abort.abort();
 });
@@ -147,11 +147,25 @@ test("新版 Android 企微通过官方 SDK 核验应用签名并挂载姓名组
     signal: new AbortController().signal,
   });
   await expect(nextBinding).resolves.toEqual({
-    stage: "reload_required",
+    stage: "bound",
     realNameVerified: false,
   });
+  await expect(bindNames({ ...refreshedConfig, instanceId: "999" }, {
+    elements: [f.element],
+    signal: new AbortController().signal,
+  })).resolves.toMatchObject({ stage: "reload_required" });
   expect(bridge).toHaveBeenCalledTimes(2);
-  expect(nativeOpenData.bind).toHaveBeenCalledTimes(1);
+  expect(nativeOpenData.bind).toHaveBeenCalledTimes(2);
+  const nextPage = { ...config, pageUrl: "https://sage.example.test/workspaces/1/accounts" };
+  Object.assign(globalThis.location, { href: nextPage.pageUrl });
+  await expect(bindNames(nextPage, {
+    elements: [f.element],
+    signal: new AbortController().signal,
+  })).resolves.toMatchObject({ stage: "bound" });
+  expect(bridge.mock.calls.map(([method]) => method)).toEqual([
+    "agentConfig", "wwapp.initWwOpenData", "agentConfig",
+  ]);
+  expect(append).toHaveBeenCalledTimes(1);
 });
 
 test("component_expired_or_wrong_corp 过期或不匹配企业不得绑定", async () => {
@@ -176,7 +190,44 @@ test("component_expired_or_wrong_corp 过期或不匹配企业不得绑定", asy
   expect(f.calls).toEqual([]);
 });
 
-test("web分支跳过config；error清理且不读取事件载荷，卸载解绑事件", async () => {
+test("部门组件只绑定本企业获签的 departmentName 引用", async () => {
+  const f = fixture();
+  const node = (openid: string, type: string) => ({
+    isConnected: true,
+    getAttribute: (key: string) => ({
+      openid,
+      type,
+      corpid: config.corpId,
+    })[key],
+    remove: vi.fn(),
+  }) as unknown as Element;
+  const input = {
+    ...config,
+    environment: "web" as const,
+    departmentReferences: [
+      { departmentId: "17", type: "departmentName" as const },
+    ],
+    directoryVersion: "9",
+  };
+  const abort = new AbortController();
+  const options = { signal: abort.signal, sdk: f.sdk };
+  for (const element of [
+    node("18", "departmentName"),
+    node(config.references[0]!.userId, "departmentName"),
+    node("17", "userName"),
+  ])
+    expect((await bindNames(input, { ...options, elements: [element] })).stage)
+      .toBe("invalid");
+  expect(f.calls).toEqual([]);
+  const department = node("17", "departmentName");
+  expect((await bindNames(input, {
+    ...options, elements: [department, f.element],
+  })).stage).toBe("bound");
+  expect(f.calls).toEqual(["agentConfig", "checkSession", "bind", "bind"]);
+  abort.abort();
+});
+
+test("普通 Web 跳过 config，全局 error 清理并解绑事件", async () => {
   const f = fixture(),
     abort = new AbortController(),
     stages: string[] = [];
@@ -198,6 +249,99 @@ test("web分支跳过config；error清理且不读取事件载荷，卸载解绑
   expect(stages.at(-1)).toBe("error");
   abort.abort();
 });
+
+// TC-SAGE-004
+test("官方节点事件只影响本次绑定的元素，缺数据不会清空其他姓名", async () => {
+  const f = fixture();
+  const abort = new AbortController();
+  const other = { ...f.element, remove: vi.fn() };
+  const unrelated = { ...f.element };
+  const failed = vi.fn();
+  const unmount = vi.fn();
+  const onStatus = vi.fn();
+  await bindNames({ ...config, environment: "web" }, {
+    sdk: f.sdk,
+    elements: [f.element, other],
+    signal: abort.signal,
+    onElementFailure: failed,
+    onStatus,
+    unmount,
+  });
+  f.events.error?.({ type: "error", detail: { element: unrelated } });
+  f.events.update?.({ type: "update", detail: { el: unrelated, hasData: true } });
+  expect(onStatus.mock.lastCall?.[0].stage).toBe("bound");
+  expect(failed).not.toHaveBeenCalled();
+  expect(unmount).not.toHaveBeenCalled();
+
+  f.events.error?.({ type: "error", detail: { element: f.element } });
+  f.events.update?.({ type: "update", detail: { element: f.element, hasData: true } });
+  expect(failed).toHaveBeenCalledExactlyOnceWith(f.element, "unavailable");
+  expect(onStatus.mock.lastCall?.[0].stage).toBe("bound");
+  f.events.update?.({ type: "update", detail: { el: other, hasData: true } });
+  expect(onStatus.mock.lastCall?.[0]).toMatchObject({ stage: "update", realNameVerified: false });
+  f.events.update?.({ type: "update", detail: { el: other, hasData: false } });
+  expect(failed).toHaveBeenLastCalledWith(other, "unavailable");
+  expect(unmount).not.toHaveBeenCalled();
+  abort.abort();
+  expect(unmount).toHaveBeenCalledOnce();
+});
+
+test("有事件接口的 SDK 只让未回报的姓名节点超时，取消后不更新", async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const abort = new AbortController();
+  const other = { ...f.element };
+  const removed = { ...f.element, isConnected: true };
+  const failed = vi.fn();
+  await bindNames({ ...config, environment: "web", expiresAt: Date.now() + 60000 }, {
+    sdk: f.sdk,
+    elements: [f.element, other, removed],
+    signal: abort.signal,
+    onElementFailure: failed,
+  });
+  f.events.update?.({ type: "update", detail: { element: f.element, hasData: true } });
+  removed.isConnected = false;
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(failed).toHaveBeenCalledExactlyOnceWith(other, "timeout");
+  abort.abort();
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(failed).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test.each(["session-missing", "app-rejected"])(
+  "安装身份的普通浏览器应用配置被拒绝时区分会话与应用原因（%s）",
+  async (reason) => {
+    vi.resetModules();
+    const isolated = await import("../src/features/contacts/wecom-sdk");
+    const f = fixture();
+    const openData = f.sdk.openData()!;
+    const mount = vi.fn(async () => [f.element]);
+    f.sdk.openData = () => openData;
+    f.sdk.wx.agentConfig = ({ fail }) => {
+      f.calls.push("agentConfig");
+      fail();
+    };
+    if (reason === "session-missing")
+      openData.checkSession = ({ fail }) => {
+        f.calls.push("checkSession");
+        fail();
+      };
+    const input = { ...config, environment: "web" as const, source: "installation_binding" as const };
+    await expect(isolated.bindNames(input, { sdk: f.sdk, mount, signal: new AbortController().signal }))
+      .resolves.toMatchObject(reason === "session-missing"
+        ? { stage: "browser_session_unavailable", failedAt: "checkSession" }
+        : { stage: "error", failedAt: "agentConfig" });
+    expect(f.calls).toEqual(["agentConfig", "checkSession"]);
+    expect(mount).not.toHaveBeenCalled();
+    f.sdk.wx.agentConfig = ({ success }) => success();
+    openData.checkSession = ({ success }) => success();
+    const abort = new AbortController();
+    await expect(isolated.bindNames(input, { sdk: f.sdk, mount, signal: abort.signal }))
+      .resolves.toMatchObject({ stage: "bound" });
+    abort.abort();
+  },
+);
 
 test.each(["missing", "rejected"])(
   "本人绑定模式要求当前浏览器通过企微会话检查（%s）",
@@ -242,6 +386,43 @@ test("官方元素仅在初始化成功后挂载，URL改变或过期立即失�
   expect(statuses.at(-1)).toBe("expired");
   expect(f.element.remove).toHaveBeenCalled();
   abort.abort();
+});
+
+// TC-SAGE-004
+test("展开部门时只绑定当前授权且已挂载的新部门名称", async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const abort = new AbortController();
+  const department = (id: string, corpId = config.corpId, connected = true) => ({
+    isConnected: connected,
+    getAttribute: (key: string) => ({ openid: id, type: "departmentName", corpid: corpId })[key],
+  }) as unknown as Element;
+  const onDepartmentBindingReady = vi.fn<(bind: (element: Element) => void) => void>();
+  const unmount = vi.fn();
+  await bindNames({
+    ...config,
+    environment: "web",
+    expiresAt: Date.now() + 1000,
+    departmentReferences: [{ departmentId: "16", type: "departmentName" }],
+  }, {
+    sdk: f.sdk,
+    elements: [f.element],
+    signal: abort.signal,
+    unmount,
+    onDepartmentBindingReady,
+  });
+  const bindDepartmentName = onDepartmentBindingReady.mock.calls[0]![0];
+  const visible = department("16");
+  bindDepartmentName(visible);
+  bindDepartmentName(visible);
+  bindDepartmentName(department("17"));
+  bindDepartmentName(department("16", "other-synthetic-corp"));
+  bindDepartmentName(department("16", config.corpId, false));
+  expect(f.calls).toEqual(["agentConfig", "checkSession", "bind", "bind"]);
+  await vi.advanceTimersByTimeAsync(1001);
+  expect(unmount).toHaveBeenCalledOnce();
+  bindDepartmentName(department("16"));
+  expect(f.calls).toEqual(["agentConfig", "checkSession", "bind", "bind"]);
 });
 
 test("checkSession失败不得挂载，迟到update不能复活已清理元素", async () => {

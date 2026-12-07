@@ -1,7 +1,6 @@
 import { shallowReactive } from "vue";
 import type {
   GetSessionResponse,
-  IssueTerminalActivationResponse,
   ListMembersResponse,
   ListTerminalsResponse,
 } from "maia-mud-client";
@@ -21,14 +20,19 @@ export interface Oidc {
   clear(preserveAuthorizationState?: boolean): void;
 }
 const recoveryBlockedKey = "sage.auth.recovery-blocked";
+const BACKGROUND_TIMEOUT_MS = 15_000;
 export const LOGOUT_TIMEOUT_MS = 10_000;
+export type TerminalInstallerDownload = { archive: Blob; expiresAt: string };
+export type TerminalInstallerProgress = (percent: number) => void;
+export class TerminalInstallerExpired extends Error {}
 export interface Api {
   session(token: string): Promise<GetSessionResponse>;
   members(token: string, workspaceId: string): Promise<ListMembersResponse>;
-  issueTerminalActivation(
+  downloadTerminalInstaller(
     token: string,
     signal: AbortSignal,
-  ): Promise<IssueTerminalActivationResponse>;
+    onProgress?: TerminalInstallerProgress,
+  ): Promise<TerminalInstallerDownload>;
   listTerminals(
     token: string,
     cursor: string | undefined,
@@ -66,6 +70,7 @@ export class ApiFailure extends Error {
     public status: number,
     public requestId?: string,
     public recovery?: string,
+    public code?: string,
   ) {
     super("请求未完成");
   }
@@ -106,7 +111,10 @@ export function createSessionController({
   let restoring = false;
   let epoch = 0;
   let credentials: Credentials | undefined;
+  const backgroundReads = new Set<AbortController>();
   const reset = (phase: Phase, preserveReadOnly = false) => {
+    for (const read of backgroundReads) read.abort();
+    backgroundReads.clear();
     state.phase = phase;
     if (!preserveReadOnly) {
       state.session = undefined;
@@ -237,17 +245,20 @@ export function createSessionController({
     }
     state.requestId = requestId;
   }
+  function currentRequest(signal: AbortSignal) {
+    const current = epoch;
+    const session = state.session;
+    return () => !signal.aborted && current === epoch && state.session === session;
+  }
+
   async function withAccess<T>(
     signal: AbortSignal,
     request: (token: string) => Promise<T>,
     invalidateForbidden = false,
   ): Promise<T | undefined> {
-    const current = epoch;
-    const session = state.session;
     const auth = credentials;
-    const isCurrent = () =>
-      !signal.aborted && current === epoch && state.session === session;
-    if (!auth || !session || !isCurrent() || state.phase === "authenticating")
+    const isCurrent = currentRequest(signal);
+    if (!auth || !state.session || !isCurrent() || state.phase === "authenticating")
       return;
     if (auth.expiresAt <= now() + 5_000) {
       await signIn(true, { sameSessionOnly: true });
@@ -270,10 +281,38 @@ export function createSessionController({
       else throw error;
     }
   }
-  function issueTerminalActivation(signal: AbortSignal) {
+  async function withBackgroundAccess<T>(
+    request: (token: string, signal: AbortSignal) => Promise<T>,
+  ): Promise<T | undefined> {
+    const auth = credentials;
+    if (!auth || !state.session || (state.phase !== "ready" && state.phase !== "degraded"))
+      return;
+    const remaining = auth.expiresAt - now() - 5_000;
+    if (remaining <= 0) return;
+    const abort = new AbortController();
+    const isCurrent = currentRequest(abort.signal);
+    backgroundReads.add(abort);
+    const timeout = setTimeout(() => abort.abort(), Math.min(BACKGROUND_TIMEOUT_MS, remaining));
+    try {
+      const result = await request(auth.accessToken, abort.signal);
+      if (isCurrent() && auth.expiresAt > now() + 5_000) return result;
+    } catch {
+      // Speculative reads must leave authentication and foreground state alone.
+    } finally {
+      clearTimeout(timeout);
+      backgroundReads.delete(abort);
+    }
+  }
+  function downloadTerminalInstaller(
+    signal: AbortSignal,
+    onProgress?: TerminalInstallerProgress,
+  ) {
+    const isCurrent = currentRequest(signal);
     return withAccess(
       signal,
-      (token) => api.issueTerminalActivation(token, signal),
+      (token) => api.downloadTerminalInstaller(token, signal, (percent) => {
+        if (isCurrent()) onProgress?.(percent);
+      }),
       true,
     );
   }
@@ -405,7 +444,8 @@ export function createSessionController({
     retryLogout,
     dispose,
     listTerminals,
-    issueTerminalActivation,
+    downloadTerminalInstaller,
     withAccess,
+    withBackgroundAccess,
   };
 }

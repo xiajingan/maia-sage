@@ -1,0 +1,409 @@
+<script setup lang="ts">
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+  useTemplateRef,
+} from "vue";
+import type {
+  ListChannelAppInstancesResponse,
+  ListTerminalsResponse,
+} from "maia-mud-client";
+import type { AccountResourceApi, NameApi, TerminalBindingApi, WecomApi } from "../../api/mud";
+import type { createSessionController } from "../../auth/session";
+import { createBindingPage } from "./binding-page";
+import WorkAccountName from "../contacts/WorkAccountName.vue";
+import TerminalBoundName from "./TerminalBoundName.vue";
+
+const props = defineProps<{
+  api: WecomApi & TerminalBindingApi;
+  controller: ReturnType<typeof createSessionController>;
+  terminal: ListTerminalsResponse["items"][number];
+  getBoundName?: NameApi["getTerminalBindingNameConfig"];
+  getAccountName?: AccountResourceApi["getWorkAccountNameConfig"];
+  accountReadinessAvailable?: boolean;
+}>();
+const emit = defineEmits<{ close: []; openAccount: [accountId: string]; bound: [] }>();
+const dialog = useTemplateRef("dialog");
+const workspace = props.controller.state.session?.rootWorkspace.id;
+const lifetime = new globalThis.AbortController();
+const instances = shallowRef<ListChannelAppInstancesResponse>();
+const loadingInstances = ref(false);
+const listError = ref(false);
+const instanceCursor = ref<string>();
+const selected = ref("");
+let initialListPending = true;
+const selectable = computed(
+  () =>
+    instances.value?.items.filter(
+      (item) => item.workspaceId === workspace && item.status === "active",
+    ) ?? [],
+);
+const {
+  operation,
+  busy,
+  qr,
+  qrStatus,
+  message,
+  denied,
+  pendingInstanceId,
+  rescanWaiting,
+  issue,
+  query,
+  cancel,
+  rescan,
+  dispose,
+} = createBindingPage(props.api, props.controller, props.terminal.terminalId);
+watch(
+  () => operation.value?.phase,
+  (phase) => { if (phase === "completed") emit("bound"); },
+);
+function enterpriseName(name?: string) {
+  return name?.trim() || "企业名称暂不可用";
+}
+const currentEnterpriseName = computed(() =>
+  selectable.value.find(({ instanceId }) =>
+    instanceId === operation.value?.instanceId,
+  )?.corporationName?.trim(),
+);
+const currentEnterprise = computed(() => enterpriseName(currentEnterpriseName.value));
+const scanInstructions = computed(() => currentEnterpriseName.value
+  ? `请在手机企业微信中选择「${currentEnterpriseName.value}」后扫码。`
+  : "请使用所选企业的企微账号扫描该终端的登录二维码。",
+);
+const bindingReason = computed(() => ({
+  authorization_lost: "当前授权已失效，请核对终端和企业微信实例的权限。",
+  device_session_changed: "终端的连接会话已变化，请重新发起绑定。",
+  device_bound_other_workspace: "这台设备已在其他工作空间绑定企微账号，请在原工作空间解除绑定后重试。",
+  member_out_of_scope: "当前企微成员不在所选实例的有效授权范围内。",
+  enterprise_mismatch: currentEnterpriseName.value
+    ? `本轮需绑定「${currentEnterpriseName.value}」，请使用该企业的企微账号重新扫码。`
+    : "本轮要求使用另一家企业的企微账号，请核对绑定企业后重新扫码。",
+  account_bound_elsewhere: "当前企微账号已绑定其他终端，请先解除原绑定。",
+  authorization_rejected: "企业微信未能完成本轮成员授权。",
+  exchange_unknown: "本轮成员授权结果待核实。",
+  workbench_app_unavailable: "终端未找到唯一的智能待办应用，请检查该应用是否对扫码成员可见。",
+  binding_page_unverified: "终端无法核验工作台入口或账号绑定页，请检查终端上的企微应用页面。",
+  binding_host_unverified: "终端无法确认账号绑定页留在企业微信内，请检查应用的打开方式。",
+  device_binding_rejected: "终端已停止本轮绑定，请检查终端上的企业微信和智能待办应用。",
+  wecom_start_unavailable: "终端无法启动受信任的企业微信，请核对企业微信安装。",
+  interactive_desktop_unavailable: "终端没有可操作的 Windows 桌面，请解锁后重试。",
+  wecom_observation_unavailable: "终端暂时无法判断企业微信的登录状态。",
+  exit_session_unverified: "目标终端的企微已登录，尚未进入待扫码状态。",
+  wecom_exit_unavailable: "目标终端的企微已登录，尚未进入待扫码状态。",
+  login_qr_unavailable: "终端未能取得有效的企业微信登录二维码。",
+}));
+const preparationText = {
+  checking_wecom: "正在检查终端上的企业微信…",
+  starting_wecom: "正在启动企业微信…",
+  checking_login: "正在检查企业微信登录状态…",
+  awaiting_exit: "目标终端的企微已登录，尚未进入待扫码状态。",
+  exiting_wecom: "正在退出已确认的企业微信会话…",
+  preparing_qr: "正在准备登录二维码…",
+  refreshing_qr: "正在刷新登录二维码…",
+  scan_confirmed: "企业微信已登录，正在继续账号绑定…",
+  opening_workbench: "正在打开企业微信工作台…",
+  opening_app: "正在打开智能待办应用…",
+  opening_configuration: "等待输入绑定码",
+  entering_binding_code: "等待输入绑定码",
+  awaiting_confirmation: "已提交绑定码，正在等待服务端确认…",
+};
+
+async function loadInstances(cursor?: string) {
+  if (!workspace || loadingInstances.value || lifetime.signal.aborted) return;
+  const signal = lifetime.signal;
+  loadingInstances.value = true;
+  listError.value = false;
+  selected.value = "";
+  instances.value = undefined;
+  instanceCursor.value = cursor;
+  try {
+    const result = await props.controller.withAccess(signal, (token) =>
+      props.api.listChannelAppInstances(token, workspace, cursor, signal),
+    );
+    if (!signal.aborted && result) {
+      instances.value = result;
+      const firstList = initialListPending;
+      initialListPending = false;
+      if (selectable.value.length === 1 && !cursor && result.nextCursor === null) {
+        selected.value = selectable.value[0]!.instanceId;
+        if (firstList && props.terminal.connection === "online")
+          void issue(selected.value);
+      }
+    }
+  } catch {
+    if (!signal.aborted) listError.value = true;
+  } finally {
+    loadingInstances.value = false;
+  }
+}
+
+onMounted(() => {
+  dialog.value?.showModal();
+  void loadInstances();
+});
+onBeforeUnmount(() => {
+  lifetime.abort();
+  dispose();
+});
+</script>
+<template>
+  <dialog
+    ref="dialog"
+    class="panel terminal-dialog"
+    aria-labelledby="binding-dialog-title"
+    @close="$emit('close')"
+  >
+    <section
+      class="notice"
+      :aria-busy="busy || loadingInstances"
+    >
+      <h2 id="binding-dialog-title">
+        {{ terminal.displayName ?? terminal.hostname }} · 企微账号绑定
+      </h2>
+      <p
+        v-if="busy && !operation"
+        role="status"
+      >
+        正在发起企微绑定…
+      </p>
+      <p
+        v-if="message"
+        role="alert"
+      >
+        {{ message }}
+      </p>
+      <template v-if="operation?.phase === 'completed' && operation.account">
+        <h3 role="status">
+          已绑定企微账号
+        </h3>
+        <dl class="terminal-facts">
+          <div>
+            <dt>绑定企业</dt>
+            <dd>{{ currentEnterprise }}</dd>
+          </div>
+          <div>
+            <dt>企微成员标识</dt>
+            <dd>{{ operation.account.memberId }}</dd>
+          </div>
+          <div>
+            <dt>姓名</dt>
+            <dd>
+              <WorkAccountName
+                v-if="getAccountName"
+                :key="operation.account.accountId"
+                :get-config="getAccountName"
+                :controller="controller"
+                :terminal-id="terminal.terminalId"
+                :account-id="operation.account.accountId"
+              />
+              <TerminalBoundName
+                v-else-if="getBoundName"
+                :key="operation.operationId"
+                :get-config="getBoundName"
+                :controller="controller"
+                :terminal-id="terminal.terminalId"
+                :operation-id="operation.operationId"
+                :instance-id="operation.instanceId"
+                :corporation-id="operation.account.corporationId"
+              />
+              <span
+                v-else
+                class="muted"
+              >姓名暂不可用</span>
+            </dd>
+          </div>
+        </dl>
+        <button
+          v-if="accountReadinessAvailable"
+          type="button"
+          @click="$emit('openAccount', operation.account.accountId)"
+        >
+          查看账号状态
+        </button>
+      </template>
+      <template v-else-if="operation?.phase === 'awaiting_member'">
+        <p>绑定企业 · {{ currentEnterprise }}</p>
+        <p role="status">
+          {{
+            qr
+              ? "等待本轮成员核验。绑定结果会自动更新。"
+              : operation.preparation
+                ? preparationText[operation.preparation.stage]
+                : qrStatus === "expired"
+                  ? "二维码已过期。如尚未扫码，请关闭并重新打开绑定窗口获取新码。"
+                  : qrStatus === "timedOut"
+                    ? "暂未收到终端的登录二维码。可关闭窗口后重新打开。"
+                    : "正在等待终端返回登录二维码或本轮成员核验结果。页面会自动更新。"
+          }}
+        </p>
+        <template v-if="qr">
+          <p>{{ scanInstructions }}</p>
+          <img
+            class="terminal-login-qr"
+            :src="qr"
+            alt="该终端本轮企业微信登录二维码"
+          >
+        </template>
+        <p
+          v-if="operation.safeReason"
+          role="status"
+        >
+          {{ bindingReason[operation.safeReason] }}
+        </p>
+        <div class="terminal-actions">
+          <button
+            v-if="message || operation.safeReason"
+            :disabled="busy"
+            @click="query()"
+          >
+            核对本轮绑定结果
+          </button>
+          <button
+            v-if="!operation.preparation"
+            :disabled="busy"
+            @click="rescan"
+          >
+            重新扫码
+          </button>
+          <button
+            :disabled="busy"
+            @click="cancel"
+          >
+            取消绑定
+          </button>
+        </div>
+      </template>
+      <template v-else-if="!denied">
+        <div
+          v-if="operation"
+          role="status"
+        >
+          <p>
+            {{
+              operation.phase === "expired"
+                ? "本轮绑定已过期。"
+                : operation.phase === "cancelled"
+                  ? "本轮绑定已取消。"
+                  : "本轮绑定未完成。"
+            }}
+          </p>
+          <p v-if="operation.safeReason">
+            {{ bindingReason[operation.safeReason] }}
+          </p>
+        </div>
+        <div v-if="pendingInstanceId && !busy">
+          <button @click="issue(pendingInstanceId)">
+            核对原绑定请求
+          </button>
+        </div>
+        <p
+          v-else-if="terminal.connection !== 'online'"
+          role="status"
+        >
+          {{
+            terminal.connection === "offline"
+              ? "终端离线。请在终端重新上线后发起绑定。"
+              : "终端连接待确认，请刷新终端状态。"
+          }}
+        </p>
+        <p
+          v-else-if="loadingInstances"
+          role="status"
+        >
+          正在读取可绑定的企业微信实例…
+        </p>
+        <div v-else-if="listError">
+          <p role="alert">
+            暂时无法读取企业微信实例。
+          </p>
+          <button @click="loadInstances(instanceCursor)">
+            重新读取
+          </button>
+        </div>
+        <template v-else-if="!busy && !rescanWaiting">
+          <form
+            v-if="selectable.length"
+            class="terminal-actions"
+            @submit.prevent="issue(selected)"
+          >
+            <label for="terminal-binding-instance">绑定企业</label>
+            <select
+              id="terminal-binding-instance"
+              v-model="selected"
+              required
+            >
+              <option
+                disabled
+                value=""
+              >
+                请选择企业
+              </option>
+              <option
+                v-for="instance in selectable"
+                :key="instance.instanceId"
+                :value="instance.instanceId"
+              >
+                {{ enterpriseName(instance.corporationName) }}
+              </option>
+            </select>
+            <button
+                    class="primary"
+              type="submit"
+              :disabled="!selected"
+            >
+              发起绑定
+            </button>
+          </form>
+          <p
+            v-else
+            role="status"
+          >
+            当前页没有可绑定的企业微信实例。
+          </p>
+          <div
+            v-if="instances?.nextCursor || instanceCursor"
+            class="terminal-actions"
+          >
+            <button
+              v-if="instanceCursor"
+              @click="loadInstances()"
+            >
+              返回实例首页
+            </button>
+            <button
+              v-if="instances?.nextCursor"
+              @click="loadInstances(instances.nextCursor)"
+            >
+              下一页实例
+            </button>
+          </div>
+        </template>
+      </template>
+      <div>
+        <button
+          type="button"
+          autofocus
+          @click="dialog?.close()"
+        >
+          关闭
+        </button>
+      </div>
+    </section>
+  </dialog>
+</template>
+
+<style scoped>
+.terminal-login-qr {
+  inline-size: min(16rem, 100%);
+  block-size: auto;
+}
+select {
+  max-inline-size: 100%;
+  min-height: var(--control-height);
+  font: inherit;
+}
+</style>

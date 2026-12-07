@@ -40,6 +40,8 @@ Action 编辑器使用 Mud 发布的 Operation/Action Schema；Workflow 编辑�
 
 分组不代表已交付页面或新增权限；具体入口、范围和验收沿总仓故事。
 
+US-098 的共享页头、导航、状态与交互组件见[工作台设计](docs/tech/workspace-ui.md)。由 feature 保持业务语义和请求边界。
+
 ### 3.2 前端状态
 
 Server state 使用 query cache，以 resource version/cursor 更新；编辑草稿用局部 form state；长 Run 使用 EventLog projection；用户/当前根为独立 session state，不将四类状态塞进全局 store。query/form/event 按根/User/渠道业务实例/对象隔离，切换或失权时清理，迟到响应不能恢复旧内容；版本与流恢复见[管理端 §4](../docs/architecture/management-ui-contracts.md#4-根切换与状态恢复)。

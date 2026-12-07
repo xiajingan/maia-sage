@@ -34,8 +34,8 @@ const oidc = () => ({
 });
 const api = () => ({
   listTerminals: async () => ({ items: [], nextCursor: null }),
-  issueTerminalActivation: async () => ({
-    code: "sample",
+  downloadTerminalInstaller: async () => ({
+    archive: new Blob(),
     expiresAt: "2030-01-01T00:00:00.000Z",
   }),
   session: vi.fn(async () => facts),
@@ -44,6 +44,37 @@ const api = () => ({
     nextCursor: null,
   })),
   logout: vi.fn<Api["logout"]>(async () => {}),
+});
+
+test("后台读取被拒绝或凭据临近到期时不会触发登录恢复", async () => {
+  const o = oidc();
+  let currentTime = credentials.expiresAt - 60_000;
+  const c = createSessionController({ oidc: o, api: api(), now: () => currentTime });
+  await c.callback("callback");
+  const denied = vi.fn(async () => { throw new ApiFailure(401); });
+  await expect(c.withBackgroundAccess(denied)).resolves.toBeUndefined();
+  currentTime = credentials.expiresAt - 4_000;
+  await expect(c.withBackgroundAccess(denied)).resolves.toBeUndefined();
+  expect(denied).toHaveBeenCalledTimes(1);
+  expect(o.signIn).not.toHaveBeenCalled();
+  expect(c.state.phase).toBe("ready");
+});
+
+test("退出同步取消后台读取并忽略稍后的结果", async () => {
+  const c = createSessionController({ oidc: oidc(), api: api() });
+  await c.callback("callback");
+  const late = deferred<boolean>();
+  const request = vi.fn((token: string, signal: AbortSignal) => {
+    expect(token).toBe(credentials.accessToken);
+    expect(signal.aborted).toBe(false);
+    return late.promise;
+  });
+  const preparation = c.withBackgroundAccess(request);
+  await c.logout();
+  expect(request.mock.calls[0]?.[1].aborted).toBe(true);
+  late.resolve(true);
+  await expect(preparation).resolves.toBeUndefined();
+  expect(c.state.phase).toBe("signed-out");
 });
 // TC-SAGE-001
 test("退出后完成的旧查询不能恢复个人信息", async () => {

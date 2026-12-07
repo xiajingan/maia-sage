@@ -1,5 +1,6 @@
 // TC-SAGE-004. Chrome, real Vue/client, exclusively synthetic API and SDK responses.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { chromium, expect } from "@playwright/test";
 import { mkdtemp, readFile, rm, mkdir } from "node:fs/promises";
 import { createServer } from "node:https";
@@ -52,13 +53,14 @@ const server = createServer(
         ),
       );
     } else {
+      const nonce = randomBytes(18).toString("base64url");
       response.setHeader("Content-Type", "text/html");
       response.setHeader(
         "Content-Security-Policy",
-        "default-src 'self'; script-src 'self' https://res.wx.qq.com/open/js/jweixin-1.2.0.js https://open.work.weixin.qq.com/wwopen/js/jwxwork-1.0.0.js; style-src 'self'; connect-src 'self' https://open.work.weixin.qq.com/wwopen/openData/getOpenData; frame-src https://open.work.weixin.qq.com/wwopen/openData/frame/index; img-src 'self' data: https://wwcdn.weixin.qq.com/node/wework/images/1x1-00000000.91e42db1c6.png; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        `default-src 'self'; script-src 'self' https://res.wx.qq.com/open/js/jweixin-1.2.0.js https://open.work.weixin.qq.com/wwopen/js/jwxwork-1.0.0.js; style-src 'self' 'nonce-${nonce}'; connect-src 'self' https://open.work.weixin.qq.com/wwopen/openData/getOpenData; frame-src https://open.work.weixin.qq.com/wwopen/openData/frame/index; img-src 'self' data: https://wwcdn.weixin.qq.com/node/wework/images/1x1-00000000.91e42db1c6.png; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
       );
       response.end(
-        '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="app"></div><script type="module" src="/fixture.js"></script></html>',
+        `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta property="csp-nonce" nonce="${nonce}"><link rel="stylesheet" href="/fixture.css"><div id="app"></div><script type="module" src="/fixture.js"></script></html>`,
       );
     }
   },
@@ -110,6 +112,8 @@ try {
     renewalGate,
     contactReadGate;
   const automaticReads = [];
+  const departmentNameRequests = [];
+  const departmentCursor = "synthetic-department-member-cursor";
   const operation = () => ({
     operationId: "50",
     instanceId: "20",
@@ -158,7 +162,7 @@ try {
             : undefined;
       return route.fulfill({
         contentType: "text/javascript; charset=utf-8",
-        body: `window.__syntheticStages=[];window.wx={config(){window.__syntheticStages.push('config')},ready(cb){${configError ? "" : "cb()"}},error(cb){${configError ? `cb(${JSON.stringify(configError)})` : ""}},agentConfig(input){window.__syntheticStages.push('agentConfig');window.__syntheticCorp=input.corpid;${mode === "member-agent-signature" ? "input.fail('synthetic-provider-detail')" : "input.success()"}}};`,
+        body: `window.__syntheticStages=[];window.wx={config(){window.__syntheticStages.push('config')},ready(cb){${configError ? "" : "cb()"}},error(cb){${configError ? `cb(${JSON.stringify(configError)})` : ""}},agentConfig(input){window.__syntheticStages.push('agentConfig');window.__syntheticCorp=input.corpid;${mode === "member-agent-signature" ? "input.fail('synthetic-provider-detail')" : mode === "account-timing" ? "setTimeout(input.success, 40)" : "input.success()"}}};`,
       });
     }
     if (url.pathname === "/wwopen/js/jwxwork-1.0.0.js") {
@@ -176,10 +180,13 @@ try {
         contentType: "text/javascript; charset=utf-8",
         body: `
           const browserSession = ${JSON.stringify(browserSession)};
-          window.__syntheticEvents = {};
+          const listeners = { error: new Set(), update: new Set() };
+          window.__syntheticEvents = Object.fromEntries(Object.entries(listeners).map(([event, callbacks]) =>
+            [event, (payload) => { for (const callback of callbacks) callback(payload); }]));
           window.WWOpenData = {
             checkSession(input) {
               window.__syntheticStages.push('checkSession');
+              ${mode === "account-timing" ? "return setTimeout(input.success, 35);" : ""}
               if (!window.__syntheticSessionEnded && browserSession.corporation === window.__syntheticCorp && browserSession.expiresAt > Date.now()) input.success();
               else input.fail();
             },
@@ -187,11 +194,16 @@ try {
               if (!el.isConnected) throw Error('unmounted');
               ${mode === "member-bind" ? "throw Error('synthetic-provider-detail');" : ""}
               window.__syntheticStages.push('bind');
+              const render = () => {
               const shadow = el.shadowRoot || el.attachShadow({mode: 'open'});
-              shadow.textContent = el.getAttribute('openid') === 'synthetic-userid-b' ? '合成成员乙' : '合成成员甲';
+              const id = el.getAttribute('openid');
+              shadow.textContent = { '16': '合成总部', '17': '合成华东组', '18': '合成华南组' + 'Z'.repeat(50), 'synthetic-userid-b': '合成成员乙', 'synthetic-userid-c': '合成成员丙' }[id] ?? '合成成员甲';
+              window.__syntheticEvents.update?.({type:'update',detail:{element:el,hasData:true}});
+              };
+              ${mode === "account-timing" ? "setTimeout(render, 65);" : "render();"}
             },
-            on(event,cb){window.__syntheticEvents[event]=cb},
-            off(event){delete window.__syntheticEvents[event]}
+            on(event,cb){listeners[event].add(cb)},
+            off(event,cb){listeners[event].delete(cb)}
           };
           ${mode === "bound-missing" ? "delete window.WWOpenData.checkSession" : ""}
         `,
@@ -247,7 +259,10 @@ try {
       };
     else if (url.pathname.endsWith("/members"))
       data = { items: [], nextCursor: null };
-    else if (url.pathname.endsWith("/contacts")) {
+    else if (url.pathname === "/api/mud/v1/workspaces/1/channel-app-instances/20") {
+      assert.equal(request.method(), "GET");
+      return route.fulfill({ status: 404 });
+    } else if (url.pathname.endsWith("/contacts")) {
       assert.equal(request.headers()["x-maia-wecom-binding"], "1");
       if (mode === "forbidden")
         return route.fulfill({
@@ -277,6 +292,30 @@ try {
               : [contact],
         nextCursor: null,
         scopeVersion: mode === "scope" || mode === "bound-shrunk" ? "2" : "1",
+      };
+      if (mode === "bound-department" && url.searchParams.has("departmentId")) {
+        assert.equal(url.searchParams.get("departmentId"), "17");
+        const cursor = url.searchParams.get("cursor");
+        assert.ok(cursor === null || cursor === departmentCursor);
+        data = {
+          ...data,
+          directoryVersion: sync.syncId,
+          items: [{ ...contact, id: cursor ? "32" : "31" }],
+          nextCursor: cursor ? null : departmentCursor,
+        };
+      }
+    } else if (url.pathname.endsWith("/contact-departments")) {
+      data = {
+        accessState: "active",
+        safeReason: null,
+        scopeVersion: mode === "scope" || mode === "bound-shrunk" ? "2" : "1",
+        ...(mode === "bound-department"
+          ? {
+              directoryVersion: sync.syncId,
+              items: [{ id: "16", parentId: null }, { id: "17", parentId: "16" }, { id: "18", parentId: "16" }],
+            }
+          : { items: [] }),
+        nextCursor: null,
       };
     } else if (url.pathname.endsWith("/name-context-operations")) {
       creates++;
@@ -327,10 +366,13 @@ try {
               recovery: "请核对当前浏览器的企微企业",
             },
           });
-        assert.deepEqual(request.postDataJSON(), {
-          pageKey: "instance_contacts",
-          limit: 20,
-        });
+        if (mode === "bound-department")
+          departmentNameRequests.push(request.postDataJSON());
+        else
+          assert.deepEqual(request.postDataJSON(), {
+            pageKey: "instance_contacts",
+            limit: 20,
+          });
       } else {
         bodies.push(request.postDataJSON());
         if (mode === "member-config-response")
@@ -374,6 +416,21 @@ try {
         ],
         nextCursor: null,
       };
+      if (mode === "bound-department") {
+        const { departmentId, cursor } = request.postDataJSON();
+        const reference = cursor
+          ? { contactId: "32", userId: "synthetic-userid-c", type: "userName" }
+          : data.references[1];
+        data = {
+          ...data,
+          directoryVersion: sync.syncId,
+          departmentReferences: ["16", "17", "18"].map((id) => ({
+            departmentId: id, type: "departmentName",
+          })),
+          ...(departmentId ? { references: [reference] } : {}),
+          nextCursor: departmentId && !cursor ? departmentCursor : null,
+        };
+      }
     } else throw Error("Unexpected synthetic endpoint");
     await route.fulfill({
       json: data,
@@ -498,7 +555,7 @@ try {
   await page.evaluate(() => globalThis.__syntheticEvents.error());
   await expect(page.locator("ww-open-data")).toHaveCount(0);
   await openMaintenance(page);
-  await expect(page.getByRole("heading", { name: "同步已完成" })).toBeVisible();
+  await expect(page.getByText("同步已完成", { exact: true })).toBeVisible();
   await button("核对原姓名授权").click();
   await expect(page.locator("ww-open-data")).toHaveCount(1);
   mode = "scope";
@@ -539,7 +596,7 @@ try {
       await expect(page.locator("ww-open-data")).toHaveCount(0);
     }
     if (next === "sdk-error") {
-      await expect(button("刷新页面恢复姓名展示")).toBeVisible();
+      await expect(button("核对原姓名授权")).toBeVisible();
       await expect(page.locator("ww-open-data")).toHaveCount(0);
     }
     if (next === "expires") {
@@ -548,7 +605,7 @@ try {
     }
     await openMaintenance(page);
     await expect(
-      page.getByRole("heading", { name: "同步已完成" }),
+      page.getByText("同步已完成", { exact: true }),
     ).toBeVisible();
   }
   // A fresh Maia page gets a binding only from the authenticated contact response.
@@ -583,7 +640,7 @@ try {
       );
     } else if (scenario === "bound-denied") {
       await expect(
-        fresh.getByRole("button", { name: "授权姓名展示" }),
+        fresh.getByRole("button", { name: "重试姓名" }),
       ).toBeEnabled();
       await expect(fresh.getByText("请核对当前浏览器的企微企业")).toBeVisible();
       await expect(fresh.locator("ww-open-data")).toHaveCount(0);
@@ -599,6 +656,28 @@ try {
     assert.equal(queries, previousQueries);
     await fresh.close();
   }
+  // A verified install starts automatically, including while Mud or the SDK
+  // is still responding. A single provider lookup failure only affects its row.
+  mode = "bound-active";
+  let releaseDirectNames;
+  renewalGate = new Promise((resolve) => { releaseDirectNames = resolve; });
+  const direct = await context.newPage();
+  await direct.goto(origin + path);
+  await expect(direct.locator("tbody tr")).toHaveCount(2);
+  await expect(direct.getByText(/核对姓名展示资格|姓名暂不可展示|正在准备官方姓名组件/)).toHaveCount(0);
+  await expect(direct.getByRole("button", { name: "授权姓名展示" })).toHaveCount(0);
+  renewalGate = undefined;
+  releaseDirectNames();
+  await expect(direct.getByRole("cell", { name: "合成成员甲", exact: true })).toBeVisible();
+  await direct.evaluate(() => {
+    const element = document.querySelector('[data-contact-id="31"] ww-open-data');
+    globalThis.__syntheticEvents.error({ type: "error", detail: { element } });
+  });
+  await expect(direct.getByRole("cell", { name: "企微通讯录未提供姓名", exact: true })).toBeVisible();
+  await expect(direct.getByRole("cell", { name: "合成成员甲", exact: true })).toBeVisible();
+  assert.equal(creates, manualCreates);
+  await direct.close();
+  const requestsBeforeReturn = boundConfigRequests;
   // Restore a same-tab explicit operation through the normal authenticated API.
   // The stored reference alone is not evidence of a usable browser session.
   mode = "bound-active";
@@ -622,7 +701,7 @@ try {
   await expect(returning.locator("ww-open-data")).toHaveCount(1);
   assert.equal(creates, manualCreates);
   await returning.close();
-  assert.equal(boundConfigRequests, 5);
+  assert.equal(boundConfigRequests, requestsBeforeReturn);
   // Renewal discovers a scope change while the original PC document is still open.
   mode = "bound-renewing";
   const shrunk = await context.newPage();
@@ -760,7 +839,7 @@ try {
     ["member-corp-rejection", "企微拒绝了企业配置，未返回可识别的原因。"],
     ["member-agent-signature", "企微姓名组件未能完成应用配置核验。"],
     ["member-session", "企微姓名组件的会话未通过核验。"],
-    ["member-bind", "企微姓名组件未能绑定到当前联系人列表。"],
+    ["member-bind", "姓名暂不可展示"],
     ["member-config-response", "请核对原姓名授权。", false],
   ]) {
     mode = scenario;
@@ -798,6 +877,71 @@ try {
     await expect(member.locator("ww-open-data")).toHaveCount(0);
     await member.close();
   }
+  mode = "bound-department";
+  const directory = await context.newPage();
+  await directory.goto(origin + path);
+  const departmentTree = directory.getByRole("tree", { name: "授权部门" });
+  await expect(departmentTree).toHaveClass("p-tree-root-children");
+  const district = departmentTree.getByRole("treeitem", { name: "合成华东组" });
+  const sibling = departmentTree.getByRole("treeitem", { name: "合成华南组" });
+  const parent = departmentTree.getByRole("treeitem", { name: "合成总部" });
+  const allDepartments = departmentTree.getByRole("treeitem", { name: "全部授权人员" });
+  await expect(parent).toHaveAttribute("aria-expanded", "false");
+  await expect(district).toHaveCount(0);
+  await allDepartments.focus();
+  await directory.keyboard.press("ArrowDown");
+  await expect(parent).toBeFocused();
+  await directory.keyboard.press("ArrowRight");
+  await expect(parent).toHaveAttribute("aria-expanded", "true");
+  await expect(district).toHaveAttribute("aria-level", "2");
+  await expect(sibling).toHaveAttribute("aria-level", "2");
+  await expect(district).toBeFocused();
+  await directory.keyboard.press("End");
+  await expect(sibling).toBeFocused();
+  await directory.keyboard.press("Home");
+  await expect(allDepartments).toBeFocused();
+  await directory.keyboard.press("ArrowDown");
+  await expect(parent).toBeFocused();
+  await directory.keyboard.press("ArrowRight");
+  await expect(district).toBeFocused();
+  await directory.keyboard.press("ArrowLeft");
+  await expect(parent).toBeFocused();
+  await directory.keyboard.press("ArrowLeft");
+  await expect(district).toHaveCount(0);
+  await parent.locator(".p-tree-node-toggle-button").click();
+  await expect(district).toBeVisible();
+  assert.equal(departmentNameRequests.length, 1);
+  await district.focus();
+  await directory.keyboard.press("Space");
+  await expect(district).toHaveAttribute("aria-selected", "true");
+  await expect(district).toBeFocused();
+  const nav = directory.getByRole("navigation", { name: "工作空间" });
+  await expect(nav.getByRole("link", { name: "工作环境" })).toHaveAttribute("aria-current", "page");
+  await directory.setViewportSize({ width: 1280, height: 850 });
+  assert.ok((await nav.boundingBox()).x < (await directory.getByRole("main").boundingBox()).x);
+  await directory.setViewportSize({ width: 375, height: 812 });
+  assert.ok((await nav.boundingBox()).y < (await directory.getByRole("main").boundingBox()).y);
+  await directory.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect(sibling).toBeVisible();
+  assert.equal(await directory.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await directory.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
+
+  await expect(directory.getByRole("cell", { name: "合成成员乙" })).toBeVisible();
+  await expect(directory.getByRole("cell", { name: "合成成员甲" })).toHaveCount(0);
+  await directory.getByRole("button", { name: "下一页联系人" }).click();
+  await expect(directory.getByRole("cell", { name: "合成成员丙" })).toBeVisible();
+  await expect(directory.getByRole("cell", { name: "合成成员乙" })).toHaveCount(0);
+  assert.deepEqual(departmentNameRequests, [
+    { pageKey: "instance_contacts", limit: 20, departmentIds: ["16", "17", "18"], directoryVersion: "40" },
+    { pageKey: "instance_contacts", limit: 20, departmentId: "17", departmentIds: ["16", "17", "18"], directoryVersion: "40" },
+    { pageKey: "instance_contacts", limit: 20, cursor: departmentCursor, departmentId: "17", departmentIds: ["16", "17", "18"], directoryVersion: "40" },
+  ]);
+  await allDepartments.focus();
+  await directory.keyboard.press("Enter");
+  await expect(allDepartments).toHaveAttribute("aria-selected", "true");
+  await expect(directory.getByRole("cell", { name: "合成成员甲" })).toBeVisible();
+  assert.deepEqual(departmentNameRequests.at(-1), departmentNameRequests[0]);
+  await directory.close();
   await page.goto(origin + "/prototype");
   for (const state of [
     "ready",
@@ -823,10 +967,314 @@ try {
       true,
     );
   }
+  await page.getByLabel("预览状态").selectOption("name-bound");
+  await page.getByRole("treeitem", { name: "合成总部" }).locator(".department-toggle").click();
+  await page.getByRole("treeitem", { name: "合成华东组" }).click();
+  await expect(page.getByRole("cell", { name: "合成孙八" })).toBeVisible();
   await page.screenshot({
     path: "/tmp/maia-sage-t8-synthetic/names-prototype.png",
     fullPage: true,
   });
+  // TC-SAGE-009: single-line account rows and early SDK preparation.
+  mode = "bound-active";
+  const accountsPage = await context.newPage();
+  const accountNames = [];
+  const accountSdkRequests = [];
+  accountsPage.on("request", (request) => {
+    const { hostname, pathname } = new URL(request.url());
+    if (hostname === "res.wx.qq.com" || pathname === "/wwopen/js/jwxwork-1.0.0.js")
+      accountSdkRequests.push(pathname);
+  });
+  let populateAccounts = false;
+  let releaseNameConfig;
+  const delayedAccountConfig = new Promise((resolve) => { releaseNameConfig = resolve; });
+  let rejectAccountNames = true;
+  const resourceTerminal = {
+    terminalId: "101", hostname: "前台电脑", connection: "online",
+    lastSeenAt: null, celtVersion: null, windowsVersion: null, capabilities: [],
+    minimumCeltVersion: null, eligible: false,
+    binding: { state: "bound", channel: "wecom", accountId: "125" },
+  };
+  await accountsPage.route("**/api/mud/v1/terminals?*", (route) =>
+    route.fulfill({ json: { items: [resourceTerminal], nextCursor: null } }),
+  );
+  const longTerminalName = "前台电脑 · 上海办公区长名称用于验证窄屏显示";
+  await accountsPage.route("**/api/mud/v1/accounts", async (route) => {
+    if (mode === "account-timing") await new Promise((resolve) => globalThis.setTimeout(resolve, 120));
+    return route.fulfill({ json: { items: populateAccounts ? [
+      { accountId: "125", channel: "wecom", terminal: { name: longTerminalName }},
+      { accountId: "126", channel: "wecom", terminal: null },
+    ] : [], nextCursor: null } });
+  });
+  await accountsPage.route("**/api/mud/v1/work-account-name-config", async (route) => {
+    const body = route.request().postDataJSON();
+    accountNames.push(body);
+    await delayedAccountConfig;
+    if (mode === "account-timing") await new Promise((resolve) => globalThis.setTimeout(resolve, 180));
+    if (rejectAccountNames)
+      return route.fulfill({
+        status: 503,
+        json: { code: "UNAVAILABLE", message: "合成失败", requestId: "synthetic" },
+      });
+    const ids = body.pageKey === "accounts" ? body.accountIds : [body.accountId];
+    return route.fulfill({ json: {
+      pageKey: body.pageKey,
+      pageUrl: origin + (body.pageKey === "accounts" ? "/workspaces/1/accounts" : "/terminals"),
+      source: "installation_binding", environment: "web",
+      instanceId: "20", scopeVersion: "1", corpId: "synthetic-corp", agentId: "300",
+      timestamp: Math.floor(Date.now() / 1000), nonceStr: "1".repeat(32),
+      corpSignature: "a".repeat(40), agentSignature: "b".repeat(40),
+      expiresAt: Date.now() + (mode === "account-timing" ? 2400 : 60000),
+      references: ids.map((accountId) => ({
+        accountId, userId: accountId === "125" ? "synthetic-userid" : "synthetic-userid-b",
+        type: "userName",
+      })),
+      nextCursor: null,
+    } });
+  });
+  await accountsPage.goto(origin + "/workspaces/1/accounts");
+  await expect(accountsPage.getByRole("heading", { name: "还没有工作账号" })).toBeVisible();
+  assert.deepEqual(accountSdkRequests, []);
+  populateAccounts = true;
+  await accountsPage.getByRole("button", { name: "刷新账号" }).click();
+  try {
+    await expect.poll(() => accountNames.length).toBe(1);
+    await expect.poll(() => accountSdkRequests.length).toBe(2);
+    assert.equal(await accountsPage.evaluate(() => typeof globalThis.WWOpenData), "undefined");
+  } finally {
+    releaseNameConfig();
+  }
+  await expect(accountsPage.getByText("暂时无法取得企微通讯录的页面配置。")).toBeVisible();
+  rejectAccountNames = false;
+  await accountsPage.getByRole("button", { name: "重试姓名", exact: true }).click();
+  await expect(accountsPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
+  await expect(accountsPage.getByText("暂时无法取得企微通讯录的页面配置。")).toHaveCount(0);
+  await expect(accountsPage.getByRole("heading", { name: "合成成员乙" })).toBeVisible();
+  assert.ok(await accountsPage.evaluate(() =>
+    globalThis.performance.getEntriesByName("maia.wecom.names.accounts.first-name").length === 1));
+  for (const width of [1440, 390, 320]) {
+    await accountsPage.setViewportSize({ width, height: 920 });
+    const list = accountsPage.getByRole("region", { name: "工作账号" }).getByRole("list");
+    const rows = await list.getByRole("listitem").evaluateAll((items) =>
+      items.map((item) => {
+        const { x, top, bottom, width, right } = item.getBoundingClientRect();
+        const fields = [...item.querySelectorAll("h2, .status-text, p, button")]
+          .map((field) => {
+            const { x, top, bottom, width, right } = field.getBoundingClientRect();
+            return { x, top, bottom, width, right };
+          });
+        return { x, top, bottom, width, right, fields };
+      }),
+    );
+    assert.ok(rows[1].top >= rows[0].bottom);
+    assert.equal(rows[0].x, rows[1].x);
+    assert.equal(rows[0].width, rows[1].width);
+    for (const { fields, right } of rows) {
+      assert.equal(fields.length, 4);
+      assert.ok(fields.every((field) => field.width > 0 && field.right <= right));
+      assert.ok(fields.slice(1).every((field, index) => field.x >= fields[index].right));
+      const center = (field) => (field.top + field.bottom) / 2;
+      assert.ok(fields.every((field) => Math.abs(center(field) - center(fields[0])) <= 1));
+    }
+    await expect(list.getByTitle(longTerminalName)).toHaveText(longTerminalName);
+    await expect(list.getByRole("button", { name: "查看状态" })).toHaveCount(2);
+    assert.ok(await accountsPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await accountsPage.getByRole("link", { name: "终端", exact: true }).click();
+  await accountsPage.getByRole("button", { name: "详情", exact: true }).click();
+  const terminalName = accountsPage.getByRole("definition").filter({
+    has: accountsPage.locator("ww-open-data"),
+  });
+  await expect(terminalName).toBeVisible();
+  await expect.poll(() => terminalName.ariaSnapshot()).toContain("合成成员甲");
+  await expect(accountsPage.getByRole("button", { name: "绑定企微账号" })).toHaveCount(0);
+  assert.deepEqual(accountNames, [
+    { pageKey: "accounts", accountIds: ["125", "126"] },
+    { pageKey: "accounts", accountIds: ["125", "126"] },
+    { pageKey: "terminal_binding", accountId: "125", terminalId: "101" },
+  ]);
+  assert.deepEqual([...accountSdkRequests].sort(), [
+    "/open/js/jweixin-1.2.0.js",
+    "/wwopen/js/jwxwork-1.0.0.js",
+  ]);
+  mode = "account-timing";
+  await accountsPage.goto(origin + "/workspaces/1/accounts");
+  await expect(accountsPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
+  const readAccountTiming = () => accountsPage.evaluate(() => {
+    const prefix = "maia.wecom.names.accounts.";
+    return Object.fromEntries(globalThis.performance.getEntriesByType("measure")
+      .filter((entry) => entry.name.startsWith(prefix))
+      .map((entry) => [entry.name.slice(prefix.length), Math.round(entry.duration)]));
+  });
+  const accountNameTimingMs = await readAccountTiming();
+  const minimumTiming = {
+    "account-list": 120, "name-config": 180, "sdk-queue": 0, "sdk-load": 0,
+    "agent-config": 40, "browser-session": 35, "vue-mount": 0, "name-render": 65,
+  };
+  for (const [phase, minimum] of Object.entries(minimumTiming))
+    assert.ok(accountNameTimingMs[phase] >= minimum - 1, JSON.stringify(accountNameTimingMs));
+  assert.ok(Math.abs(accountNameTimingMs["first-name"] - Object.keys(minimumTiming)
+    .reduce((sum, phase) => sum + accountNameTimingMs[phase], 0)) <= 5);
+  await expect.poll(() => accountNames.length).toBe(5);
+  await expect.poll(() => accountsPage.evaluate(() =>
+    globalThis.__syntheticStages.filter((stage) => stage === "bind").length)).toBe(4);
+  assert.deepEqual(await readAccountTiming(), accountNameTimingMs);
+  await accountsPage.close();
+
+  mode = "bound-active";
+  const taskAccountsPage = await context.newPage();
+  const taskAccountRequests = [];
+  await taskAccountsPage.route("**/api/mud/v1/accounts", (route) =>
+    route.fulfill({ json: { items: [], nextCursor: null } }));
+  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks", (route) => route.fulfill({ json: { items: [{
+    taskId: "501", name: "合成任务", type: "fixed_test_send", accountId: "125", status: "queued",
+    createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
+  }] } }));
+  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks/options", (route) => route.fulfill({ json: {
+    accounts: [{ accountId: "125", label: "合成备用名称" }],
+    types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
+  } }));
+  await taskAccountsPage.route("**/api/mud/v1/work-account-name-config", (route) => {
+    const input = route.request().postDataJSON();
+    taskAccountRequests.push(input);
+    return route.fulfill({ json: {
+      pageKey: "fixed_tasks", pageUrl: origin + "/workspaces/1/fixed-tasks",
+      source: "installation_binding", environment: "web",
+      instanceId: "20", scopeVersion: "1", corpId: "synthetic-corp", agentId: "300",
+      timestamp: Math.floor(Date.now() / 1000), nonceStr: "1".repeat(32),
+      corpSignature: "a".repeat(40), agentSignature: "b".repeat(40), expiresAt: Date.now() + 60000,
+      references: [{ accountId: "125", userId: "synthetic-userid", type: "userName" }], nextCursor: null,
+    } });
+  });
+  await taskAccountsPage.goto(origin + "/workspaces/1/fixed-tasks");
+  await expect(taskAccountsPage.getByRole("cell", { name: "合成成员甲" })).toBeVisible();
+  await taskAccountsPage.getByRole("button", { name: "发布任务" }).click();
+  const publishAccount = taskAccountsPage.getByRole("group", { name: "执行账号" });
+  await expect(publishAccount.getByRole("radio", { name: "合成成员甲" })).toBeChecked();
+  assert.ok(taskAccountRequests.length >= 2);
+  assert.ok(taskAccountRequests.every(({ pageKey, accountIds }) =>
+    pageKey === "fixed_tasks" && accountIds.join(",") === "125"));
+  await taskAccountsPage.close();
+
+  // TC-SAGE-009: a signed-in overview prepares the exact accounts URL in the
+  // background. The account page still reads its own authorized rows.
+  mode = "bound-active";
+  const warmPage = await context.newPage();
+  let currentIds = ["125"];
+  let preparedIds;
+  let prepareGate;
+  const signedAccountSets = [];
+  const foregroundAccountSets = [];
+  let accountReads = 0;
+  let rejectWarmup = false;
+  let warmSdkDownloads = 0;
+  warmPage.on("request", (request) => {
+    const { hostname, pathname } = new URL(request.url());
+    if (hostname === "res.wx.qq.com" || pathname === "/wwopen/js/jwxwork-1.0.0.js")
+      warmSdkDownloads++;
+  });
+  await warmPage.route("**/api/mud/v1/accounts", (route) => {
+    accountReads++;
+    return route.fulfill({ json: { items: currentIds.map((accountId) => ({
+      accountId, channel: "wecom", terminal: { name: "合成终端" },
+    })), nextCursor: null } });
+  });
+  await warmPage.route("**/api/mud/v1/work-account-name-config", async (route) => {
+    const { accountIds } = route.request().postDataJSON();
+    if (route.request().headers()["x-maia-name-preparation"] === "1") {
+      preparedIds = undefined;
+      signedAccountSets.push(accountIds);
+      if (rejectWarmup)
+        return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "合成拒绝" } });
+      const foregroundCount = foregroundAccountSets.length;
+      await (prepareGate ?? new Promise((resolve) => globalThis.setTimeout(resolve, 800)));
+      if (foregroundAccountSets.length === foregroundCount) preparedIds = accountIds;
+      return route.fulfill({ status: 204 });
+    }
+    foregroundAccountSets.push(accountIds);
+    const prepared = JSON.stringify(preparedIds) === JSON.stringify(accountIds);
+    preparedIds = undefined;
+    // A live scope check is required for both regular reads and warmed reads.
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 100));
+    if (!prepared) {
+      signedAccountSets.push(accountIds);
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 800));
+    }
+    return route.fulfill({ json: {
+      pageKey: "accounts", pageUrl: origin + "/workspaces/1/accounts",
+      source: "installation_binding", environment: "web",
+      instanceId: "20", scopeVersion: "1", corpId: "synthetic-corp", agentId: "300",
+      timestamp: Math.floor(Date.now() / 1000), nonceStr: "1".repeat(32),
+      corpSignature: "a".repeat(40), agentSignature: "b".repeat(40), expiresAt: Date.now() + 60000,
+      references: accountIds.map((accountId) => ({
+        accountId, userId: accountId === "125" ? "synthetic-userid" : "synthetic-userid-b",
+        type: "userName",
+      })), nextCursor: null,
+    } });
+  });
+  const beforeLoginNameResponse = (status) => warmPage.waitForResponse(
+    (response) => response.url().endsWith("/work-account-name-config") && response.status() === status,
+    { timeout: 5000 },
+  );
+  let prepared = beforeLoginNameResponse(204);
+  await warmPage.goto(origin + "/");
+  await (await prepared).finished();
+  assert.equal(new URL(warmPage.url()).pathname, "/");
+  assert.deepEqual(signedAccountSets, [["125"]]);
+  assert.equal(await warmPage.evaluate(() => typeof globalThis.WWOpenData), "undefined");
+  await warmPage.getByRole("link", { name: "账号", exact: true }).click();
+  await expect(warmPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
+  assert.equal(accountReads, 2);
+  assert.equal(signedAccountSets.length, 1);
+  assert.deepEqual(foregroundAccountSets, [["125"]]);
+  const firstNameMs = () => warmPage.evaluate(() => Math.round(globalThis.performance
+    .getEntriesByName("maia.wecom.names.accounts.first-name")[0].duration));
+  const preparedNameMs = await firstNameMs();
+  await warmPage.getByRole("button", { name: "刷新账号", exact: true }).click();
+  await expect(warmPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
+  assert.equal(signedAccountSets.length, 2);
+  const onDemandNameMs = await firstNameMs();
+  assert.ok(onDemandNameMs - preparedNameMs >= 500, JSON.stringify({ preparedNameMs, onDemandNameMs }));
+
+  const previousSignatures = signedAccountSets.length;
+  let releaseWarmup;
+  prepareGate = new Promise((resolve) => { releaseWarmup = resolve; });
+  const requested = warmPage.waitForRequest((request) =>
+    request.url().endsWith("/work-account-name-config") &&
+    request.headers()["x-maia-name-preparation"] === "1", { timeout: 5000 });
+  await warmPage.goto(origin + "/");
+  await requested;
+  try {
+    await warmPage.getByRole("link", { name: "账号", exact: true }).click();
+    await expect(warmPage.getByRole("heading", { name: "合成成员甲" })).toBeVisible();
+  } finally {
+    const finished = beforeLoginNameResponse(204);
+    releaseWarmup();
+    prepareGate = undefined;
+    await (await finished).finished();
+  }
+  assert.equal(signedAccountSets.length, previousSignatures + 2);
+
+  prepared = beforeLoginNameResponse(204);
+  await warmPage.goto(origin + "/");
+  await (await prepared).finished();
+  currentIds = ["126"];
+  await warmPage.getByRole("link", { name: "账号", exact: true }).click();
+  await expect(warmPage.getByRole("heading", { name: "合成成员乙" })).toBeVisible();
+  assert.deepEqual(signedAccountSets.slice(-2), [["125"], ["126"]]);
+  await expect(warmPage.getByRole("heading", { name: "合成成员甲" })).toHaveCount(0);
+
+  rejectWarmup = true;
+  const denied = beforeLoginNameResponse(403);
+  const previousDownloads = warmSdkDownloads;
+  await warmPage.goto(origin + "/");
+  await (await denied).finished();
+  assert.equal(warmSdkDownloads, previousDownloads);
+  await expect(warmPage.getByRole("link", { name: "账号", exact: true })).toBeVisible();
+  rejectWarmup = false;
+  await warmPage.getByRole("link", { name: "账号", exact: true }).click();
+  await expect(warmPage.getByRole("heading", { name: "合成成员乙" })).toBeVisible();
+  await warmPage.close();
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({
@@ -836,8 +1284,10 @@ try {
       creates,
       cookieRequests,
       boundConfigRequests,
+      accountNameTimingMs,
+      loginNameWarmupMs: { prepared: preparedNameMs, onDemand: onDemandNameMs },
       cases:
-        "popup close/reopen/source replacement, source/origin, no-code result, init-before-mount, error/update, scope/revocation, wrong corporation, expiry, missing loginSuite, empty/mobile, isolated browser, repeated bound renewal, expiry during pending renewal, cancellation, denied renewal, PC session loss, contact reread on a verified scope change and safe member failure-stage text",
+        "popup close/reopen/source replacement, source/origin, no-code result, init-before-mount, error/update, scope/revocation, wrong corporation, expiry, missing loginSuite, empty/mobile, isolated browser, repeated bound renewal, expiry during pending renewal, cancellation, denied renewal, PC session loss, contact reread on a verified scope change, safe member failure-stage text, and official department names with filtered member pagination",
     }),
   );
 } finally {
