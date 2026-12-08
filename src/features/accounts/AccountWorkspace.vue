@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CursorPagination from "../../ui/CursorPagination.vue";
+import { withPaginationFocus } from "../../ui/pagination-focus";
 import Button from "primevue/button";
 import { onMounted, ref, useTemplateRef } from "vue";
 import type { ListAccountsResponse } from "maia-mud-client";
@@ -48,9 +49,10 @@ async function load(next = cursor.value) {
   await read((token, signal) => props.listAccounts(token, next, signal));
   if (accountReadTiming === timing) accountReadTiming = undefined;
 }
-function firstPage() {
-  cursor.value = undefined;
-  void load();
+function turnPage(next?: string) {
+  if (busy.value) return;
+  cursor.value = next;
+  return withPaginationFocus(() => load(), () => accounts.value);
 }
 onMounted(() => void load());
 </script>
@@ -70,6 +72,7 @@ onMounted(() => void load());
   </PageHeader>
   <section
     ref="accounts"
+    tabindex="-1"
     class="panel feature-section accounts-panel"
     aria-label="工作账号"
     :aria-busy="busy"
@@ -166,8 +169,8 @@ onMounted(() => void load());
       :has-first="!!cursor"
       :has-next="!!result?.nextCursor"
       :busy="busy"
-      @first="firstPage"
-      @next="load(result?.nextCursor ?? undefined)"
+      @first="turnPage()"
+      @next="result?.nextCursor && turnPage(result.nextCursor)"
     />
   </section>
 </template>

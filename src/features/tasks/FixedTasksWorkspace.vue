@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CursorPagination from "../../ui/CursorPagination.vue";
+import { withPaginationFocus } from "../../ui/pagination-focus";
 import Button from "primevue/button";
 import { computed, nextTick, onMounted, onScopeDispose, ref, useTemplateRef, watch } from "vue";
 import type { AccountResourceApi, FixedTaskApi } from "../../api/mud";
@@ -38,6 +39,7 @@ const publishMessage = ref("");
 const publishedId = ref<string>();
 const accountChoices = useTemplateRef("accountChoices");
 const taskRows = useTemplateRef("taskRows");
+const taskList = useTemplateRef("taskList");
 const publishedAccountIds = computed(() => tasks.result.value?.items.map((item) => item.accountId) ?? []);
 const optionAccountIds = computed(() => publishOpen.value
   ? options.result.value?.accounts.map((item) => item.accountId) ?? [] : []);
@@ -93,9 +95,10 @@ function load(next = cursor.value, background = false) {
   cursor.value = next;
   return tasks.read((token, signal) => props.listTasks(token, next, signal), background);
 }
-function firstPage() {
-  cursor.value = undefined;
-  void load();
+function turnPage(next?: string) {
+  if (tasks.busy.value) return;
+  cursor.value = next;
+  return withPaginationFocus(() => load(), () => taskList.value);
 }
 
 function pendingKey() {
@@ -174,7 +177,8 @@ async function publish() {
     savePending(key);
     publishedId.value = result.taskId;
     publishOpen.value = false;
-    firstPage();
+    cursor.value = undefined;
+    void load();
   } catch (error) {
     if (signal.aborted) return;
     publishMessage.value = error instanceof ApiFailure && [403, 404].includes(error.status)
@@ -379,6 +383,8 @@ onMounted(() => void load());
     </div>
   </div>
   <section
+    ref="taskList"
+    tabindex="-1"
     class="panel"
     aria-label="任务列表"
     :aria-busy="tasks.busy.value"
@@ -474,8 +480,8 @@ onMounted(() => void load());
       :has-first="!!cursor"
       :has-next="!!tasks.result.value?.nextCursor"
       :busy="tasks.busy.value"
-      @first="firstPage"
-      @next="load(tasks.result.value?.nextCursor ?? undefined)"
+      @first="turnPage()"
+      @next="tasks.result.value?.nextCursor && turnPage(tasks.result.value.nextCursor)"
     />
   </section>
 </template>
