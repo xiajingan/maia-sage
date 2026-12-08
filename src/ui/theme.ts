@@ -7,16 +7,27 @@ export const maiaTheme = {
       focusRing: {
         width: "var(--focus-width)",
         style: "solid",
-        color: "var(--color-action)",
+        color: "var(--color-focus)",
         offset: "var(--focus-offset)",
       },
       colorScheme: {
         light: {
           primary: {
             color: "var(--color-action)",
-            inverseColor: "var(--color-surface)",
+            contrastColor: "var(--color-surface)",
             hoverColor: "var(--color-action-hover)",
-            activeColor: "var(--color-action-hover)",
+            activeColor: "var(--color-workspace-chrome)",
+          },
+          text: {
+            color: "var(--color-ink)",
+            mutedColor: "var(--color-muted)",
+            hoverColor: "var(--color-action-hover)",
+          },
+          navigation: {
+            item: {
+              focusBackground: "var(--color-soft)",
+              focusColor: "var(--color-action)",
+            },
           },
           highlight: {
             background: "var(--color-soft)",
@@ -30,6 +41,31 @@ export const maiaTheme = {
             borderColor: "var(--color-line)",
             color: "var(--color-ink)",
             hoverColor: "var(--color-ink)",
+          },
+        },
+      },
+    },
+    components: {
+      button: {
+        root: { borderRadius: "var(--radius-control)" },
+        colorScheme: {
+          light: {
+            root: {
+              primary: { focusRing: { color: "var(--color-focus)" } },
+              secondary: { focusRing: { color: "var(--color-focus)" } },
+            },
+            outlined: {
+              secondary: {
+                color: "var(--color-action)", borderColor: "var(--color-line)",
+                hoverBackground: "var(--color-soft)", activeBackground: "var(--color-surface-muted)",
+              },
+            },
+            text: {
+              secondary: {
+                color: "var(--color-action)",
+                hoverBackground: "var(--color-soft)", activeBackground: "var(--color-surface-muted)",
+              },
+            },
           },
         },
       },

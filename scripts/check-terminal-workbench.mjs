@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { openTerminalMenu, terminalMore } from "./terminal-browser-controls.mjs";
 
 // TC-SAGE-008
 export async function checkTerminalWorkbench({ page, sample, readiness, setTerminals }) {
+  async function capture(name) {
+    if (!process.env.SAGE_SCREENSHOTS) return;
+    await mkdir(process.env.SAGE_SCREENSHOTS, { recursive: true });
+    await page.screenshot({ path: join(process.env.SAGE_SCREENSHOTS, name), animations: "disabled" });
+  }
   const row = (id) => page.locator(`[data-terminal-id="${id}"]`);
   const button = (name) => page.getByRole("button", { name, exact: true });
   const refresh = () => button("刷新终端").click();
@@ -24,11 +31,16 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   await expect(page.getByRole("complementary")).toContainText("个人工作空间");
   await expect(page.getByRole("main").locator("header").getByRole("button", { name: "添加终端" })).toBeInViewport();
   await expect(page.getByRole("heading", { name: "已接入终端" })).toHaveCount(0);
+  await expect(page.locator(".topbar")).toHaveCSS("background-color", "rgb(37, 52, 38)");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(245, 246, 241)");
+  await expect(button("添加终端")).toHaveCSS("background-color", "rgb(64, 87, 45)");
+  await expect(page.locator(".brand")).toHaveText("Maia");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("font-size", "36px");
   for (const terminal of [first, second]) {
     await expect(row(terminal.terminalId).getByRole("heading", { name: terminal.hostname })).toBeInViewport();
     await expect(row(terminal.terminalId).getByText("在线", { exact: true })).toBeInViewport();
     await expect(row(terminal.terminalId).getByText("运行检查通过", { exact: true })).toBeInViewport();
-    assert((await row(terminal.terminalId).boundingBox()).height <= 64);
+    assert((await row(terminal.terminalId).boundingBox()).height >= 68);
   }
   for (const width of [1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
@@ -60,8 +72,17 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   const detail = row("101").getByRole("button", { name: "详情" });
   await detail.click();
   await expect(detail).toHaveAttribute("aria-expanded", "true");
+  const selected = row("101").locator(".resource-row");
+  await expect(selected).toHaveCSS("background-color", "rgb(235, 240, 225)");
+  await expect(selected).toHaveCSS("border-inline-start-color", "rgb(64, 87, 45)");
+  const runtime = row("101").getByText("运行检查通过", { exact: true });
+  await expect(runtime).toHaveCount(2);
+  for (const field of await runtime.all()) {
+    await expect(field).toHaveCSS("color", "rgb(22, 99, 93)");
+  }
   await expect(row("101").getByText("1920 × 1080")).toBeVisible();
   await expect(row("101").getByText("Celt 版本", { exact: true })).toBeVisible();
+  await capture("terminal-desktop-detail.png");
   await expect(row("101").getByText("101", { exact: true })).toBeVisible();
   await detail.click();
 
@@ -138,6 +159,7 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   assert(await narrowNav.getByRole("link").evaluateAll((links) => links.every((link) =>
     link.getBoundingClientRect().height >= 44,
   )));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("font-size", "26px");
   await expect(narrowNav.getByRole("link", { name: "终端", exact: true }))
     .toHaveAttribute("aria-current", "page");
   await expect(row("102").getByRole("heading", { name: longName })).toBeVisible();
@@ -145,6 +167,8 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   await expect(row("102").getByText("已解除接入", { exact: true }).first()).toBeVisible();
   await expect(row("102").getByRole("button", { name: "绑定企微账号" })).toHaveCount(0);
   assert((await terminalMore(row("102")).boundingBox()).height >= 44);
+  await row("102").getByRole("heading", { name: longName }).scrollIntoViewIfNeeded();
+  await capture("terminal-mobile-long.png");
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
@@ -168,6 +192,7 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
     ).slice(0, 5).map((element) => [element.className, element.getBoundingClientRect().toJSON()]),
   }));
   assert(overflow.document <= overflow.viewport, JSON.stringify(overflow));
+  await capture("terminal-menu-200.png");
   await page.keyboard.press("Escape");
   await expect(terminalMore(row("102"))).toBeFocused();
   assert(await terminalMore(row("102")).evaluate((node) => globalThis.getComputedStyle(node).outlineStyle !== "none"));

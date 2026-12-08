@@ -31,6 +31,7 @@ const model = computed(() => props.items.map((item) => ({
   <button
     :id="`${id}-trigger`"
     ref="trigger"
+    class="menu-trigger"
     type="button"
     aria-haspopup="menu"
     :aria-expanded="expanded"
@@ -58,13 +59,18 @@ const model = computed(() => props.items.map((item) => ({
   max-inline-size: calc(100vw - var(--space-4));
 }
 
+.resource-menu-popup .p-menu-item-link {
+  min-block-size: var(--control-height);
+  overflow-wrap: anywhere;
+}
+
+.menu-trigger[aria-expanded="true"] {
+  background: var(--color-soft);
+  border-color: var(--color-action);
+}
 .resource-menu-danger .p-menu-item-label {
   color: var(--color-danger);
 }
 
-@media (pointer: coarse) {
-  .resource-menu-popup .p-menu-item-link {
-    min-block-size: var(--touch-target);
-  }
-}
+
 </style>

@@ -23,6 +23,8 @@ import type {
 } from "../../api/mud";
 import type { ChangeTerminalAccessData, GetTerminalResponse } from "maia-mud-client";
 import PageHeader from "../../ui/PageHeader.vue";
+import CursorPagination from "../../ui/CursorPagination.vue";
+import ResourceRow from "../../ui/ResourceRow.vue";
 import ResourceMenu from "../../ui/ResourceMenu.vue";
 import StatusText from "../../ui/StatusText.vue";
 import AffectedTasksDialog from "../tasks/AffectedTasksDialog.vue";
@@ -162,6 +164,15 @@ const visibleRecords = computed(() => needsAttention.value
   : records.value,
 );
 watch(cursor, () => details.value.clear());
+
+async function turnPage(target: string | null) {
+  if (loading.value) return;
+  const previousFocus = globalThis.document.activeElement;
+  await refresh(target);
+  await nextTick();
+  if (previousFocus && !previousFocus.isConnected && globalThis.document.activeElement === globalThis.document.body)
+    refreshButton.value?.focus();
+}
 
 function toggleDetails(terminalId: string) {
   if (details.value.has(terminalId)) details.value.delete(terminalId);
@@ -527,6 +538,7 @@ onBeforeUnmount(() => {
 
   <section
     class="panel terminal-collection"
+    :aria-busy="loading"
     aria-labelledby="terminal-page-title"
   >
     <div class="terminal-toolbar">
@@ -534,6 +546,7 @@ onBeforeUnmount(() => {
         <button
           ref="filterButton"
           type="button"
+          class="attention-filter"
           :aria-pressed="needsAttention"
           @click="needsAttention = !needsAttention"
         >
@@ -542,6 +555,7 @@ onBeforeUnmount(() => {
         <button
           v-if="needsAttention"
           type="button"
+          class="text-action"
           @click="clearFilter"
         >
           清除筛选
@@ -625,18 +639,18 @@ onBeforeUnmount(() => {
         role="list"
       >
         <li
-          v-for="{ terminal, status, notice, bindingNotice, attention, actions } in visibleRecords"
+          v-for="{ terminal, status, notice, bindingNotice, actions } in visibleRecords"
           :key="terminal.terminalId"
         >
           <article
             :aria-labelledby="`terminal-name-${terminal.terminalId}`"
             :data-terminal-id="terminal.terminalId"
           >
-            <div
+            <ResourceRow
               class="terminal-record-summary"
-              :data-attention="attention ? '' : undefined"
+              :selected="details.has(terminal.terminalId)"
             >
-              <div class="terminal-record-identity">
+              <template #identity>
                 <h2
                   :id="`terminal-name-${terminal.terminalId}`"
                   class="terminal-record-name"
@@ -647,8 +661,7 @@ onBeforeUnmount(() => {
                   <span>{{ terminal.terminalType === "sandbox" ? "沙箱终端" : "个人终端" }}</span>
                   <StatusText
                     v-if="status.showAccess"
-                    :label="status.access"
-                    tone="warning"
+                    v-bind="status.access"
                   />
                   <StatusText v-bind="status.wecomLogin" />
                   <StatusText
@@ -657,12 +670,12 @@ onBeforeUnmount(() => {
                     tone="success"
                   />
                 </div>
-              </div>
-              <div class="terminal-record-field">
+              </template>
+              <template #status>
                 <span class="terminal-mobile-label">连接</span>
                 <StatusText v-bind="status.connection" />
-              </div>
-              <div class="terminal-record-field">
+              </template>
+              <template #metadata>
                 <span class="terminal-mobile-label">运行检查</span>
                 <StatusText v-bind="status.runtime" />
                 <p
@@ -671,8 +684,8 @@ onBeforeUnmount(() => {
                 >
                   {{ status.guidance }}
                 </p>
-              </div>
-              <div class="terminal-record-actions">
+              </template>
+              <template #actions>
                 <button
                   v-if="bindingApi && !revoked(terminal) && terminal.binding?.state === 'unbound'"
                   type="button"
@@ -695,6 +708,7 @@ onBeforeUnmount(() => {
                 </button>
                 <button
                   type="button"
+                  class="text-action"
                   :aria-expanded="details.has(terminal.terminalId)"
                   :aria-controls="`terminal-detail-${terminal.terminalId}`"
                   :aria-describedby="`terminal-name-${terminal.terminalId}`"
@@ -707,8 +721,8 @@ onBeforeUnmount(() => {
                   :items="actions"
                   :describedby="`terminal-name-${terminal.terminalId}`"
                 />
-              </div>
-            </div>
+              </template>
+            </ResourceRow>
             <div
               v-if="bindingNotice"
               class="terminal-record-feedback"
@@ -755,6 +769,8 @@ onBeforeUnmount(() => {
               :id="`terminal-detail-${terminal.terminalId}`"
               :hidden="!details.has(terminal.terminalId)"
               class="terminal-detail-panel"
+              role="region"
+              :aria-labelledby="`terminal-name-${terminal.terminalId}`"
             >
               <TerminalDetails
                 v-if="details.has(terminal.terminalId)"
@@ -787,24 +803,14 @@ onBeforeUnmount(() => {
       >
         新接入的终端显示在列表末尾，可翻页查看。
       </p>
-      <div class="terminal-record-actions">
-        <button
-          v-if="cursor"
-          type="button"
-          :disabled="loading"
-          @click="refresh(null)"
-        >
-          返回首页
-        </button>
-        <button
-          v-if="result?.nextCursor"
-          type="button"
-          :disabled="loading"
-          @click="refresh(result.nextCursor)"
-        >
-          下一页
-        </button>
-      </div>
+      <CursorPagination
+        :has-first="!!cursor"
+        :has-next="!!result?.nextCursor"
+        :busy="loading"
+        first-label="返回首页"
+        @first="turnPage(null)"
+        @next="result?.nextCursor && turnPage(result.nextCursor)"
+      />
     </div>
   </section>
 

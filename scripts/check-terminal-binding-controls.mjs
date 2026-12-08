@@ -43,7 +43,7 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   const initialViewport = page.viewportSize();
   for (const width of [1024, 375]) {
     await page.setViewportSize({ width, height: 812 });
-    const layout = await row.locator(".terminal-record-actions").evaluate((actions) => {
+    const layout = await row.locator(".resource-actions").evaluate((actions) => {
       const bounds = actions.getBoundingClientRect();
       const boxes = Array.from(actions.children, (child) => child.getBoundingClientRect());
       const centers = boxes.map((box) => box.top + box.height / 2);

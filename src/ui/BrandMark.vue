@@ -1,0 +1,9 @@
+<template>
+  <span
+    class="brand"
+    lang="en"
+  ><i
+    class="brand-mark"
+    aria-hidden="true"
+  />Maia</span>
+</template>

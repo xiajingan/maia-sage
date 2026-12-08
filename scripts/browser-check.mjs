@@ -109,6 +109,13 @@ try {
     page.getByRole("cell", { name: "管理者", exact: true }),
   ).toBeVisible();
   assert(new URL(page.url()).search === "");
+  await expect(page.getByRole("rowheader", { name: new RegExp(name) })).toBeVisible();
+  await expect(page.locator(".brand")).toHaveText("Maia");
+  await expect(page.locator(".topbar")).toHaveCSS("background-color", "rgb(37, 52, 38)");
+  await expect(page.getByRole("link", { name: "空间概览" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "跳到主要内容" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
   await screenshot("ready");
   const before = await page.evaluate(
     async () => await (await fetch("/api/mud/v1/session")).status,
@@ -240,7 +247,11 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect(page.getByRole("button", { name: "刷新成员" })).toBeVisible();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await screenshot("mobile-long");
+  await page.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
   await page.unroute(session);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.route(session, (route) =>

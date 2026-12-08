@@ -933,10 +933,12 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
-  await button("下一页").click();
+  const terminalPages = page.getByRole("navigation", { name: "列表分页" });
+  await terminalPages.getByRole("button", { name: "下一页" }).click();
   await expect(card("101")).toBeVisible();
   await expect(card("102")).toHaveCount(0);
-  await button("返回首页").click();
+  await terminalPages.getByRole("button", { name: "返回首页" }).click();
+  await expect(button("刷新终端")).toBeFocused();
   await expect(card("102")).toBeVisible();
 
   failed = true;
@@ -1020,7 +1022,7 @@ try {
     { ...sample, terminalId: "102", binding: { state: "bound", channel: "wecom", accountId: null }},
   ];
   await button("刷新终端").click();
-  await expect(card("101").locator(".terminal-record-identity").getByText("已绑定", { exact: true })).toBeVisible();
+  await expect(card("101").getByText("已绑定", { exact: true })).toBeVisible();
   await expect(card("101").getByRole("button", { name: "绑定企微账号" })).toHaveCount(0);
   await showDetails("102");
   await expect(card("102")).toContainText("已绑定，当前无权查看姓名");

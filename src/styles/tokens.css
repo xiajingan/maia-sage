@@ -1,27 +1,33 @@
 :root {
-  --color-page: #f6f8fa;
-  --color-workspace-chrome: #edf1f4;
+  --color-page: #f5f6f1;
+  --color-workspace-chrome: #253426;
   --color-surface: #ffffff;
-  --color-surface-muted: #f0f4f8;
-  --color-ink: #172b40;
-  --color-muted: #455a72;
-  --color-line: #d7e1eb;
-  --color-action: #164f8a;
-  --color-action-hover: #103e6e;
-  --color-soft: #eaf2fa;
-  --color-active-line: var(--color-action);
-  --color-success: #236449;
-  --color-success-bg: #e8f4ed;
-  --color-warning: #795010;
-  --color-warning-bg: #fff5df;
-  --color-danger: #973d43;
-  --color-danger-bg: #faecee;
+  --color-surface-muted: #eff1e9;
+  --color-ink: #21291f;
+  --color-muted: #52604f;
+  --color-line: #cdd3c7;
+  --color-action: #40572d;
+  --color-action-hover: #334724;
+  --color-soft: #ebf0e1;
+  --color-active-line: #e5c780;
+  --color-chrome-text: #e1e8d9;
+  --color-chrome-hover: #334734;
+  --color-focus: #345f9b;
+  --color-unknown: #55515d;
+  --color-unknown-bg: #eae7eb;
+  --color-success: #16635d;
+  --color-success-bg: #e2f0ed;
+  --color-warning: #7b4618;
+  --color-warning-bg: #f7ead5;
+  --color-danger: #963736;
+  --color-danger-bg: #f8e9e6;
   --font-body: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-heading: var(--font-body);
   --text-small: 0.8125rem;
-  --text-body: 0.875rem;
-  --text-section: 1rem;
-  --text-title: 1.5rem;
+  --text-body: 1rem;
+  --text-section: 1.125rem;
+  --text-title: 2.25rem;
+  --font-brand: Baskerville, Georgia, "Songti SC", serif;
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 650;
@@ -40,20 +46,23 @@
   --line-thin: 1px;
   --line-accent: 4px;
   --focus-width: 3px;
-  --focus-offset: 3px;
+  --focus-offset: 2px;
   --contacts-table-width: 54rem;
   --content-width: 100rem;
   --workspace-sidebar-width: 12.5rem;
   --department-sidebar-width: 13rem;
   --text-workspace-title: var(--text-title);
   --reading-width: 42rem;
-  --control-height: 2.25rem;
+  --control-height: 2.75rem;
   --touch-target: 2.75rem;
-  --header-height: 3.25rem;
-  --resource-row-min: 3rem;
-  --resource-row-attention-min: 4rem;
-  --line-body: 1.57;
+  --header-height: 3.75rem;
+  --resource-row-min: 4.25rem;
+  --line-body: 1.6;
   --line-heading: 1.33;
   --opacity-muted: 0.6;
   --z-skip: 10;
+}
+
+@media (max-width: 48rem) {
+  :root { --text-title: 1.625rem; }
 }

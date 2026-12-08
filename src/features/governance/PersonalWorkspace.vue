@@ -13,13 +13,14 @@ defineEmits<{ reload: [] }>();
         :label="state.phase === 'degraded' ? '重新读取成员' : '刷新成员'"
         severity="secondary"
         outlined
+        :aria-busy="state.phase === 'loading'"
         :disabled="state.phase === 'loading'"
         @click="$emit('reload')"
       />
     </template>
   </PageHeader>
   <section
-    class="panel"
+    class="panel members-panel"
     aria-labelledby="members-title"
     :aria-busy="state.phase === 'loading'"
   >
@@ -61,7 +62,7 @@ defineEmits<{ reload: [] }>();
         v-if="state.members.items.length"
         class="table-scroll"
       >
-        <table>
+        <table aria-labelledby="members-title">
           <thead>
             <tr>
               <th scope="col">
@@ -77,17 +78,13 @@ defineEmits<{ reload: [] }>();
               v-for="member in state.members.items"
               :key="member.userId"
             >
-              <td>
+              <th scope="row">
                 <span class="member-name">{{ member.loginName }}</span><span
                   v-if="member.userId === state.session?.user.id"
                   class="self"
                 >本人</span>
-              </td>
-              <td>
-                <StatusText
-                  :label="member.role === 'manager' ? '管理者' : member.role"
-                />
-              </td>
+              </th>
+              <td>{{ member.role === "manager" ? "管理者" : member.role }}</td>
             </tr>
           </tbody>
         </table>

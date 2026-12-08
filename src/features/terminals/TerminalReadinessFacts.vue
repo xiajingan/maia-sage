@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { ListTerminalsResponse } from "maia-mud-client";
+import StatusText from "../../ui/StatusText.vue";
 import { terminalRuntimeStatus } from "./terminal-list-status";
 
 type Terminal = ListTerminalsResponse["items"][number];
@@ -9,7 +10,7 @@ const readiness = computed(() => props.terminal.readiness);
 const registration = computed(() => props.terminal.access?.state ?? readiness.value?.registration);
 const runtime = computed(() => readiness.value?.runtime);
 const config = computed(() => readiness.value?.configuration);
-const runtimeStatus = computed(() => terminalRuntimeStatus(props.terminal, props.current).label);
+const runtimeStatus = computed(() => terminalRuntimeStatus(props.terminal, props.current));
 const configurationStatus = computed(() => {
   if (!config.value || config.value.state === "unreported") return "未上报";
   if (!props.current || registration.value === "revoked")
@@ -28,12 +29,12 @@ const date = (value: string) => dateFormat.format(new Date(value));
   <div>
     <dt>运行检查</dt>
     <dd>
-      {{ runtimeStatus }}
+      <StatusText v-bind="runtimeStatus" />
       <p
         v-if="runtime?.observedAt"
         class="muted"
       >
-        {{ runtimeStatus === "运行情况待确认" ? "上次检查" : "检查时间" }}
+        {{ runtimeStatus.label === "运行情况待确认" ? "上次检查" : "检查时间" }}
         <time :datetime="runtime.observedAt">{{
           date(runtime.observedAt)
         }}</time>

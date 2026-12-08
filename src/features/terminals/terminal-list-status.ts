@@ -2,18 +2,18 @@ import type { GetTerminalResponse } from "maia-mud-client";
 
 type Terminal = GetTerminalResponse;
 
-type Status = { label: string; tone?: "success" | "warning" };
+export type TerminalStatus = { label: string; tone?: "success" | "warning" };
 
-const connectionStatus: Record<Terminal["connection"], Status> = {
+const connectionStatus: Record<Terminal["connection"], TerminalStatus> = {
   online: { label: "在线", tone: "success" },
   offline: { label: "离线", tone: "warning" },
   unknown: { label: "待确认" },
 };
 
-const accessStatus = {
-  registered: "已激活",
-  paused: "已暂停",
-  revoked: "已解除接入",
+const accessStatus: Record<ReturnType<typeof terminalAccessState>, TerminalStatus> = {
+  registered: { label: "已激活", tone: "success" },
+  paused: { label: "已暂停", tone: "warning" },
+  revoked: { label: "已解除接入", tone: "warning" },
 };
 
 const failureLabel = {
@@ -32,7 +32,7 @@ export function terminalAccessState(terminal: Terminal) {
   return terminal.access?.state ?? terminal.readiness?.registration ?? "registered";
 }
 
-export function terminalRuntimeStatus(terminal: Terminal, current: boolean): Status {
+export function terminalRuntimeStatus(terminal: Terminal, current: boolean): TerminalStatus {
   const runtime = terminal.readiness?.runtime;
   if (!runtime || runtime.state === "unreported") return { label: "运行检查未上报" };
   if (!current || terminal.connection !== "online" || terminalAccessState(terminal) !== "registered")
@@ -45,7 +45,7 @@ export function terminalRuntimeStatus(terminal: Terminal, current: boolean): Sta
   return { label: "运行情况待确认" };
 }
 
-export function terminalWecomLoginStatus(terminal: Terminal, current: boolean): Status {
+export function terminalWecomLoginStatus(terminal: Terminal, current: boolean): TerminalStatus {
   if (current && terminal.connection === "online" && terminalAccessState(terminal) === "registered") {
     if (terminal.wecomLogin?.state === "signed_in") {
       if (terminal.binding?.state === "bound" && terminal.binding.loginVerification === "unverified")

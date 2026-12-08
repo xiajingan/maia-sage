@@ -22,6 +22,7 @@ import AccountReadinessWorkspace from "./features/terminals/AccountReadinessWork
 import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
 import FixedTasksWorkspace from "./features/tasks/FixedTasksWorkspace.vue";
 import { fixedTaskPath, fixedTasksPath } from "./features/tasks/fixed-task-read";
+import BrandMark from "./ui/BrandMark.vue";
 import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
@@ -156,12 +157,7 @@ watch(
   >跳到主要内容</a>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand">
-        <span
-          class="brand-mark"
-          aria-hidden="true"
-        >M</span><span>Maia</span>
-      </div>
+      <BrandMark />
       <div class="terminal-actions">
         <button
           v-if="controller?.state.canLogout"
@@ -172,10 +168,7 @@ watch(
         >
           退出登录
         </button>
-        <span
-          v-else
-          class="muted"
-        >个人办公空间</span>
+        <span v-else>个人办公空间</span>
       </div>
     </div>
   </header>
@@ -344,7 +337,10 @@ watch(
               正在核实原会话已撤销…
             </p>
             <div>
-              <button @click="signIn">
+              <button
+                class="primary"
+                @click="signIn"
+              >
                 重新登录
               </button>
             </div>

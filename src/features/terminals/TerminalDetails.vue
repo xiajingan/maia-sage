@@ -3,14 +3,15 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import type { GetTerminalResponse } from "maia-mud-client";
 import type { AccountResourceApi, TerminalAccessApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
+import StatusText from "../../ui/StatusText.vue";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
 import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
-import { terminalWecomLoginStatus } from "./terminal-list-status";
+import { terminalWecomLoginStatus, type TerminalStatus } from "./terminal-list-status";
 
 const props = defineProps<{
   terminal: GetTerminalResponse;
   current: boolean;
-  access: string;
+  access: TerminalStatus;
   controller: ReturnType<typeof createSessionController>;
   getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
   publishFixedTaskConfiguration?: TerminalAccessApi["publishFixedTaskConfiguration"];
@@ -53,14 +54,19 @@ const capabilityLabels: Record<string, string> = {
 </script>
 
 <template>
+  <h3 class="terminal-detail-heading">
+    运行与配置
+  </h3>
   <dl class="terminal-detail-facts">
     <div>
       <dt>接入状态</dt>
-      <dd>{{ access }}</dd>
+      <dd>
+        <StatusText v-bind="access" />
+      </dd>
     </div>
     <div>
       <dt>企微登录</dt>
-      <dd>{{ terminalWecomLoginStatus(terminal, current).label }}</dd>
+      <dd><StatusText v-bind="terminalWecomLoginStatus(terminal, current)" /></dd>
       <dd
         v-if="terminal.wecomLogin"
         class="muted"
@@ -83,6 +89,36 @@ const capabilityLabels: Record<string, string> = {
         已绑定，当前无权查看姓名
       </dd>
     </div>
+    <TerminalReadinessFacts
+      :terminal="terminal"
+      :current="current"
+    />
+    <div v-if="canPublish || publication">
+      <dt>固定任务配置</dt>
+      <dd>
+        <button
+          v-if="canPublish"
+          type="button"
+          class="primary"
+          :aria-busy="publication === 'publishing'"
+          :disabled="publication === 'publishing'"
+          @click="publishConfiguration"
+        >
+          同步固定任务配置
+        </button>
+        <p
+          v-if="publication"
+          role="status"
+        >
+          {{ { publishing: "正在同步…", published: configApplied ? "Celt 已应用当前配置。" : "配置已发布，等待 Celt 应用。", failed: "暂未确认配置已同步，请刷新状态或重试。" }[publication] }}
+        </p>
+      </dd>
+    </div>
+  </dl>
+  <h3 class="terminal-detail-heading">
+    设备信息
+  </h3>
+  <dl class="terminal-detail-facts">
     <div v-if="terminal.displayName">
       <dt>Windows 设备名</dt>
       <dd>{{ terminal.hostname }}</dd>
@@ -129,29 +165,6 @@ const capabilityLabels: Record<string, string> = {
       </dd>
       <dd v-else>
         未上报
-      </dd>
-    </div>
-    <TerminalReadinessFacts
-      :terminal="terminal"
-      :current="current"
-    />
-    <div v-if="canPublish || publication">
-      <dt>固定任务配置</dt>
-      <dd>
-        <button
-          v-if="canPublish"
-          type="button"
-          :disabled="publication === 'publishing'"
-          @click="publishConfiguration"
-        >
-          同步固定任务配置
-        </button>
-        <p
-          v-if="publication"
-          role="status"
-        >
-          {{ { publishing: "正在同步…", published: configApplied ? "Celt 已应用当前配置。" : "配置已发布，等待 Celt 应用。", failed: "暂未确认配置已同步，请刷新状态或重试。" }[publication] }}
-        </p>
       </dd>
     </div>
     <div>
