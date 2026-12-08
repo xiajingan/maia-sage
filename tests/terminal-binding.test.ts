@@ -1,14 +1,76 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createBindingPage } from "../src/features/terminals/binding-page";
+import { createReloginRecovery } from "../src/features/terminals/relogin-recovery";
 import { readTerminalBindingReturn, readWecomAccountEntry, wecomAuthorizationDestination } from "../src/features/terminals/wecom-binding-route";
 import { harness } from "./fixtures/wecom";
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const EXIT_RECOVERY = "终端须空闲且企微已退出，请核对终端后重试。";
+
+// TC-SAGE-005
+test("旧重新登录轮仅在发起工作空间和用户的标签页有效期内恢复", async () => {
+  vi.useFakeTimers();
+  const backing = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => backing.get(key),
+    setItem: (key: string, value: string) => backing.set(key, value),
+    removeItem: (key: string) => backing.delete(key),
+  });
+  const saved = { terminalId: "101", accountId: "25", instanceId: "20", operationId: "10", bindingVersion: 4,
+    expiresAt: new Date(Date.now() + 1000).toISOString() };
+  let scope = "sage.wecom-relogin.pending.1.2";
+  const recovery = createReloginRecovery(() => scope);
+  recovery.save(saved.terminalId, saved);
+  scope = "sage.wecom-relogin.pending.3.2";
+  recovery.restore();
+  expect(recovery.get(saved.terminalId)).toBeUndefined();
+  scope = "sage.wecom-relogin.pending.1.4";
+  recovery.restore();
+  expect(recovery.get(saved.terminalId)).toBeUndefined();
+  scope = "sage.wecom-relogin.pending.1.2";
+  recovery.restore();
+  expect(recovery.get(saved.terminalId)).toEqual(saved);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(recovery.get(saved.terminalId)).toBeUndefined();
+});
+
+// TC-SAGE-005
+test("重新登录仅在 Mud 核对原绑定账号和本轮后显示完成", async () => {
+  const account = { accountId: "25", corporationId: "corp", memberId: "member", memberNamespace: "wecom.test" };
+  const round = {
+    operationId: "10", terminalId: "101", instanceId: "20", relogin: true,
+    phase: "awaiting_member", expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    account: null, loginQr: null, safeReason: null,
+  };
+  let result: { phase: string; account: typeof account; relogin?: boolean } = {
+    ...round, phase: "completed", account: { ...account, accountId: "26" },
+  };
+  const { api, session } = await harness(async (request) => {
+    if (request.method === "POST") {
+      expect(await request.json()).toEqual({ instanceId: "20", relogin: { accountId: "25", bindingVersion: 4 } });
+      return Response.json(round);
+    }
+    return Response.json(result);
+  });
+  const page = createBindingPage(api, session, "101", { accountId: "25", bindingVersion: 4 });
+  await page.issue("20");
+  expect(page.operation.value?.phase).toBe("awaiting_member");
+  await page.query();
+  expect(page.operation.value?.phase).toBe("awaiting_member");
+  result = { ...result, account, relogin: undefined };
+  await page.query();
+  expect(page.operation.value?.phase).toBe("awaiting_member");
+  result = { ...result, relogin: true };
+  await page.query();
+  expect(page.operation.value).toMatchObject({ phase: "completed", account });
+  page.dispose();
+});
+
 // TC-SAGE-005
 test("旧绑定轮要求退出确认时只继续读状态", async () => {
   vi.useFakeTimers();

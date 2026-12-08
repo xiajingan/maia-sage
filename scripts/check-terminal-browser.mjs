@@ -58,6 +58,7 @@ const server = createServer(async (request, response) => {
   } else if (
     [
       "/",
+      "/terminals",
       "/home",
       "/account",
       "/wecom/terminal-binding",
@@ -166,6 +167,7 @@ try {
     assert.equal(route.request().headers()["x-maia-terminal-details"], "1");
     assert.equal(route.request().headers()["x-maia-terminal-access"], "1");
     assert.equal(route.request().headers()["x-maia-terminal-binding"], "1");
+    assert.equal(route.request().headers()["x-maia-terminal-relogin"], "1");
     assert.equal(route.request().headers()["x-maia-terminal-display-name"], "1");
     listReads++;
     await waitingForList;
@@ -247,6 +249,7 @@ try {
   let accountAuthorizations = 0;
   let accountCompletions = 0;
   let accountBinds = 0;
+  let reloginOutcome = 403;
   let boundAccount = false;
   let accountCompletionError;
   let releaseAccount;
@@ -285,6 +288,15 @@ try {
         code: "FORBIDDEN", message: "当前访问权无效", requestId: "wrong-enterprise",
         recovery: "本轮需绑定「微盛产品试用」，请在 Sage 重新发起绑定，并使用该企业的企微账号扫码。",
       } });
+    }
+    if (input.bindingCode === "6".repeat(32)) {
+      assert.deepEqual(input, { context: authorizedContext, bindingCode: "6".repeat(32) });
+      if (reloginOutcome === 403) return route.fulfill({ status: 403, json: {
+        code: "FORBIDDEN", message: "当前访问权无效", requestId: "wrong-member",
+        recovery: "扫码账号与终端原绑定账号不一致，请在 Sage 核对当前登录会话后重试。",
+      } });
+      if (reloginOutcome === 503) return route.fulfill({ status: 503 });
+      return route.fulfill({ json: { phase: "completed" } });
     }
     assert.deepEqual(input, { context: authorizedContext, bindingCode: "1".repeat(32) });
     boundAccount = true;
@@ -333,6 +345,29 @@ try {
   await expect.poll(() => accountAuthorizations).toBe(3);
   await expect(page.getByRole("status")).toContainText("已绑定企微账号");
   await expect(bindingCode).toHaveCount(0);
+  await button("重新登录验证").click();
+  await expect(page).toHaveTitle("账号绑定");
+  await expect(bindingCode).toBeFocused();
+  await bindingCode.fill("6".repeat(32));
+  await button("提交").click();
+  await expect(page.getByRole("alert")).toContainText("扫码账号与终端原绑定账号不一致");
+  await expect(bindingCode).toHaveValue("");
+
+  reloginOutcome = 503;
+  await bindingCode.fill("6".repeat(32));
+  await button("提交").click();
+  await expect(page.getByText("本轮重新登录结果待核实，请在 Sage 查看进度。", { exact: true })).toBeVisible();
+  await expect(page.getByText("企微重新登录已核验。", { exact: true })).toHaveCount(0);
+  await expect(button("重新登录验证")).toBeFocused();
+
+  reloginOutcome = 200;
+  await button("重新登录验证").click();
+  await bindingCode.fill("6".repeat(32));
+  await button("提交").click();
+  await expect(page).toHaveTitle("企微账号");
+  await expect(page.getByText("企微重新登录已核验。", { exact: true })).toBeVisible();
+  await expect(bindingCode).toHaveCount(0);
+
   await page.goto(`${origin}/account?state=${providerState}&error=access_denied`);
   await expect(page).toHaveURL(`${origin}/account`);
   await expect(page.getByRole("alert")).toContainText("未能核验当前企微身份");
@@ -934,7 +969,7 @@ try {
   await expect(card("101").getByRole("button", { name: "绑定企微账号" })).toHaveCount(0);
   await showDetails("102");
   await expect(card("102")).toContainText("已绑定，当前无权查看姓名");
-  await checkTerminalBindingControls({ page, card, sample, setTerminals: (items) => { list = items; } });
+  await checkTerminalBindingControls({ page, card, sample, instance, setTerminals: (items) => { list = items; } });
   await checkTerminalWecomExit({ page, card, sample, setTerminals: (items) => { list = items; } });
   accountItems = [
     { accountId: "125", channel: "wecom", terminal: { name: "前台电脑" }},

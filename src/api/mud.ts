@@ -96,6 +96,7 @@ import {
   type GetWecomAccountStatusResponse,
   type BindWecomAccountResponse,
   type IssueTerminalBindingOperationResponse,
+  type IssueTerminalBindingOperationData,
   type CheckTerminalBindingExitResponse,
   type UnbindTerminalAccountData,
   type CompleteTerminalBindingPageData,
@@ -166,6 +167,7 @@ const terminalReadHeaders = {
   "x-maia-terminal-access": "1",
   "x-maia-terminal-display-name": "1",
   "x-maia-terminal-binding": "1",
+  "x-maia-terminal-relogin": "1",
 } as const;
 
 function requestSignal(signal: AbortSignal) {
@@ -340,6 +342,8 @@ export interface NameApi {
     signal: AbortSignal,
   ): Promise<GetNameComponentConfigResponse>;
 }
+export type TerminalRelogin = NonNullable<IssueTerminalBindingOperationData["body"]["relogin"]>;
+
 export interface TerminalBindingApi {
   unbindTerminalBinding?(
     token: string,
@@ -360,6 +364,7 @@ export interface TerminalBindingApi {
     instanceId: string,
     signal: AbortSignal,
     exitConfirmation?: string,
+    relogin?: TerminalRelogin,
   ): Promise<IssueTerminalBindingOperationResponse>;
   getTerminalBindingOperation(
     token: string,
@@ -453,7 +458,7 @@ export interface TerminalAccessApi {
 const wecomExitOperationSchema = Type.Object({
   operationId: Type.String({ minLength: 1 }),
   terminalId: Type.String({ minLength: 1 }),
-  mode: Type.Union([Type.Literal("exit"), Type.Literal("unbind_and_exit")]),
+  mode: Type.Union([Type.Literal("exit"), Type.Literal("unbind_and_exit"), Type.Literal("relogin_cleanup")]),
   phase: Type.Union([
     Type.Literal("preparing"), Type.Literal("awaiting_confirmation"),
     Type.Literal("executing"), Type.Literal("completed"), Type.Literal("failed"),
@@ -473,7 +478,7 @@ export type WecomExitIntent = { mode: "exit" } | {
   mode: "unbind_and_exit";
   accountId: string;
   bindingVersion: number;
-};
+} | { mode: "relogin_cleanup"; reloginOperationId: string };
 export interface WecomExitApi {
   createWecomExit(token: string, terminalId: string, input: WecomExitIntent & { requestId: string }, signal: AbortSignal): Promise<WecomExitOperation>;
   getWecomExit(token: string, terminalId: string, operationId: string, signal: AbortSignal): Promise<WecomExitOperation>;
@@ -987,14 +992,15 @@ export function createMudApi(
         cache: "no-store", signal: requestSignal(signal),
       }), BindingExitCheckViewSchema);
     },
-    async issueTerminalBindingOperation(token, terminalId, instanceId, signal, exitConfirmation) {
+    async issueTerminalBindingOperation(token, terminalId, instanceId, signal, exitConfirmation, relogin) {
+      const body = { instanceId, ...(exitConfirmation && { exitConfirmation }), ...(relogin && { relogin }) };
       return read<IssueTerminalBindingOperationResponse>(
         await issueTerminalBindingOperation({
           client,
           auth: token,
           headers: bindingPreparationHeaders,
           path: { terminalId },
-          body: { instanceId, ...(exitConfirmation ? { exitConfirmation } : {}) },
+          body,
           cache: "no-store",
           signal: requestSignal(signal),
         }),

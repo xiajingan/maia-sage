@@ -78,6 +78,12 @@ try {
     await button("打开账号页（已绑定）").click();
     await expect(page.getByText("已绑定企微账号", { exact: true })).toBeVisible();
     await expect(code).toBeHidden();
+    await button("重新登录验证").click();
+    await expect(code).toBeFocused();
+    await button("模拟 Celt 填码").click();
+    await submit.click();
+    await expect(page.getByText("企微重新登录已核验。", { exact: true })).toBeVisible();
+    await expect(code).toBeHidden();
     await openForm();
     await button("模拟 Celt 填码").click();
     const oldCode = await code.inputValue();
@@ -141,6 +147,18 @@ try {
   await expect(unbind).toContainText("Celt 将继续接入");
   await unbind.getByRole("button", { name: "确认解绑" }).click();
   await expect(button("绑定企微账号")).toBeVisible();
+
+  await page.getByRole("combobox", { name: "预览状态" }).selectOption("binding-relogin");
+  await button("重新登录企微").click();
+  const relogin = page.getByRole("region", { name: "前台电脑 · 重新登录企微" });
+  await expect(relogin).toContainText("原绑定企业 · 青禾科技 · 孙八");
+  await button("打开账号页（已绑定）").click();
+  await button("重新登录验证").click();
+  await button("模拟 Celt 填码").click();
+  await submit.click();
+  await button("送达演示结果").click();
+  await expect(relogin.getByRole("status")).toHaveText("已重新登录原绑定企微账号");
+  await expect(page.locator('[data-terminal-id="101"]').getByText("已绑定", { exact: true })).toBeVisible();
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests, []);
   console.log(

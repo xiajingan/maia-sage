@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watchEffect } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watchEffect } from "vue";
 import { Check } from "typebox/value";
 import { WecomAccountBindInputSchema } from "maia-mud-client/schemas";
 import type { WecomAccountApi } from "../../api/mud";
@@ -23,13 +23,19 @@ const pending = ref(false);
 const message = ref("");
 const accessDenied = ref(false);
 const bindingCode = ref("");
+const relogin = ref(false);
+const reloginNotice = ref("");
+const reloginTrigger = useTemplateRef("reloginTrigger");
 const chatBusy = ref(false);
 const chatMessage = ref("");
 const lifetime = new globalThis.AbortController();
-const title = computed(() => account.value?.state === "unbound" && !pending.value ? "账号绑定" : "企微账号");
+const showCodeForm = computed(() => !pending.value && (relogin.value || account.value?.state === "unbound"));
+const title = computed(() => showCodeForm.value ? "账号绑定" : "企微账号");
 watchEffect(() => { globalThis.document.title = title.value; });
 const connectionLabel = { online: "在线", offline: "离线", unknown: "待确认" };
 const invalidBinding = "未能完成绑定，请核对绑定码和 Sage 中的本轮状态。";
+const invalidRelogin = "未能核验重新登录，请核对绑定码和 Sage 中的本轮状态。";
+const reloginMismatch = "扫码账号与终端原绑定账号不一致，请在 Sage 核对当前登录会话后重试。";
 const unnamedEnterpriseMismatch = "本轮要求使用另一家企业的企微账号，请在 Sage 核对绑定企业后重新扫码。";
 const namedEnterpriseMismatch = /^本轮需绑定「[^\r\n]+」，请在 Sage 重新发起绑定，并使用该企业的企微账号扫码。$/u;
 let context: string | undefined;
@@ -49,13 +55,16 @@ function loseAccountSession() {
   account.value = undefined;
   context = undefined;
   pending.value = false;
+  bindingCode.value = "";
+  relogin.value = false;
+  reloginNotice.value = "";
   updateCurrentTask();
   message.value = "企微认证已失效，请重新认证。";
 }
 
 function scheduleTaskRefresh(delay = taskRefreshDelayMs) {
   globalThis.clearTimeout(taskTimer);
-  if (lifetime.signal.aborted || account.value?.state !== "bound" || !account.value.trialTask) return;
+  if (lifetime.signal.aborted || relogin.value || account.value?.state !== "bound" || !account.value.trialTask) return;
   taskTimer = globalThis.setTimeout(() => void refreshCurrentTask(), delay);
 }
 
@@ -68,11 +77,11 @@ async function refreshCurrentTask() {
   readingTask = true;
   try {
     const result = await props.api.getWecomAccountStatus(context, lifetime.signal);
-    if (lifetime.signal.aborted) return;
+    if (lifetime.signal.aborted || relogin.value) return;
     account.value = result.account;
     updateCurrentTask(result.account.state === "bound" ? result.currentTask : undefined);
   } catch (error) {
-    if (lifetime.signal.aborted) return;
+    if (lifetime.signal.aborted || relogin.value) return;
     if (error instanceof ApiFailure && [401, 403, 410].includes(error.status))
       loseAccountSession();
     else updateCurrentTask();
@@ -162,18 +171,24 @@ async function readStatus(remaining = 0) {
 }
 
 async function submit() {
-  if (!props.api || !context || busy.value || pending.value || account.value?.state !== "unbound") return;
+  if (!props.api || !context || busy.value || !showCodeForm.value) return;
+  const verifyingRelogin = relogin.value;
+  const invalidCode = verifyingRelogin ? invalidRelogin : invalidBinding;
   const input = { context, bindingCode: bindingCode.value.trim() };
   if (!Check(WecomAccountBindInputSchema, input)) {
-    message.value = invalidBinding;
+    message.value = invalidCode;
     return;
   }
   busy.value = true;
   message.value = "";
   try {
-    await props.api.bindWecomAccount(input.context, input.bindingCode, lifetime.signal);
+    const result = await props.api.bindWecomAccount(input.context, input.bindingCode, lifetime.signal);
     if (lifetime.signal.aborted) return;
     bindingCode.value = "";
+    if (verifyingRelogin) {
+      closeRelogin(result.phase === "completed" ? "企微重新登录已核验。" : "已提交核验，请在 Sage 查看本轮重新登录结果。");
+      return;
+    }
     pending.value = true;
     await readStatus(5);
   } catch (error) {
@@ -181,10 +196,12 @@ async function submit() {
     if (error instanceof ApiFailure && [400, 403, 404, 409, 410].includes(error.status)) {
       const recovery = error.recovery;
       if (error.status === 403 && error.code === "FORBIDDEN" && recovery &&
-          (recovery === unnamedEnterpriseMismatch || namedEnterpriseMismatch.test(recovery))) {
+          (recovery === reloginMismatch || recovery === unnamedEnterpriseMismatch || namedEnterpriseMismatch.test(recovery))) {
         bindingCode.value = "";
         message.value = recovery;
-      } else message.value = invalidBinding;
+      } else message.value = invalidCode;
+    } else if (verifyingRelogin) {
+      closeRelogin("本轮重新登录结果待核实，请在 Sage 查看进度。");
     } else {
       bindingCode.value = "";
       pending.value = true;
@@ -193,6 +210,24 @@ async function submit() {
   } finally {
     if (!lifetime.signal.aborted) busy.value = false;
   }
+}
+
+function openRelogin() {
+  if (busy.value || chatBusy.value || account.value?.state !== "bound") return;
+  message.value = "";
+  reloginNotice.value = "";
+  relogin.value = true;
+  globalThis.clearTimeout(taskTimer);
+  void nextTick(() => globalThis.document.getElementById("binding-code")?.focus());
+}
+
+function closeRelogin(notice = "") {
+  relogin.value = false;
+  bindingCode.value = "";
+  message.value = "";
+  reloginNotice.value = notice;
+  scheduleTaskRefresh();
+  void nextTick(() => reloginTrigger.value?.focus());
 }
 
 function checkStatus() {
@@ -260,7 +295,7 @@ onBeforeUnmount(() => {
       v-if="account || pending || message"
       class="panel notice account-panel"
     >
-      <template v-if="account?.state === 'bound'">
+      <template v-if="account?.state === 'bound' && !relogin">
         <div class="account-status-header">
           <div role="status">
             <StatusText
@@ -294,6 +329,20 @@ onBeforeUnmount(() => {
             <dd>{{ connectionLabel[account.connection] }}</dd>
           </div>
         </dl>
+        <button
+          ref="reloginTrigger"
+          type="button"
+          :disabled="busy || chatBusy"
+          @click="openRelogin"
+        >
+          重新登录验证
+        </button>
+        <p
+          v-if="reloginNotice"
+          role="status"
+        >
+          {{ reloginNotice }}
+        </p>
       </template>
       <template v-else-if="pending">
         <p role="status">
@@ -310,11 +359,11 @@ onBeforeUnmount(() => {
           <a :href="wecomAccountPath">重新认证</a>
         </div>
       </template>
-      <template v-else-if="account?.state === 'unbound'">
-        <p v-if="account.corporationName">
+      <template v-else-if="showCodeForm">
+        <p v-if="account?.corporationName">
           当前企微企业「{{ account.corporationName }}」
         </p>
-        <p>当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。</p>
+        <p>{{ relogin ? "Celt 将填写本轮重新登录的绑定码。" : "当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。" }}</p>
         <BindingCodeForm
           v-model="bindingCode"
           :busy="busy"
@@ -326,6 +375,14 @@ onBeforeUnmount(() => {
         >
           正在提交绑定码…
         </p>
+        <button
+          v-if="relogin"
+          type="button"
+          :disabled="busy"
+          @click="closeRelogin()"
+        >
+          返回企微账号
+        </button>
       </template>
       <p
         v-if="message"
@@ -344,7 +401,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
     <section
-      v-if="account?.state === 'bound' && currentTask"
+      v-if="account?.state === 'bound' && currentTask && !relogin"
       class="panel notice account-panel current-task"
       aria-labelledby="current-task-title"
       :data-task-id="currentTask.taskId"

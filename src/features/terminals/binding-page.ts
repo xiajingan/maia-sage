@@ -1,6 +1,6 @@
 import { ref, shallowRef, watch } from "vue";
 import type { IssueTerminalBindingOperationResponse } from "maia-mud-client";
-import type { TerminalBindingApi } from "../../api/mud";
+import type { TerminalBindingApi, TerminalRelogin } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 
 const POLL_INTERVAL_MS = 3000;
@@ -14,8 +14,10 @@ export function createBindingPage(
   api: TerminalBindingApi,
   session: ReturnType<typeof createSessionController>,
   terminalId: string,
+  relogin?: TerminalRelogin,
 ) {
   const root = session.state.session;
+  const activity = relogin ? "重新登录" : "绑定";
   const lifetime = new AbortController();
   const operation = shallowRef<Operation>();
   const busy = ref(false);
@@ -83,7 +85,7 @@ export function createBindingPage(
       }, QR_WAIT_MS);
     }
     if (remaining <= 0 || untilExpiry < 0) {
-      message.value = "自动检查已暂停，请核对本轮绑定结果。";
+      message.value = `自动检查已暂停，请核对本轮${activity}结果。`;
       return;
     }
     remaining--;
@@ -111,8 +113,9 @@ export function createBindingPage(
       if (
         result.terminalId !== terminalId ||
         result.instanceId !== expected.instanceId ||
+        Boolean(result.relogin) !== Boolean(relogin) ||
         (expected.operationId && result.operationId !== expected.operationId) ||
-        (result.phase === "completed" && !result.account)
+        (result.phase === "completed" && (!result.account || (relogin && result.account.accountId !== relogin.accountId)))
       )
         throw new ApiFailure(0);
       operation.value = result;
@@ -136,15 +139,16 @@ export function createBindingPage(
         pendingInstanceId.value = undefined;
         message.value =
           (error instanceof ApiFailure && error.recovery) ||
-          "当前无法发起绑定。请核对终端已在线、空闲、具备绑定能力且没有绑定其他账号。";
+          (relogin ? "当前无法发起重新登录。请核对终端状态和原账号绑定。"
+            : "当前无法发起绑定。请核对终端已在线、空闲、具备绑定能力且没有绑定其他账号。");
         if (status === 409 && error instanceof ApiFailure && error.recovery === EXIT_CHECK_RECOVERY) {
           if (expected.rescanUntil !== undefined) keepWaitingForRescan(expected.instanceId, expected.rescanUntil);
           else message.value = "目标终端的企微已登录，尚未进入待扫码状态。";
         }
       } else {
         message.value = expected.operationId
-          ? "结果待核实，请核对本轮绑定结果。"
-          : "发起结果待核实，请核对原绑定请求。";
+          ? `结果待核实，请核对本轮${activity}结果。`
+          : `发起结果待核实，请核对原${activity}请求。`;
         const current = operation.value;
         if (current?.operationId === expected.operationId && current?.phase === "awaiting_member" &&
             current.preparation && remaining > 0 && Date.parse(current.expiresAt) > Date.now()) {
@@ -179,6 +183,8 @@ export function createBindingPage(
           terminalId,
           instanceId,
           signal,
+          undefined,
+          relogin,
         ),
       { instanceId, rescanUntil },
     );
@@ -206,15 +212,19 @@ export function createBindingPage(
     const op = operation.value;
     if (!op || busy.value) return;
     if (manual) remaining = MAX_POLLS;
+    return resume(op.instanceId, op.operationId);
+  }
+
+  function resume(instanceId: string, operationId: string) {
     return execute(
       (token, signal) =>
         api.getTerminalBindingOperation(
           token,
           terminalId,
-          op.operationId,
+          operationId,
           signal,
         ),
-      op,
+      { instanceId, operationId },
     );
   }
 
@@ -249,6 +259,7 @@ export function createBindingPage(
     rescanWaiting,
     issue,
     query,
+    resume,
     cancel,
     rescan,
     dispose,

@@ -21,6 +21,7 @@ const pendingSchema = Type.Array(Type.Object({
   input: Type.Union([
     Type.Object({ mode: Type.Literal("exit"), requestId }, { additionalProperties: false }),
     Type.Object({ mode: Type.Literal("unbind_and_exit"), requestId, accountId: id, bindingVersion: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }),
+    Type.Object({ mode: Type.Literal("relogin_cleanup"), requestId, reloginOperationId: id }, { additionalProperties: false }),
   ]),
 }, { additionalProperties: false }));
 type PendingExit = Static<typeof pendingSchema>[number];
@@ -127,6 +128,7 @@ export function createWecomExitPage(
         : await requests.get(record.terminalId, operationId, signal);
       if (signal.aborted) return;
       if (!updated || updated.terminalId !== record.terminalId || updated.mode !== record.input.mode ||
+        (updated.mode === "relogin_cleanup" && updated.unbound) ||
         (operationId && updated.operationId !== operationId) || !Number.isFinite(Date.parse(updated.expiresAt))) {
         throw new ApiFailure(0);
       }

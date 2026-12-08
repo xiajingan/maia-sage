@@ -862,7 +862,7 @@ tbody tr:last-child td {
   <div class="terminal-toolbar"><div><button id="attention" aria-pressed="false">需处理</button><button id="clear-attention" hidden>清除筛选</button><p id="attention-count" role="status" class="terminal-notice-caption" hidden></p></div><button id="refresh">刷新终端</button></div>
   <div id="view"></div>
 </section>
-<p class="footnote">示例数据。 <label>预览状态 <select id="state"><option value="ready">日常列表</option><option value="binding-signed-in">终端已有企微登录</option><option value="long">长名称与原因</option><option value="access-paused">接入已暂停</option><option value="access-revoked">已解除接入</option><option value="access-use">仅有使用权</option><option value="access-unknown">接入变更结果未知</option><option value="access-conflict">接入状态冲突</option><option value="access-unavailable">解除暂未完成</option><option value="mixed">个人与沙箱终端</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
+<p class="footnote">示例数据。 <label>预览状态 <select id="state"><option value="ready">日常列表</option><option value="binding-signed-in">终端已有企微登录</option><option value="binding-relogin">账号已绑定，企微待登录</option><option value="long">长名称与原因</option><option value="access-paused">接入已暂停</option><option value="access-revoked">已解除接入</option><option value="access-use">仅有使用权</option><option value="access-unknown">接入变更结果未知</option><option value="access-conflict">接入状态冲突</option><option value="access-unavailable">解除暂未完成</option><option value="mixed">个人与沙箱终端</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
 <section
   id="binding-panel"
   class="panel feature-section"
@@ -874,14 +874,14 @@ tbody tr:last-child td {
   </div>
   <div class="notice">
     <p>发起人：林青 · 个人工作空间</p>
-    <p>绑定企业 · 青禾科技</p>
+    <p id="binding-enterprise">绑定企业 · 青禾科技</p>
     <p id="binding-status" role="status"></p>
     <div id="binding-exit" hidden>
       <p>目标终端的企微已登录，尚未进入待扫码状态。</p>
       <div class="terminal-actions"><button id="keep-wecom-login">返回终端</button><button id="retry-after-manual-exit">重新发起绑定</button></div>
     </div>
     <div id="binding-login">
-      <p>请在手机企业微信中选择「青禾科技」后扫码。</p>
+      <p id="binding-scan-instruction">请在手机企业微信中选择「青禾科技」后扫码。</p>
       <img
         src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2033%2033%22%20shape-rendering%3D%22crispEdges%22%3E%3Cpath%20fill%3D%22%23ffffff%22%20d%3D%22M0%200h33v33H0z%22%2F%3E%3Cpath%20stroke%3D%22%23000000%22%20d%3D%22M4%204.5h7m3%200h1m1%200h2m1%200h2m1%200h7M4%205.5h1m5%200h1m2%200h1m5%200h1m2%200h1m5%200h1M4%206.5h1m1%200h3m1%200h1m1%200h1m3%200h1m2%200h2m1%200h1m1%200h3m1%200h1M4%207.5h1m1%200h3m1%200h1m1%200h1m4%200h2m3%200h1m1%200h3m1%200h1M4%208.5h1m1%200h3m1%200h1m1%200h1m1%200h2m1%200h1m1%200h2m1%200h1m1%200h3m1%200h1M4%209.5h1m5%200h1m1%200h1m1%200h2m3%200h2m1%200h1m5%200h1M4%2010.5h7m1%200h1m1%200h1m1%200h1m1%200h1m1%200h1m1%200h7M12%2011.5h1m2%200h1M4%2012.5h1m1%200h5m2%200h2m1%200h2m1%200h2m1%200h5M6%2013.5h2m1%200h1m1%200h1m1%200h2m1%200h3m3%200h5M8%2014.5h3m1%200h1m1%200h2m4%200h2m1%200h1m3%200h2M4%2015.5h1m1%200h2m1%200h1m1%200h1m1%200h3m1%200h2m1%200h2m3%200h2M4%2016.5h1m5%200h2m1%200h1m2%200h1m2%200h2m1%200h3m2%200h2M4%2017.5h1m1%200h2m3%200h1m1%200h1m5%200h1m1%200h1m1%200h1m1%200h2m1%200h1M4%2018.5h1m2%200h1m1%200h3m2%200h4m2%200h2m1%200h2m1%200h1M4%2019.5h1m1%200h3m2%200h1m3%200h1m7%200h1M4%2020.5h1m1%200h2m1%200h7m1%200h1m2%200h8M12%2021.5h1m1%200h1m1%200h1m2%200h2m3%200h1m2%200h1M4%2022.5h7m2%200h2m2%200h1m2%200h1m1%200h1m1%200h3M4%2023.5h1m5%200h1m1%200h3m1%200h2m1%200h2m3%200h3m1%200h1M4%2024.5h1m1%200h3m1%200h1m1%200h3m1%200h1m3%200h5m1%200h1m1%200h1M4%2025.5h1m1%200h3m1%200h1m1%200h3m2%200h3m1%200h1m2%200h1m1%200h3M4%2026.5h1m1%200h3m1%200h1m1%200h1m1%200h3m1%200h3m3%200h1m3%200h1M4%2027.5h1m5%200h1m2%200h1m1%200h1m4%200h4m1%200h1M4%2028.5h7m1%200h1m1%200h3m2%200h2m5%200h1m1%200h1%22%2F%3E%3C%2Fsvg%3E%0A"
         width="128"
@@ -918,11 +918,13 @@ tbody tr:last-child td {
           <div><dt>绑定账号</dt><dd>125</dd></div>
           <div><dt>绑定终端连接</dt><dd>在线</dd></div>
         </dl>
+        <button id="app-verify-relogin" type="button">重新登录验证</button>
+        <p id="app-relogin-status" role="status"></p>
       </div>
       <form id="binding-form" class="panel" hidden>
         <div class="notice">
           <p id="form-enterprise"></p>
-          <p>当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。</p>
+          <p id="form-instruction">当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。</p>
           <div><label for="binding-code">绑定码</label> <input id="binding-code" required autocomplete="off" /></div>
           <div class="terminal-actions"><button type="submit" class="primary">提交</button><button type="button" id="celt-fill">模拟 Celt 填码</button></div>
           <div role="status"><span id="form-status" class="status-text" data-tone="info"></span></div>
@@ -981,9 +983,13 @@ tbody tr:last-child td {
     }
 
     function start(restart = false) {
-      const startButton = element("start-binding");
+      const relogin = element("state").value === "binding-relogin";
+      const startButton = element(relogin ? "start-relogin" : "start-binding");
       if (startButton) startButton.hidden = true;
       element("binding-panel").hidden = false;
+      element("binding-heading").textContent = relogin ? "前台电脑 · 重新登录企微" : "前台电脑 · 企微账号绑定";
+      element("binding-enterprise").textContent = relogin ? "原绑定企业 · 青禾科技 · 孙八" : "绑定企业 · 青禾科技";
+      element("binding-scan-instruction").textContent = relogin ? "请在手机企业微信中选择「青禾科技」的原绑定账号后扫码。" : "请在手机企业微信中选择「青禾科技」后扫码。";
       serial++;
       round = {
         id: serial,
@@ -1016,13 +1022,17 @@ tbody tr:last-child td {
       element("binding-heading").focus();
     }
 
-    function openApp(bound, enterprise = "青禾科技") {
+    function openApp(bound, enterprise = "青禾科技", verifyingRelogin = false) {
       element("binding-app").hidden = false;
       element("app-heading").textContent = bound ? "企微账号" : "账号绑定";
       element("app-bound-account").hidden = !bound;
       element("binding-form").hidden = bound;
       round.enterprise = enterprise;
+      round.verifyingRelogin = verifyingRelogin;
       element("form-enterprise").textContent = `当前企微企业「${enterprise}」`;
+      element("form-instruction").textContent = verifyingRelogin
+        ? "Celt 将填写本轮重新登录的绑定码。" : "当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。";
+      element("app-relogin-status").textContent = "";
       element("binding-code").value = "";
       element("form-status").textContent = "";
       (bound ? element("app-heading") : element("binding-code")).focus();
@@ -1030,6 +1040,7 @@ tbody tr:last-child td {
 
     element("app-unbound").onclick = () => openApp(Boolean(round?.bound));
     element("app-bound").onclick = () => openApp(true);
+    element("app-verify-relogin").onclick = () => openApp(false, "青禾科技", true);
     element("app-other-enterprise").onclick = () => openApp(false, "明川科技");
     element("celt-fill").onclick = () => {
       element("binding-code").value = round.code;
@@ -1048,6 +1059,12 @@ tbody tr:last-child td {
         element("binding-login").hidden = true;
         return;
       }
+      if (round.verifyingRelogin) {
+        round.submitted = true;
+        openApp(true);
+        element("app-relogin-status").textContent = "企微重新登录已核验。";
+        return;
+      }
       round.submitted = true;
       element("form-status").textContent = "已提交，等待服务端核验。";
     };
@@ -1064,7 +1081,7 @@ tbody tr:last-child td {
         return;
       round.bound = true;
       element("binding-status").textContent =
-        "已绑定：" + result.memberName + " · " + result.company;
+        (element("state").value === "binding-relogin" ? "已重新登录原绑定企微账号" : "已绑定：" + result.memberName + " · " + result.company);
       element("binding-login").hidden = true;
       element("binding-reset").hidden = true;
       element("show-account-state").hidden = false;
@@ -1121,12 +1138,12 @@ tbody tr:last-child td {
     };
     element("retry-after-manual-exit").onclick = () => start(true);
     element("view").addEventListener("click", (event) => {
-      if (event.target.id === "start-binding") start();
+      if (["start-binding", "start-relogin"].includes(event.target.id)) start();
     });
     return {
       reset,
       get bound() {
-        return round?.bound === true;
+        return element("state").value === "binding-relogin" || round?.bound === true;
       },
       get active() {
         return Boolean(round);
@@ -1196,6 +1213,7 @@ function record(id, name, state, sandbox=false) {
     name=escaped.innerHTML;
   }
   const binding=terminalBinding.bound && id==='101' ? '<span class="terminal-record-kind"><span class="status-text" data-tone="success">已绑定</span>企业微信</span>' : !revoked && id==='101' && !terminalBinding.active ? '<button id="start-binding" class="terminal-bind-action">绑定企微账号</button>' : '';
+  const relogin=state==='binding-relogin'&&id==='101'&&!terminalBinding.active?'<button id="start-relogin" class="terminal-bind-action">重新登录企微</button>':'';
   const unknownAccess=state==='access-unknown';
   const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="rename">重命名</button><button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
   const unbind=terminalBinding.bound&&id==='101'&&state!=='access-use'&&!revoked?'<button data-access="unbind">解绑企微账号</button>':'';
@@ -1209,7 +1227,7 @@ function record(id, name, state, sandbox=false) {
   const history=revoked?'<section class="terminal-audit" aria-label="接入变更记录"><h3>接入变更记录</h3><dl class="terminal-detail-facts"><div><dt>解除时间</dt><dd>'+seen+'</dd></div><div><dt>操作人 ID</dt><dd>2</dd></div><div class="terminal-audit-reason"><dt>解除原因</dt><dd data-audit-reason="'+id+'"></dd></div></dl></section>':'';
   const attention=Boolean(guidance||message);
   const open=details.has(id);
-  const html='<li><article aria-labelledby="terminal-name-'+id+'" data-terminal-id="'+id+'"><div class="terminal-record-summary" '+(attention?'data-attention':'')+'><div class="terminal-record-identity"><h2 class="terminal-record-name" id="terminal-name-'+id+'">'+name+'</h2><div class="terminal-record-kind"><span>'+(sandbox?'沙箱终端':'个人终端')+'</span>'+(revoked||paused?status(access,'warning'):'')+'</div></div><div class="terminal-record-field"><span class="terminal-mobile-label">连接</span>'+status(unknown?'待确认':offline?'离线':'在线',unknown?'neutral':offline?'warning':'success')+'</div><div class="terminal-record-field"><span class="terminal-mobile-label">运行检查</span>'+status(runtime,state==='wecom'?'warning':runtime==='运行检查通过'?'success':'neutral')+(guidance?'<p class="terminal-record-guidance">'+guidance+'</p>':'')+'</div><div class="terminal-record-actions">'+binding+'<button data-details="'+id+'" aria-expanded="'+open+'" aria-controls="terminal-detail-'+id+'">详情</button>'+menu+'</div></div>'+feedback+'<div id="terminal-detail-'+id+'" class="terminal-detail-panel" '+(open?'':'hidden')+'><dl class="terminal-detail-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+history+'</div></article></li>';
+  const html='<li><article aria-labelledby="terminal-name-'+id+'" data-terminal-id="'+id+'"><div class="terminal-record-summary" '+(attention?'data-attention':'')+'><div class="terminal-record-identity"><h2 class="terminal-record-name" id="terminal-name-'+id+'">'+name+'</h2><div class="terminal-record-kind"><span>'+(sandbox?'沙箱终端':'个人终端')+'</span>'+(revoked||paused?status(access,'warning'):'')+'</div></div><div class="terminal-record-field"><span class="terminal-mobile-label">连接</span>'+status(unknown?'待确认':offline?'离线':'在线',unknown?'neutral':offline?'warning':'success')+'</div><div class="terminal-record-field"><span class="terminal-mobile-label">运行检查</span>'+status(runtime,state==='wecom'?'warning':runtime==='运行检查通过'?'success':'neutral')+(guidance?'<p class="terminal-record-guidance">'+guidance+'</p>':'')+'</div><div class="terminal-record-actions">'+binding+relogin+'<button data-details="'+id+'" aria-expanded="'+open+'" aria-controls="terminal-detail-'+id+'">详情</button>'+menu+'</div></div>'+feedback+'<div id="terminal-detail-'+id+'" class="terminal-detail-panel" '+(open?'':'hidden')+'><dl class="terminal-detail-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+history+'</div></article></li>';
   return { html, attention };
 }
 function render(){

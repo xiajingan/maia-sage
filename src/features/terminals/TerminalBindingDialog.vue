@@ -12,9 +12,10 @@ import type {
   ListChannelAppInstancesResponse,
   ListTerminalsResponse,
 } from "maia-mud-client";
-import type { AccountResourceApi, NameApi, TerminalBindingApi, WecomApi } from "../../api/mud";
+import type { AccountResourceApi, NameApi, TerminalBindingApi, TerminalRelogin, WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { createBindingPage } from "./binding-page";
+import type { ReloginRecovery } from "./relogin-recovery";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
 import TerminalBoundName from "./TerminalBoundName.vue";
 
@@ -22,11 +23,20 @@ const props = defineProps<{
   api: WecomApi & TerminalBindingApi;
   controller: ReturnType<typeof createSessionController>;
   terminal: ListTerminalsResponse["items"][number];
+  relogin?: TerminalRelogin & { instanceId: string };
+  recovery?: ReloginRecovery;
+  cleanupAvailable?: boolean;
   getBoundName?: NameApi["getTerminalBindingNameConfig"];
   getAccountName?: AccountResourceApi["getWorkAccountNameConfig"];
   accountReadinessAvailable?: boolean;
 }>();
-const emit = defineEmits<{ close: []; openAccount: [accountId: string]; bound: [] }>();
+const emit = defineEmits<{
+  close: [];
+  openAccount: [accountId: string];
+  bound: [];
+  recovery: [recovery?: ReloginRecovery];
+  cleanup: [operationId: string, event: globalThis.MouseEvent];
+}>();
 const dialog = useTemplateRef("dialog");
 const workspace = props.controller.state.session?.rootWorkspace.id;
 const lifetime = new globalThis.AbortController();
@@ -35,6 +45,8 @@ const loadingInstances = ref(false);
 const listError = ref(false);
 const instanceCursor = ref<string>();
 const selected = ref("");
+const reloginEnterprise = ref<string>();
+const activity = props.relogin ? "重新登录" : "绑定";
 let initialListPending = true;
 const selectable = computed(
   () =>
@@ -53,27 +65,45 @@ const {
   rescanWaiting,
   issue,
   query,
+  resume,
   cancel,
   rescan,
   dispose,
-} = createBindingPage(props.api, props.controller, props.terminal.terminalId);
-watch(
-  () => operation.value?.phase,
-  (phase) => { if (phase === "completed") emit("bound"); },
-);
+} = createBindingPage(props.api, props.controller, props.terminal.terminalId, props.relogin && {
+  accountId: props.relogin.accountId, bindingVersion: props.relogin.bindingVersion,
+});
+const reloginMismatch = computed(() => props.relogin && operation.value?.phase === "failed" &&
+  ["enterprise_mismatch", "relogin_identity_mismatch"].includes(operation.value.safeReason ?? ""));
+const cleanupObservedAfter = computed(() => props.recovery?.operationId === operation.value?.operationId
+  ? props.recovery?.cleanupObservedAfter : undefined);
+const readyToRetryRelogin = computed(() => props.terminal.wecomLogin?.state === "signed_out" &&
+  (!reloginMismatch.value || (cleanupObservedAfter.value !== undefined &&
+    Date.parse(props.terminal.wecomLogin.observedAt) > cleanupObservedAfter.value)));
+
+watch([operation, denied], ([round, denied]) => {
+  if (props.relogin) {
+    if (round && (round.phase === "awaiting_member" || reloginMismatch.value)) {
+      emit("recovery", { ...props.relogin, terminalId: props.terminal.terminalId, operationId: round.operationId,
+        expiresAt: round.expiresAt });
+    } else if (round || denied) emit("recovery");
+  }
+  if (round?.phase === "completed") emit("bound");
+});
 function enterpriseName(name?: string) {
   return name?.trim() || "企业名称暂不可用";
 }
 const currentEnterpriseName = computed(() =>
-  selectable.value.find(({ instanceId }) =>
+  props.relogin ? reloginEnterprise.value : selectable.value.find(({ instanceId }) =>
     instanceId === operation.value?.instanceId,
   )?.corporationName?.trim(),
 );
 const currentEnterprise = computed(() => enterpriseName(currentEnterpriseName.value));
-const scanInstructions = computed(() => currentEnterpriseName.value
-  ? `请在手机企业微信中选择「${currentEnterpriseName.value}」后扫码。`
-  : "请使用所选企业的企微账号扫描该终端的登录二维码。",
-);
+const scanInstructions = computed(() => {
+  const name = currentEnterpriseName.value;
+  if (props.relogin) return name ? `请在手机企业微信中选择「${name}」的原绑定账号后扫码。`
+    : "请使用原绑定企微账号扫描该终端的登录二维码。";
+  return name ? `请在手机企业微信中选择「${name}」后扫码。` : "请使用所选企业的企微账号扫描该终端的登录二维码。";
+});
 const bindingReason = computed(() => ({
   authorization_lost: "当前授权已失效，请核对终端和企业微信实例的权限。",
   device_session_changed: "终端的连接会话已变化，请重新发起绑定。",
@@ -82,6 +112,7 @@ const bindingReason = computed(() => ({
   enterprise_mismatch: currentEnterpriseName.value
     ? `本轮需绑定「${currentEnterpriseName.value}」，请使用该企业的企微账号重新扫码。`
     : "本轮要求使用另一家企业的企微账号，请核对绑定企业后重新扫码。",
+  relogin_identity_mismatch: "扫码账号与终端原绑定账号不一致。原账号绑定保留。",
   account_bound_elsewhere: "当前企微账号已绑定其他终端，请先解除原绑定。",
   authorization_rejected: "企业微信未能完成本轮成员授权。",
   exchange_unknown: "本轮成员授权结果待核实。",
@@ -104,13 +135,27 @@ const preparationText = {
   exiting_wecom: "正在退出已确认的企业微信会话…",
   preparing_qr: "正在准备登录二维码…",
   refreshing_qr: "正在刷新登录二维码…",
-  scan_confirmed: "企业微信已登录，正在继续账号绑定…",
+  scan_confirmed: props.relogin ? "已收到扫码登录，正在核验原绑定账号…" : "企业微信已登录，正在继续账号绑定…",
   opening_workbench: "正在打开企业微信工作台…",
   opening_app: "正在打开智能待办应用…",
   opening_configuration: "等待输入绑定码",
   entering_binding_code: "等待输入绑定码",
   awaiting_confirmation: "已提交绑定码，正在等待服务端确认…",
 };
+
+async function loadReloginEnterprise(instanceId: string) {
+  if (!workspace) return;
+  const signal = lifetime.signal;
+  try {
+    const result = await props.controller.withAccess(signal, (token) =>
+      props.api.getChannelAppInstance(token, workspace, instanceId, signal),
+    );
+    if (!signal.aborted && result?.instanceId === instanceId && result.workspaceId === workspace)
+      reloginEnterprise.value = result.corporationName?.trim();
+  } catch {
+    // The relogin operation remains pinned to the original instance without its display name.
+  }
+}
 
 async function loadInstances(cursor?: string) {
   if (!workspace || loadingInstances.value || lifetime.signal.aborted) return;
@@ -143,7 +188,11 @@ async function loadInstances(cursor?: string) {
 
 onMounted(() => {
   dialog.value?.showModal();
-  void loadInstances();
+  if (props.relogin) {
+    void loadReloginEnterprise(props.relogin.instanceId);
+    if (props.recovery) void resume(props.relogin.instanceId, props.recovery.operationId);
+    else void issue(props.relogin.instanceId);
+  } else void loadInstances();
 });
 onBeforeUnmount(() => {
   lifetime.abort();
@@ -162,13 +211,35 @@ onBeforeUnmount(() => {
       :aria-busy="busy || loadingInstances"
     >
       <h2 id="binding-dialog-title">
-        {{ terminal.displayName ?? terminal.hostname }} · 企微账号绑定
+        {{ terminal.displayName ?? terminal.hostname }} · {{ relogin ? "重新登录企微" : "企微账号绑定" }}
       </h2>
+      <dl
+        v-if="relogin"
+        class="terminal-facts"
+      >
+        <div>
+          <dt>原绑定企业</dt>
+          <dd>{{ currentEnterprise }}</dd>
+        </div>
+        <div>
+          <dt>原绑定账号</dt>
+          <dd>
+            <WorkAccountName
+              v-if="getAccountName"
+              :get-config="getAccountName"
+              :controller="controller"
+              :terminal-id="terminal.terminalId"
+              :account-id="relogin.accountId"
+            />
+            <span v-else>{{ relogin.accountId }}</span>
+          </dd>
+        </div>
+      </dl>
       <p
         v-if="busy && !operation"
         role="status"
       >
-        正在发起企微绑定…
+        正在发起企微{{ activity }}…
       </p>
       <p
         v-if="message"
@@ -178,9 +249,12 @@ onBeforeUnmount(() => {
       </p>
       <template v-if="operation?.phase === 'completed' && operation.account">
         <h3 role="status">
-          已绑定企微账号
+          {{ relogin ? "已重新登录原绑定企微账号" : "已绑定企微账号" }}
         </h3>
-        <dl class="terminal-facts">
+        <dl
+          v-if="!relogin"
+          class="terminal-facts"
+        >
           <div>
             <dt>绑定企业</dt>
             <dd>{{ currentEnterprise }}</dd>
@@ -226,15 +300,17 @@ onBeforeUnmount(() => {
         </button>
       </template>
       <template v-else-if="operation?.phase === 'awaiting_member'">
-        <p>绑定企业 · {{ currentEnterprise }}</p>
+        <p v-if="!relogin">
+          绑定企业 · {{ currentEnterprise }}
+        </p>
         <p role="status">
           {{
             qr
-              ? "等待本轮成员核验。绑定结果会自动更新。"
+              ? (relogin ? "等待扫码并核验原绑定账号。" : "等待本轮成员核验。绑定结果会自动更新。")
               : operation.preparation
                 ? preparationText[operation.preparation.stage]
                 : qrStatus === "expired"
-                  ? "二维码已过期。如尚未扫码，请关闭并重新打开绑定窗口获取新码。"
+                  ? `二维码已过期。如尚未扫码，请关闭并重新打开${activity}窗口获取新码。`
                   : qrStatus === "timedOut"
                     ? "暂未收到终端的登录二维码。可关闭窗口后重新打开。"
                     : "正在等待终端返回登录二维码或本轮成员核验结果。页面会自动更新。"
@@ -260,7 +336,7 @@ onBeforeUnmount(() => {
             :disabled="busy"
             @click="query()"
           >
-            核对本轮绑定结果
+            核对本轮{{ activity }}结果
           </button>
           <button
             v-if="!operation.preparation"
@@ -273,7 +349,7 @@ onBeforeUnmount(() => {
             :disabled="busy"
             @click="cancel"
           >
-            取消绑定
+            取消{{ activity }}
           </button>
         </div>
       </template>
@@ -285,10 +361,10 @@ onBeforeUnmount(() => {
           <p>
             {{
               operation.phase === "expired"
-                ? "本轮绑定已过期。"
+                ? `本轮${activity}已过期。`
                 : operation.phase === "cancelled"
-                  ? "本轮绑定已取消。"
-                  : "本轮绑定未完成。"
+                  ? `本轮${activity}已取消。`
+                  : `本轮${activity}未完成。`
             }}
           </p>
           <p v-if="operation.safeReason">
@@ -297,7 +373,7 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="pendingInstanceId && !busy">
           <button @click="issue(pendingInstanceId)">
-            核对原绑定请求
+            核对原{{ activity }}请求
           </button>
         </div>
         <p
@@ -306,7 +382,7 @@ onBeforeUnmount(() => {
         >
           {{
             terminal.connection === "offline"
-              ? "终端离线。请在终端重新上线后发起绑定。"
+              ? `终端离线。请在终端重新上线后发起${activity}。`
               : "终端连接待确认，请刷新终端状态。"
           }}
         </p>
@@ -324,6 +400,36 @@ onBeforeUnmount(() => {
             重新读取
           </button>
         </div>
+        <template v-else-if="relogin">
+          <button
+            v-if="recovery && !operation && !busy && message"
+            type="button"
+            @click="resume(relogin.instanceId, recovery.operationId)"
+          >
+            核对原重新登录请求
+          </button>
+          <button
+            v-if="reloginMismatch && operation && cleanupObservedAfter === undefined"
+            type="button"
+            :disabled="busy || !cleanupAvailable || recovery?.operationId !== operation.operationId"
+            @click="$emit('cleanup', operation.operationId, $event)"
+          >
+            核对并退出本轮扫码账号
+          </button>
+          <p
+            v-if="reloginMismatch && cleanupObservedAfter !== undefined && !readyToRetryRelogin"
+            role="status"
+          >
+            等待终端报告企微已退出。原账号绑定保留。
+          </p>
+          <button
+            v-if="!busy && readyToRetryRelogin && (!recovery || operation)"
+            type="button"
+            @click="issue(relogin.instanceId)"
+          >
+            重新发起登录
+          </button>
+        </template>
         <template v-else-if="!busy && !rescanWaiting">
           <form
             v-if="selectable.length"

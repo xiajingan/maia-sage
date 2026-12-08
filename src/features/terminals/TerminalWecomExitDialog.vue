@@ -15,7 +15,11 @@ const emit = defineEmits<{ confirm: [digest: string]; check: []; close: [] }>();
 const dialog = useTemplateRef("dialog");
 const loadedImage = useTemplateRef("evidenceImage");
 const imageState = shallowRef<{ digest: string; loaded: boolean }>();
-const title = computed(() => props.mode === "unbind_and_exit" ? "解绑并退出企微" : "退出企微");
+const title = computed(() => ({
+  exit: "退出企微",
+  unbind_and_exit: "解绑并退出企微",
+  relogin_cleanup: "退出本轮扫码的企微账号",
+})[props.mode]);
 const phase = computed(() => props.operation?.phase ?? "preparing");
 const evidence = computed(() => props.canManage && phase.value === "awaiting_confirmation"
   ? props.operation?.evidence : undefined);
@@ -99,6 +103,9 @@ onBeforeUnmount(() => dialog.value?.close());
       </p>
       <p v-if="mode === 'unbind_and_exit' && operation">
         企微账号绑定：{{ operation.unbound ? "已解绑" : "本次操作尚未解绑" }}
+      </p>
+      <p v-if="mode === 'relogin_cleanup'">
+        当前操作保留原企微账号绑定。
       </p>
       <p v-if="reason">
         {{ reason }}

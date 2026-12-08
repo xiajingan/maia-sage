@@ -16,6 +16,7 @@ import type {
   AccountResourceApi,
   TerminalAccessApi,
   TerminalBindingApi,
+  TerminalRelogin,
   WecomExitApi,
   WecomExitIntent,
   WecomApi,
@@ -33,6 +34,7 @@ import TerminalRevokeDialog from "./TerminalRevokeDialog.vue";
 import TerminalUnbindDialog from "./TerminalUnbindDialog.vue";
 import TerminalWecomExitDialog from "./TerminalWecomExitDialog.vue";
 import { createWecomExitPage } from "./wecom-exit";
+import { createReloginRecovery, type ReloginRecovery } from "./relogin-recovery";
 import { terminalAccessState, terminalListStatus } from "./terminal-list-status";
 import "./terminal-list.css";
 
@@ -100,6 +102,11 @@ const exit = createWecomExitPage(exitRequests, refreshAfterChange, () => {
   if (session) return `sage.wecom-exit.pending.${session.rootWorkspace.id}.${session.user.id}`;
 });
 exit.restore();
+const reloginRecovery = createReloginRecovery(() => {
+  const session = props.controller.state.session;
+  if (session) return `sage.wecom-relogin.pending.${session.rootWorkspace.id}.${session.user.id}`;
+});
+reloginRecovery.restore();
 const exitTarget = exit.active;
 const dialog = useTemplateRef("dialog");
 const accessAction = { pause: "暂停接入", resume: "恢复接入", revoke: "解除接入" };
@@ -175,7 +182,31 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   timeStyle: "medium",
 });
 const bindingTerminalId = ref<string>();
+const bindingRelogin = ref<TerminalRelogin & { instanceId: string }>();
 let bindingTrigger: globalThis.HTMLButtonElement | undefined;
+function reloginTarget(terminal: GetTerminalResponse) {
+  const binding = terminal.binding;
+  if (!canManageExit(terminal) || binding?.state !== "bound" || !binding.accountId || !binding.instanceId ||
+      binding.bindingVersion === undefined || !Number.isSafeInteger(binding.bindingVersion) ||
+      binding.bindingVersion < 1) return undefined;
+  return { accountId: binding.accountId, bindingVersion: binding.bindingVersion, instanceId: binding.instanceId };
+}
+function recoverRelogin(terminal: GetTerminalResponse) {
+  const target = reloginTarget(terminal);
+  const saved = reloginRecovery.get(terminal.terminalId);
+  if (target && saved && saved.accountId === target.accountId && saved.instanceId === target.instanceId &&
+      saved.bindingVersion === target.bindingVersion) return saved;
+}
+function recordRelogin(recovery?: ReloginRecovery) {
+  const terminalId = bindingTerminalId.value;
+  if (!terminalId || !bindingRelogin.value) return;
+  const saved = reloginRecovery.get(terminalId);
+  reloginRecovery.save(terminalId, recovery && {
+    ...recovery,
+    ...(saved?.operationId === recovery.operationId && saved.cleanupObservedAfter !== undefined &&
+      { cleanupObservedAfter: saved.cleanupObservedAfter }),
+  });
+}
 const affectedTerminalId = ref<string>();
 const renameTarget = ref<{ terminalId: string; name: string }>();
 let renameTrigger: globalThis.HTMLButtonElement | undefined;
@@ -237,6 +268,12 @@ function closeUnbind() {
 }
 
 function closeExit() {
+  const record = exitTarget.value;
+  if (record?.input.mode === "relogin_cleanup" && record.operation?.phase === "completed") {
+    const saved = reloginRecovery.get(record.terminalId);
+    if (saved?.operationId === record.input.reloginOperationId && saved.cleanupObservedAfter === undefined)
+      reloginRecovery.save(record.terminalId, { ...saved, cleanupObservedAfter: Date.now() });
+  }
   exit.close();
   restoreRowFocus(exitTrigger);
   exitTrigger = undefined;
@@ -261,11 +298,18 @@ const affectedTerminal = computed(() =>
     (item) => item.terminalId === affectedTerminalId.value,
   ),
 );
-const bindingTerminal = computed(() =>
-  result.value?.items.find((item) =>
+const bindingTerminal = computed(() => {
+  const terminal = result.value?.items.find((item) =>
     item.terminalId === bindingTerminalId.value && !revoked(item),
-  ),
-);
+  );
+  const expected = bindingRelogin.value;
+  if (!terminal || !expected) return terminal;
+  const candidate = reloginTarget(terminal);
+  return candidate?.accountId === expected.accountId && candidate.bindingVersion === expected.bindingVersion &&
+      candidate.instanceId === expected.instanceId ? terminal : undefined;
+});
+const currentReloginRecovery = computed(() => bindingRelogin.value && bindingTerminal.value
+  ? recoverRelogin(bindingTerminal.value) : undefined);
 const bindingApi = computed(() => {
   const api = props.api;
   return api?.issueTerminalBindingOperation &&
@@ -278,6 +322,7 @@ watch(
   () => props.controller.state.session,
   () => {
     bindingTerminalId.value = undefined;
+    bindingRelogin.value = undefined;
     affectedTerminalId.value = undefined;
     revokeTarget.value = undefined;
     unbindTarget.value = undefined;
@@ -294,6 +339,7 @@ watch(
     clearBindings();
     exit.clear();
     exit.restore();
+    reloginRecovery.restore();
   },
   { flush: "sync" },
 );
@@ -302,12 +348,27 @@ watch(affectedTerminal, (terminal) => {
 });
 function closeBinding() {
   bindingTerminalId.value = undefined;
+  bindingRelogin.value = undefined;
   restoreRowFocus(bindingTrigger);
   bindingTrigger = undefined;
 }
-function openBinding(terminalId: string, event: globalThis.MouseEvent) {
+function openBinding(terminalId: string, event: globalThis.MouseEvent, relogin?: TerminalRelogin & { instanceId: string }) {
   if (event.currentTarget instanceof globalThis.HTMLButtonElement) bindingTrigger = event.currentTarget;
+  bindingRelogin.value = relogin;
   bindingTerminalId.value = terminalId;
+}
+function openRelogin(terminal: GetTerminalResponse, event: globalThis.MouseEvent) {
+  const target = reloginTarget(terminal);
+  if (target && current.value && terminal.connection === "online" &&
+      (terminal.wecomLogin?.state === "signed_out" || recoverRelogin(terminal)) &&
+      !exit.has(terminal.terminalId)) openBinding(terminal.terminalId, event, target);
+}
+function openReloginCleanup(operationId: string, event: globalThis.MouseEvent) {
+  const terminal = bindingTerminal.value;
+  if (!terminal || !current.value || currentReloginRecovery.value?.operationId !== operationId ||
+      currentReloginRecovery.value.cleanupObservedAfter !== undefined || exit.has(terminal.terminalId) ||
+      !(event.currentTarget instanceof globalThis.HTMLButtonElement)) return;
+  openExit(terminal, event.currentTarget, { mode: "relogin_cleanup", reloginOperationId: operationId });
 }
 watch(bindingTerminal, (terminal) => {
   if (!terminal && bindingTerminalId.value) closeBinding();
@@ -622,6 +683,16 @@ onBeforeUnmount(() => {
                   绑定企微账号
                 </button>
                 <button
+                  v-if="bindingApi && reloginTarget(terminal) && (terminal.wecomLogin?.state === 'signed_out' || recoverRelogin(terminal))"
+                  type="button"
+                  class="terminal-bind-action"
+                  :aria-describedby="`terminal-name-${terminal.terminalId}`"
+                  :disabled="!current || terminal.connection !== 'online' || exit.has(terminal.terminalId)"
+                  @click="openRelogin(terminal, $event)"
+                >
+                  重新登录企微
+                </button>
+                <button
                   type="button"
                   :aria-expanded="details.has(terminal.terminalId)"
                   :aria-controls="`terminal-detail-${terminal.terminalId}`"
@@ -740,6 +811,9 @@ onBeforeUnmount(() => {
     v-if="bindingTerminal && bindingApi"
     :key="bindingTerminal.terminalId"
     :terminal="bindingTerminal"
+    :relogin="bindingRelogin"
+    :recovery="currentReloginRecovery"
+    :cleanup-available="!!exitRequests && current && !exit.has(bindingTerminal.terminalId)"
     :api="bindingApi"
     :controller="controller"
     :get-bound-name="wecomNamesEnabled ? api?.getTerminalBindingNameConfig : undefined"
@@ -747,6 +821,8 @@ onBeforeUnmount(() => {
     :account-readiness-available="typeof api?.getAccountReadiness === 'function'"
     @open-account="emit('openAccount', $event)"
     @bound="refreshAfterChange"
+    @recovery="recordRelogin"
+    @cleanup="openReloginCleanup"
     @close="closeBinding"
   />
 

@@ -9,14 +9,14 @@
   </div>
   <div class="notice">
     <p>发起人：林青 · 个人工作空间</p>
-    <p>绑定企业 · 青禾科技</p>
+    <p id="binding-enterprise">绑定企业 · 青禾科技</p>
     <p id="binding-status" role="status"></p>
     <div id="binding-exit" hidden>
       <p>目标终端的企微已登录，尚未进入待扫码状态。</p>
       <div class="terminal-actions"><button id="keep-wecom-login">返回终端</button><button id="retry-after-manual-exit">重新发起绑定</button></div>
     </div>
     <div id="binding-login">
-      <p>请在手机企业微信中选择「青禾科技」后扫码。</p>
+      <p id="binding-scan-instruction">请在手机企业微信中选择「青禾科技」后扫码。</p>
       <img
         src="__DEMO_LOGIN_QR__"
         width="128"
@@ -53,11 +53,13 @@
           <div><dt>绑定账号</dt><dd>125</dd></div>
           <div><dt>绑定终端连接</dt><dd>在线</dd></div>
         </dl>
+        <button id="app-verify-relogin" type="button">重新登录验证</button>
+        <p id="app-relogin-status" role="status"></p>
       </div>
       <form id="binding-form" class="panel" hidden>
         <div class="notice">
           <p id="form-enterprise"></p>
-          <p>当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。</p>
+          <p id="form-instruction">当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。</p>
           <div><label for="binding-code">绑定码</label> <input id="binding-code" required autocomplete="off" /></div>
           <div class="terminal-actions"><button type="submit" class="primary">提交</button><button type="button" id="celt-fill">模拟 Celt 填码</button></div>
           <div role="status"><span id="form-status" class="status-text" data-tone="info"></span></div>
@@ -116,9 +118,13 @@
     }
 
     function start(restart = false) {
-      const startButton = element("start-binding");
+      const relogin = element("state").value === "binding-relogin";
+      const startButton = element(relogin ? "start-relogin" : "start-binding");
       if (startButton) startButton.hidden = true;
       element("binding-panel").hidden = false;
+      element("binding-heading").textContent = relogin ? "前台电脑 · 重新登录企微" : "前台电脑 · 企微账号绑定";
+      element("binding-enterprise").textContent = relogin ? "原绑定企业 · 青禾科技 · 孙八" : "绑定企业 · 青禾科技";
+      element("binding-scan-instruction").textContent = relogin ? "请在手机企业微信中选择「青禾科技」的原绑定账号后扫码。" : "请在手机企业微信中选择「青禾科技」后扫码。";
       serial++;
       round = {
         id: serial,
@@ -151,13 +157,17 @@
       element("binding-heading").focus();
     }
 
-    function openApp(bound, enterprise = "青禾科技") {
+    function openApp(bound, enterprise = "青禾科技", verifyingRelogin = false) {
       element("binding-app").hidden = false;
       element("app-heading").textContent = bound ? "企微账号" : "账号绑定";
       element("app-bound-account").hidden = !bound;
       element("binding-form").hidden = bound;
       round.enterprise = enterprise;
+      round.verifyingRelogin = verifyingRelogin;
       element("form-enterprise").textContent = `当前企微企业「${enterprise}」`;
+      element("form-instruction").textContent = verifyingRelogin
+        ? "Celt 将填写本轮重新登录的绑定码。" : "当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。";
+      element("app-relogin-status").textContent = "";
       element("binding-code").value = "";
       element("form-status").textContent = "";
       (bound ? element("app-heading") : element("binding-code")).focus();
@@ -165,6 +175,7 @@
 
     element("app-unbound").onclick = () => openApp(Boolean(round?.bound));
     element("app-bound").onclick = () => openApp(true);
+    element("app-verify-relogin").onclick = () => openApp(false, "青禾科技", true);
     element("app-other-enterprise").onclick = () => openApp(false, "明川科技");
     element("celt-fill").onclick = () => {
       element("binding-code").value = round.code;
@@ -183,6 +194,12 @@
         element("binding-login").hidden = true;
         return;
       }
+      if (round.verifyingRelogin) {
+        round.submitted = true;
+        openApp(true);
+        element("app-relogin-status").textContent = "企微重新登录已核验。";
+        return;
+      }
       round.submitted = true;
       element("form-status").textContent = "已提交，等待服务端核验。";
     };
@@ -199,7 +216,7 @@
         return;
       round.bound = true;
       element("binding-status").textContent =
-        "已绑定：" + result.memberName + " · " + result.company;
+        (element("state").value === "binding-relogin" ? "已重新登录原绑定企微账号" : "已绑定：" + result.memberName + " · " + result.company);
       element("binding-login").hidden = true;
       element("binding-reset").hidden = true;
       element("show-account-state").hidden = false;
@@ -256,12 +273,12 @@
     };
     element("retry-after-manual-exit").onclick = () => start(true);
     element("view").addEventListener("click", (event) => {
-      if (event.target.id === "start-binding") start();
+      if (["start-binding", "start-relogin"].includes(event.target.id)) start();
     });
     return {
       reset,
       get bound() {
-        return round?.bound === true;
+        return element("state").value === "binding-relogin" || round?.bound === true;
       },
       get active() {
         return Boolean(round);
