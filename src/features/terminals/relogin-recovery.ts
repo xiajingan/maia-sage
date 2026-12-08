@@ -10,6 +10,7 @@ const recovery = Type.Object({
   bindingVersion: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
   operationId: id,
   expiresAt: Type.String(),
+  verifyExisting: Type.Optional(Type.Literal(true)),
   cleanupObservedAfter: Type.Optional(Type.Integer({ minimum: 0 })),
 }, { additionalProperties: false });
 const schema = Type.Array(recovery);

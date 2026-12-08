@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createBindingPage } from "../src/features/terminals/binding-page";
 import { createReloginRecovery } from "../src/features/terminals/relogin-recovery";
-import { readTerminalBindingReturn, readWecomAccountEntry, wecomAuthorizationDestination } from "../src/features/terminals/wecom-binding-route";
+import { consumeReloginAuthorization, readTerminalBindingReturn, readWecomAccountEntry,
+  rememberReloginAuthorization, wecomAuthorizationDestination } from "../src/features/terminals/wecom-binding-route";
 import { harness } from "./fixtures/wecom";
 
 afterEach(() => {
@@ -11,6 +12,27 @@ afterEach(() => {
 });
 
 const EXIT_RECOVERY = "终端须空闲且企微已退出，请核对终端后重试。";
+
+// TC-SAGE-005
+test("再次核验表单只从同标签页当前有效的一次性企微回跳恢复", async () => {
+  vi.useFakeTimers();
+  let saved: string | undefined;
+  vi.stubGlobal("sessionStorage", {
+    getItem: () => saved,
+    setItem: (_key: string, value: string) => { saved = value; },
+    removeItem: () => { saved = undefined; },
+  });
+  const state = "a".repeat(64);
+  const destination = `https://open.weixin.qq.com/connect/oauth2/authorize?state=${state}`;
+  expect(() => rememberReloginAuthorization(`${destination}&state=${state}`)).toThrow();
+  rememberReloginAuthorization(destination);
+  expect(consumeReloginAuthorization("b".repeat(64))).toBe(false);
+  expect(consumeReloginAuthorization(state)).toBe(true);
+  expect(consumeReloginAuthorization(state)).toBe(false);
+  rememberReloginAuthorization(destination);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(consumeReloginAuthorization(state)).toBe(false);
+});
 
 // TC-SAGE-005
 test("旧重新登录轮仅在发起工作空间和用户的标签页有效期内恢复", async () => {

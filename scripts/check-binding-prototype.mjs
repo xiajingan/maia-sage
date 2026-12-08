@@ -159,6 +159,12 @@ try {
   await button("送达演示结果").click();
   await expect(relogin.getByRole("status")).toHaveText("已重新登录原绑定企微账号");
   await expect(page.locator('[data-terminal-id="101"]').getByText("已绑定", { exact: true })).toBeVisible();
+
+  await page.getByRole("combobox", { name: "预览状态" }).selectOption("binding-reverify");
+  await button("再次核验").click();
+  const verify = page.getByRole("region", { name: "前台电脑 · 再次核验企微登录" });
+  await expect(verify.getByRole("status")).toHaveText("正在核验当前登录的企微账号。");
+  await expect(verify.getByRole("img")).toHaveCount(0);
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests, []);
   console.log(

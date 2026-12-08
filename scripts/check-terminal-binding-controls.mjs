@@ -21,6 +21,7 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
     reads++;
     assert.equal(route.request().headers()["x-maia-terminal-binding"], "1");
     assert.equal(route.request().headers()["x-maia-terminal-relogin"], "1");
+    assert.equal(route.request().headers()["x-maia-terminal-verify-login"], "1");
     return route.fulfill({ json: owner });
   });
   await page.route(`${base}/binding/unbind`, (route) => {
@@ -79,7 +80,8 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   });
   await page.route(`${roundPath}/129`, (route) => {
     originalReads++;
-    owner = { ...owner, wecomLogin: { ...owner.wecomLogin, state: "signed_in" } };
+    owner = { ...owner, wecomLogin: { ...owner.wecomLogin, state: "signed_in" },
+      binding: { ...owner.binding, loginVerification: "unverified" } };
     publish();
     return route.fulfill({ json: mismatchRound });
   });
@@ -97,7 +99,8 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
     return route.fulfill({ json: cleanup });
   });
   await page.route(`${roundPath}/130`, (route) => {
-    owner = { ...owner, wecomLogin: { ...owner.wecomLogin, state: "signed_in" } };
+    owner = { ...owner, wecomLogin: { ...owner.wecomLogin, state: "signed_in" },
+      binding: { ...owner.binding, loginVerification: "verified" } };
     publish();
     return route.fulfill({ json: { ...reloginRound, operationId: "130", phase: "completed", loginQr: null,
       account: { accountId: "125", corporationId: "corp", memberId: "member", memberNamespace: "wecom.test" } } });
@@ -113,13 +116,15 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   assert.equal(exitRounds.length, 0);
   await button(reloginDialog, "关闭").click();
   await page.reload();
-  await expect(relogin).toBeVisible();
+  const verify = button(row, "再次核验");
+  await expect(verify).toBeVisible();
   const saved = await page.evaluate(() => sessionStorage.getItem("sage.wecom-relogin.pending.1.2"));
   assert.equal(JSON.parse(saved)[0].operationId, "129");
   assert.doesNotMatch(saved, /data:image|imageDataUrl|digest/);
-  await relogin.click();
+  await verify.click();
   const cleanupAction = button(reloginDialog, "核对并退出本轮扫码账号");
   await expect(cleanupAction).toBeEnabled();
+  await expect(button(reloginDialog, "再次核验")).toBeEnabled();
   assert.equal(starts, 1);
   assert.ok(originalReads >= 2);
   await cleanupAction.click();
@@ -150,6 +155,48 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   await page.unroute(exitPath);
   await page.unroute(`${exitPath}/131`);
   await page.unroute(`${exitPath}/131/confirm`);
+
+  owner = { ...owner, binding: { ...owner.binding, loginVerification: "unverified" } };
+  publish();
+  await page.evaluate(() => sessionStorage.removeItem("sage.wecom-relogin.pending.1.2"));
+  await page.reload();
+  await expect(row.getByText("企微登录未核验", { exact: true })).toBeVisible();
+  await expect(row.getByText("企微已登录", { exact: true })).toHaveCount(0);
+  let reverifyStarts = 0;
+  const verifying = { ...reloginRound, verifyExisting: true };
+  await page.route(roundPath, (route) => {
+    assert.deepEqual(route.request().postDataJSON(), { instanceId: "20",
+      relogin: { accountId: "125", bindingVersion: 5, verifyExisting: true } });
+    return route.fulfill({ json: { ...verifying, operationId: ++reverifyStarts === 1 ? "132" : "133" } });
+  });
+  await page.route(`${roundPath}/132`, (route) => route.fulfill({ json: {
+    ...mismatchRound, operationId: "132", verifyExisting: true,
+  } }));
+  await page.route(`${roundPath}/133`, (route) => {
+    owner = { ...owner, binding: { ...owner.binding, loginVerification: "verified" } };
+    publish();
+    return route.fulfill({ json: { ...verifying, operationId: "133", phase: "completed", loginQr: null,
+      account: { accountId: "125", corporationId: "corp", memberId: "member", memberNamespace: "wecom.test" } } });
+  });
+  await verify.click();
+  const verifyDialog = page.getByRole("dialog", { name: /再次核验企微登录/ });
+  await expect(verifyDialog).toContainText("正在核验当前登录的企微账号");
+  await expect(verifyDialog.getByRole("img")).toHaveCount(0);
+  await page.clock.fastForward(3000);
+  await expect(verifyDialog).toContainText("当前企微账号与终端原绑定账号不一致");
+  await expect(button(verifyDialog, "核对并退出本轮扫码账号")).toHaveCount(0);
+  await page.clock.fastForward(6000);
+  assert.equal(reverifyStarts, 1);
+  await button(verifyDialog, "再次核验").click();
+  await expect(verifyDialog).toContainText("正在核验当前登录的企微账号");
+  await page.clock.fastForward(3000);
+  await expect(verifyDialog).toContainText("已核验为原绑定企微账号");
+  await button(verifyDialog, "关闭").click();
+  await expect(row.getByText("企微已登录", { exact: true })).toBeVisible();
+  await expect(verify).toHaveCount(0);
+  assert.equal(reverifyStarts, 2);
+  assert.equal(changes.length, 0);
+  await page.unroute(roundPath);
 
   const readerMenu = await openTerminalMenu(page, card("102"));
   await expect(readerMenu.getByRole("menuitem", { name: "解绑企微账号" })).toHaveCount(0);

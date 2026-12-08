@@ -118,11 +118,13 @@
     }
 
     function start(restart = false) {
-      const relogin = element("state").value === "binding-relogin";
+      const verifyExisting = element("state").value === "binding-reverify";
+      const relogin = verifyExisting || element("state").value === "binding-relogin";
       const startButton = element(relogin ? "start-relogin" : "start-binding");
       if (startButton) startButton.hidden = true;
       element("binding-panel").hidden = false;
-      element("binding-heading").textContent = relogin ? "前台电脑 · 重新登录企微" : "前台电脑 · 企微账号绑定";
+      element("binding-heading").textContent = verifyExisting ? "前台电脑 · 再次核验企微登录" :
+        relogin ? "前台电脑 · 重新登录企微" : "前台电脑 · 企微账号绑定";
       element("binding-enterprise").textContent = relogin ? "原绑定企业 · 青禾科技 · 孙八" : "绑定企业 · 青禾科技";
       element("binding-scan-instruction").textContent = relogin ? "请在手机企业微信中选择「青禾科技」的原绑定账号后扫码。" : "请在手机企业微信中选择「青禾科技」后扫码。";
       serial++;
@@ -132,6 +134,7 @@
         submitted: false,
         bound: false,
         failed: false,
+        verifyExisting,
       };
       if (!restart && element("state").value === "binding-signed-in") {
         element("binding-status").textContent = "企微已登录，终端尚未绑定。";
@@ -147,12 +150,12 @@
     function showQr() {
       element("binding-exit").hidden = true;
       element("binding-lab").hidden = false;
-      element("binding-login").hidden = false;
-      element("binding-status").textContent = "等待扫码及服务端确认绑定。";
+      element("binding-login").hidden = round.verifyExisting;
+      element("binding-status").textContent = round.verifyExisting ? "正在核验当前登录的企微账号。" : "等待扫码及服务端确认绑定。";
       element("binding-app").hidden = true;
       element("binding-evidence").value = "current";
       element("evidence-status").textContent = "";
-      element("binding-reset").hidden = false;
+      element("binding-reset").hidden = round.verifyExisting;
       element("show-account-state").hidden = true;
       element("binding-heading").focus();
     }
@@ -215,8 +218,8 @@
       )
         return;
       round.bound = true;
-      element("binding-status").textContent =
-        (element("state").value === "binding-relogin" ? "已重新登录原绑定企微账号" : "已绑定：" + result.memberName + " · " + result.company);
+      element("binding-status").textContent = round.verifyExisting ? "已核验为原绑定企微账号" :
+        element("state").value === "binding-relogin" ? "已重新登录原绑定企微账号" : "已绑定：" + result.memberName + " · " + result.company;
       element("binding-login").hidden = true;
       element("binding-reset").hidden = true;
       element("show-account-state").hidden = false;
@@ -278,7 +281,7 @@
     return {
       reset,
       get bound() {
-        return element("state").value === "binding-relogin" || round?.bound === true;
+        return ["binding-relogin", "binding-reverify"].includes(element("state").value) || round?.bound === true;
       },
       get active() {
         return Boolean(round);

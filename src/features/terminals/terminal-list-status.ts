@@ -47,7 +47,11 @@ export function terminalRuntimeStatus(terminal: Terminal, current: boolean): Sta
 
 export function terminalWecomLoginStatus(terminal: Terminal, current: boolean): Status {
   if (current && terminal.connection === "online" && terminalAccessState(terminal) === "registered") {
-    if (terminal.wecomLogin?.state === "signed_in") return { label: "企微已登录", tone: "success" };
+    if (terminal.wecomLogin?.state === "signed_in") {
+      if (terminal.binding?.state === "bound" && terminal.binding.loginVerification === "unverified")
+        return { label: "企微登录未核验", tone: "warning" };
+      return { label: "企微已登录", tone: "success" };
+    }
     if (terminal.wecomLogin?.state === "signed_out") return { label: "企微未登录" };
   }
   return { label: "企微登录状态待确认" };

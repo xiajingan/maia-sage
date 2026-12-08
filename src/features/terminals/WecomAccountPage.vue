@@ -8,7 +8,13 @@ import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import BindingCodeForm from "./BindingCodeForm.vue";
 import { openWecomTaskChat } from "../contacts/wecom-sdk";
-import { readWecomAccountEntry, wecomAccountPath, wecomAuthorizationDestination } from "./wecom-binding-route";
+import {
+  consumeReloginAuthorization,
+  readWecomAccountEntry,
+  rememberReloginAuthorization,
+  wecomAccountPath,
+  wecomAuthorizationDestination,
+} from "./wecom-binding-route";
 
 const props = defineProps<{
   api?: WecomAccountApi;
@@ -36,6 +42,8 @@ const connectionLabel = { online: "在线", offline: "离线", unknown: "待确�
 const invalidBinding = "未能完成绑定，请核对绑定码和 Sage 中的本轮状态。";
 const invalidRelogin = "未能核验重新登录，请核对绑定码和 Sage 中的本轮状态。";
 const reloginMismatch = "扫码账号与终端原绑定账号不一致，请在 Sage 核对当前登录会话后重试。";
+const existingLoginMismatch = "当前企微账号与终端原绑定账号不一致，请在 Sage 核对。";
+const staleReloginAuthorization = "企微身份核验凭据早于本轮，请在工作台重新认证。";
 const unnamedEnterpriseMismatch = "本轮要求使用另一家企业的企微账号，请在 Sage 核对绑定企业后重新扫码。";
 const namedEnterpriseMismatch = /^本轮需绑定「[^\r\n]+」，请在 Sage 重新发起绑定，并使用该企业的企微账号扫码。$/u;
 let context: string | undefined;
@@ -91,7 +99,7 @@ async function refreshCurrentTask() {
   }
 }
 
-async function authorize() {
+async function authorize(forRelogin = false) {
   if (busy.value || lifetime.signal.aborted) return;
   if (!props.api) {
     globalThis.location.reload();
@@ -101,8 +109,10 @@ async function authorize() {
   message.value = "";
   try {
     const { authorizationUrl } = await props.api.startWecomAccountAuthorization(lifetime.signal);
-    if (!lifetime.signal.aborted)
-      globalThis.location.replace(wecomAuthorizationDestination(authorizationUrl));
+    if (lifetime.signal.aborted) return;
+    const destination = wecomAuthorizationDestination(authorizationUrl);
+    if (forRelogin) rememberReloginAuthorization(destination);
+    globalThis.location.replace(destination);
   } catch {
     if (lifetime.signal.aborted) return;
     busy.value = false;
@@ -116,12 +126,18 @@ async function completeAuthorization() {
     return;
   }
   busy.value = true;
+  const authorization = props.entry.authorization;
+  const restoreRelogin = consumeReloginAuthorization(authorization.state);
   try {
-    const result = await props.api.completeWecomAccountAuthorization(props.entry.authorization, lifetime.signal);
+    const result = await props.api.completeWecomAccountAuthorization(authorization, lifetime.signal);
     if (lifetime.signal.aborted) return;
     context = result.context;
     account.value = result.account;
     updateCurrentTask(result.currentTask);
+    if (restoreRelogin) {
+      relogin.value = true;
+      void nextTick(() => globalThis.document.getElementById("binding-code")?.focus());
+    }
   } catch (error) {
     if (lifetime.signal.aborted) return;
     if (error instanceof ApiFailure && error.status === 403) {
@@ -195,8 +211,12 @@ async function submit() {
     if (lifetime.signal.aborted) return;
     if (error instanceof ApiFailure && [400, 403, 404, 409, 410].includes(error.status)) {
       const recovery = error.recovery;
-      if (error.status === 403 && error.code === "FORBIDDEN" && recovery &&
-          (recovery === reloginMismatch || recovery === unnamedEnterpriseMismatch || namedEnterpriseMismatch.test(recovery))) {
+      if (error.status === 409 && error.code === "CONFLICT" && recovery === staleReloginAuthorization) {
+        bindingCode.value = "";
+        message.value = recovery;
+      } else if (error.status === 403 && error.code === "FORBIDDEN" && recovery &&
+          (recovery === reloginMismatch || recovery === existingLoginMismatch ||
+            recovery === unnamedEnterpriseMismatch || namedEnterpriseMismatch.test(recovery))) {
         bindingCode.value = "";
         message.value = recovery;
       } else message.value = invalidCode;
@@ -214,11 +234,8 @@ async function submit() {
 
 function openRelogin() {
   if (busy.value || chatBusy.value || account.value?.state !== "bound") return;
-  message.value = "";
   reloginNotice.value = "";
-  relogin.value = true;
-  globalThis.clearTimeout(taskTimer);
-  void nextTick(() => globalThis.document.getElementById("binding-code")?.focus());
+  void authorize(true);
 }
 
 function closeRelogin(notice = "") {
@@ -376,6 +393,14 @@ onBeforeUnmount(() => {
           正在提交绑定码…
         </p>
         <button
+          v-if="message === staleReloginAuthorization"
+          type="button"
+          :disabled="busy"
+          @click="authorize(true)"
+        >
+          重新认证
+        </button>
+        <button
           v-if="relogin"
           type="button"
           :disabled="busy"
@@ -394,7 +419,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           :disabled="busy"
-          @click="authorize"
+          @click="authorize()"
         >
           重新认证
         </button>

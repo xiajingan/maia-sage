@@ -4,6 +4,8 @@ import { Check } from "typebox/value";
 export const terminalBindingPath = "/wecom/terminal-binding";
 export const terminalBindingReturnPath = `${terminalBindingPath}/return`;
 export const wecomAccountPath = "/account";
+const reloginAuthorizationKey = "sage.wecom-relogin.authorization";
+const reloginAuthorizationTtl = 120_000;
 
 export function wecomAuthorizationDestination(value: string) {
   const url = new URL(value);
@@ -11,6 +13,23 @@ export function wecomAuthorizationDestination(value: string) {
       url.pathname !== "/connect/oauth2/authorize" || url.username || url.password)
     throw new Error("Invalid WeCom authorization URL");
   return url.href;
+}
+
+export function rememberReloginAuthorization(destination: string) {
+  const states = new URL(destination).searchParams.getAll("state");
+  if (states.length !== 1 || !Check(WecomAccountCompleteInputSchema.properties.state, states[0]))
+    throw new Error("Invalid WeCom relogin authorization state");
+  globalThis.sessionStorage.setItem(reloginAuthorizationKey, `${states[0]}:${Date.now() + reloginAuthorizationTtl}`);
+}
+
+export function consumeReloginAuthorization(state: string) {
+  try {
+    const [expected, expiresAt] = (globalThis.sessionStorage.getItem(reloginAuthorizationKey) ?? "").split(":");
+    if (state !== expected) return false;
+    globalThis.sessionStorage.removeItem(reloginAuthorizationKey);
+    const remaining = Number(expiresAt) - Date.now();
+    return remaining > 0 && remaining <= reloginAuthorizationTtl;
+  } catch { return false; }
 }
 
 export function readWecomAccountEntry(search: string) {

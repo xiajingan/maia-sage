@@ -26,6 +26,7 @@ export function createBindingPage(
   const message = ref("");
   const denied = ref(false);
   const pendingInstanceId = ref<string>();
+  const requestedExistingVerification = ref(relogin?.verifyExisting === true);
   const rescanWaiting = ref(false);
   let poll: ReturnType<typeof setTimeout> | undefined;
   let qrExpiry: ReturnType<typeof setTimeout> | undefined;
@@ -64,7 +65,7 @@ export function createBindingPage(
     const untilQrExpiry = op.loginQr
       ? Date.parse(op.loginQr.expiresAt) - Date.now()
       : 0;
-    if (op.loginQr && untilQrExpiry > 0 && untilExpiry > 0) {
+    if (!op.verifyExisting && op.loginQr && untilQrExpiry > 0 && untilExpiry > 0) {
       clearTimeout(qrWait);
       qrWait = undefined;
       qrStatus.value = "waiting";
@@ -79,7 +80,7 @@ export function createBindingPage(
       );
     } else if (qrDeadline !== undefined && qrDeadline <= Date.now()) {
       qrStatus.value = "expired";
-    } else if (!op.preparation && qrDeadline === undefined && qrStatus.value === "waiting" && !qrWait) {
+    } else if (!op.verifyExisting && !op.preparation && qrDeadline === undefined && qrStatus.value === "waiting" && !qrWait) {
       qrWait = setTimeout(() => {
         qrStatus.value = "timedOut";
       }, QR_WAIT_MS);
@@ -97,7 +98,7 @@ export function createBindingPage(
 
   async function execute(
     request: (token: string, signal: AbortSignal) => Promise<Operation>,
-    expected: { instanceId: string; operationId?: string; rescanUntil?: number },
+    expected: { instanceId: string; operationId?: string; rescanUntil?: number; verifyExisting?: boolean },
   ) {
     const signal = lifetime.signal;
     if (busy.value || signal.aborted || !root || root !== session.state.session)
@@ -114,6 +115,7 @@ export function createBindingPage(
         result.terminalId !== terminalId ||
         result.instanceId !== expected.instanceId ||
         Boolean(result.relogin) !== Boolean(relogin) ||
+        (result.verifyExisting === true) !== Boolean(expected.verifyExisting) ||
         (expected.operationId && result.operationId !== expected.operationId) ||
         (result.phase === "completed" && (!result.account || (relogin && result.account.accountId !== relogin.accountId)))
       )
@@ -161,7 +163,7 @@ export function createBindingPage(
     }
   }
 
-  function issue(instanceId: string, rescanUntil?: number) {
+  function issue(instanceId: string, rescanUntil?: number, verifyExisting = requestedExistingVerification.value) {
     if (
       busy.value ||
       denied.value ||
@@ -175,6 +177,7 @@ export function createBindingPage(
     rescanWaiting.value = false;
 
     pendingInstanceId.value = instanceId;
+    requestedExistingVerification.value = verifyExisting;
     remaining = MAX_POLLS;
     return execute(
       (token, signal) =>
@@ -184,9 +187,10 @@ export function createBindingPage(
           instanceId,
           signal,
           undefined,
-          relogin,
+          relogin && { accountId: relogin.accountId, bindingVersion: relogin.bindingVersion,
+            ...(verifyExisting && { verifyExisting: true }) },
         ),
-      { instanceId, rescanUntil },
+      { instanceId, rescanUntil, verifyExisting },
     );
   }
 
@@ -203,7 +207,7 @@ export function createBindingPage(
 
   async function rescan() {
     const op = operation.value;
-    if (op?.phase !== "awaiting_member" || op.preparation || busy.value) return;
+    if (op?.phase !== "awaiting_member" || op.verifyExisting || op.preparation || busy.value) return;
     await cancel();
     if (operation.value?.phase === "cancelled") await issue(op.instanceId, Date.now() + RESCAN_WAIT_MS);
   }
@@ -212,10 +216,11 @@ export function createBindingPage(
     const op = operation.value;
     if (!op || busy.value) return;
     if (manual) remaining = MAX_POLLS;
-    return resume(op.instanceId, op.operationId);
+    return resume(op.instanceId, op.operationId, op.verifyExisting);
   }
 
-  function resume(instanceId: string, operationId: string) {
+  function resume(instanceId: string, operationId: string, verifyExisting?: true) {
+    requestedExistingVerification.value = verifyExisting === true;
     return execute(
       (token, signal) =>
         api.getTerminalBindingOperation(
@@ -224,7 +229,7 @@ export function createBindingPage(
           operationId,
           signal,
         ),
-      { instanceId, operationId },
+      { instanceId, operationId, verifyExisting },
     );
   }
 
@@ -256,6 +261,7 @@ export function createBindingPage(
     message,
     denied,
     pendingInstanceId,
+    requestedExistingVerification,
     rescanWaiting,
     issue,
     query,

@@ -26,6 +26,7 @@ const props = defineProps<{
   relogin?: TerminalRelogin & { instanceId: string };
   recovery?: ReloginRecovery;
   cleanupAvailable?: boolean;
+  canVerifyExisting?: boolean;
   getBoundName?: NameApi["getTerminalBindingNameConfig"];
   getAccountName?: AccountResourceApi["getWorkAccountNameConfig"];
   accountReadinessAvailable?: boolean;
@@ -46,7 +47,6 @@ const listError = ref(false);
 const instanceCursor = ref<string>();
 const selected = ref("");
 const reloginEnterprise = ref<string>();
-const activity = props.relogin ? "重新登录" : "绑定";
 let initialListPending = true;
 const selectable = computed(
   () =>
@@ -62,6 +62,7 @@ const {
   message,
   denied,
   pendingInstanceId,
+  requestedExistingVerification,
   rescanWaiting,
   issue,
   query,
@@ -71,8 +72,12 @@ const {
   dispose,
 } = createBindingPage(props.api, props.controller, props.terminal.terminalId, props.relogin && {
   accountId: props.relogin.accountId, bindingVersion: props.relogin.bindingVersion,
+  ...(props.relogin.verifyExisting && { verifyExisting: true }),
 });
-const reloginMismatch = computed(() => props.relogin && operation.value?.phase === "failed" &&
+const verifyingExisting = computed(() => operation.value?.verifyExisting ?? requestedExistingVerification.value);
+const activity = computed(() => props.relogin ? (verifyingExisting.value ? "核验" : "重新登录") : "绑定");
+const title = computed(() => props.relogin ? (verifyingExisting.value ? "再次核验企微登录" : "重新登录企微") : "企微账号绑定");
+const reloginMismatch = computed(() => props.relogin && !operation.value?.verifyExisting && operation.value?.phase === "failed" &&
   ["enterprise_mismatch", "relogin_identity_mismatch"].includes(operation.value.safeReason ?? ""));
 const cleanupObservedAfter = computed(() => props.recovery?.operationId === operation.value?.operationId
   ? props.recovery?.cleanupObservedAfter : undefined);
@@ -83,8 +88,10 @@ const readyToRetryRelogin = computed(() => props.terminal.wecomLogin?.state === 
 watch([operation, denied], ([round, denied]) => {
   if (props.relogin) {
     if (round && (round.phase === "awaiting_member" || reloginMismatch.value)) {
-      emit("recovery", { ...props.relogin, terminalId: props.terminal.terminalId, operationId: round.operationId,
-        expiresAt: round.expiresAt });
+      const { accountId, bindingVersion, instanceId } = props.relogin;
+      emit("recovery", { accountId, bindingVersion, instanceId, terminalId: props.terminal.terminalId,
+        operationId: round.operationId, expiresAt: round.expiresAt,
+        ...(round.verifyExisting && { verifyExisting: true }) });
     } else if (round || denied) emit("recovery");
   }
   if (round?.phase === "completed") emit("bound");
@@ -112,7 +119,9 @@ const bindingReason = computed(() => ({
   enterprise_mismatch: currentEnterpriseName.value
     ? `本轮需绑定「${currentEnterpriseName.value}」，请使用该企业的企微账号重新扫码。`
     : "本轮要求使用另一家企业的企微账号，请核对绑定企业后重新扫码。",
-  relogin_identity_mismatch: "扫码账号与终端原绑定账号不一致。原账号绑定保留。",
+  relogin_identity_mismatch: operation.value?.verifyExisting
+    ? "当前企微账号与终端原绑定账号不一致。原账号绑定保留。"
+    : "扫码账号与终端原绑定账号不一致。原账号绑定保留。",
   account_bound_elsewhere: "当前企微账号已绑定其他终端，请先解除原绑定。",
   authorization_rejected: "企业微信未能完成本轮成员授权。",
   exchange_unknown: "本轮成员授权结果待核实。",
@@ -190,7 +199,7 @@ onMounted(() => {
   dialog.value?.showModal();
   if (props.relogin) {
     void loadReloginEnterprise(props.relogin.instanceId);
-    if (props.recovery) void resume(props.relogin.instanceId, props.recovery.operationId);
+    if (props.recovery) void resume(props.relogin.instanceId, props.recovery.operationId, props.recovery.verifyExisting);
     else void issue(props.relogin.instanceId);
   } else void loadInstances();
 });
@@ -211,7 +220,7 @@ onBeforeUnmount(() => {
       :aria-busy="busy || loadingInstances"
     >
       <h2 id="binding-dialog-title">
-        {{ terminal.displayName ?? terminal.hostname }} · {{ relogin ? "重新登录企微" : "企微账号绑定" }}
+        {{ terminal.displayName ?? terminal.hostname }} · {{ title }}
       </h2>
       <dl
         v-if="relogin"
@@ -239,7 +248,7 @@ onBeforeUnmount(() => {
         v-if="busy && !operation"
         role="status"
       >
-        正在发起企微{{ activity }}…
+        {{ verifyingExisting ? "正在发起核验…" : `正在发起企微${activity}…` }}
       </p>
       <p
         v-if="message"
@@ -249,7 +258,7 @@ onBeforeUnmount(() => {
       </p>
       <template v-if="operation?.phase === 'completed' && operation.account">
         <h3 role="status">
-          {{ relogin ? "已重新登录原绑定企微账号" : "已绑定企微账号" }}
+          {{ verifyingExisting ? "已核验为原绑定企微账号" : relogin ? "已重新登录原绑定企微账号" : "已绑定企微账号" }}
         </h3>
         <dl
           v-if="!relogin"
@@ -309,11 +318,13 @@ onBeforeUnmount(() => {
               ? (relogin ? "等待扫码并核验原绑定账号。" : "等待本轮成员核验。绑定结果会自动更新。")
               : operation.preparation
                 ? preparationText[operation.preparation.stage]
-                : qrStatus === "expired"
-                  ? `二维码已过期。如尚未扫码，请关闭并重新打开${activity}窗口获取新码。`
-                  : qrStatus === "timedOut"
-                    ? "暂未收到终端的登录二维码。可关闭窗口后重新打开。"
-                    : "正在等待终端返回登录二维码或本轮成员核验结果。页面会自动更新。"
+                : operation.verifyExisting
+                  ? "正在核验当前登录的企微账号。"
+                  : qrStatus === "expired"
+                    ? `二维码已过期。如尚未扫码，请关闭并重新打开${activity}窗口获取新码。`
+                    : qrStatus === "timedOut"
+                      ? "暂未收到终端的登录二维码。可关闭窗口后重新打开。"
+                      : "正在等待终端返回登录二维码或本轮成员核验结果。页面会自动更新。"
           }}
         </p>
         <template v-if="qr">
@@ -339,7 +350,7 @@ onBeforeUnmount(() => {
             核对本轮{{ activity }}结果
           </button>
           <button
-            v-if="!operation.preparation"
+            v-if="!operation.verifyExisting && !operation.preparation"
             :disabled="busy"
             @click="rescan"
           >
@@ -404,7 +415,7 @@ onBeforeUnmount(() => {
           <button
             v-if="recovery && !operation && !busy && message"
             type="button"
-            @click="resume(relogin.instanceId, recovery.operationId)"
+            @click="resume(relogin.instanceId, recovery.operationId, recovery.verifyExisting)"
           >
             核对原重新登录请求
           </button>
@@ -425,9 +436,16 @@ onBeforeUnmount(() => {
           <button
             v-if="!busy && readyToRetryRelogin && (!recovery || operation)"
             type="button"
-            @click="issue(relogin.instanceId)"
+            @click="issue(relogin.instanceId, undefined, false)"
           >
             重新发起登录
+          </button>
+          <button
+            v-if="!busy && canVerifyExisting && (!recovery || operation)"
+            type="button"
+            @click="issue(relogin.instanceId, undefined, true)"
+          >
+            再次核验
           </button>
         </template>
         <template v-else-if="!busy && !rescanWaiting">

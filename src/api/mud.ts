@@ -168,6 +168,7 @@ const terminalReadHeaders = {
   "x-maia-terminal-display-name": "1",
   "x-maia-terminal-binding": "1",
   "x-maia-terminal-relogin": "1",
+  "x-maia-terminal-verify-login": "1",
 } as const;
 
 function requestSignal(signal: AbortSignal) {

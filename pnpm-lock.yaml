@@ -229,8 +229,8 @@ importers:
         specifier: 6.2.13
         version: 6.2.13
       maia-mud-client:
-        specifier: file:vendor/maia-mud-client-0.32.0.tgz
-        version: file:vendor/maia-mud-client-0.32.0.tgz
+        specifier: file:vendor/maia-mud-client-0.33.0.tgz
+        version: file:vendor/maia-mud-client-0.33.0.tgz
       oidc-client-ts:
         specifier: 3.5.0
         version: 3.5.0
@@ -1046,9 +1046,9 @@ packages:
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
 
-  maia-mud-client@file:vendor/maia-mud-client-0.32.0.tgz:
-    resolution: {integrity: sha512-lhuB8gac5qrfQW/H4ZTdIlvytEcc679hDQqINbjjGOwnUxz6a6A8vHjCHXGiZFKsp4r9vSJrLwAflYkwYqkROg==, tarball: file:vendor/maia-mud-client-0.32.0.tgz}
-    version: 0.32.0
+  maia-mud-client@file:vendor/maia-mud-client-0.33.0.tgz:
+    resolution: {integrity: sha512-9ddeS6P5x8p/kBmW7f1gkrEPD7NRSfeJ+z5Br68DPqeSfHo/G27xK+S6geF2ahze6b4hsYweEtaAiJtEX2D4Sw==, tarball: file:vendor/maia-mud-client-0.33.0.tgz}
+    version: 0.33.0
 
   minimatch@10.2.6:
     resolution: {integrity: sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==}
@@ -2111,7 +2111,7 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  maia-mud-client@file:vendor/maia-mud-client-0.32.0.tgz: {}
+  maia-mud-client@file:vendor/maia-mud-client-0.33.0.tgz: {}
 
   minimatch@10.2.6:
     dependencies:

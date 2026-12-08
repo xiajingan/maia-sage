@@ -862,7 +862,7 @@ tbody tr:last-child td {
   <div class="terminal-toolbar"><div><button id="attention" aria-pressed="false">需处理</button><button id="clear-attention" hidden>清除筛选</button><p id="attention-count" role="status" class="terminal-notice-caption" hidden></p></div><button id="refresh">刷新终端</button></div>
   <div id="view"></div>
 </section>
-<p class="footnote">示例数据。 <label>预览状态 <select id="state"><option value="ready">日常列表</option><option value="binding-signed-in">终端已有企微登录</option><option value="binding-relogin">账号已绑定，企微待登录</option><option value="long">长名称与原因</option><option value="access-paused">接入已暂停</option><option value="access-revoked">已解除接入</option><option value="access-use">仅有使用权</option><option value="access-unknown">接入变更结果未知</option><option value="access-conflict">接入状态冲突</option><option value="access-unavailable">解除暂未完成</option><option value="mixed">个人与沙箱终端</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
+<p class="footnote">示例数据。 <label>预览状态 <select id="state"><option value="ready">日常列表</option><option value="binding-signed-in">终端已有企微登录</option><option value="binding-relogin">账号已绑定，企微待登录</option><option value="binding-reverify">企微登录未核验</option><option value="long">长名称与原因</option><option value="access-paused">接入已暂停</option><option value="access-revoked">已解除接入</option><option value="access-use">仅有使用权</option><option value="access-unknown">接入变更结果未知</option><option value="access-conflict">接入状态冲突</option><option value="access-unavailable">解除暂未完成</option><option value="mixed">个人与沙箱终端</option><option value="paused">自动刷新已暂停</option><option value="offline">离线</option><option value="low">低版本</option><option value="unknown">待确认</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option></select></label></p>
 <section
   id="binding-panel"
   class="panel feature-section"
@@ -983,11 +983,13 @@ tbody tr:last-child td {
     }
 
     function start(restart = false) {
-      const relogin = element("state").value === "binding-relogin";
+      const verifyExisting = element("state").value === "binding-reverify";
+      const relogin = verifyExisting || element("state").value === "binding-relogin";
       const startButton = element(relogin ? "start-relogin" : "start-binding");
       if (startButton) startButton.hidden = true;
       element("binding-panel").hidden = false;
-      element("binding-heading").textContent = relogin ? "前台电脑 · 重新登录企微" : "前台电脑 · 企微账号绑定";
+      element("binding-heading").textContent = verifyExisting ? "前台电脑 · 再次核验企微登录" :
+        relogin ? "前台电脑 · 重新登录企微" : "前台电脑 · 企微账号绑定";
       element("binding-enterprise").textContent = relogin ? "原绑定企业 · 青禾科技 · 孙八" : "绑定企业 · 青禾科技";
       element("binding-scan-instruction").textContent = relogin ? "请在手机企业微信中选择「青禾科技」的原绑定账号后扫码。" : "请在手机企业微信中选择「青禾科技」后扫码。";
       serial++;
@@ -997,6 +999,7 @@ tbody tr:last-child td {
         submitted: false,
         bound: false,
         failed: false,
+        verifyExisting,
       };
       if (!restart && element("state").value === "binding-signed-in") {
         element("binding-status").textContent = "企微已登录，终端尚未绑定。";
@@ -1012,12 +1015,12 @@ tbody tr:last-child td {
     function showQr() {
       element("binding-exit").hidden = true;
       element("binding-lab").hidden = false;
-      element("binding-login").hidden = false;
-      element("binding-status").textContent = "等待扫码及服务端确认绑定。";
+      element("binding-login").hidden = round.verifyExisting;
+      element("binding-status").textContent = round.verifyExisting ? "正在核验当前登录的企微账号。" : "等待扫码及服务端确认绑定。";
       element("binding-app").hidden = true;
       element("binding-evidence").value = "current";
       element("evidence-status").textContent = "";
-      element("binding-reset").hidden = false;
+      element("binding-reset").hidden = round.verifyExisting;
       element("show-account-state").hidden = true;
       element("binding-heading").focus();
     }
@@ -1080,8 +1083,8 @@ tbody tr:last-child td {
       )
         return;
       round.bound = true;
-      element("binding-status").textContent =
-        (element("state").value === "binding-relogin" ? "已重新登录原绑定企微账号" : "已绑定：" + result.memberName + " · " + result.company);
+      element("binding-status").textContent = round.verifyExisting ? "已核验为原绑定企微账号" :
+        element("state").value === "binding-relogin" ? "已重新登录原绑定企微账号" : "已绑定：" + result.memberName + " · " + result.company;
       element("binding-login").hidden = true;
       element("binding-reset").hidden = true;
       element("show-account-state").hidden = false;
@@ -1143,7 +1146,7 @@ tbody tr:last-child td {
     return {
       reset,
       get bound() {
-        return element("state").value === "binding-relogin" || round?.bound === true;
+        return ["binding-relogin", "binding-reverify"].includes(element("state").value) || round?.bound === true;
       },
       get active() {
         return Boolean(round);
@@ -1213,7 +1216,7 @@ function record(id, name, state, sandbox=false) {
     name=escaped.innerHTML;
   }
   const binding=terminalBinding.bound && id==='101' ? '<span class="terminal-record-kind"><span class="status-text" data-tone="success">已绑定</span>企业微信</span>' : !revoked && id==='101' && !terminalBinding.active ? '<button id="start-binding" class="terminal-bind-action">绑定企微账号</button>' : '';
-  const relogin=state==='binding-relogin'&&id==='101'&&!terminalBinding.active?'<button id="start-relogin" class="terminal-bind-action">重新登录企微</button>':'';
+  const relogin=id==='101'&&!terminalBinding.active&&['binding-relogin','binding-reverify'].includes(state)?'<button id="start-relogin" class="terminal-bind-action">'+(state==='binding-reverify'?'再次核验':'重新登录企微')+'</button>':'';
   const unknownAccess=state==='access-unknown';
   const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="rename">重命名</button><button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
   const unbind=terminalBinding.bound&&id==='101'&&state!=='access-use'&&!revoked?'<button data-access="unbind">解绑企微账号</button>':'';

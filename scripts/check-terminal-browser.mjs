@@ -168,6 +168,7 @@ try {
     assert.equal(route.request().headers()["x-maia-terminal-access"], "1");
     assert.equal(route.request().headers()["x-maia-terminal-binding"], "1");
     assert.equal(route.request().headers()["x-maia-terminal-relogin"], "1");
+    assert.equal(route.request().headers()["x-maia-terminal-verify-login"], "1");
     assert.equal(route.request().headers()["x-maia-terminal-display-name"], "1");
     listReads++;
     await waitingForList;
@@ -236,7 +237,8 @@ try {
   assert.equal(bindingSubmits, 1);
 
   await page.unroute(providerUrl);
-  await page.route(providerUrl, (route) => route.fulfill({
+  const workbenchProviderUrl = `${providerUrl}?state=${providerState}`;
+  await page.route(workbenchProviderUrl, (route) => route.fulfill({
     status: 303, headers: { location: `${origin}/account?code=provider-code&state=${providerState}` },
   }));
   const accountApi = "**/api/mud/v1/wecom/account";
@@ -254,17 +256,19 @@ try {
   let accountCompletionError;
   let releaseAccount;
   const accountReturned = new Promise((resolve) => { releaseAccount = resolve; });
+  let reloginAuthorization;
   await page.route(`${accountApi}/authorize`, (route) => {
     assert.equal(route.request().headers().authorization, undefined);
     assert.deepEqual(route.request().postDataJSON(), {});
     accountAuthorizations++;
-    return route.fulfill({ json: { authorizationUrl: providerUrl } });
+    return route.fulfill({ json: { authorizationUrl: workbenchProviderUrl } });
   });
   await page.route(`${accountApi}/complete`, async (route) => {
     assert.equal(route.request().headers().authorization, undefined);
     assert.deepEqual(route.request().postDataJSON(), { state: providerState, code: "provider-code" });
     accountCompletions++;
     await accountReturned;
+    await reloginAuthorization;
     if (accountCompletionError) return route.fulfill({ status: accountCompletionError });
     return route.fulfill({ json: {
       context: authorizedContext, account: boundAccount ? currentAccount : unboundAccount,
@@ -345,7 +349,12 @@ try {
   await expect.poll(() => accountAuthorizations).toBe(3);
   await expect(page.getByRole("status")).toContainText("已绑定企微账号");
   await expect(bindingCode).toHaveCount(0);
+  let releaseRelogin;
+  reloginAuthorization = new Promise((resolve) => { releaseRelogin = resolve; });
   await button("重新登录验证").click();
+  await expect.poll(() => accountCompletions).toBe(4);
+  await expect(bindingCode).toHaveCount(0);
+  releaseRelogin();
   await expect(page).toHaveTitle("账号绑定");
   await expect(bindingCode).toBeFocused();
   await bindingCode.fill("6".repeat(32));
@@ -373,8 +382,15 @@ try {
   await expect(page.getByRole("alert")).toContainText("未能核验当前企微身份");
   await expect(button("重新认证")).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
-  assert.equal(accountAuthorizations, 3);
-  assert.equal(accountCompletions, 3);
+  assert.equal(accountAuthorizations, 5);
+  assert.equal(accountCompletions, 5);
+
+  await page.goto(`${origin}/account`);
+  await expect(button("重新登录验证")).toBeVisible();
+  accountCompletionError = 403;
+  await button("重新登录验证").click();
+  await expect(page.getByRole("alert")).toContainText("请联系管理员核对应用可见范围");
+  await expect(bindingCode).toHaveCount(0);
 
   accountCompletionError = 403;
   await page.goto(`${origin}/account?state=${providerState}&code=provider-code`);

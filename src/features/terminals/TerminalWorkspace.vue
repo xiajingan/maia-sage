@@ -191,6 +191,10 @@ function reloginTarget(terminal: GetTerminalResponse) {
       binding.bindingVersion < 1) return undefined;
   return { accountId: binding.accountId, bindingVersion: binding.bindingVersion, instanceId: binding.instanceId };
 }
+function canVerifyExistingLogin(terminal: GetTerminalResponse) {
+  return terminal.wecomLogin?.state === "signed_in" && terminal.binding?.state === "bound" &&
+    terminal.binding.loginVerification === "unverified";
+}
 function recoverRelogin(terminal: GetTerminalResponse) {
   const target = reloginTarget(terminal);
   const saved = reloginRecovery.get(terminal.terminalId);
@@ -359,9 +363,11 @@ function openBinding(terminalId: string, event: globalThis.MouseEvent, relogin?:
 }
 function openRelogin(terminal: GetTerminalResponse, event: globalThis.MouseEvent) {
   const target = reloginTarget(terminal);
-  if (target && current.value && terminal.connection === "online" &&
-      (terminal.wecomLogin?.state === "signed_out" || recoverRelogin(terminal)) &&
-      !exit.has(terminal.terminalId)) openBinding(terminal.terminalId, event, target);
+  if (!target || !current.value || terminal.connection !== "online" || exit.has(terminal.terminalId)) return;
+  const recovery = recoverRelogin(terminal);
+  const verifyExisting = recovery ? recovery.verifyExisting === true : canVerifyExistingLogin(terminal);
+  if (terminal.wecomLogin?.state === "signed_out" || recovery || verifyExisting)
+    openBinding(terminal.terminalId, event, { ...target, ...(verifyExisting && { verifyExisting: true }) });
 }
 function openReloginCleanup(operationId: string, event: globalThis.MouseEvent) {
   const terminal = bindingTerminal.value;
@@ -678,14 +684,14 @@ onBeforeUnmount(() => {
                   绑定企微账号
                 </button>
                 <button
-                  v-if="bindingApi && reloginTarget(terminal) && (terminal.wecomLogin?.state === 'signed_out' || recoverRelogin(terminal))"
+                  v-if="bindingApi && reloginTarget(terminal) && (terminal.wecomLogin?.state === 'signed_out' || recoverRelogin(terminal) || canVerifyExistingLogin(terminal))"
                   type="button"
                   class="terminal-bind-action"
                   :aria-describedby="`terminal-name-${terminal.terminalId}`"
                   :disabled="!current || terminal.connection !== 'online' || exit.has(terminal.terminalId)"
                   @click="openRelogin(terminal, $event)"
                 >
-                  重新登录企微
+                  {{ canVerifyExistingLogin(terminal) ? "再次核验" : "重新登录企微" }}
                 </button>
                 <button
                   type="button"
@@ -808,6 +814,7 @@ onBeforeUnmount(() => {
     :terminal="bindingTerminal"
     :relogin="bindingRelogin"
     :recovery="currentReloginRecovery"
+    :can-verify-existing="current && canVerifyExistingLogin(bindingTerminal)"
     :cleanup-available="!!exitRequests && current && !exit.has(bindingTerminal.terminalId)"
     :api="bindingApi"
     :controller="controller"
