@@ -659,6 +659,7 @@ try {
     await button("重新核验管理员身份").click();
     assert.equal(recoveryPosts, 2);
     assert.notEqual(recoveryKeys[0], recoveryKeys[1]);
+    await expect(button("复制管理员身份核验链接")).toBeVisible();
     await page.evaluate(() => sessionStorage.removeItem("sage.wecom.install"));
     await page.goto(
       `${origin}/workspaces/1/wecom/install-operations/11?synthetic=discard#discard`,
