@@ -938,7 +938,7 @@ try {
   await expect(card("101")).toBeVisible();
   await expect(card("102")).toHaveCount(0);
   await terminalPages.getByRole("button", { name: "返回首页" }).click();
-  await expect(button("刷新终端")).toBeFocused();
+  await expect(terminalPages.getByRole("button", { name: "下一页" })).toBeFocused();
   await expect(card("102")).toBeVisible();
 
   failed = true;
@@ -1096,6 +1096,23 @@ try {
   await expect(page).toHaveURL(`${taskPath}/501`);
   await expect(page.getByText("准备执行时中断，等待自动重试")).toBeVisible();
   await expect(page.getByRole("heading", { name: "上一次执行 701" })).toBeVisible();
+  let detailReads = 0;
+  await page.route(endpoint + "/501", (route) => {
+    detailReads++;
+    return route.fulfill({ json: {
+      taskId: "501", status: "needs_attention", todo: { todoId: "601", status: "outcome_unknown" },
+      execution: { executionId: "701", status: "outcome_unknown", startedAt: null },
+    } });
+  });
+  const detail = page.getByRole("region", { name: "任务状态" });
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await button("刷新任务详情").click();
+    await expect.poll(() => detailReads).toBe(attempt);
+    await expect(detail.getByRole("heading", { name: "任务 501", exact: true })).toBeVisible();
+    await expect(detail.getByRole("region", { name: "执行记录" })).toContainText("结果未知");
+    await expect(detail).toContainText("可刷新任务详情，核对同一任务的执行结果。");
+    await expect(detail.getByText("已完成", { exact: true })).toHaveCount(0);
+  }
   await button("返回任务列表").click();
   await expect(page).toHaveURL(taskPath);
   assert.deepEqual(errors, []);

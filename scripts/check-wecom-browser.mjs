@@ -232,6 +232,8 @@ try {
     if (path.endsWith("/workspaces/1/channel-app-instances/20")) {
       assert.equal(req.headers()["x-maia-wecom-binding"], "1");
       assert.equal(req.headers()["x-maia-wecom-display"], "1");
+      if (mode === "detail-error") return route.fulfill({ status: 503, json: safeError });
+      if (mode === "detail-forbidden") return route.fulfill({ status: 403, json: safeError });
       return route.fulfill({ json: instance });
     }
     if (
@@ -407,6 +409,7 @@ try {
     await expect(page).toHaveURL(
       `${origin}/workspaces/1/wecom/install-operations/16`,
     );
+    await expect(page.getByRole("heading", { name: "本次接入" })).toBeFocused();
     const memberCode = page.getByRole("img", { name: "成员授权二维码" });
     await expect(memberCode).toBeVisible({ timeout: 2000 });
     await expect(
@@ -604,7 +607,7 @@ try {
     );
     await mkdir("/tmp/maia-sage-wecom-ui", { recursive: true });
     await page.evaluate(() => globalThis.scrollTo(0, 0));
-    await page.locator("section.panel").first().screenshot({
+    await page.getByRole("region", { name: "本次接入" }).screenshot({
       path: "/tmp/maia-sage-wecom-ui/recovery-handoff-synthetic.png",
     });
     // Late clipboard failure after query changes the authorized action cannot restore fallback.
@@ -774,6 +777,7 @@ try {
     await expect(page.locator(".page-header").getByRole("button", { name: "刷新安装状态" })).toBeVisible();
     await expect(card.getByText("青禾科技", { exact: true })).toBeVisible();
     await expect(card).toContainText("部分完成");
+    await page.screenshot({ path: "/tmp/maia-sage-wecom-ui/environment.png" });
     await expect(card.getByText("已绑定", { exact: true })).toBeVisible();
     await expect(app.getByText("已安装", { exact: true })).toBeVisible();
     await expect(button("成员扫码接入")).toHaveCount(0);
@@ -843,6 +847,22 @@ try {
     await expect(
       page.getByText("青禾科技", { exact: true }),
     ).toBeVisible();
+    await page.screenshot({ path: "/tmp/maia-sage-wecom-ui/instance.png" });
+    mode = "detail-error";
+    await button("刷新接入状态").click();
+    await expect(page.getByRole("alert")).toContainText("上次读取");
+    await expect(page.getByRole("heading", { name: "青禾科技" })).toBeVisible();
+    mode = "ready";
+    await button("重新读取").click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    mode = "detail-forbidden";
+    await button("刷新接入状态").click();
+    await expect(page.getByRole("alert")).toContainText("无权访问");
+    await expect(page.getByRole("heading", { name: "青禾科技" })).toHaveCount(0);
+    await expect(button("查看内部联系人")).toHaveCount(0);
+    await button("返回工作环境").click();
+    await expect(page.getByRole("heading", { name: "工作环境" })).toBeFocused();
+    mode = "ready";
     await page.goto(`${origin}/workspaces/1/channel-app-instances/20/contacts`);
     await button("返回青禾科技").click();
     await expect(page).toHaveURL(`${origin}/workspaces/1/wecom/instances/20`);
@@ -881,6 +901,7 @@ try {
     await expect(row).toHaveCount(0);
     await button("返回联系人首页").click();
     await expect(row).toBeVisible();
+    await expect(button("下一页联系人")).toBeFocused();
     mode = "sync-unknown";
     await button("补同步当前范围").click();
     await expect(button("核对原同步请求")).toBeVisible();

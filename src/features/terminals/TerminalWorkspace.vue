@@ -23,6 +23,7 @@ import type {
 } from "../../api/mud";
 import type { ChangeTerminalAccessData, GetTerminalResponse } from "maia-mud-client";
 import PageHeader from "../../ui/PageHeader.vue";
+import { withPaginationFocus } from "../../ui/pagination-focus";
 import CursorPagination from "../../ui/CursorPagination.vue";
 import ResourceRow from "../../ui/ResourceRow.vue";
 import ResourceMenu from "../../ui/ResourceMenu.vue";
@@ -165,13 +166,10 @@ const visibleRecords = computed(() => needsAttention.value
 );
 watch(cursor, () => details.value.clear());
 
-async function turnPage(target: string | null) {
+const terminalList = useTemplateRef("terminalList");
+function turnPage(target: string | null) {
   if (loading.value) return;
-  const previousFocus = globalThis.document.activeElement;
-  await refresh(target);
-  await nextTick();
-  if (previousFocus && !previousFocus.isConnected && globalThis.document.activeElement === globalThis.document.body)
-    refreshButton.value?.focus();
+  return withPaginationFocus(() => refresh(target), () => terminalList.value);
 }
 
 function toggleDetails(terminalId: string) {
@@ -537,6 +535,8 @@ onBeforeUnmount(() => {
   </PageHeader>
 
   <section
+    ref="terminalList"
+    tabindex="-1"
     class="panel terminal-collection"
     :aria-busy="loading"
     aria-labelledby="terminal-page-title"

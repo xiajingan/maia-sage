@@ -3,6 +3,7 @@ import Button from "primevue/button";
 import QRCode from "qrcode";
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -15,7 +16,8 @@ import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { createWecomPage } from "./wecom-page";
 import { hasConfirmedWecomInstallation } from "./corporation-label";
-import { installationStatus, syncLabels } from "./wecom-status";
+import WecomInstallationFacts from "./WecomInstallationFacts.vue";
+import { installationStatus } from "./wecom-status";
 const props = defineProps<{
   api: WecomApi;
   session: ReturnType<typeof createSessionController>;
@@ -193,11 +195,28 @@ watch(
       void resumeRoute(id);
   },
 );
+const operationHeading = useTemplateRef("operationHeading");
+const choicesHeading = useTemplateRef("choicesHeading");
+async function startInstallation(mode: "member" | "admin") {
+  await page.start(mode);
+  await nextTick();
+  if (globalThis.document.activeElement === globalThis.document.body)
+    operationHeading.value?.focus();
+}
+async function prepareInstallation() {
+  await page.newOperation();
+  await nextTick();
+  if (globalThis.document.activeElement === globalThis.document.body)
+    choicesHeading.value?.focus();
+}
 onMounted(() => resumeRoute(props.operationId));
 onBeforeUnmount(page.dispose);
 </script>
 <template>
-  <PageHeader title="工作环境">
+  <PageHeader
+    title="工作环境"
+    focus-title
+  >
     <template
       v-if="inWorkspace && !state.forbidden"
       #actions
@@ -262,42 +281,10 @@ onBeforeUnmount(page.dispose);
         v-if="currentInstallation"
         class="notice"
       >
-        <dl class="terminal-facts installation-facts">
-          <div>
-            <dt>企业</dt>
-            <dd>{{ currentInstallation.corporationName ?? "企业名称暂不可用" }}</dd>
-          </div>
-          <div v-if="currentInstallation.currentUserWecomBound !== undefined">
-            <dt>我的企微身份</dt>
-            <dd>
-              {{ currentInstallation.currentUserWecomBound ? "已绑定" : "未确认绑定" }}
-            </dd>
-          </div>
-          <div>
-            <dt>通讯录</dt>
-            <dd>{{ syncLabels[currentInstallation.sync] }}</dd>
-          </div>
-          <div>
-            <dt>授权范围</dt>
-            <dd>
-              {{
-                currentInstallation.scope.completeness === "verified"
-                  ? "当前范围已核实"
-                  : "范围待核对"
-              }}
-            </dd>
-          </div>
-          <div>
-            <dt>最近可信时间</dt>
-            <dd>
-              {{
-                currentInstallation.scope.lastTrustedAt
-                  ? new Date(currentInstallation.scope.lastTrustedAt).toLocaleString("zh-CN")
-                  : "尚未建立可信记录"
-              }}
-            </dd>
-          </div>
-        </dl>
+        <WecomInstallationFacts
+          :instance="currentInstallation"
+          show-corporation
+        />
         <div class="terminal-actions">
           <Button
             v-if="currentInstallation.status !== 'disabled'"
@@ -315,22 +302,27 @@ onBeforeUnmount(page.dispose);
       </div>
       <div
         v-if="showInstallChoices"
-        class="notice"
+        class="notice install-choices"
       >
         <template v-if="manager">
-          <p>{{ state.retrySourceId ? "请选择重新发起的授权方式。" : "选择安装方式。" }}</p>
+          <h3
+            ref="choicesHeading"
+            tabindex="-1"
+          >
+            {{ state.retrySourceId ? "重新选择授权方式" : "选择安装方式" }}
+          </h3>
           <div class="terminal-actions">
             <Button
               label="成员扫码接入"
               :disabled="state.busy"
-              @click="page.start('member')"
+              @click="startInstallation('member')"
             />
             <Button
               label="管理员接入"
               severity="secondary"
               outlined
               :disabled="state.busy"
-              @click="page.start('admin')"
+              @click="startInstallation('admin')"
             />
           </div>
         </template>
@@ -346,7 +338,11 @@ onBeforeUnmount(page.dispose);
       :aria-busy="state.busy"
     >
       <div class="panel-heading">
-        <h2 id="install-title">
+        <h2
+          id="install-title"
+          ref="operationHeading"
+          tabindex="-1"
+        >
           本次接入
         </h2>
       </div>
@@ -383,7 +379,7 @@ onBeforeUnmount(page.dispose);
           <p v-if="reason">
             {{ reason }}
           </p>
-          <p class="muted">
+          <p class="operation-reference muted">
             操作编号：{{ state.operation.operationId }} · 到期时间
             <time
               :datetime="new Date(state.operation.expiresAt).toISOString()"
@@ -411,7 +407,7 @@ onBeforeUnmount(page.dispose);
               二维码暂不可用。可刷新重试，或用下方链接在手机企业微信内继续授权。
             </p>
           </template>
-          <div class="terminal-actions">
+          <div class="terminal-actions install-actions">
             <Button
               v-if="memberLaunch"
               :disabled="state.busy"
@@ -480,7 +476,7 @@ onBeforeUnmount(page.dispose);
               severity="secondary"
               outlined
               :disabled="state.busy"
-              @click="page.newOperation()"
+              @click="prepareInstallation"
             >
               {{ state.memberTracking ? "重新授权" : "准备重新发起" }}
             </Button>
@@ -598,8 +594,17 @@ onBeforeUnmount(page.dispose);
 .wecom-environment .panel-heading {
   flex-wrap: wrap;
 }
-.installation-facts {
-  margin: var(--space-0);
+.install-choices {
+  border-inline-start: var(--focus-width) solid var(--color-action);
+  background: var(--color-soft);
+}
+.install-choices h3 { margin: 0; font-size: var(--text-section); }
+.wecom-install .panel-heading { background: var(--color-surface-muted); }
+.operation-reference { font-variant-numeric: tabular-nums; }
+.install-actions { align-items: stretch; }
+.wecom-install .terminal-actions > * {
+  max-inline-size: 100%;
+  min-block-size: var(--control-height);
 }
 .wecom-install {
   overflow-wrap: anywhere;
@@ -611,6 +616,13 @@ onBeforeUnmount(page.dispose);
   display: block;
   inline-size: 100%;
   max-inline-size: var(--reading-width);
+  min-block-size: var(--control-height);
+  margin-block-start: var(--space-1);
+  padding-inline: var(--space-3);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-page);
+  color: var(--color-ink);
 }
 .member-authorization-code {
   display: block;

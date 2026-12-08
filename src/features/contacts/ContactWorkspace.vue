@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { withPaginationFocus } from "../../ui/pagination-focus";
+import CursorPagination from "../../ui/CursorPagination.vue";
 import {
   computed,
   onBeforeUnmount,
@@ -145,6 +147,10 @@ const memberNameStatus = computed(() => {
   return undefined;
 });
 const contactSection = ref<globalThis.HTMLElement>();
+const contactResults = ref<globalThis.HTMLElement>();
+function turnPage(target: string) {
+  return withPaginationFocus(() => refresh(target), () => contactResults.value ?? null);
+}
 const directory = shallowRef<DepartmentNameSelection>();
 const canReadDirectory = computed(
   () =>
@@ -414,7 +420,10 @@ onMounted(() => void select(props.workspaceId, props.instanceId));
 onBeforeUnmount(dispose);
 </script>
 <template>
-  <PageHeader title="内部联系人">
+  <PageHeader
+    title="内部联系人"
+    focus-title
+  >
     <template #breadcrumb>
       <div class="directory-parent">
         <Button
@@ -438,6 +447,8 @@ onBeforeUnmount(dispose);
         type="button"
         label="刷新联系人"
         severity="secondary"
+        outlined
+        :aria-busy="state.loading"
         :disabled="state.loading"
         @click="refresh()"
       />
@@ -469,7 +480,11 @@ onBeforeUnmount(dispose);
         @directory="directory = $event"
         @department-name-mounted="mountDepartmentName"
       />
-      <div class="contact-directory-results">
+      <div
+        ref="contactResults"
+        class="contact-directory-results"
+        tabindex="-1"
+      >
         <div
           v-if="state.loading"
           class="notice"
@@ -517,7 +532,7 @@ onBeforeUnmount(dispose);
         </p>
         <div
           v-if="directNames && directFailure && state.page?.accessState === 'active'"
-          class="notice"
+          class="notice name-notice"
         >
           <p role="status">
             {{ directFailure }}
@@ -548,7 +563,7 @@ onBeforeUnmount(dispose);
               (state.page.items.length || directory?.departmentIds.length) &&
               !namesMounted
           "
-          class="notice"
+          class="notice name-notice"
         >
           <p role="status">
             {{
@@ -594,6 +609,7 @@ onBeforeUnmount(dispose);
                   (!useBoundNames || names.state.pendingCreate)
               "
               :disabled="names.state.busy || names.state.blocked"
+              class="primary"
               @click="authorizeNames"
             >
               {{
@@ -603,6 +619,7 @@ onBeforeUnmount(dispose);
             <button
               v-if="names.state.pendingCreate"
               :disabled="names.state.busy"
+              class="text-action"
               @click="names.abandon()"
             >
               放弃本次姓名核验
@@ -610,6 +627,7 @@ onBeforeUnmount(dispose);
             <button
               v-if="names.state.operation?.nextAction === 'authorize'"
               :disabled="names.state.busy"
+              class="primary"
               @click="names.openAuthorization()"
             >
               打开姓名授权
@@ -630,6 +648,7 @@ onBeforeUnmount(dispose);
             </button>
             <button
               v-if="names.state.requiresLogin"
+              class="primary"
               @click="loginForNames"
             >
               先登录 Maia
@@ -662,8 +681,12 @@ onBeforeUnmount(dispose);
           class="table-scroll"
           role="region"
           aria-label="联系人资料"
+          tabindex="0"
         >
-          <table class="directory-table">
+          <table
+            class="directory-table"
+            aria-label="联系人资料"
+          >
             <thead>
               <tr>
                 <th
@@ -695,7 +718,7 @@ onBeforeUnmount(dispose);
                     "
                   />
                 </td>
-                <td>
+                <th scope="row">
                   <slot
                     name="contact-name"
                     :contact-id="contact.id"
@@ -710,7 +733,7 @@ onBeforeUnmount(dispose);
                       :corp-id="names?.state.config?.corpId"
                     />
                   </slot>
-                </td>
+                </th>
                 <td>
                   <template
                     v-if="
@@ -730,24 +753,16 @@ onBeforeUnmount(dispose);
             </tbody>
           </table>
         </div>
-        <div
-          v-if="state.page && (state.cursor || state.page.nextCursor)"
-          class="notice terminal-actions"
-        >
-          <button
-            v-if="state.cursor"
-            :disabled="state.loading"
-            @click="refresh('')"
-          >
-            返回联系人首页
-          </button><button
-            v-if="state.page.nextCursor"
-            :disabled="state.loading"
-            @click="refresh(state.page.nextCursor ?? undefined)"
-          >
-            下一页联系人
-          </button>
-        </div>
+        <CursorPagination
+          v-if="state.page"
+          first-label="返回联系人首页"
+          next-label="下一页联系人"
+          :has-first="!!state.cursor"
+          :has-next="!!state.page?.nextCursor"
+          :busy="state.loading"
+          @first="turnPage('')"
+          @next="state.page?.nextCursor && turnPage(state.page.nextCursor)"
+        />
       </div>
     </div>
   </section>
@@ -801,6 +816,8 @@ onBeforeUnmount(dispose);
               state.loading ||
               ['planned', 'running'].includes(state.sync?.phase ?? '')
           "
+          class="primary"
+          :aria-busy="state.syncing"
           @click="requestSync()"
         >
           补同步当前范围
@@ -888,6 +905,14 @@ onBeforeUnmount(dispose);
   border-block-start: 0;
 }
 
+.name-notice {
+  border-inline-start: var(--focus-width) solid var(--color-warning);
+  background: var(--color-warning-bg);
+  gap: var(--space-2);
+}
+.name-notice > button { justify-self: start; }
+.directory-table tbody tr { height: var(--resource-row-min); }
+.contact-directory-results > .pagination { margin: 0; padding: var(--space-3) var(--space-4); }
 .directory-table {
   table-layout: fixed;
 }
@@ -900,8 +925,16 @@ onBeforeUnmount(dispose);
 .directory-table td {
   vertical-align: middle;
 }
+.directory-table th[scope="row"] {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
 
 .directory-maintenance > summary {
+  min-block-size: var(--control-height);
+  background: var(--color-surface-muted);
   padding: var(--space-3) var(--space-6);
   color: var(--color-action);
   cursor: pointer;
@@ -914,6 +947,7 @@ onBeforeUnmount(dispose);
 
 .directory-maintenance[open] > summary {
   border-bottom: var(--line-thin) solid var(--color-line);
+  background: var(--color-soft);
 }
 
 @media (max-width: 40rem) {

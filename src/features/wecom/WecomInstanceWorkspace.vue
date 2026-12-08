@@ -4,10 +4,12 @@ import { onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
 import type { WecomApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import type { GetChannelAppInstanceResponse } from "maia-mud-client";
+import ResourceHeading from "../../ui/ResourceHeading.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { corporationLabel } from "./corporation-label";
-import { installationStatus, syncLabels } from "./wecom-status";
+import WecomInstallationFacts from "./WecomInstallationFacts.vue";
+import { installationStatus } from "./wecom-status";
 
 const props = defineProps<{
   api: WecomApi;
@@ -38,8 +40,8 @@ async function refresh() {
     return;
   }
   loading.value = true;
-  page.value = undefined;
   message.value = "";
+  forbidden.value = false;
   const signal = lifetime.signal;
   try {
     const result = await props.session.withAccess(signal, (token) =>
@@ -61,9 +63,10 @@ async function refresh() {
     if (signal.aborted) return;
     forbidden.value =
       error instanceof ApiFailure && [403, 404].includes(error.status);
+    if (forbidden.value) page.value = undefined;
     message.value = forbidden.value
       ? "当前无权访问此企微实例。"
-      : "暂时无法读取接入状态，请重试。";
+      : page.value ? "刷新未完成，当前显示上次读取的接入状态。" : "暂时无法读取接入状态，请重试。";
   } finally {
     loading.value = false;
   }
@@ -94,8 +97,9 @@ onBeforeUnmount(() => {
         @click="$emit('contacts')"
       />
       <Button
-        v-else-if="message && !forbidden"
-        label="重新读取"
+        v-if="!forbidden"
+        :label="message ? '重新读取' : '刷新接入状态'"
+        :disabled="loading"
         severity="secondary"
         outlined
         @click="refresh()"
@@ -126,34 +130,12 @@ onBeforeUnmount(() => {
           :tone="forbidden ? 'warning' : 'danger'"
         />
       </div>
-      <template v-else-if="page">
-        <div class="terminal-title instance-title">
-          <h2>{{ corporationLabel(page) }}</h2>
+      <template v-if="page">
+        <ResourceHeading :title="corporationLabel(page)">
           <StatusText v-bind="installationStatus(page)" />
-        </div>
-        <dl class="terminal-facts">
-          <div>
-            <dt>通讯录</dt>
-            <dd>{{ syncLabels[page.sync] }}</dd>
-          </div>
-          <div>
-            <dt>授权范围</dt>
-            <dd>
-              {{
-                page.scope.completeness === "verified"
-                  ? "当前范围已核实"
-                  : "范围待核对"
-              }}
-            </dd>
-          </div>
-        </dl>
+        </ResourceHeading>
+        <WecomInstallationFacts :instance="page" />
       </template>
     </div>
   </section>
 </template>
-
-<style scoped>
-.instance-title h2 {
-  overflow-wrap: anywhere;
-}
-</style>

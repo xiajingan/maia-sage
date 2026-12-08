@@ -532,6 +532,12 @@ try {
   await expect(
     detached.getByRole("link", { name: "返回 Maia" }),
   ).toHaveAttribute("href", "/");
+  await detached.setViewportSize({ width: 375, height: 812 });
+  await detached.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect(detached.locator(".brand")).toHaveText("Maia");
+  await detached.getByRole("link", { name: "返回 Maia" }).focus();
+  await expect(detached.getByRole("link", { name: "返回 Maia" })).toBeFocused();
+  assert(await detached.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.equal(detached.url(), origin + "/wecom/name-context-result");
   await detached.close();
   // Exercise the actual main.ts login callback and client route, in a new

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue
 import type { ComponentPublicInstance } from "vue";
 import type { ListContactDepartmentsResponse } from "maia-mud-client";
 import Button from "primevue/button";
+import CursorPagination from "../../ui/CursorPagination.vue";
 import Tree, {
   type TreeExpandedKeys,
   type TreePassThroughOptions,
@@ -160,6 +161,11 @@ function restoreTreeFocus() {
   });
 }
 
+async function turnPage(after?: string) {
+  if (busy.value) return;
+  restoreFocusKey = props.selected ?? all;
+  await load(after);
+}
 async function load(after?: string) {
   const fetchDirectory = props.api.listContactDepartments;
   const { instanceId, scopeVersion, syncId } = props;
@@ -282,29 +288,26 @@ onBeforeUnmount(() => request?.abort());
         <span v-else>{{ node.label }}</span>
       </template>
     </Tree>
-    <div class="terminal-actions">
+    <CursorPagination
+      aria-label="部门分页"
+      first-label="返回部门首页"
+      next-label="更多部门"
+      :has-first="!!currentCursor"
+      :has-next="!!cursor"
+      :busy="busy"
+      @first="turnPage()"
+      @next="turnPage(cursor)"
+    />
+    <div
+      v-if="failure"
+      class="terminal-actions"
+    >
       <Button
-        v-if="currentCursor"
-        :disabled="busy"
-        type="button"
-        label="返回部门首页"
-        severity="secondary"
-        @click="load()"
-      />
-      <Button
-        v-if="cursor"
-        :disabled="busy"
-        type="button"
-        label="更多部门"
-        severity="secondary"
-        @click="load(cursor)"
-      />
-      <Button
-        v-if="failure"
         :disabled="busy"
         type="button"
         label="重新读取部门"
         severity="secondary"
+        outlined
         @click="load(currentCursor)"
       />
     </div>
@@ -317,6 +320,14 @@ onBeforeUnmount(() => request?.abort());
   font-size: var(--text-section);
 }
 
+.department-filter :deep(.pagination) { margin-block-start: var(--space-3); }
+.department-tree :deep(.p-tree-node[aria-selected="true"] > .p-tree-node-content) {
+  background: var(--color-soft);
+  color: var(--color-action);
+  border-inline-start-color: var(--color-action);
+  font-weight: var(--weight-strong);
+}
+.department-tree :deep(.p-tree-node[aria-disabled="true"] > .p-tree-node-content) { opacity: var(--opacity-muted); }
 .department-tree {
   --p-tree-background: transparent;
   --p-tree-padding: 0;
@@ -327,6 +338,7 @@ onBeforeUnmount(() => request?.abort());
 .department-tree :deep(.p-tree-node-content) {
   min-inline-size: 0;
   min-block-size: var(--control-height);
+  border-inline-start: var(--focus-width) solid transparent;
 }
 
 .department-tree :deep(.p-tree-node-toggle-button) {
@@ -345,6 +357,7 @@ onBeforeUnmount(() => request?.abort());
 }
 
 .department-tree :deep(.p-tree-node:focus-visible > .p-tree-node-content) {
+  outline: var(--focus-width) solid var(--color-focus);
   outline-offset: calc(-1 * var(--focus-width));
 }
 </style>

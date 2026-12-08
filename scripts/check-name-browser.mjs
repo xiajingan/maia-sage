@@ -13,6 +13,48 @@ async function openMaintenance(page) {
   if ((await details.getAttribute("open")) === null)
     await details.locator("summary").click();
 }
+async function checkCursorPages(page, { apiPath, refresh, firstItem, nextItem, firstRecord, nextRecord }) {
+  const isList = (url) => url.pathname === apiPath;
+  let release;
+  const hold = new Promise((resolve) => { release = resolve; });
+  let cursoredReads = 0;
+  const cursor = "2";
+  await page.route(isList, async (route) => {
+    const after = new URL(route.request().url()).searchParams.get("cursor");
+    if (after === null) return route.fulfill({ json: { items: [firstItem], nextCursor: cursor } });
+    assert.equal(after, cursor);
+    cursoredReads++;
+    await hold;
+    return route.fulfill({ json: { items: [nextItem], ...(apiPath.endsWith("/accounts") && { nextCursor: null }) } });
+  });
+  const pager = page.getByRole("navigation", { name: "列表分页" });
+  const next = pager.getByRole("button", { name: "下一页" });
+  const first = pager.getByRole("button", { name: "返回第一页" });
+  const focusReturned = () => page.evaluate(() =>
+    Boolean(document.activeElement?.closest('nav[aria-label="列表分页"], h1, h2')),
+  );
+  try {
+    await page.getByRole("button", { name: refresh }).click();
+    await expect(firstRecord).toBeVisible();
+    await expect(first).toHaveCount(0);
+    await next.click();
+    await expect(first).toBeDisabled();
+    release();
+    await expect(nextRecord).toBeVisible();
+    await expect.poll(focusReturned).toBe(true);
+    await expect(firstRecord).toHaveCount(0);
+    await expect(next).toHaveCount(0);
+    await first.click();
+    await expect(firstRecord).toBeVisible();
+    await expect(nextRecord).toHaveCount(0);
+    await expect(next).toBeEnabled();
+    await expect.poll(focusReturned).toBe(true);
+    assert.equal(cursoredReads, 1);
+  } finally {
+    release();
+    await page.unroute(isList);
+  }
+}
 const outDir = await mkdtemp(join(tmpdir(), "sage-name-browser-"));
 execFileSync(
   "openssl",
@@ -629,10 +671,10 @@ try {
     await expect(identityStatus).toBeVisible();
     if (scenario === "bound-active") {
       await expect(
-        fresh.getByRole("cell", { name: "合成成员甲", exact: true }),
+        fresh.getByRole("rowheader", { name: "合成成员甲", exact: true }),
       ).toBeVisible();
       await expect(
-        fresh.getByRole("cell", { name: "合成成员乙", exact: true }),
+        fresh.getByRole("rowheader", { name: "合成成员乙", exact: true }),
       ).toBeVisible();
       assert.deepEqual(
         await fresh.evaluate(() => globalThis.__syntheticStages),
@@ -668,13 +710,13 @@ try {
   await expect(direct.getByRole("button", { name: "授权姓名展示" })).toHaveCount(0);
   renewalGate = undefined;
   releaseDirectNames();
-  await expect(direct.getByRole("cell", { name: "合成成员甲", exact: true })).toBeVisible();
+  await expect(direct.getByRole("rowheader", { name: "合成成员甲", exact: true })).toBeVisible();
   await direct.evaluate(() => {
     const element = document.querySelector('[data-contact-id="31"] ww-open-data');
     globalThis.__syntheticEvents.error({ type: "error", detail: { element } });
   });
-  await expect(direct.getByRole("cell", { name: "企微通讯录未提供姓名", exact: true })).toBeVisible();
-  await expect(direct.getByRole("cell", { name: "合成成员甲", exact: true })).toBeVisible();
+  await expect(direct.getByRole("rowheader", { name: "企微通讯录未提供姓名", exact: true })).toBeVisible();
+  await expect(direct.getByRole("rowheader", { name: "合成成员甲", exact: true })).toBeVisible();
   assert.equal(creates, manualCreates);
   await direct.close();
   const requestsBeforeReturn = boundConfigRequests;
@@ -706,7 +748,7 @@ try {
   mode = "bound-renewing";
   const shrunk = await context.newPage();
   await shrunk.goto(origin + path);
-  await expect(shrunk.getByRole("cell", { name: "合成成员乙" })).toBeVisible();
+  await expect(shrunk.getByRole("rowheader", { name: "合成成员乙" })).toBeVisible();
   const originalDocument = await shrunk.evaluate(
     () => globalThis.performance.timeOrigin,
   );
@@ -722,7 +764,7 @@ try {
     contactReadGate = undefined;
     releaseContactRead();
   }
-  await expect(shrunk.getByRole("cell", { name: "合成成员甲" })).toBeVisible();
+  await expect(shrunk.getByRole("rowheader", { name: "合成成员甲" })).toBeVisible();
   await expect(shrunk.locator("tbody tr")).toHaveCount(1);
   assert.deepEqual(automaticReads, [null]);
   assert.equal(
@@ -755,7 +797,7 @@ try {
     .toBeGreaterThanOrEqual(6);
   for (const name of ["合成成员甲", "合成成员乙"])
     await expect(
-      recurring.getByRole("cell", { name, exact: true }),
+      recurring.getByRole("rowheader", { name, exact: true }),
     ).toBeVisible();
   assert.equal(documents, 1);
   mode = "bound-denied";
@@ -785,7 +827,7 @@ try {
   renewalGate = undefined;
   release();
   await expect(
-    slow.getByRole("cell", { name: "合成成员乙", exact: true }),
+    slow.getByRole("rowheader", { name: "合成成员乙", exact: true }),
   ).toBeVisible();
 
   // A page reread invalidates the earlier request, even if its response arrives late.
@@ -926,11 +968,11 @@ try {
   assert.equal(await directory.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await directory.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
 
-  await expect(directory.getByRole("cell", { name: "合成成员乙" })).toBeVisible();
-  await expect(directory.getByRole("cell", { name: "合成成员甲" })).toHaveCount(0);
+  await expect(directory.getByRole("rowheader", { name: "合成成员乙" })).toBeVisible();
+  await expect(directory.getByRole("rowheader", { name: "合成成员甲" })).toHaveCount(0);
   await directory.getByRole("button", { name: "下一页联系人" }).click();
-  await expect(directory.getByRole("cell", { name: "合成成员丙" })).toBeVisible();
-  await expect(directory.getByRole("cell", { name: "合成成员乙" })).toHaveCount(0);
+  await expect(directory.getByRole("rowheader", { name: "合成成员丙" })).toBeVisible();
+  await expect(directory.getByRole("rowheader", { name: "合成成员乙" })).toHaveCount(0);
   assert.deepEqual(departmentNameRequests, [
     { pageKey: "instance_contacts", limit: 20, departmentIds: ["16", "17", "18"], directoryVersion: "40" },
     { pageKey: "instance_contacts", limit: 20, departmentId: "17", departmentIds: ["16", "17", "18"], directoryVersion: "40" },
@@ -939,7 +981,7 @@ try {
   await allDepartments.focus();
   await directory.keyboard.press("Enter");
   await expect(allDepartments).toHaveAttribute("aria-selected", "true");
-  await expect(directory.getByRole("cell", { name: "合成成员甲" })).toBeVisible();
+  await expect(directory.getByRole("rowheader", { name: "合成成员甲" })).toBeVisible();
   assert.deepEqual(departmentNameRequests.at(-1), departmentNameRequests[0]);
   await directory.close();
   await page.goto(origin + "/prototype");
@@ -970,12 +1012,12 @@ try {
   await page.getByLabel("预览状态").selectOption("name-bound");
   await page.getByRole("treeitem", { name: "合成总部" }).locator(".department-toggle").click();
   await page.getByRole("treeitem", { name: "合成华东组" }).click();
-  await expect(page.getByRole("cell", { name: "合成孙八" })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "合成孙八" })).toBeVisible();
   await page.screenshot({
     path: "/tmp/maia-sage-t8-synthetic/names-prototype.png",
     fullPage: true,
   });
-  // TC-SAGE-009: single-line account rows and early SDK preparation.
+  // TC-SAGE-009: account reading order, narrow reflow and early SDK preparation.
   mode = "bound-active";
   const accountsPage = await context.newPage();
   const accountNames = [];
@@ -1072,9 +1114,15 @@ try {
     for (const { fields, right } of rows) {
       assert.equal(fields.length, 4);
       assert.ok(fields.every((field) => field.width > 0 && field.right <= right));
-      assert.ok(fields.slice(1).every((field, index) => field.x >= fields[index].right));
-      const center = (field) => (field.top + field.bottom) / 2;
-      assert.ok(fields.every((field) => Math.abs(center(field) - center(fields[0])) <= 1));
+      if (width === 1440) {
+        assert.ok(fields.slice(1).every((field, index) => field.x >= fields[index].right));
+        const center = (field) => (field.top + field.bottom) / 2;
+        assert.ok(fields.every((field) => Math.abs(center(field) - center(fields[0])) <= 1));
+      } else {
+        const [identity, status, metadata, action] = fields;
+        assert.ok(identity.bottom <= status.top && identity.bottom <= metadata.top);
+        assert.ok(action.top >= Math.max(status.bottom, metadata.bottom));
+      }
     }
     await expect(list.getByTitle(longTerminalName)).toHaveText(longTerminalName);
     await expect(list.getByRole("button", { name: "查看状态" })).toHaveCount(2);
@@ -1119,6 +1167,14 @@ try {
   await expect.poll(() => accountsPage.evaluate(() =>
     globalThis.__syntheticStages.filter((stage) => stage === "bind").length)).toBe(4);
   assert.deepEqual(await readAccountTiming(), accountNameTimingMs);
+  mode = "bound-active";
+  await checkCursorPages(accountsPage, {
+    apiPath: "/api/mud/v1/accounts", refresh: "刷新账号",
+    firstItem: { accountId: "125", channel: "wecom", terminal: { name: "首页办公终端" } },
+    nextItem: { accountId: "126", channel: "wecom", terminal: { name: "末页办公终端" } },
+    firstRecord: accountsPage.getByText("首页办公终端", { exact: true }),
+    nextRecord: accountsPage.getByText("末页办公终端", { exact: true }),
+  });
   await accountsPage.close();
 
   mode = "bound-active";
@@ -1154,6 +1210,18 @@ try {
   assert.ok(taskAccountRequests.length >= 2);
   assert.ok(taskAccountRequests.every(({ pageKey, accountIds }) =>
     pageKey === "fixed_tasks" && accountIds.join(",") === "125"));
+  await taskAccountsPage.getByRole("button", { name: "关闭发布表单" }).click();
+  const taskRecord = {
+    type: "fixed_test_send", accountId: "125", status: "queued",
+    createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
+  };
+  await checkCursorPages(taskAccountsPage, {
+    apiPath: "/api/mud/v1/fixed-tasks", refresh: "刷新任务",
+    firstItem: { ...taskRecord, taskId: "501", name: "首页任务" },
+    nextItem: { ...taskRecord, taskId: "502", name: "末页任务" },
+    firstRecord: taskAccountsPage.getByRole("rowheader", { name: "首页任务" }),
+    nextRecord: taskAccountsPage.getByRole("rowheader", { name: "末页任务" }),
+  });
   await taskAccountsPage.close();
 
   // TC-SAGE-009: a signed-in overview prepares the exact accounts URL in the
