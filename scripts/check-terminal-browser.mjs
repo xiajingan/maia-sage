@@ -964,8 +964,7 @@ try {
     { ...sample, terminalId: "102", binding: { state: "bound", channel: "wecom", accountId: null }},
   ];
   await button("刷新终端").click();
-  await expect(card("101").getByText("已绑定", { exact: true })).toBeVisible();
-  await expect(card("101").getByText("企业微信", { exact: true })).toBeVisible();
+  await expect(card("101").locator(".terminal-record-identity").getByText("已绑定", { exact: true })).toBeVisible();
   await expect(card("101").getByRole("button", { name: "绑定企微账号" })).toHaveCount(0);
   await showDetails("102");
   await expect(card("102")).toContainText("已绑定，当前无权查看姓名");

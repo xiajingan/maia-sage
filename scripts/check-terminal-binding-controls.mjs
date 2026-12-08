@@ -39,6 +39,21 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   const relogin = button(row, "重新登录企微");
   await expect(relogin).toBeVisible();
   await expect(button(card("102"), "重新登录企微")).toHaveCount(0);
+  const initialViewport = page.viewportSize();
+  for (const width of [1024, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    const layout = await row.locator(".terminal-record-actions").evaluate((actions) => {
+      const bounds = actions.getBoundingClientRect();
+      const boxes = Array.from(actions.children, (child) => child.getBoundingClientRect());
+      const centers = boxes.map((box) => box.top + box.height / 2);
+      return {
+        rows: Math.max(...centers) - Math.min(...centers),
+        fits: boxes.every((box) => box.left >= bounds.left - 1 && box.right <= bounds.right + 1),
+      };
+    });
+    assert.ok(layout.rows <= 1 && layout.fits, `Terminal actions must fit on one line at ${width}px`);
+  }
+  await page.setViewportSize(initialViewport);
   const reloginRound = {
     terminalId: "101", instanceId: "20", operationId: "129", phase: "awaiting_member", relogin: true,
     expiresAt: await page.evaluate(() => new Date(Date.now() + 60_000).toISOString()),

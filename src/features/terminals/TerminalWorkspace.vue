@@ -645,6 +645,11 @@ onBeforeUnmount(() => {
                     tone="warning"
                   />
                   <StatusText v-bind="status.wecomLogin" />
+                  <StatusText
+                    v-if="terminal.binding?.state === 'bound'"
+                    label="已绑定"
+                    tone="success"
+                  />
                 </div>
               </div>
               <div class="terminal-record-field">
@@ -662,18 +667,8 @@ onBeforeUnmount(() => {
                 </p>
               </div>
               <div class="terminal-record-actions">
-                <span
-                  v-if="terminal.binding?.state === 'bound'"
-                  class="terminal-record-kind"
-                >
-                  <StatusText
-                    label="已绑定"
-                    tone="success"
-                  />
-                  <span>企业微信</span>
-                </span>
                 <button
-                  v-else-if="bindingApi && !revoked(terminal) && terminal.binding?.state === 'unbound'"
+                  v-if="bindingApi && !revoked(terminal) && terminal.binding?.state === 'unbound'"
                   type="button"
                   class="terminal-bind-action"
                   :aria-describedby="`terminal-name-${terminal.terminalId}`"
