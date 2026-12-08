@@ -256,11 +256,13 @@ try {
   let accountCompletionError;
   let releaseAccount;
   const accountReturned = new Promise((resolve) => { releaseAccount = resolve; });
+  let reloginAuthorizationStart;
   let reloginAuthorization;
-  await page.route(`${accountApi}/authorize`, (route) => {
+  await page.route(`${accountApi}/authorize`, async (route) => {
     assert.equal(route.request().headers().authorization, undefined);
     assert.deepEqual(route.request().postDataJSON(), {});
     accountAuthorizations++;
+    await reloginAuthorizationStart;
     return route.fulfill({ json: { authorizationUrl: workbenchProviderUrl } });
   });
   await page.route(`${accountApi}/complete`, async (route) => {
@@ -324,6 +326,10 @@ try {
   await expect(bindingCode).toHaveAttribute("id", "binding-code");
   await expect(button("提交")).toBeEnabled();
   await expect(page.getByText("当前企微企业「江苏微盛武汉分公司」", { exact: true })).toBeVisible();
+  await button("重新认证").click();
+  await expect.poll(() => accountCompletions).toBe(2);
+  await expect(bindingCode).toBeFocused();
+  await expect(button("返回企微账号")).toHaveCount(0);
   await bindingCode.fill("7".repeat(32));
   await button("提交").click();
   await expect(page.getByRole("alert")).toContainText("本轮需绑定「微盛产品试用」");
@@ -346,17 +352,32 @@ try {
   assert.equal(accountBinds, 4);
 
   await page.goto(`${origin}/account`);
-  await expect.poll(() => accountAuthorizations).toBe(3);
+  await expect.poll(() => accountAuthorizations).toBe(4);
   await expect(page.getByRole("status")).toContainText("已绑定企微账号");
   await expect(bindingCode).toHaveCount(0);
   let releaseRelogin;
   reloginAuthorization = new Promise((resolve) => { releaseRelogin = resolve; });
   await button("重新登录验证").click();
-  await expect.poll(() => accountCompletions).toBe(4);
+  await expect.poll(() => accountCompletions).toBe(5);
   await expect(bindingCode).toHaveCount(0);
   releaseRelogin();
   await expect(page).toHaveTitle("账号绑定");
   await expect(bindingCode).toBeFocused();
+  await bindingCode.fill("6".repeat(32));
+  let releaseReloginStart;
+  reloginAuthorizationStart = new Promise((resolve) => { releaseReloginStart = resolve; });
+  reloginAuthorization = new Promise((resolve) => { releaseRelogin = resolve; });
+  await button("重新认证").click();
+  await expect.poll(() => accountAuthorizations).toBe(6);
+  await expect(page).toHaveTitle("企微账号");
+  await expect(bindingCode).toHaveCount(0);
+  releaseReloginStart();
+  await expect.poll(() => accountCompletions).toBe(6);
+  await expect(bindingCode).toHaveCount(0);
+  assert.equal(accountBinds, 4);
+  releaseRelogin();
+  await expect(bindingCode).toBeFocused();
+  await expect(bindingCode).toHaveValue("");
   await bindingCode.fill("6".repeat(32));
   await button("提交").click();
   await expect(page.getByRole("alert")).toContainText("扫码账号与终端原绑定账号不一致");
@@ -382,8 +403,8 @@ try {
   await expect(page.getByRole("alert")).toContainText("未能核验当前企微身份");
   await expect(button("重新认证")).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
-  assert.equal(accountAuthorizations, 5);
-  assert.equal(accountCompletions, 5);
+  assert.equal(accountAuthorizations, 7);
+  assert.equal(accountCompletions, 7);
 
   await page.goto(`${origin}/account`);
   await expect(button("重新登录验证")).toBeVisible();

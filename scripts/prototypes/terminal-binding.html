@@ -62,6 +62,7 @@
           <p id="form-instruction">当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。</p>
           <div><label for="binding-code">绑定码</label> <input id="binding-code" required autocomplete="off" /></div>
           <div class="terminal-actions"><button type="submit" class="primary">提交</button><button type="button" id="celt-fill">模拟 Celt 填码</button></div>
+          <button type="button" id="app-reauthorize">重新认证</button>
           <div role="status"><span id="form-status" class="status-text" data-tone="info"></span></div>
         </div>
       </form>
@@ -179,6 +180,7 @@
     element("app-unbound").onclick = () => openApp(Boolean(round?.bound));
     element("app-bound").onclick = () => openApp(true);
     element("app-verify-relogin").onclick = () => openApp(false, "青禾科技", true);
+    element("app-reauthorize").onclick = () => openApp(false, round.enterprise, round.verifyingRelogin);
     element("app-other-enterprise").onclick = () => openApp(false, "明川科技");
     element("celt-fill").onclick = () => {
       element("binding-code").value = round.code;

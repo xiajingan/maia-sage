@@ -81,6 +81,9 @@ try {
     await button("重新登录验证").click();
     await expect(code).toBeFocused();
     await button("模拟 Celt 填码").click();
+    await button("重新认证").click();
+    await expect(code).toHaveValue("");
+    await button("模拟 Celt 填码").click();
     await submit.click();
     await expect(page.getByText("企微重新登录已核验。", { exact: true })).toBeVisible();
     await expect(code).toBeHidden();

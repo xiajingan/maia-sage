@@ -25,6 +25,7 @@ type Account = AccountStatus["account"];
 const account = shallowRef<Account>();
 const currentTask = shallowRef<AccountStatus["currentTask"]>();
 const busy = ref(false);
+const reauthorizing = ref(false);
 const pending = ref(false);
 const message = ref("");
 const accessDenied = ref(false);
@@ -35,7 +36,8 @@ const reloginTrigger = useTemplateRef("reloginTrigger");
 const chatBusy = ref(false);
 const chatMessage = ref("");
 const lifetime = new globalThis.AbortController();
-const showCodeForm = computed(() => !pending.value && (relogin.value || account.value?.state === "unbound"));
+const showCodeForm = computed(() => !pending.value && !reauthorizing.value &&
+  (relogin.value || account.value?.state === "unbound"));
 const title = computed(() => showCodeForm.value ? "账号绑定" : "企微账号");
 watchEffect(() => { globalThis.document.title = title.value; });
 const connectionLabel = { online: "在线", offline: "离线", unknown: "待确认" };
@@ -107,6 +109,10 @@ async function authorize(forRelogin = false) {
   }
   busy.value = true;
   message.value = "";
+  if (forRelogin) {
+    reauthorizing.value = true;
+    bindingCode.value = "";
+  }
   try {
     const { authorizationUrl } = await props.api.startWecomAccountAuthorization(lifetime.signal);
     if (lifetime.signal.aborted) return;
@@ -116,6 +122,7 @@ async function authorize(forRelogin = false) {
   } catch {
     if (lifetime.signal.aborted) return;
     busy.value = false;
+    reauthorizing.value = false;
     message.value = "暂时无法发起企微认证，请在企业微信中重试。";
   }
 }
@@ -135,7 +142,7 @@ async function completeAuthorization() {
     account.value = result.account;
     updateCurrentTask(result.currentTask);
     if (restoreRelogin) {
-      relogin.value = true;
+      relogin.value = result.account.state === "bound";
       void nextTick(() => globalThis.document.getElementById("binding-code")?.focus());
     }
   } catch (error) {
@@ -393,7 +400,6 @@ onBeforeUnmount(() => {
           正在提交绑定码…
         </p>
         <button
-          v-if="message === staleReloginAuthorization"
           type="button"
           :disabled="busy"
           @click="authorize(true)"
