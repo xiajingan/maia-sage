@@ -29,3 +29,4 @@ US-009 AC-01、AC-02、AC-04、AC-05、AC-06、AC-07、AC-10 的 Sage 行为，�
 - [tests/terminals.test.ts](../../tests/terminals.test.ts)验证生成客户端、过期清除、有界轮询及旧会话拒绝。
 - [scripts/check-terminal-browser.mjs](../../scripts/check-terminal-browser.mjs)验证终端真实 DOM、键盘、移动布局与注入状态，运行 `pnpm check:terminal-browser`。真实服务和设备验收由总仓执行。
 - 同一浏览器脚本也验证企微 Account 当前任务。刷新整个页面后，仍在准备的任务重新出现在卡片中。准备中断退回队列期间卡片暂时消失，同一任务重新领取后无需再次刷新即可出现。
+- 提交绑定码时，如果近期绑定授权已过期，账号页清空已输入的绑定码并提示重新认证。重新认证后恢复表单焦点。

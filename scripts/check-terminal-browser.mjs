@@ -280,6 +280,13 @@ try {
     assert.equal(route.request().headers().authorization, undefined);
     accountBinds++;
     const input = route.request().postDataJSON();
+    if (input.bindingCode === "5".repeat(32)) {
+      assert.deepEqual(input, { context: authorizedContext, bindingCode: "5".repeat(32) });
+      return route.fulfill({ status: 409, json: {
+        code: "CONFLICT", message: "操作版本或请求内容冲突", requestId: "expired-binding-authorization",
+        recovery: "企微认证已失效，请重新认证。",
+      } });
+    }
     if (input.bindingCode === "9".repeat(32)) {
       assert.deepEqual(input, { context: authorizedContext, bindingCode: "9".repeat(32) });
       return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "权限不足", requestId: "wecom-binding" } });
@@ -326,6 +333,10 @@ try {
   await expect(bindingCode).toHaveAttribute("id", "binding-code");
   await expect(button("提交")).toBeEnabled();
   await expect(page.getByText("当前企微企业「江苏微盛武汉分公司」", { exact: true })).toBeVisible();
+  await bindingCode.fill("5".repeat(32));
+  await button("提交").click();
+  await expect(page.getByRole("alert")).toHaveText("企微认证已失效，请重新认证。");
+  await expect(bindingCode).toHaveValue("");
   await button("重新认证").click();
   await expect.poll(() => accountCompletions).toBe(2);
   await expect(bindingCode).toBeFocused();
@@ -343,13 +354,13 @@ try {
   await expect(page.getByRole("status")).toContainText("正在核对本轮绑定结果");
   await page.getByRole("link", { name: "重新认证" }).click();
   await expect(bindingCode).toBeEnabled();
-  assert.equal(accountBinds, 3);
+  assert.equal(accountBinds, 4);
   await bindingCode.fill("1".repeat(32));
   await button("提交").click();
   await expect(page.getByRole("status")).toContainText("已绑定企微账号");
   await expect(page.getByText("synthetic-member", { exact: true })).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
-  assert.equal(accountBinds, 4);
+  assert.equal(accountBinds, 5);
 
   await page.goto(`${origin}/account`);
   await expect.poll(() => accountAuthorizations).toBe(4);
@@ -374,7 +385,7 @@ try {
   releaseReloginStart();
   await expect.poll(() => accountCompletions).toBe(6);
   await expect(bindingCode).toHaveCount(0);
-  assert.equal(accountBinds, 4);
+  assert.equal(accountBinds, 5);
   releaseRelogin();
   await expect(bindingCode).toBeFocused();
   await expect(bindingCode).toHaveValue("");

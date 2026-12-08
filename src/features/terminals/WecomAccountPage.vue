@@ -46,6 +46,7 @@ const invalidRelogin = "未能核验重新登录，请核对绑定码和 Sage �
 const reloginMismatch = "扫码账号与终端原绑定账号不一致，请在 Sage 核对当前登录会话后重试。";
 const existingLoginMismatch = "当前企微账号与终端原绑定账号不一致，请在 Sage 核对。";
 const staleReloginAuthorization = "企微身份核验凭据早于本轮，请在工作台重新认证。";
+const expiredBindingAuthorization = "企微认证已失效，请重新认证。";
 const unnamedEnterpriseMismatch = "本轮要求使用另一家企业的企微账号，请在 Sage 核对绑定企业后重新扫码。";
 const namedEnterpriseMismatch = /^本轮需绑定「[^\r\n]+」，请在 Sage 重新发起绑定，并使用该企业的企微账号扫码。$/u;
 let context: string | undefined;
@@ -218,7 +219,8 @@ async function submit() {
     if (lifetime.signal.aborted) return;
     if (error instanceof ApiFailure && [400, 403, 404, 409, 410].includes(error.status)) {
       const recovery = error.recovery;
-      if (error.status === 409 && error.code === "CONFLICT" && recovery === staleReloginAuthorization) {
+      if (error.status === 409 && error.code === "CONFLICT" &&
+          (recovery === staleReloginAuthorization || recovery === expiredBindingAuthorization)) {
         bindingCode.value = "";
         message.value = recovery;
       } else if (error.status === 403 && error.code === "FORBIDDEN" && recovery &&
