@@ -22,6 +22,7 @@ import AccountReadinessWorkspace from "./features/terminals/AccountReadinessWork
 import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
 import FixedTasksWorkspace from "./features/tasks/FixedTasksWorkspace.vue";
 import { fixedTaskPath, fixedTasksPath } from "./features/tasks/fixed-task-read";
+import type { ListPosition } from "./ui/pagination-focus";
 import BrandMark from "./ui/BrandMark.vue";
 import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
@@ -65,10 +66,30 @@ function signIn() {
   clearNameReturn();
   void props.controller?.signIn();
 }
-function navigate(target: string) {
+// History carries only the lookup key. Cursors and row identities belong to this live session.
+const positions = new Map<string, ListPosition & { path: string }>();
+const listEntry = ref<string>();
+const returningList = computed(() => {
+  const position = listEntry.value ? positions.get(listEntry.value) : undefined;
+  return position?.path === path.value ? position : undefined;
+});
+function rememberList(itemId: string, cursor?: string) {
+  const key = listEntry.value && positions.get(listEntry.value)?.path === path.value
+    ? listEntry.value : globalThis.crypto.randomUUID();
+  positions.set(key, { path: path.value, itemId, cursor });
+  globalThis.history.replaceState({ ...globalThis.history.state, sageListEntry: key }, "");
+  return key;
+}
+function navigate(target: string, entry?: string) {
   path.value = target;
+  listEntry.value = entry;
   if (typeof globalThis.history !== "undefined")
-    globalThis.history.pushState(null, "", target);
+    globalThis.history.pushState(entry ? { sageListEntry: entry } : null, "", target);
+}
+function backToList(target: string) {
+  if (listEntry.value && positions.get(listEntry.value)?.path === target)
+    globalThis.history.back();
+  else navigate(target);
 }
 function followWorkspace(event: globalThis.MouseEvent, target: string) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
@@ -86,9 +107,10 @@ function normalizeBusinessUrl() {
       fixedTaskRoute.value || fixedTasksRoute.value || accountRoute.value || accountsRoute.value) &&
     (globalThis.location.search || globalThis.location.hash)
   )
-    globalThis.history.replaceState(null, "", globalThis.location.pathname);
+    globalThis.history.replaceState(globalThis.history.state, "", globalThis.location.pathname);
 }
 function onPopState() {
+  listEntry.value = globalThis.history.state?.sageListEntry;
   path.value = globalThis.location.pathname;
   normalizeBusinessUrl();
 }
@@ -130,13 +152,15 @@ function contactsPath(instanceId: string) {
 function instancePath(instanceId: string) {
   navigate(`${wecomPath()}/instances/${instanceId}`);
 }
-function openFixedTask(taskId: string) {
+function openFixedTask(taskId: string, cursor?: string) {
   const workspaceId = props.controller?.state.session?.rootWorkspace.id;
-  if (workspaceId) navigate(fixedTaskPath(workspaceId, taskId));
+  if (workspaceId) navigate(fixedTaskPath(workspaceId, taskId),
+    fixedTasksRoute.value ? rememberList(taskId, cursor) : undefined);
 }
-function openAccount(accountId: string) {
+function openAccount(accountId: string, cursor?: string) {
   const workspaceId = props.controller?.state.session?.rootWorkspace.id;
-  if (workspaceId) navigate(`/workspaces/${workspaceId}/accounts/${accountId}/readiness`);
+  if (workspaceId) navigate(`/workspaces/${workspaceId}/accounts/${accountId}/readiness`,
+    accountsRoute.value ? rememberList(accountId, cursor) : undefined);
 }
 const wecomRoute = computed(
   () => installRoute.value || wecomInstanceRoute.value,
@@ -144,7 +168,10 @@ const wecomRoute = computed(
 watch(
   () => props.controller?.state.session,
   (value, previous) => {
-    if (previous && value !== previous) navigate("/");
+    if (previous && value !== previous) {
+      positions.clear();
+      navigate("/");
+    }
   },
   { flush: "sync" },
 );
@@ -277,13 +304,14 @@ watch(
           :workspace-id="fixedTaskRoute[1]!"
           :task-id="fixedTaskRoute[2]!"
           :back-label="api.listFixedTasks ? '返回任务列表' : '返回终端'"
-          @back="navigate(api.listFixedTasks ? tasksPath() : '/terminals')"
+          @back="backToList(api.listFixedTasks ? tasksPath() : '/terminals')"
         />
         <FixedTasksWorkspace
           v-else-if="fixedTasksRoute && api?.listFixedTasks && controller.state.session"
           :key="path"
           :controller="controller"
           :workspace-id="fixedTasksRoute[1]!"
+          :return-position="returningList"
           :list-tasks="api.listFixedTasks"
           :get-options="api.getFixedTaskOptions"
           :publish-task="api.publishFixedTask"
@@ -295,6 +323,7 @@ watch(
           :key="path"
           :controller="controller"
           :workspace-id="accountsRoute[1]!"
+          :return-position="returningList"
           :list-accounts="api.listAccounts"
           :get-name-config="wecomNamesEnabled ? api.getWorkAccountNameConfig : undefined"
           @terminals="navigate('/terminals')"
@@ -309,7 +338,7 @@ watch(
           :account-id="accountRoute[2]!"
           :get-name-config="wecomNamesEnabled ? api.getWorkAccountNameConfig : undefined"
           :accounts-available="typeof api.listAccounts === 'function'"
-          @back="navigate(api.listAccounts ? accountsPath() : '/terminals')"
+          @back="backToList(api.listAccounts ? accountsPath() : '/terminals')"
         />
         <PersonalWorkspace
           v-else-if="

@@ -13,19 +13,21 @@ async function openMaintenance(page) {
   if ((await details.getAttribute("open")) === null)
     await details.locator("summary").click();
 }
-async function checkCursorPages(page, { apiPath, refresh, firstItem, nextItem, firstRecord, nextRecord }) {
+async function checkCursorPages(page, { apiPath, refresh, firstItem, nextItem, firstRecord, nextRecord, openDetail, detailFact, backLabel }) {
   const isList = (url) => url.pathname === apiPath;
   let release;
   const hold = new Promise((resolve) => { release = resolve; });
   let cursoredReads = 0;
+  let latestPage;
+  let removed = false;
   const cursor = "2";
   await page.route(isList, async (route) => {
     const after = new URL(route.request().url()).searchParams.get("cursor");
     if (after === null) return route.fulfill({ json: { items: [firstItem], nextCursor: cursor } });
     assert.equal(after, cursor);
     cursoredReads++;
-    await hold;
-    return route.fulfill({ json: { items: [nextItem], ...(apiPath.endsWith("/accounts") && { nextCursor: null }) } });
+    await (latestPage ?? hold);
+    return route.fulfill({ json: { items: removed ? [] : [nextItem], ...(apiPath.endsWith("/accounts") && { nextCursor: null }) } });
   });
   const pager = page.getByRole("navigation", { name: "列表分页" });
   const next = pager.getByRole("button", { name: "下一页" });
@@ -44,12 +46,41 @@ async function checkCursorPages(page, { apiPath, refresh, firstItem, nextItem, f
     await expect.poll(focusReturned).toBe(true);
     await expect(firstRecord).toHaveCount(0);
     await expect(next).toHaveCount(0);
+    for (const returnWithButton of [true, false]) {
+      const beforeReturn = cursoredReads;
+      await openDetail.click();
+      await expect(detailFact).toBeVisible();
+      if (returnWithButton) await page.getByRole("button", { name: backLabel, exact: true }).click();
+      else await page.goBack();
+      await expect(nextRecord).toBeVisible();
+      await expect(firstRecord).toHaveCount(0);
+      await expect(openDetail).toBeFocused();
+      assert(cursoredReads > beforeReturn);
+    }
+    // The previous object can leave the authorized page while its detail is open.
+    await openDetail.click();
+    await expect(detailFact).toBeVisible();
+    let finishRead;
+    latestPage = new Promise((resolve) => { finishRead = resolve; });
+    removed = true;
+    try {
+      await page.getByRole("button", { name: backLabel, exact: true }).click();
+      await expect(first).toBeDisabled();
+      const chosen = page.getByRole("navigation", { name: "工作空间" }).getByRole("link", { name: "空间概览" });
+      await chosen.focus();
+      finishRead();
+      await expect(first).toBeEnabled();
+      await expect(nextRecord).toHaveCount(0);
+      await expect(chosen).toBeFocused();
+    } finally {
+      finishRead();
+    }
     await first.click();
     await expect(firstRecord).toBeVisible();
     await expect(nextRecord).toHaveCount(0);
     await expect(next).toBeEnabled();
     await expect.poll(focusReturned).toBe(true);
-    assert.equal(cursoredReads, 1);
+    assert.equal(cursoredReads, 4);
   } finally {
     release();
     await page.unroute(isList);
@@ -1168,8 +1199,15 @@ try {
     globalThis.__syntheticStages.filter((stage) => stage === "bind").length)).toBe(4);
   assert.deepEqual(await readAccountTiming(), accountNameTimingMs);
   mode = "bound-active";
+  await accountsPage.route("**/api/mud/v1/accounts/126/readiness", (route) => route.fulfill({ json: {
+    accountId: "126", terminal: { name: "末页办公终端", connection: "online", lastSeenAt: null,
+      runtime: { state: "passed", reason: null, observedAt: null } },
+    login: { state: "signed_out", observedAt: null },
+  } }));
   await checkCursorPages(accountsPage, {
-    apiPath: "/api/mud/v1/accounts", refresh: "刷新账号",
+    apiPath: "/api/mud/v1/accounts", refresh: "刷新账号", backLabel: "返回账号",
+    openDetail: accountsPage.getByRole("listitem").filter({ hasText: "末页办公终端" }).getByRole("button", { name: "查看状态" }),
+    detailFact: accountsPage.getByRole("region", { name: "账号状态" }).getByText("末页办公终端", { exact: true }),
     firstItem: { accountId: "125", channel: "wecom", terminal: { name: "首页办公终端" } },
     nextItem: { accountId: "126", channel: "wecom", terminal: { name: "末页办公终端" } },
     firstRecord: accountsPage.getByText("首页办公终端", { exact: true }),
@@ -1215,8 +1253,14 @@ try {
     type: "fixed_test_send", accountId: "125", status: "queued",
     createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
   };
+  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks/502", (route) => route.fulfill({ json: {
+    taskId: "502", status: "queued", todo: { todoId: "602", status: "queued", reason: "retry_wait" },
+    execution: { executionId: "702", status: "failed", startedAt: null },
+  } }));
   await checkCursorPages(taskAccountsPage, {
-    apiPath: "/api/mud/v1/fixed-tasks", refresh: "刷新任务",
+    apiPath: "/api/mud/v1/fixed-tasks", refresh: "刷新任务", backLabel: "返回任务列表",
+    openDetail: taskAccountsPage.getByRole("link", { name: "末页任务" }),
+    detailFact: taskAccountsPage.getByRole("heading", { name: "任务 502" }),
     firstItem: { ...taskRecord, taskId: "501", name: "首页任务" },
     nextItem: { ...taskRecord, taskId: "502", name: "末页任务" },
     firstRecord: taskAccountsPage.getByRole("rowheader", { name: "首页任务" }),

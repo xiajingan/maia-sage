@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import CursorPagination from "../../ui/CursorPagination.vue";
-import { withPaginationFocus } from "../../ui/pagination-focus";
+import { withPaginationFocus, type ListPosition } from "../../ui/pagination-focus";
 import Button from "primevue/button";
 import { computed, nextTick, onMounted, onScopeDispose, ref, useTemplateRef, watch } from "vue";
 import type { AccountResourceApi, FixedTaskApi } from "../../api/mud";
@@ -19,15 +19,16 @@ type PublishInput = Parameters<FixedTaskApi["publishFixedTask"]>[1];
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
   workspaceId: string;
+  returnPosition?: ListPosition;
   listTasks: FixedTaskApi["listFixedTasks"];
   getOptions?: FixedTaskApi["getFixedTaskOptions"];
   publishTask?: FixedTaskApi["publishFixedTask"];
   getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
 }>();
-const emit = defineEmits<{ openTask: [taskId: string] }>();
+const emit = defineEmits<{ openTask: [taskId: string, cursor?: string] }>();
 const tasks = useWorkspaceRead<TaskPage>(props.controller, props.workspaceId);
 const options = useWorkspaceRead<Options>(props.controller, props.workspaceId);
-const cursor = ref<string>();
+const cursor = ref(props.returnPosition?.cursor);
 const publishOpen = ref(false);
 const publishTitle = useTemplateRef("publishTitle");
 const selectedAccount = ref("");
@@ -211,13 +212,15 @@ watch([tasks.result, tasks.busy], ([page, reading]) => {
     refreshTimer = globalThis.setTimeout(() => void load(cursor.value, true), 4000);
 });
 onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
-onMounted(() => void load());
+onMounted(() => props.returnPosition
+  ? withPaginationFocus(() => load(), () => taskList.value, props.returnPosition.itemId)
+  : load());
 </script>
 
 <template>
   <PageHeader
     title="任务"
-    focus-title
+    :focus-title="!returnPosition"
   >
     <template #actions>
       <Button
@@ -438,7 +441,8 @@ onMounted(() => void load());
             <th scope="row">
               <a
                 :href="fixedTaskPath(workspaceId, task.taskId)"
-                @click.left.exact.prevent="emit('openTask', task.taskId)"
+                :data-list-action="task.taskId"
+                @click.left.exact.prevent="emit('openTask', task.taskId, cursor)"
               >{{ task.name }}</a>
             </th>
             <td>{{ typeLabel[task.type] }}</td>

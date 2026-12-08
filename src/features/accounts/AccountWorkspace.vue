@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import CursorPagination from "../../ui/CursorPagination.vue";
-import { withPaginationFocus } from "../../ui/pagination-focus";
+import { withPaginationFocus, type ListPosition } from "../../ui/pagination-focus";
 import Button from "primevue/button";
 import { onMounted, ref, useTemplateRef } from "vue";
 import type { ListAccountsResponse } from "maia-mud-client";
@@ -17,15 +17,16 @@ import { nameSessionGuidance } from "../contacts/name-unavailable";
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
   workspaceId: string;
+  returnPosition?: ListPosition;
   listAccounts: AccountResourceApi["listAccounts"];
   getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
 }>();
-const emit = defineEmits<{ terminals: []; openAccount: [accountId: string] }>();
+const emit = defineEmits<{ terminals: []; openAccount: [accountId: string, cursor?: string] }>();
 const { result, busy, failure, read } = useWorkspaceRead<ListAccountsResponse>(
   props.controller,
   props.workspaceId,
 );
-const cursor = ref<string>();
+const cursor = ref(props.returnPosition?.cursor);
 const accounts = useTemplateRef("accounts");
 let accountReadTiming: { startedAt: number | undefined } | undefined;
 const names = useWorkAccountNames(
@@ -54,7 +55,9 @@ function turnPage(next?: string) {
   cursor.value = next;
   return withPaginationFocus(() => load(), () => accounts.value);
 }
-onMounted(() => void load());
+onMounted(() => props.returnPosition
+  ? withPaginationFocus(() => load(), () => accounts.value, props.returnPosition.itemId)
+  : load());
 </script>
 
 <template>
@@ -147,7 +150,8 @@ onMounted(() => void load());
                 severity="secondary"
                 size="small"
                 outlined
-                @click="emit('openAccount', account.accountId)"
+                :data-list-action="account.accountId"
+                @click="emit('openAccount', account.accountId, cursor)"
               />
             </template>
           </ResourceRow>
