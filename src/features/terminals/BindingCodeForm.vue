@@ -16,6 +16,7 @@ defineEmits<{ submit: [] }>();
       required
       autocomplete="off"
       autocapitalize="off"
+      enterkeyhint="done"
       :spellcheck="false"
       :disabled="busy"
     >
@@ -37,6 +38,7 @@ defineEmits<{ submit: [] }>();
   gap: var(--space-3);
 }
 .binding-code-form input {
+  inline-size: 100%;
   min-inline-size: 0;
   min-height: var(--touch-target);
   padding: var(--space-2) var(--space-3);

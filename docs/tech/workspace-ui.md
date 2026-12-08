@@ -4,11 +4,23 @@
 
 ## 共享层
 
-`src/ui/theme.ts` 从 PrimeVue Aura 派生 Maia 浅色预设，基础语义由 `src/styles/tokens.css` 定义。桌面顶栏 52 px，侧栏 200 px，正文内距 24 px，常用控件最低 36 px。窄屏或触屏提高控件最小高度到 44 px，内容按可用宽度自然换行。共享边界包括页头、父级入口、动作区、状态文字及菜单。`PageHeader` 可以在任务详情进入时把焦点移到页标题。资源事实、过滤范围、业务确认及后续动作留在 feature。
+Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽主题。桌面顶栏高 3.75rem，侧栏宽 12.5rem，正文随视口缩放。主要控件最小高度为 2.75rem，键盘焦点环与悬停、选中状态分别显示。业务页面提供资源事实、过滤范围、获准操作和查询动作。[US-099 麦芽迁移](../../../docs/product/stories/US-099-在不同入口用一致的麦芽界面看清工作范围与结果.md)
 
 已登录时侧栏展示当前工作空间及同级导航，当前页带可读 `aria-current`。企业实例与通讯录、终端与账号或任务视图提供相应上级入口。企微内嵌首页继续使用原生「配置」折叠入口，独立绑定表单保留原生控件、标志和提交规则。身份、授权、资源读取、审核与保存以现有服务契约为准。
 
-已登录工作台的顶栏与导航沿用同一个浅灰蓝表面。桌面侧栏贴近视口左边，随实际顶栏高度填满剩余视口，正文区域独立限宽。窄屏导航紧贴顶栏排列，随可用宽度换行，正文与导航之间保留分隔线。
+已登录工作台的顶栏与导航使用冬土墨绿，芽标和当前导航用麦粒金，正文使用霜白底色和麦叶深绿主操作。桌面侧栏贴近视口左边，随实际顶栏高度填满剩余视口，正文区域独立限宽。窄屏导航紧贴顶栏排列，随可用宽度换行，正文与导航之间保留分隔线。
+
+### 共享组件与调用位置
+
+组件从 `src/ui/<组件名>.vue` 导入。基础按钮采用 PrimeVue 的动作层级和禁用态。行菜单项由当前页面根据允许操作生成。
+
+| 组件 | 公开接口与职责 | 消费者与核验 |
+|---|---|---|
+| BrandMark、StandaloneHeader | BrandMark 渲染双叶芽标和 Maia 字标；StandaloneHeader 提供品牌顶栏和跳至正文链接。 | App、企微账号页、绑定页和姓名授权独立返回页。 |
+| PageHeader、ResourceHeading | PageHeader 接收 title、description、focusTitle、titleId 及 breadcrumb、actions 插槽；ResourceHeading 接收对象 title 和展示状态的默认插槽。 | 任务、账号和企微实例详情的页面标题与对象状态。 |
+| StatusText、ResourceMenu | StatusText 接收 label、tone。ResourceMenu 接收 items 和可选 describedby，各菜单项包含 label、可选 disabled、danger，以及 select(trigger)。 | 终端行、账号行与详情。打开 Dialog 后用原触发点恢复焦点。 |
+| ResourceRow | identity、status、metadata、actions 具名插槽；selected 表示当前行已选或展开。消费者在容器启用 inline-size 查询以适应窄屏。 | [终端列表](../../src/features/terminals/TerminalWorkspace.vue)和[账号列表](../../src/features/accounts/AccountWorkspace.vue)保留各自的对象标识、按权限显示的操作和姓名控件。 |
+| CursorPagination | hasFirst、hasNext 控制可用方向，busy 决定禁用态，firstLabel、nextLabel 可选；first 和 next 事件由页面处理。 | [账号列表](../../src/features/accounts/AccountWorkspace.vue)、[任务列表](../../src/features/tasks/FixedTasksWorkspace.vue)、终端及联系人各自管理游标。[分页状态回归](../../tests/cursor-pagination.test.ts) |
 
 ## 构建与验收
 
@@ -16,7 +28,7 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 
 可复验基线包含 Chrome 桌面 1440 × 900、窄屏及放大字体。验收从已登录与独立入口进入每个真实页面，并检查键盘操作、焦点、滚动范围、状态不依赖颜色及企微绑定控件。功能数据以正常入口、测试替身及用户 Test 走查的各自证据为准。
 
-终端列表读取 Mud 的当前绑定投影。已绑定行显示企微标识并保留详情入口，成功绑定立即补查，进行中的旧读取不能覆盖结果。详情仅在当前用户可查看该账号时查询官方姓名引用。账号页读取本空间获授权的 Account，首次空态进入终端。桌面及窄屏上每条账号的姓名、状态、关联终端和状态入口均在同一行。姓名或终端名超出可用宽度时可进入状态页查看完整信息。普通浏览器读取受权账号的姓名配置时并行预取官方 SDK 资源，签名返回后才执行 SDK 和核验企微会话。原生企微继续沿用当前 SDK 初始化链路。交互示例见[账号原型](../prototypes/accounts.html)。
+终端列表读取 Mud 的当前绑定投影。已绑定行显示企微标识并保留详情入口，成功绑定立即补查，进行中的旧读取不能覆盖结果。详情仅在当前用户可查看该账号时查询官方姓名引用。账号页读取本空间获授权的 Account，首次空态进入终端。每个账号列表项将姓名、状态、关联终端及操作放在同一资源行组件中。窄屏下四个区域重排，长名称可换行，状态入口随对象显示。普通浏览器读取受权账号的姓名配置时并行预取官方 SDK 资源，签名返回后才执行 SDK 和核验企微会话。原生企微继续沿用当前 SDK 初始化链路。交互示例见[账号原型](../prototypes/accounts.html)。
 
 使用浏览器 Performance 的 `maia.wecom.names.<page>.*` 排查工作账号姓名。账号列表时间从业务读取开始，详情从姓名配置请求开始。后续阶段记录签名、SDK 排队及初始化、企微会话、节点挂载和首个节点的官方有数据事件。每个页面类型仅保留最近一次访问或主动重试的测量，失败记录为 `failed`。自动续签不会覆盖首屏样本。只保留固定名称和单调时钟区间，无数据上传。
 

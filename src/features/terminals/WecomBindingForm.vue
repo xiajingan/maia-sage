@@ -5,6 +5,7 @@ import { BindingPageStartInputSchema } from "maia-mud-client/schemas";
 import type { CompleteTerminalBindingPageData } from "maia-mud-client";
 import type { TerminalBindingApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
+import StandaloneHeader from "../../ui/StandaloneHeader.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import BindingCodeForm from "./BindingCodeForm.vue";
@@ -92,8 +93,10 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
+  <StandaloneHeader />
   <main
     id="main"
+    tabindex="-1"
     class="binding-page"
   >
     <PageHeader

@@ -4,6 +4,7 @@ import { Check } from "typebox/value";
 import { WecomAccountBindInputSchema } from "maia-mud-client/schemas";
 import type { WecomAccountApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
+import StandaloneHeader from "../../ui/StandaloneHeader.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import BindingCodeForm from "./BindingCodeForm.vue";
@@ -311,8 +312,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <StandaloneHeader />
   <main
     id="main"
+    tabindex="-1"
     class="account-page"
     :aria-busy="busy"
   >
@@ -523,8 +526,18 @@ onBeforeUnmount(() => {
 }
 .current-task {
   margin-block-start: var(--space-3);
-  border-inline-start: var(--line-accent) solid var(--color-active-line);
+  border-inline-start: var(--line-accent) solid var(--color-action);
   background: var(--color-soft);
+}
+.account-state-facts > div {
+  min-inline-size: 0;
+  border-block-start: var(--line-thin) solid var(--color-line);
+  padding-block-start: var(--space-2);
+}
+.account-state-facts dt { color: var(--color-muted); }
+.account-state-facts dd { margin-inline-start: 0; }
+@media (max-width: 30rem) {
+  .account-state-facts { grid-template-columns: minmax(0, 1fr); }
 }
 .current-task-header {
   display: flex;

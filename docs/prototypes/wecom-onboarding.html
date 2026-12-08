@@ -1,27 +1,33 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 工作环境 · 交互原型</title><style>:root {
-  --color-page: #f6f8fa;
-  --color-workspace-chrome: #edf1f4;
+  --color-page: #f5f6f1;
+  --color-workspace-chrome: #253426;
   --color-surface: #ffffff;
-  --color-surface-muted: #f0f4f8;
-  --color-ink: #172b40;
-  --color-muted: #455a72;
-  --color-line: #d7e1eb;
-  --color-action: #164f8a;
-  --color-action-hover: #103e6e;
-  --color-soft: #eaf2fa;
-  --color-active-line: var(--color-action);
-  --color-success: #236449;
-  --color-success-bg: #e8f4ed;
-  --color-warning: #795010;
-  --color-warning-bg: #fff5df;
-  --color-danger: #973d43;
-  --color-danger-bg: #faecee;
+  --color-surface-muted: #eff1e9;
+  --color-ink: #21291f;
+  --color-muted: #52604f;
+  --color-line: #cdd3c7;
+  --color-action: #40572d;
+  --color-action-hover: #334724;
+  --color-soft: #ebf0e1;
+  --color-active-line: #e5c780;
+  --color-chrome-text: #e1e8d9;
+  --color-chrome-hover: #334734;
+  --color-focus: #345f9b;
+  --color-unknown: #55515d;
+  --color-unknown-bg: #eae7eb;
+  --color-success: #16635d;
+  --color-success-bg: #e2f0ed;
+  --color-warning: #7b4618;
+  --color-warning-bg: #f7ead5;
+  --color-danger: #963736;
+  --color-danger-bg: #f8e9e6;
   --font-body: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-heading: var(--font-body);
   --text-small: 0.8125rem;
-  --text-body: 0.875rem;
-  --text-section: 1rem;
-  --text-title: 1.5rem;
+  --text-body: 1rem;
+  --text-section: 1.125rem;
+  --text-title: 2.25rem;
+  --font-brand: Baskerville, Georgia, "Songti SC", serif;
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 650;
@@ -40,22 +46,25 @@
   --line-thin: 1px;
   --line-accent: 4px;
   --focus-width: 3px;
-  --focus-offset: 3px;
+  --focus-offset: 2px;
   --contacts-table-width: 54rem;
   --content-width: 100rem;
   --workspace-sidebar-width: 12.5rem;
   --department-sidebar-width: 13rem;
   --text-workspace-title: var(--text-title);
   --reading-width: 42rem;
-  --control-height: 2.25rem;
+  --control-height: 2.75rem;
   --touch-target: 2.75rem;
-  --header-height: 3.25rem;
-  --resource-row-min: 3rem;
-  --resource-row-attention-min: 4rem;
-  --line-body: 1.57;
+  --header-height: 3.75rem;
+  --resource-row-min: 4.25rem;
+  --line-body: 1.6;
   --line-heading: 1.33;
   --opacity-muted: 0.6;
   --z-skip: 10;
+}
+
+@media (max-width: 48rem) {
+  :root { --text-title: 1.625rem; }
 }
 
 * {
@@ -70,10 +79,11 @@ body {
   line-height: var(--line-body);
 }
 button,
-a {
+a, input, select, textarea {
   font: inherit;
 }
-button {
+button.p-button { min-block-size: var(--control-height); }
+button:not(.p-button) {
   min-height: var(--control-height);
   padding: var(--space-1) var(--space-3);
   border: var(--line-thin) solid var(--color-line);
@@ -88,18 +98,20 @@ button.primary {
   border-color: var(--color-action);
   color: var(--color-surface);
 }
-button:hover:not(:disabled) {
+button:not(.p-button):hover:not(:disabled) {
   border-color: var(--color-action);
+  background: var(--color-soft);
 }
-button.primary:hover:not(:disabled) {
+button.primary:not(.p-button):hover:not(:disabled), button.primary:not(.p-button):active:not(:disabled) {
   background: var(--color-action-hover);
 }
+button:not(.p-button):active:not(:disabled) { border-color: currentColor; }
 button:disabled {
   opacity: var(--opacity-muted);
-  cursor: wait;
+  cursor: not-allowed;
 }
 :focus-visible {
-  outline: var(--focus-width) solid var(--color-action);
+  outline: var(--focus-width) solid var(--color-focus);
   outline-offset: var(--focus-offset);
 }
 h1,
@@ -121,6 +133,14 @@ h2 {
 p {
   max-width: var(--reading-width);
 }
+button.text-action:not(.p-button) {
+  background: transparent;
+  color: var(--color-action);
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+button.text-action:not(.p-button):hover:not(:disabled) { background: var(--color-soft); }
 .skip {
   position: absolute;
   top: var(--space-2);
@@ -133,8 +153,8 @@ p {
   transform: none;
 }
 .topbar {
-  background: var(--color-surface);
-  border-bottom: var(--line-thin) solid var(--color-line);
+  background: var(--color-workspace-chrome);
+  color: var(--color-chrome-text);
 }
 .topbar-inner {
   max-width: var(--content-width);
@@ -147,25 +167,61 @@ p {
   padding: var(--space-1) var(--space-5);
 }
 .brand {
-  font-size: var(--text-section);
-  font-weight: var(--weight-strong);
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: .24em;
+  padding-inline: .46em;
+  color: var(--color-action);
+  font: 600 1.85rem/1 var(--font-brand);
+  letter-spacing: -.055em;
 }
 .brand-mark {
-  display: grid;
-  place-items: center;
-  inline-size: var(--space-6);
-  block-size: var(--space-6);
-  border-radius: var(--radius-control);
-  background: var(--color-action);
+  position: relative;
+  flex: none;
+  width: .92em;
+  height: .98em;
+  border-bottom: .08em solid currentColor;
+}
+.brand-mark::before, .brand-mark::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  background: currentColor;
+}
+.brand-mark::before {
+  left: 41%;
+  width: 39%;
+  height: 94%;
+  border-radius: 100% 0 95% 0;
+  transform: skewX(-8deg);
+}
+.brand-mark::after {
+  left: 12%;
+  width: 35%;
+  height: 58%;
+  border-radius: 0 100% 0 100%;
+  transform: skewY(9deg);
+}
+.topbar .brand { color: var(--color-surface); }
+.topbar .brand-mark { color: var(--color-active-line); }
+.topbar button:not(.p-button) {
+  color: var(--color-chrome-text);
+  background: transparent;
+  border-color: currentColor;
+}
+.topbar button:hover:not(:disabled), .topbar button:active:not(:disabled) {
+  background: var(--color-chrome-hover);
   color: var(--color-surface);
+  border-color: currentColor;
+}
+:is(.topbar, .workspace-sidebar) :focus-visible { outline-color: var(--color-active-line); }
+@media (forced-colors: active) {
+  .brand-mark::before, .brand-mark::after { background: CanvasText; forced-color-adjust: none; }
 }
 main {
   max-width: var(--content-width);
   margin: auto;
-  padding: var(--space-5) var(--space-5) var(--space-8);
+  padding: var(--space-6) clamp(var(--space-4), 3vw, var(--space-7)) var(--space-8);
   min-width: 0;
 }
 .intro {
@@ -205,6 +261,7 @@ main {
   overflow-x: auto;
 }
 table {
+  font-variant-numeric: tabular-nums;
   border-collapse: collapse;
   width: 100%;
   text-align: left;
@@ -224,6 +281,15 @@ td {
 tbody tr:last-child td {
   border-bottom: none;
 }
+.members-panel table { table-layout: fixed; }
+.members-panel tr { height: var(--resource-row-min); }
+.members-panel thead tr { height: auto; }
+.members-panel th[scope="row"] {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--text-body);
+}
+.members-panel tr:last-child th[scope="row"] { border-bottom: 0; }
 .member-name {
   font-weight: var(--weight-strong);
 }
@@ -252,7 +318,8 @@ tbody tr:last-child td {
 }
 .landing {
   max-width: var(--reading-width);
-  margin-inline: auto;
+  margin: clamp(var(--space-4), 6vh, var(--space-8)) auto;
+  border-block-start: var(--line-accent) solid var(--color-action);
   padding: var(--space-6);
   display: grid;
   gap: var(--space-4);
@@ -355,13 +422,13 @@ tbody tr:last-child td {
 .workspace-context {
   margin-block-end: var(--space-4);
   padding-inline: var(--space-3);
-  color: var(--color-ink);
+  color: var(--color-surface);
   font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
 .workspace-context small {
   display: block;
-  color: var(--color-muted);
+  color: var(--color-chrome-text);
   font-size: var(--text-small);
   font-weight: var(--weight-normal);
   margin-block-end: var(--space-1);
@@ -377,17 +444,20 @@ tbody tr:last-child td {
   padding: var(--space-1) var(--space-3);
   border-inline-start: var(--focus-width) solid transparent;
   border-radius: var(--radius-control);
-  color: var(--color-muted);
+  color: var(--color-chrome-text);
   text-decoration: none;
   font-weight: var(--weight-medium);
 }
 .workspace-nav a:hover,
 .workspace-nav a[aria-current="page"] {
-  background: var(--color-soft);
-  color: var(--color-action);
+  background: var(--color-chrome-hover);
+  color: var(--color-surface);
 }
 .workspace-nav a[aria-current="page"] {
   border-inline-start-color: var(--color-active-line);
+  text-decoration: underline;
+  text-underline-offset: .3em;
+  text-decoration-color: var(--color-active-line);
   font-weight: var(--weight-strong);
 }
 @media (max-width: 48rem) {
@@ -417,7 +487,7 @@ tbody tr:last-child td {
     justify-content: center;
   }
 }
-.page-header { margin-block-end: var(--space-4); }
+.page-header { margin-block-end: var(--space-5); }
 .landing > .page-header { margin-block-end: 0; }
 .page-header-row,
 .page-actions {
@@ -438,7 +508,7 @@ tbody tr:last-child td {
 .page-breadcrumb :is(a, button) { color: var(--color-action); }
 .status-text {
   display: inline-block;
-  padding: var(--space-0) var(--space-2);
+  padding: .125rem var(--space-2);
   border-radius: var(--radius-control);
   background: var(--color-surface-muted);
   color: var(--color-muted);
@@ -446,10 +516,58 @@ tbody tr:last-child td {
   font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
 }
+.status-text[data-tone="neutral"] { background: var(--color-unknown-bg); color: var(--color-unknown); }
+.status-text::before {
+  display: inline-block;
+  content: "";
+  inline-size: .54em;
+  block-size: .54em;
+  margin-inline-end: .45em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  vertical-align: .1em;
+}
+.status-text[data-tone="success"]::before { background: currentColor; }
+.status-text:is([data-tone="warning"], [data-tone="danger"])::before { border-radius: 0; transform: rotate(45deg); }
+.status-text[data-tone="danger"]::before { background: currentColor; }
 .status-text[data-tone="success"] { background: var(--color-success-bg); color: var(--color-success); }
 .status-text[data-tone="warning"] { background: var(--color-warning-bg); color: var(--color-warning); }
 .status-text[data-tone="danger"] { background: var(--color-danger-bg); color: var(--color-danger); }
 .status-text[data-tone="info"] { background: var(--color-soft); color: var(--color-action); }
+.resource-row {
+  display: grid;
+  grid-template-columns: var(--resource-columns, minmax(0, 1.2fr) minmax(0, .85fr) minmax(0, 1fr) minmax(0, auto));
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-block-size: var(--resource-row-min);
+  padding: var(--space-2) var(--space-4);
+  border-inline-start: var(--focus-width) solid transparent;
+}
+.resource-row > * { min-inline-size: 0; overflow-wrap: anywhere; }
+.resource-row[data-selected] {
+  border-inline-start-color: var(--color-action);
+  background: var(--color-soft);
+}
+.resource-actions {
+  display: flex;
+  justify-content: end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.resource-actions button { max-inline-size: 100%; }
+@container (width < 42rem) {
+  .resource-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); padding-block: var(--space-3); }
+  .resource-identity, .resource-actions { grid-column: 1 / -1; }
+  .resource-status, .resource-metadata { align-self: start; }
+  .resource-actions { justify-content: start; }
+}
+@container (width < 20rem) {
+  .resource-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .resource-row[data-selected] { border-inline-start-color: Highlight; }
+}
 .terminal-heading {
   flex-wrap: wrap;
 }
@@ -609,7 +727,7 @@ tbody tr:last-child td {
 .contacts-table {
   min-width: var(--contacts-table-width);
 }
-</style></head><body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark">M</span>Maia</div><a href="personal-workspace.html">个人工作空间</a></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html" aria-current="page">工作环境</a></nav></aside><main id="main"><div id="wecom-entry"><header class="page-header"><div class="page-header-row"><div class="page-heading"><h1>工作环境</h1></div><div class="page-actions"><button id="refresh">刷新安装状态</button></div></div></header><p class="footnote">合成数据原型，不代表真实安装通过；复制按钮仅演示失败后的手工传递。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="member-scan">等待成员扫码</option><option value="member-completed">本次接入已完成</option><option value="member-expired">本次接入已过期</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="unknown">结果未知</option><option value="administrator">独立管理员身份核验</option><option value="recovery-source">已保存结果可恢复</option><option value="recovery-expired">本轮恢复过期</option><option value="source-expired">已保存结果不可核验</option><option value="copy-failed">复制失败</option><option value="recovery-unknown">核验发起结果未知</option></select></label></p><section id="instances-panel" class="panel feature-section" aria-labelledby="instances-title"><div class="panel-heading"><h2 id="instances-title">已接入的企业</h2></div><div id="instances"></div></section><section id="install-panel" class="panel feature-section" aria-labelledby="install-title"><div class="panel-heading"><h2 id="install-title">本次接入</h2></div><div id="operation" class="notice"></div></section></div>
+</style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span><a href="personal-workspace.html">个人工作空间</a></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html" aria-current="page">工作环境</a></nav></aside><main id="main"><div id="wecom-entry"><header class="page-header"><div class="page-header-row"><div class="page-heading"><h1>工作环境</h1></div><div class="page-actions"><button id="refresh">刷新安装状态</button></div></div></header><p class="footnote">合成数据原型，不代表真实安装通过；复制按钮仅演示失败后的手工传递。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="member-scan">等待成员扫码</option><option value="member-completed">本次接入已完成</option><option value="member-expired">本次接入已过期</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="unknown">结果未知</option><option value="administrator">独立管理员身份核验</option><option value="recovery-source">已保存结果可恢复</option><option value="recovery-expired">本轮恢复过期</option><option value="source-expired">已保存结果不可核验</option><option value="copy-failed">复制失败</option><option value="recovery-unknown">核验发起结果未知</option></select></label></p><section id="instances-panel" class="panel feature-section" aria-labelledby="instances-title"><div class="panel-heading"><h2 id="instances-title">已接入的企业</h2></div><div id="instances"></div></section><section id="install-panel" class="panel feature-section" aria-labelledby="install-title"><div class="panel-heading"><h2 id="install-title">本次接入</h2></div><div id="operation" class="notice"></div></section></div>
 <div id="wecom-details" hidden>
   <header class="page-header">
     <div class="page-breadcrumb"><a href="#entry">返回工作环境</a></div>

@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import CursorPagination from "../../ui/CursorPagination.vue";
 import Button from "primevue/button";
 import { onMounted, ref, useTemplateRef } from "vue";
 import type { ListAccountsResponse } from "maia-mud-client";
 import type { AccountResourceApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
+import ResourceRow from "../../ui/ResourceRow.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { useWorkAccountNames } from "../contacts/work-account-names";
@@ -111,31 +113,41 @@ onMounted(() => void load());
           :key="account.accountId"
           class="account-row"
         >
-          <h2>
-            <ww-open-data
-              v-if="names.config.value && names.reference(account.accountId)"
-              type="userName"
-              :openid="names.reference(account.accountId)?.userId"
-              :corpid="names.config.value.corpId"
-            />
-            <template v-else>
-              {{ names.config.value ? names.unavailable(account.accountId) : "企微账号" }}
+          <ResourceRow>
+            <template #identity>
+              <h2>
+                <ww-open-data
+                  v-if="names.config.value && names.reference(account.accountId)"
+                  type="userName"
+                  :openid="names.reference(account.accountId)?.userId"
+                  :corpid="names.config.value.corpId"
+                />
+                <template v-else>
+                  {{ names.config.value ? names.unavailable(account.accountId) : "企微账号" }}
+                </template>
+              </h2>
             </template>
-          </h2>
-          <StatusText
-            :label="account.terminal ? '已绑定终端' : '未绑定终端'"
-            :tone="account.terminal ? 'success' : 'neutral'"
-          />
-          <p :title="account.terminal?.name">
-            {{ account.terminal?.name ?? "—" }}
-          </p>
-          <Button
-            label="查看状态"
-            severity="secondary"
-            size="small"
-            outlined
-            @click="emit('openAccount', account.accountId)"
-          />
+            <template #status>
+              <StatusText
+                :label="account.terminal ? '已绑定终端' : '未绑定终端'"
+                :tone="account.terminal ? 'success' : 'neutral'"
+              />
+            </template>
+            <template #metadata>
+              <p :title="account.terminal?.name">
+                {{ account.terminal?.name ?? "—" }}
+              </p>
+            </template>
+            <template #actions>
+              <Button
+                label="查看状态"
+                severity="secondary"
+                size="small"
+                outlined
+                @click="emit('openAccount', account.accountId)"
+              />
+            </template>
+          </ResourceRow>
         </li>
       </ul>
     </template>
@@ -150,27 +162,13 @@ onMounted(() => void load());
         @click="emit('terminals')"
       />
     </div>
-    <div
-      v-if="cursor || result?.nextCursor"
-      class="actions"
-    >
-      <Button
-        v-if="cursor"
-        label="返回第一页"
-        severity="secondary"
-        text
-        :disabled="busy"
-        @click="firstPage"
-      />
-      <Button
-        v-if="result?.nextCursor"
-        label="下一页"
-        severity="secondary"
-        outlined
-        :disabled="busy"
-        @click="load(result.nextCursor)"
-      />
-    </div>
+    <CursorPagination
+      :has-first="!!cursor"
+      :has-next="!!result?.nextCursor"
+      :busy="busy"
+      @first="firstPage"
+      @next="load(result?.nextCursor ?? undefined)"
+    />
   </section>
 </template>
 

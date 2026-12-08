@@ -12,10 +12,26 @@ defineEmits<{ first: []; next: [] }>();
 </script>
 
 <template>
-  <nav v-if="hasFirst || hasNext" class="actions pagination" aria-label="列表分页">
-    <Button v-if="hasFirst" :label="firstLabel" severity="secondary" text
-      :disabled="busy" @click="$emit('first')" />
-    <Button v-if="hasNext" :label="nextLabel" severity="secondary" outlined
-      :disabled="busy" @click="$emit('next')" />
+  <nav
+    v-if="hasFirst || hasNext"
+    class="actions pagination"
+    aria-label="列表分页"
+  >
+    <Button
+      v-if="hasFirst"
+      :label="firstLabel"
+      severity="secondary"
+      text
+      :disabled="busy"
+      @click="$emit('first')"
+    />
+    <Button
+      v-if="hasNext"
+      :label="nextLabel"
+      severity="secondary"
+      outlined
+      :disabled="busy"
+      @click="$emit('next')"
+    />
   </nav>
 </template>

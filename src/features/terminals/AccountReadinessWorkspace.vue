@@ -5,6 +5,7 @@ import type { GetAccountReadinessResponse } from "maia-mud-client";
 import type { AccountReadinessApi, AccountResourceApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
+import ResourceHeading from "../../ui/ResourceHeading.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
@@ -131,13 +132,12 @@ onMounted(() => void load());
         />
       </div>
       <template v-else-if="result">
-        <div class="terminal-title">
-          <h2>企微账号</h2>
+        <ResourceHeading title="企微账号">
           <StatusText
             :label="result.terminal ? '已绑定终端' : '未绑定终端'"
             :tone="result.terminal ? 'success' : 'neutral'"
           />
-        </div>
+        </ResourceHeading>
         <dl class="terminal-facts">
           <div v-if="getNameConfig">
             <dt>姓名</dt>

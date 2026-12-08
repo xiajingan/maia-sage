@@ -1,28 +1,34 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 终端 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */
 :root {
-  --color-page: #f6f8fa;
-  --color-workspace-chrome: #edf1f4;
+  --color-page: #f5f6f1;
+  --color-workspace-chrome: #253426;
   --color-surface: #ffffff;
-  --color-surface-muted: #f0f4f8;
-  --color-ink: #172b40;
-  --color-muted: #455a72;
-  --color-line: #d7e1eb;
-  --color-action: #164f8a;
-  --color-action-hover: #103e6e;
-  --color-soft: #eaf2fa;
-  --color-active-line: var(--color-action);
-  --color-success: #236449;
-  --color-success-bg: #e8f4ed;
-  --color-warning: #795010;
-  --color-warning-bg: #fff5df;
-  --color-danger: #973d43;
-  --color-danger-bg: #faecee;
+  --color-surface-muted: #eff1e9;
+  --color-ink: #21291f;
+  --color-muted: #52604f;
+  --color-line: #cdd3c7;
+  --color-action: #40572d;
+  --color-action-hover: #334724;
+  --color-soft: #ebf0e1;
+  --color-active-line: #e5c780;
+  --color-chrome-text: #e1e8d9;
+  --color-chrome-hover: #334734;
+  --color-focus: #345f9b;
+  --color-unknown: #55515d;
+  --color-unknown-bg: #eae7eb;
+  --color-success: #16635d;
+  --color-success-bg: #e2f0ed;
+  --color-warning: #7b4618;
+  --color-warning-bg: #f7ead5;
+  --color-danger: #963736;
+  --color-danger-bg: #f8e9e6;
   --font-body: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-heading: var(--font-body);
   --text-small: 0.8125rem;
-  --text-body: 0.875rem;
-  --text-section: 1rem;
-  --text-title: 1.5rem;
+  --text-body: 1rem;
+  --text-section: 1.125rem;
+  --text-title: 2.25rem;
+  --font-brand: Baskerville, Georgia, "Songti SC", serif;
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 650;
@@ -41,22 +47,25 @@
   --line-thin: 1px;
   --line-accent: 4px;
   --focus-width: 3px;
-  --focus-offset: 3px;
+  --focus-offset: 2px;
   --contacts-table-width: 54rem;
   --content-width: 100rem;
   --workspace-sidebar-width: 12.5rem;
   --department-sidebar-width: 13rem;
   --text-workspace-title: var(--text-title);
   --reading-width: 42rem;
-  --control-height: 2.25rem;
+  --control-height: 2.75rem;
   --touch-target: 2.75rem;
-  --header-height: 3.25rem;
-  --resource-row-min: 3rem;
-  --resource-row-attention-min: 4rem;
-  --line-body: 1.57;
+  --header-height: 3.75rem;
+  --resource-row-min: 4.25rem;
+  --line-body: 1.6;
   --line-heading: 1.33;
   --opacity-muted: 0.6;
   --z-skip: 10;
+}
+
+@media (max-width: 48rem) {
+  :root { --text-title: 1.625rem; }
 }
 
 * {
@@ -71,10 +80,11 @@ body {
   line-height: var(--line-body);
 }
 button,
-a {
+a, input, select, textarea {
   font: inherit;
 }
-button {
+button.p-button { min-block-size: var(--control-height); }
+button:not(.p-button) {
   min-height: var(--control-height);
   padding: var(--space-1) var(--space-3);
   border: var(--line-thin) solid var(--color-line);
@@ -89,18 +99,20 @@ button.primary {
   border-color: var(--color-action);
   color: var(--color-surface);
 }
-button:hover:not(:disabled) {
+button:not(.p-button):hover:not(:disabled) {
   border-color: var(--color-action);
+  background: var(--color-soft);
 }
-button.primary:hover:not(:disabled) {
+button.primary:not(.p-button):hover:not(:disabled), button.primary:not(.p-button):active:not(:disabled) {
   background: var(--color-action-hover);
 }
+button:not(.p-button):active:not(:disabled) { border-color: currentColor; }
 button:disabled {
   opacity: var(--opacity-muted);
-  cursor: wait;
+  cursor: not-allowed;
 }
 :focus-visible {
-  outline: var(--focus-width) solid var(--color-action);
+  outline: var(--focus-width) solid var(--color-focus);
   outline-offset: var(--focus-offset);
 }
 h1,
@@ -122,6 +134,14 @@ h2 {
 p {
   max-width: var(--reading-width);
 }
+button.text-action:not(.p-button) {
+  background: transparent;
+  color: var(--color-action);
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+button.text-action:not(.p-button):hover:not(:disabled) { background: var(--color-soft); }
 .skip {
   position: absolute;
   top: var(--space-2);
@@ -134,8 +154,8 @@ p {
   transform: none;
 }
 .topbar {
-  background: var(--color-surface);
-  border-bottom: var(--line-thin) solid var(--color-line);
+  background: var(--color-workspace-chrome);
+  color: var(--color-chrome-text);
 }
 .topbar-inner {
   max-width: var(--content-width);
@@ -148,25 +168,61 @@ p {
   padding: var(--space-1) var(--space-5);
 }
 .brand {
-  font-size: var(--text-section);
-  font-weight: var(--weight-strong);
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: .24em;
+  padding-inline: .46em;
+  color: var(--color-action);
+  font: 600 1.85rem/1 var(--font-brand);
+  letter-spacing: -.055em;
 }
 .brand-mark {
-  display: grid;
-  place-items: center;
-  inline-size: var(--space-6);
-  block-size: var(--space-6);
-  border-radius: var(--radius-control);
-  background: var(--color-action);
+  position: relative;
+  flex: none;
+  width: .92em;
+  height: .98em;
+  border-bottom: .08em solid currentColor;
+}
+.brand-mark::before, .brand-mark::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  background: currentColor;
+}
+.brand-mark::before {
+  left: 41%;
+  width: 39%;
+  height: 94%;
+  border-radius: 100% 0 95% 0;
+  transform: skewX(-8deg);
+}
+.brand-mark::after {
+  left: 12%;
+  width: 35%;
+  height: 58%;
+  border-radius: 0 100% 0 100%;
+  transform: skewY(9deg);
+}
+.topbar .brand { color: var(--color-surface); }
+.topbar .brand-mark { color: var(--color-active-line); }
+.topbar button:not(.p-button) {
+  color: var(--color-chrome-text);
+  background: transparent;
+  border-color: currentColor;
+}
+.topbar button:hover:not(:disabled), .topbar button:active:not(:disabled) {
+  background: var(--color-chrome-hover);
   color: var(--color-surface);
+  border-color: currentColor;
+}
+:is(.topbar, .workspace-sidebar) :focus-visible { outline-color: var(--color-active-line); }
+@media (forced-colors: active) {
+  .brand-mark::before, .brand-mark::after { background: CanvasText; forced-color-adjust: none; }
 }
 main {
   max-width: var(--content-width);
   margin: auto;
-  padding: var(--space-5) var(--space-5) var(--space-8);
+  padding: var(--space-6) clamp(var(--space-4), 3vw, var(--space-7)) var(--space-8);
   min-width: 0;
 }
 .intro {
@@ -206,6 +262,7 @@ main {
   overflow-x: auto;
 }
 table {
+  font-variant-numeric: tabular-nums;
   border-collapse: collapse;
   width: 100%;
   text-align: left;
@@ -225,6 +282,15 @@ td {
 tbody tr:last-child td {
   border-bottom: none;
 }
+.members-panel table { table-layout: fixed; }
+.members-panel tr { height: var(--resource-row-min); }
+.members-panel thead tr { height: auto; }
+.members-panel th[scope="row"] {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--text-body);
+}
+.members-panel tr:last-child th[scope="row"] { border-bottom: 0; }
 .member-name {
   font-weight: var(--weight-strong);
 }
@@ -253,7 +319,8 @@ tbody tr:last-child td {
 }
 .landing {
   max-width: var(--reading-width);
-  margin-inline: auto;
+  margin: clamp(var(--space-4), 6vh, var(--space-8)) auto;
+  border-block-start: var(--line-accent) solid var(--color-action);
   padding: var(--space-6);
   display: grid;
   gap: var(--space-4);
@@ -356,13 +423,13 @@ tbody tr:last-child td {
 .workspace-context {
   margin-block-end: var(--space-4);
   padding-inline: var(--space-3);
-  color: var(--color-ink);
+  color: var(--color-surface);
   font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
 .workspace-context small {
   display: block;
-  color: var(--color-muted);
+  color: var(--color-chrome-text);
   font-size: var(--text-small);
   font-weight: var(--weight-normal);
   margin-block-end: var(--space-1);
@@ -378,17 +445,20 @@ tbody tr:last-child td {
   padding: var(--space-1) var(--space-3);
   border-inline-start: var(--focus-width) solid transparent;
   border-radius: var(--radius-control);
-  color: var(--color-muted);
+  color: var(--color-chrome-text);
   text-decoration: none;
   font-weight: var(--weight-medium);
 }
 .workspace-nav a:hover,
 .workspace-nav a[aria-current="page"] {
-  background: var(--color-soft);
-  color: var(--color-action);
+  background: var(--color-chrome-hover);
+  color: var(--color-surface);
 }
 .workspace-nav a[aria-current="page"] {
   border-inline-start-color: var(--color-active-line);
+  text-decoration: underline;
+  text-underline-offset: .3em;
+  text-decoration-color: var(--color-active-line);
   font-weight: var(--weight-strong);
 }
 @media (max-width: 48rem) {
@@ -418,7 +488,7 @@ tbody tr:last-child td {
     justify-content: center;
   }
 }
-.page-header { margin-block-end: var(--space-4); }
+.page-header { margin-block-end: var(--space-5); }
 .landing > .page-header { margin-block-end: 0; }
 .page-header-row,
 .page-actions {
@@ -439,7 +509,7 @@ tbody tr:last-child td {
 .page-breadcrumb :is(a, button) { color: var(--color-action); }
 .status-text {
   display: inline-block;
-  padding: var(--space-0) var(--space-2);
+  padding: .125rem var(--space-2);
   border-radius: var(--radius-control);
   background: var(--color-surface-muted);
   color: var(--color-muted);
@@ -447,10 +517,58 @@ tbody tr:last-child td {
   font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
 }
+.status-text[data-tone="neutral"] { background: var(--color-unknown-bg); color: var(--color-unknown); }
+.status-text::before {
+  display: inline-block;
+  content: "";
+  inline-size: .54em;
+  block-size: .54em;
+  margin-inline-end: .45em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  vertical-align: .1em;
+}
+.status-text[data-tone="success"]::before { background: currentColor; }
+.status-text:is([data-tone="warning"], [data-tone="danger"])::before { border-radius: 0; transform: rotate(45deg); }
+.status-text[data-tone="danger"]::before { background: currentColor; }
 .status-text[data-tone="success"] { background: var(--color-success-bg); color: var(--color-success); }
 .status-text[data-tone="warning"] { background: var(--color-warning-bg); color: var(--color-warning); }
 .status-text[data-tone="danger"] { background: var(--color-danger-bg); color: var(--color-danger); }
 .status-text[data-tone="info"] { background: var(--color-soft); color: var(--color-action); }
+.resource-row {
+  display: grid;
+  grid-template-columns: var(--resource-columns, minmax(0, 1.2fr) minmax(0, .85fr) minmax(0, 1fr) minmax(0, auto));
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-block-size: var(--resource-row-min);
+  padding: var(--space-2) var(--space-4);
+  border-inline-start: var(--focus-width) solid transparent;
+}
+.resource-row > * { min-inline-size: 0; overflow-wrap: anywhere; }
+.resource-row[data-selected] {
+  border-inline-start-color: var(--color-action);
+  background: var(--color-soft);
+}
+.resource-actions {
+  display: flex;
+  justify-content: end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.resource-actions button { max-inline-size: 100%; }
+@container (width < 42rem) {
+  .resource-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); padding-block: var(--space-3); }
+  .resource-identity, .resource-actions { grid-column: 1 / -1; }
+  .resource-status, .resource-metadata { align-self: start; }
+  .resource-actions { justify-content: start; }
+}
+@container (width < 20rem) {
+  .resource-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .resource-row[data-selected] { border-inline-start-color: Highlight; }
+}
 .terminal-heading {
   flex-wrap: wrap;
 }
@@ -613,12 +731,12 @@ tbody tr:last-child td {
 
 .terminal-collection {
   container: terminal-list / inline-size;
+  --resource-columns: minmax(0, 1.2fr) minmax(0, .55fr) minmax(0, 1.35fr) minmax(0, 17rem);
   min-inline-size: 0;
 }
 
 .terminal-toolbar,
-.terminal-list-footer,
-.terminal-record-actions {
+.terminal-list-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -627,7 +745,6 @@ tbody tr:last-child td {
 
 .terminal-toolbar,
 .terminal-record-header,
-.terminal-record-summary,
 .terminal-detail-panel,
 .terminal-list-footer {
   padding-inline: var(--space-4);
@@ -667,15 +784,12 @@ tbody tr:last-child td {
   border-block-start: var(--line-thin) solid var(--color-line);
 }
 
-.terminal-record-header,
-.terminal-record-summary {
+.terminal-record-header {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.55fr) minmax(0, 1.35fr) minmax(0, 15.5rem);
+  grid-template-columns: var(--resource-columns);
+  border-inline-start: var(--focus-width) solid transparent;
   align-items: center;
   column-gap: var(--space-3);
-}
-
-.terminal-record-header {
   border-block-end: var(--line-thin) solid var(--color-line);
   padding-block: var(--space-2);
   background: var(--color-surface-muted);
@@ -688,16 +802,6 @@ tbody tr:last-child td {
   text-align: end;
 }
 
-.terminal-record-summary {
-  min-block-size: var(--resource-row-min);
-  padding-block: var(--space-1);
-}
-
-.terminal-record-summary[data-attention] {
-  min-block-size: var(--resource-row-attention-min);
-}
-
-.terminal-record-summary > *,
 .terminal-record-feedback,
 .terminal-detail-panel {
   min-inline-size: 0;
@@ -713,7 +817,7 @@ tbody tr:last-child td {
 
 .terminal-record-kind,
 .terminal-record-guidance,
-.terminal-record-field > .terminal-mobile-label,
+.terminal-mobile-label,
 .terminal-notice-caption {
   color: var(--color-muted);
   font-size: var(--text-small);
@@ -735,16 +839,10 @@ tbody tr:last-child td {
   white-space: nowrap;
 }
 
-.terminal-record-actions {
-  justify-content: end;
-}
+.terminal-list-footer .pagination { margin: 0; }
+.terminal-collection .resource-actions button { padding-inline: var(--space-2); }
 
-.terminal-record-actions button {
-  max-inline-size: 100%;
-  padding-inline: var(--space-2);
-}
-
-.terminal-record-actions .terminal-bind-action {
+.resource-actions .terminal-bind-action {
   border-color: var(--color-action);
   background: var(--color-soft);
 }
@@ -759,10 +857,17 @@ tbody tr:last-child td {
 }
 
 .terminal-detail-panel {
-  padding-block: var(--space-3);
+  padding-block: var(--space-4);
   border-block-start: var(--line-thin) solid var(--color-line);
   background: var(--color-surface-muted);
 }
+
+.terminal-detail-heading {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-section);
+  line-height: var(--line-heading);
+}
+.terminal-detail-facts + .terminal-detail-heading { margin-block-start: var(--space-5); }
 
 .terminal-detail-facts {
   display: grid;
@@ -771,7 +876,13 @@ tbody tr:last-child td {
   margin: var(--space-0);
 }
 
+.terminal-detail-facts > div {
+  padding-block: var(--space-2);
+  border-block-start: var(--line-thin) solid var(--color-line);
+}
+
 .terminal-detail-facts dd {
+  font-variant-numeric: tabular-nums;
   margin: var(--space-0);
 }
 
@@ -800,21 +911,6 @@ tbody tr:last-child td {
     display: none;
   }
 
-  .terminal-record-summary {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr);
-    row-gap: var(--space-2);
-    padding-block: var(--space-3);
-  }
-
-  .terminal-record-identity,
-  .terminal-record-actions {
-    grid-column: 1 / -1;
-  }
-
-  .terminal-record-field {
-    align-self: start;
-  }
-
   .terminal-mobile-label {
     position: static;
     display: block;
@@ -823,10 +919,6 @@ tbody tr:last-child td {
     block-size: auto;
     clip-path: none;
     white-space: normal;
-  }
-
-  .terminal-record-actions {
-    justify-content: start;
   }
 }
 
@@ -854,7 +946,7 @@ tbody tr:last-child td {
 .preview-menu { position: absolute; z-index: var(--z-skip); inset-block-start: 100%; inset-inline-end: 0; min-inline-size: max-content; padding: var(--space-2); background: var(--color-surface); }
 .preview-menu button { display: block; inline-size: 100%; text-align: start; }
 .preview-menu button + button { margin-block-start: var(--space-1); }</style></head><body>
-<a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark" aria-hidden="true">M</span><span>Maia</span></div><button id="logout">退出登录</button></div></header>
+<a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span><button id="logout">退出登录</button></div></header>
 <div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html" aria-current="page">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a></nav></aside><main id="main" tabindex="-1">
 <div id="terminal-overview">
 <header class="page-header"><div class="page-header-row"><h1 id="terminal-page-title">终端</h1><div class="page-actions"><button class="primary" id="add">添加终端</button></div></div></header>
@@ -1231,8 +1323,10 @@ function record(id, name, state, sandbox=false) {
   const feedback=message?'<div class="terminal-record-feedback"><p role="status">'+message+'</p>'+(unknownAccess?'<button data-access="check">核对接入状态</button>':'')+'</div>':'';
   const history=revoked?'<section class="terminal-audit" aria-label="接入变更记录"><h3>接入变更记录</h3><dl class="terminal-detail-facts"><div><dt>解除时间</dt><dd>'+seen+'</dd></div><div><dt>操作人 ID</dt><dd>2</dd></div><div class="terminal-audit-reason"><dt>解除原因</dt><dd data-audit-reason="'+id+'"></dd></div></dl></section>':'';
   const attention=Boolean(guidance||message);
+  const runtimeFields=new Set(['接入状态','运行检查','配置状态']);
+  const renderFacts=(heading,entries)=>'<h3 class="terminal-detail-heading">'+heading+'</h3><dl class="terminal-detail-facts">'+entries.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>';
   const open=details.has(id);
-  const html='<li><article aria-labelledby="terminal-name-'+id+'" data-terminal-id="'+id+'"><div class="terminal-record-summary" '+(attention?'data-attention':'')+'><div class="terminal-record-identity"><h2 class="terminal-record-name" id="terminal-name-'+id+'">'+name+'</h2><div class="terminal-record-kind"><span>'+(sandbox?'沙箱终端':'个人终端')+'</span>'+(revoked||paused?status(access,'warning'):'')+'</div></div><div class="terminal-record-field"><span class="terminal-mobile-label">连接</span>'+status(unknown?'待确认':offline?'离线':'在线',unknown?'neutral':offline?'warning':'success')+'</div><div class="terminal-record-field"><span class="terminal-mobile-label">运行检查</span>'+status(runtime,state==='wecom'?'warning':runtime==='运行检查通过'?'success':'neutral')+(guidance?'<p class="terminal-record-guidance">'+guidance+'</p>':'')+'</div><div class="terminal-record-actions">'+binding+relogin+'<button data-details="'+id+'" aria-expanded="'+open+'" aria-controls="terminal-detail-'+id+'">详情</button>'+menu+'</div></div>'+feedback+'<div id="terminal-detail-'+id+'" class="terminal-detail-panel" '+(open?'':'hidden')+'><dl class="terminal-detail-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+history+'</div></article></li>';
+  const html='<li><article aria-labelledby="terminal-name-'+id+'" data-terminal-id="'+id+'"><div class="terminal-record-summary resource-row" '+(open?'data-selected="true" ':'')+(attention?'data-attention':'')+'><div class="terminal-record-identity resource-identity"><h2 class="terminal-record-name" id="terminal-name-'+id+'">'+name+'</h2><div class="terminal-record-kind"><span>'+(sandbox?'沙箱终端':'个人终端')+'</span>'+(revoked||paused?status(access,'warning'):'')+'</div></div><div class="terminal-record-field resource-status"><span class="terminal-mobile-label">连接</span>'+status(unknown?'待确认':offline?'离线':'在线',unknown?'neutral':offline?'warning':'success')+'</div><div class="terminal-record-field resource-metadata"><span class="terminal-mobile-label">运行检查</span>'+status(runtime,state==='wecom'?'warning':runtime==='运行检查通过'?'success':'neutral')+(guidance?'<p class="terminal-record-guidance">'+guidance+'</p>':'')+'</div><div class="terminal-record-actions resource-actions">'+binding+relogin+'<button class="text-action" data-details="'+id+'" aria-expanded="'+open+'" aria-controls="terminal-detail-'+id+'">详情</button>'+menu+'</div></div>'+feedback+'<div id="terminal-detail-'+id+'" class="terminal-detail-panel" role="region" aria-labelledby="terminal-name-'+id+'" '+(open?'':'hidden')+'>'+renderFacts('运行与配置',facts.filter(([label])=>runtimeFields.has(label)))+renderFacts('设备信息',facts.filter(([label])=>!runtimeFields.has(label)))+history+'</div></article></li>';
   return { html, attention };
 }
 function render(){

@@ -1,9 +1,14 @@
 <script setup lang="ts">
+import StandaloneHeader from "../../ui/StandaloneHeader.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 </script>
 
 <template>
-  <main id="main">
+  <StandaloneHeader />
+  <main
+    id="main"
+    tabindex="-1"
+  >
     <section class="panel landing">
       <PageHeader title="姓名授权已返回" />
       <p role="status">

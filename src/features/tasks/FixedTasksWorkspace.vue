@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CursorPagination from "../../ui/CursorPagination.vue";
 import Button from "primevue/button";
 import { computed, nextTick, onMounted, onScopeDispose, ref, useTemplateRef, watch } from "vue";
 import type { AccountResourceApi, FixedTaskApi } from "../../api/mud";
@@ -400,6 +401,8 @@ onMounted(() => void load());
       v-else-if="tasks.result.value?.items.length"
       class="table-scroll"
       tabindex="0"
+      role="region"
+      aria-label="任务列表"
     >
       <table aria-label="任务">
         <thead>
@@ -426,12 +429,12 @@ onMounted(() => void load());
             v-for="task in tasks.result.value.items"
             :key="task.taskId"
           >
-            <td>
+            <th scope="row">
               <a
                 :href="fixedTaskPath(workspaceId, task.taskId)"
                 @click.left.exact.prevent="emit('openTask', task.taskId)"
               >{{ task.name }}</a>
-            </td>
+            </th>
             <td>{{ typeLabel[task.type] }}</td>
             <td>
               <WecomName
@@ -467,31 +470,28 @@ onMounted(() => void load());
     >
       {{ cursor ? "当前页暂无任务。" : "还没有任务。" }}
     </p>
-    <div
-      v-if="cursor || tasks.result.value?.nextCursor"
-      class="notice actions pagination"
-    >
-      <Button
-        v-if="cursor"
-        label="返回第一页"
-        severity="secondary"
-        text
-        :disabled="tasks.busy.value"
-        @click="firstPage"
-      />
-      <Button
-        v-if="tasks.result.value?.nextCursor"
-        label="下一页"
-        severity="secondary"
-        outlined
-        :disabled="tasks.busy.value"
-        @click="load(tasks.result.value.nextCursor)"
-      />
-    </div>
+    <CursorPagination
+      :has-first="!!cursor"
+      :has-next="!!tasks.result.value?.nextCursor"
+      :busy="tasks.busy.value"
+      @first="firstPage"
+      @next="load(tasks.result.value?.nextCursor ?? undefined)"
+    />
   </section>
 </template>
 
 <style scoped>
+th[scope="row"] {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+.table-scroll td { overflow-wrap: anywhere; }
+.account-choice:has(:checked) {
+  background: var(--color-soft);
+  outline: var(--line-thin) solid var(--color-action);
+}
 .publish-panel {
   margin-block-end: var(--space-4);
 }

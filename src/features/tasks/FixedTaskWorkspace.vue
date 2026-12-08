@@ -5,6 +5,7 @@ import { computed, onMounted, onScopeDispose, watch } from "vue";
 import type { GetFixedTaskResponse } from "maia-mud-client";
 import type { FixedTaskApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
+import ResourceHeading from "../../ui/ResourceHeading.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { impactReason } from "./fixed-task-read";
@@ -136,13 +137,12 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
         />
       </div>
       <template v-else-if="result">
-        <div class="terminal-title">
-          <h2>任务 {{ result.taskId }}</h2>
+        <ResourceHeading :title="`任务 ${result.taskId}`">
           <StatusText
             :label="statusLabel[result.status]"
             :tone="taskTone[result.status]"
           />
-        </div>
+        </ResourceHeading>
         <section aria-label="待办">
           <h3>待办 {{ result.todo.todoId }}</h3>
           <dl class="terminal-facts">
