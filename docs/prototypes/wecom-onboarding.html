@@ -733,13 +733,14 @@ tbody tr:last-child td {
     <div class="page-breadcrumb"><a href="#entry">返回工作环境</a></div>
     <div class="page-header-row">
       <div class="page-heading"><h1 tabindex="-1">企业微信接入详情</h1></div>
-      <div class="page-actions"><a class="action-link primary" href="contacts.html">查看内部联系人</a></div>
+      <div class="page-actions"><a class="action-link primary" href="contacts.html">查看内部联系人</a><button id="instance-refresh">刷新接入状态</button></div>
     </div>
   </header>
   <section class="panel" aria-label="接入状态">
     <div class="notice">
+      <p id="instance-feedback" role="status" hidden></p>
       <div class="terminal-title"><h2>青禾科技</h2><span class="status-text" data-tone="success">已接入</span></div>
-      <dl class="terminal-facts"><div><dt>通讯录</dt><dd>正在同步</dd></div><div><dt>授权范围</dt><dd>范围待核对</dd></div></dl>
+      <dl class="terminal-facts"><div><dt>我的企微身份</dt><dd>已绑定</dd></div><div><dt>通讯录</dt><dd><span class="status-text" data-tone="info">正在同步</span></dd></div><div><dt>授权范围</dt><dd>范围待核对</dd></div><div><dt>最近可信时间</dt><dd>2026年11月15日 10:00</dd></div></dl>
     </div>
   </section>
 </div></main></div><script>
@@ -750,8 +751,23 @@ function showRoute() {
   const detail=document.getElementById('wecom-details');
   detail.hidden=location.hash!=='#instance-20';
   document.getElementById('wecom-entry').hidden=!detail.hidden;
-  if(!detail.hidden)detail.querySelector('h1').focus();
+  if(!detail.hidden){
+    const retry=selector.value==='degraded';
+    const feedback=document.getElementById('instance-feedback');
+    feedback.hidden=!retry;
+    feedback.textContent=retry?'刷新未完成，当前显示上次读取的接入状态。':'';
+    document.getElementById('instance-refresh').textContent=retry?'重新读取':'刷新接入状态';
+    detail.querySelector('h1').focus();
+  }
 }
+document.getElementById('instance-refresh').onclick=()=>{
+  selector.value='ready';
+  render();
+  const feedback=document.getElementById('instance-feedback');
+  feedback.hidden=false;
+  feedback.textContent='已刷新接入状态。';
+  document.getElementById('instance-refresh').textContent='刷新接入状态';
+};
 window.addEventListener('hashchange',showRoute);
 showRoute();
 selector.onchange=render;document.getElementById('refresh').onclick=()=>{selector.value='ready';render()};operation.onclick=event=>{if(event.target.hasAttribute('data-member-start')){selector.value='member-scan';render()}else if(event.target.hasAttribute('data-member-complete')){selector.value='member-completed';render()}else if(event.target.hasAttribute('data-start')){selector.value='unknown';render()}else if(event.target.hasAttribute('data-copy')){selector.value='copy-failed';render()}else if(event.target.hasAttribute('data-recover')){selector.value='administrator';render()}else if(event.target.hasAttribute('data-query')){selector.value='ready';render()}};render();</script></body></html>

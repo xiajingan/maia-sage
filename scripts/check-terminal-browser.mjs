@@ -1100,7 +1100,7 @@ try {
   await page.route(endpoint + "/501", (route) => {
     detailReads++;
     return route.fulfill({ json: {
-      taskId: "501", status: "needs_attention", todo: { todoId: "601", status: "outcome_unknown" },
+      taskId: "501", status: "needs_attention", todo: { todoId: "601", status: "outcome_unknown", reason: "device_unknown" },
       execution: { executionId: "701", status: "outcome_unknown", startedAt: null },
     } });
   });
