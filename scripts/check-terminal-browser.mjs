@@ -488,6 +488,14 @@ try {
   const recipientButton = taskCard.getByRole("button", { name: "打开任务会话：企鹅" });
   await expect(recipientButton).toBeVisible();
   await expect(recipientButton).toHaveText("企鹅");
+  await page.reload();
+  await expect(recipientButton).toBeVisible();
+  await expect(taskCard.getByText("任务编号 501", { exact: true })).toBeVisible();
+  const retriedTask = currentTask;
+  currentTask = undefined;
+  await expect(page.getByText("暂无正在执行的任务。")).toBeVisible();
+  currentTask = retriedTask;
+  await expect(recipientButton).toBeVisible();
   await recipientButton.click();
   await expect.poll(() => confirmedChats).toBe(1);
   assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(globalThis.lastTaskChat))),
