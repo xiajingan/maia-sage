@@ -19,3 +19,6 @@ jobs:
       - run: pnpm check:client
       - run: pnpm check:prototype
       - run: pnpm build
+      - run: pnpm check:task-execution
+        env:
+          SAGE_CHROME: /usr/bin/google-chrome

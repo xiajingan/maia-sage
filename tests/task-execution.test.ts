@@ -1,0 +1,88 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { createTaskExecutionPage } from "../src/features/tasks/task-execution-page";
+import type { TaskExecutionApi } from "../src/api/mud";
+
+afterEach(() => vi.useRealTimers());
+const account = { state: "bound", accountId: "125", memberId: "member", connection: "online" } as const;
+const task = { taskId: "501", executionId: "701", actionVersion: 2, actionType: "wecom.send_message", step: "open_chat", type: "fixed_test_send",
+  name: "固定发送", recipient: "客户 A", recipientRef: "customer-a", text: "正文", stage: "preparing" } as const;
+const fixture = { account, currentTask: task, hostConfig: { expiresAt: Date.now()+600_000,
+  corpId: "corp", agentId: "agent", nonceStr: "nonce", timestamp: 1, corpSignature: "c", agentSignature: "a" } };
+
+// TC-SAGE-010
+test("企微脚本仍在加载时，四秒后仍能及时读到任务结束并撤下操作", async () => {
+  vi.useFakeTimers();
+  const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValueOnce(fixture)
+    .mockResolvedValue({ account, currentTask: null });
+  let release!: (host: "workbench") => void;
+  const page = createTaskExecutionPage({ getWecomTaskExecution: read, launchWecomTaskStep: vi.fn(), confirmWecomTaskStep: vi.fn() },
+    "context", account, { inspect: () => new Promise(resolve => { release = resolve; }), apply: vi.fn() });
+  const pending = page.refresh();
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(page.phase.value).toBe("idle");
+  release("workbench");
+  await pending;
+  expect(page.action.value).toBeUndefined();
+  page.dispose();
+});
+
+// TC-SAGE-010
+test("进入立即读取、每四秒只读；强刷替换请求、迟到的旧尝试无法恢复操作", async () => {
+  vi.useFakeTimers();
+  const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValue(fixture);
+  const page = createTaskExecutionPage({ getWecomTaskExecution: read, launchWecomTaskStep: vi.fn(), confirmWecomTaskStep: vi.fn() },
+    "context", account, { inspect: async () => "workbench", apply: vi.fn() });
+  await page.refresh();
+  expect(page.action.value).toBe("open_chat");
+  await vi.advanceTimersByTimeAsync(3999);
+  expect(read).toHaveBeenCalledTimes(1);
+  let release!: (value: typeof fixture) => void;
+  read.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  await vi.advanceTimersByTimeAsync(1);
+  await vi.advanceTimersByTimeAsync(8000);
+  expect(read).toHaveBeenCalledTimes(2);
+  read.mockResolvedValueOnce({ ...fixture, currentTask: { ...task, executionId: "702" } });
+  const refreshed = page.refresh();
+  expect(page.action.value).toBeUndefined();
+  await refreshed;
+  release(fixture);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(page.task.value?.executionId).toBe("702");
+  page.suspend();
+  expect(page.action.value).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(read).toHaveBeenCalledTimes(3);
+  read.mockResolvedValueOnce({ account, currentTask: null });
+  await page.refresh();
+  expect(page.phase.value).toBe("idle");
+  page.dispose();
+});
+
+// TC-SAGE-010
+test("服务端切换账号或同任务换执行后，迟到的步骤许可不能操作宿主", async () => {
+  const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValue(fixture);
+  const launch = { ...fixture.hostConfig, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
+  let finish!: (value: { launch: typeof launch }) => void;
+  const start = vi.fn<TaskExecutionApi["launchWecomTaskStep"]>(() => new Promise(resolve => { finish = resolve; }));
+  const confirm = vi.fn();
+  const apply = vi.fn();
+  const page = createTaskExecutionPage({ getWecomTaskExecution: read, launchWecomTaskStep: start, confirmWecomTaskStep: confirm },
+    "old-context", account, { inspect: async () => "workbench", apply });
+  await page.refresh();
+  const pending = page.perform();
+  await page.perform();
+  expect(start).toHaveBeenCalledTimes(1);
+  read.mockResolvedValueOnce({ ...fixture, currentTask: { ...task, executionId: "702" } });
+  await page.refresh();
+  finish({ launch });
+  await pending;
+  expect(page.task.value?.executionId).toBe("702");
+  expect(apply).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
+  read.mockResolvedValueOnce({ ...fixture, account: { ...account, accountId: "126" } });
+  await page.refresh();
+  expect(page.phase.value).toBe("unauthorized");
+  expect(page.task.value).toBeUndefined();
+  expect(page.action.value).toBeUndefined();
+  page.dispose();
+});

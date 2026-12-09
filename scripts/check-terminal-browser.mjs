@@ -362,6 +362,7 @@ try {
   await expect(bindingCode).toHaveCount(0);
   assert.equal(accountBinds, 5);
 
+  await expect(page.getByRole("link", { name: "打开任务执行页" })).toHaveAttribute("href", "/task-execution");
   await page.goto(`${origin}/account`);
   await expect.poll(() => accountAuthorizations).toBe(4);
   await expect(page.getByRole("status")).toContainText("已绑定企微账号");

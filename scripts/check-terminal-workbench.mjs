@@ -70,7 +70,29 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(row("101")).not.toContainText(/可执行|已就绪|终端 ID|1920 × 1080|Celt 版本/);
   const detail = row("101").getByRole("button", { name: "详情" });
+  const queuePath = "**/api/mud/v1/terminals/*/task-queue";
+  let queue = { current: { taskId: "501", executionId: "701", stage: "preparing" }, waitingCount: 2 };
+  await page.route(queuePath, route => {
+    assert.equal(route.request().headers().authorization, "Bearer browser-fixture");
+    return queue ? route.fulfill({ json: queue }) : route.fulfill({ status: 503 });
+  });
   await detail.click();
+  const queueFacts = row("101").getByRole("region", { name: "任务队列" });
+  await expect(queueFacts).toContainText("任务 501");
+  await expect(queueFacts.getByText("2", { exact: true })).toBeVisible();
+  queue = { current: { taskId: "502", executionId: "702", stage: "running" }, waitingCount: 1 };
+  await refresh();
+  await expect(queueFacts).toContainText("任务 502");
+  await expect(queueFacts.getByText("1", { exact: true })).toBeVisible();
+  queue = { current: null, waitingCount: 0 };
+  await refresh();
+  await expect(queueFacts).toContainText("暂无可见执行");
+  await expect(queueFacts.getByText("0", { exact: true })).toBeVisible();
+  queue = undefined;
+  await refresh();
+  await expect(queueFacts).toContainText("暂时无法核实");
+  await expect(queueFacts.getByText("0", { exact: true })).toHaveCount(0);
+  queue = { current: null, waitingCount: 0 };
   await expect(detail).toHaveAttribute("aria-expanded", "true");
   const selected = row("101").locator(".resource-row");
   await expect(selected).toHaveCSS("background-color", "rgb(237, 244, 230)");
@@ -193,6 +215,7 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   }));
   assert(overflow.document <= overflow.viewport, JSON.stringify(overflow));
   await capture("terminal-menu-200.png");
+  await page.unroute(queuePath);
   await page.keyboard.press("Escape");
   await expect(terminalMore(row("102"))).toBeFocused();
   assert(await terminalMore(row("102")).evaluate((node) => globalThis.getComputedStyle(node).outlineStyle !== "none"));

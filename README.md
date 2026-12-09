@@ -32,10 +32,11 @@ pnpm build
 pnpm preview
 pnpm check:browser
 pnpm check:terminal-browser
+pnpm check:task-execution
 pnpm check:wecom-browser
 ```
 
-`preview`使用同样的进程配置接口，复用已构建dist；运行时公开配置不会写入dist。独立E2E可设置SAGE_PORT=16443、独立SAGE_PUBLIC_CONFIG和SAGE_MUD_TARGET=http://127.0.0.1:11600，不覆盖demo配置。公开文件仅含issuer/clientId/redirectUri/apiBaseUrl/version，URL必须与进程公开HTTPS同源。
+`preview`使用同样的进程配置接口，复用已构建 dist。独立 E2E 可设置 SAGE_PORT=16443、独立 SAGE_PUBLIC_CONFIG 和 SAGE_MUD_TARGET=http://127.0.0.1:11600。公开文件提供 issuer、clientId、redirectUri、apiBaseUrl、version 以及按需启用的企微姓名和草稿配置；URL 必须与进程公开 HTTPS 同源。[草稿版本配置](docs/tech/workspace-ui.md#企微任务执行页)
 
 读取服务失败时仍可退出。退出核实请求10秒超时后提示待核实，保留原操作供重试；核实中也可重新登录。
 

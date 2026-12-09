@@ -44,3 +44,12 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 任务使用 Mud 的 `listFixedTasks` 和 `includeCounts=true`。名称按字面包含匹配，账号按完整 ID 匹配，`status` 为五种任务状态之一。任务与通讯录共用 `ListSearch`。任务工具区可用独立的执行账号 ID 与任务关键词、状态叠加。进入详情后返回时恢复两个搜索条件。企微展示姓名由官方组件呈现。总数应用本次所有条件，需要处理数独立于选中的状态。两项计数缺失时展示读取失败。输入变化从首页查询，清除旧行、游标与计数。结果详情显示列表中的任务名。直接打开的详情按授权响应显示任务编号。执行结果未知时只核对原任务。
 
 账号按当前页的终端名或完整账号 ID 查找，可筛出未绑定账号；终端按本页名称、需处理筛选。联系人先按授权部门读取页面，再按本页可见职位查找。各页面的企微姓名由宿主控件绘制，不读取控件文字参与检索。工作环境单实例直接呈现安装状态，多实例或分页时显示可见实例集合，可按本页企业名称或实例标签及待核对、受限状态筛选。企业实例详情及下级联系人沿原父路径返回，恢复本页筛选与来源操作。任务表格保留名称、执行账号、状态、发布时间四列，类型与名称有区别时列在名称下；窄屏时排队原因和截止时间各自换行。总数仅由任务查询提供。可直接打开[任务原型](../prototypes/fixed-tasks.html)与[账号原型](../prototypes/accounts.html)，对照搜索框、优先入口和返回焦点。
+*** Update File: D:/git/maia/maia-sage/企微任务执行页
+
+工作台已绑定成员通过「打开任务执行页」进入 `/task-execution`，单聊侧边栏可直达同一地址。该页使用企微网页授权，OAuth 参数在挂载前清除，页面凭据仅保存在内存。账号页原有绑定、核验和旧版开聊入口继续使用原契约。
+
+页面共用 StandaloneHeader、PageHeader 和 StatusText。进入、恢复前台或「刷新当前任务」触发即时查询；前台单次读取结束四秒后再次读取。授权失效、切换账号、切换执行及后台恢复时撤下旧操作。读取失败显示「暂时无法核实当前任务」，成功空读数显示「暂无正在执行的任务」。[页面](../../src/features/tasks/TaskExecutionPage.vue) · [控制器](../../src/features/tasks/task-execution-page.ts) · [交互样例](../prototypes/task-execution.html)
+
+仅 `wecom.send_message` v2 固定单聊按 Mud 返回的步骤显示操作。工作台按钮可访问名为「打开任务会话：{客户}（执行 {executionId}）」，侧边栏为「填入聊天输入框（执行 {executionId}）」。点击时携本次执行重新领取单次许可，签名后复查宿主入口、固定外部联系人，再执行 SDK 调用并确认交接。Celt 负责核对原生草稿、一次 Enter 和外发证据。
+
+Sage 公共运行配置的可选数组 `wecomWindowsDraftVersions` 保存已在目标 Windows 企微验证为仅写草稿的四段完整版本，缺省为空。每个版本须先核实相同侧边栏、SDK 和固定单聊在 Enter 前无外发、Enter 后恰有一次。页面同时核对当前版本、签名 SDK 返回的 `single_chat_tools` 和 `getCurExternalContact` 的客户标识。候选 `sendChatMessage` 的成功回调只确认交接；宿主行为不明确时由 Celt 核对本次结果。[宿主适配](../../src/features/tasks/task-host.ts) · [SDK 文档](https://developer.work.weixin.qq.com/document/path/100735)

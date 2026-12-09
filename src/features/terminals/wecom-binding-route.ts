@@ -4,6 +4,7 @@ import { Check } from "typebox/value";
 export const terminalBindingPath = "/wecom/terminal-binding";
 export const terminalBindingReturnPath = `${terminalBindingPath}/return`;
 export const wecomAccountPath = "/account";
+export const taskExecutionPath = "/task-execution";
 const reloginAuthorizationKey = "sage.wecom-relogin.authorization";
 const reloginAuthorizationTtl = 120_000;
 

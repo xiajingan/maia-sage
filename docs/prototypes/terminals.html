@@ -1098,6 +1098,7 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
           <div><dt>绑定终端连接</dt><dd>在线</dd></div>
         </dl>
         <button id="app-verify-relogin" type="button">重新登录验证</button>
+        <a class="action-link" href="task-execution.html">打开任务执行页</a>
         <p id="app-relogin-status" role="status"></p>
       </div>
       <form id="binding-form" class="panel" hidden>
@@ -1389,6 +1390,7 @@ function record(id, name, state, sandbox=false) {
   const access=revoked?'已解除接入':paused?'已暂停':'已激活';
   const config=unknown||state==='low'?'未上报':(previous?'配置状态待确认':'待应用')+'<p class="muted">期望第 3 版，发布于 '+seen+'</p><p class="muted">最近应用第 2 版，应用于 '+seen+'</p>';
   const facts=[['接入状态',access],['终端 ID',id],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':(state==='low'?'0.1.0':'0.2.0')+'<p class="muted">最低 Celt 版本为 0.2.0。</p>'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime+(unknown?'':'<p class="muted">'+(previous?'上次检查 ':'检查时间 ')+seen+'</p>')],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
+  facts.push(['当前可见执行',id==='101'?'给客户 A 发送固定测试消息 · 准备执行':'无'],['可见等待数',id==='101'?'2':'0']);
   const displayName=terminalNames.get(id);
   if(displayName){
     facts.splice(1,0,['Windows 设备名',name]);

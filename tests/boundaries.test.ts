@@ -17,6 +17,8 @@ test("公共配置拒绝跨源、缺字段与秘密字段", () => {
     { ...config, issuer: "https://evil.test" },
     { ...config, version: undefined },
     { ...config, password: "secret" },
+    { ...config, wecomWindowsDraftVersions: ["4.1.*"] },
+    { ...config, wecomWindowsDraftVersions: ["4.1.36"] },
   ])
     expect(() => parseRuntimeConfig(bad, origin)).toThrow();
 });

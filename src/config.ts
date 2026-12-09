@@ -3,6 +3,9 @@ import { Check } from "typebox/value";
 const RuntimeSchema = Type.Object(
   {
     wecomNamesEnabled: Type.Optional(Type.Boolean()),
+    wecomWindowsDraftVersions: Type.Optional(Type.Array(Type.String({
+      pattern: "^[0-9]{1,5}(\\.[0-9]{1,5}){3}$",
+    }), { maxItems: 16, uniqueItems: true })),
     issuer: Type.String(),
     clientId: Type.Literal("sage"),
     redirectUri: Type.String(),

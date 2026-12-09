@@ -13,6 +13,7 @@ import {
   consumeReloginAuthorization,
   readWecomAccountEntry,
   rememberReloginAuthorization,
+  taskExecutionPath,
   wecomAccountPath,
   wecomAuthorizationDestination,
 } from "./wecom-binding-route";
@@ -358,6 +359,10 @@ onBeforeUnmount(() => {
             <dd>{{ connectionLabel[account.connection] }}</dd>
           </div>
         </dl>
+        <a
+          :href="taskExecutionPath"
+          class="action-link"
+        >打开任务执行页</a>
         <button
           ref="reloginTrigger"
           type="button"

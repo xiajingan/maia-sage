@@ -26,7 +26,8 @@ export type NameRenderStatus = {
   realNameVerified: false;
 };
 type Callbacks = { success: () => void; fail: () => void };
-interface Wx {
+export interface Wx {
+  invoke?(method: string, data: object, callback: (result: Record<string, unknown>) => void): void;
   openEnterpriseChat?(input: Callbacks & ({ externalUserIds: string } | { chatId: string })
     & { cancel: () => void }): void;
   config(input: {
@@ -103,11 +104,11 @@ export function loadWecomSdk(): Promise<WecomSdk> {
   }));
 }
 
-type TaskChat = Pick<NameComponentConfig, "corpId" | "agentId" | "nonceStr" | "timestamp" | "corpSignature" | "agentSignature" | "expiresAt">
+type TaskSignature = Pick<NameComponentConfig, "corpId" | "agentId" | "nonceStr" | "timestamp" | "corpSignature" | "agentSignature" | "expiresAt">;
+type TaskChat = TaskSignature
   & ({ recipientRef: string } | { chatId: string });
 
-export async function openWecomTaskChat(input: TaskChat, signal: AbortSignal) {
-  const { wx } = await loadWecomSdk();
+export async function configureTaskSdk(wx: Wx, input: TaskSignature, signal: AbortSignal, api: string[]) {
   const check = () => {
     signal.throwIfAborted();
     if (Date.now() >= input.expiresAt) throw new Error("expired");
@@ -131,7 +132,6 @@ export async function openWecomTaskChat(input: TaskChat, signal: AbortSignal) {
       }
     });
   }
-  const api = ["openEnterpriseChat"];
   const shared = { nonceStr: input.nonceStr, timestamp: input.timestamp, jsApiList: api };
   await step(({ success, fail }) => {
     wx.config({ ...shared, beta: true, debug: false, appId: input.corpId, signature: input.corpSignature });
@@ -140,6 +140,12 @@ export async function openWecomTaskChat(input: TaskChat, signal: AbortSignal) {
   });
   await step(callbacks => wx.agentConfig({ ...shared, ...callbacks, corpid: input.corpId,
     agentid: input.agentId, signature: input.agentSignature }));
+  return step;
+}
+
+export async function openWecomTaskChat(input: TaskChat, signal: AbortSignal) {
+  const { wx } = await loadWecomSdk();
+  const step = await configureTaskSdk(wx, input, signal, ["openEnterpriseChat"]);
   const open = wx.openEnterpriseChat;
   if (!open) throw new Error("unsupported");
   const target = "chatId" in input ? { chatId: input.chatId } : { externalUserIds: input.recipientRef };

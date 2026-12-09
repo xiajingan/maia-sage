@@ -778,7 +778,10 @@ onBeforeUnmount(() => {
                 :access="status.access"
                 :controller="controller"
                 :get-name-config="wecomNamesEnabled ? api?.getWorkAccountNameConfig : undefined"
+                :get-task-queue="api?.getTerminalTaskQueue"
+                :can-open-task="!!api?.getFixedTask"
                 :publish-fixed-task-configuration="api?.publishFixedTaskConfiguration"
+                @open-task="emit('openTask', $event)"
                 @configuration-published="refreshAfterChange"
               />
             </div>

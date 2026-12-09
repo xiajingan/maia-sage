@@ -90,6 +90,18 @@ import {
   startWecomAccountAuthorization,
   completeWecomAccountAuthorization,
   getWecomAccountStatus,
+  getWecomTaskExecution,
+  launchWecomTaskStep,
+  confirmWecomTaskStep,
+  getTerminalTaskQueue,
+  type StartWecomAccountAuthorizationData,
+  type GetWecomTaskExecutionData,
+  type GetWecomTaskExecutionResponse,
+  type LaunchWecomTaskStepData,
+  type LaunchWecomTaskStepResponse,
+  type ConfirmWecomTaskStepData,
+  type ConfirmWecomTaskStepResponse,
+  type GetTerminalTaskQueueResponse,
   bindWecomAccount,
   type StartWecomAccountAuthorizationResponse,
   type CompleteWecomAccountAuthorizationData,
@@ -145,6 +157,10 @@ import {
   WecomAccountAuthorizeViewSchema,
   WecomAccountCompleteViewSchema,
   WecomAccountStatusViewSchema,
+  WecomTaskExecutionViewSchema,
+  WecomTaskStepViewSchema,
+  WecomTaskStepConfirmViewSchema,
+  TerminalTaskQueueViewSchema,
   WecomAccountBindViewSchema,
 } from "maia-mud-client/schemas";
 import { Check } from "typebox/value";
@@ -405,7 +421,7 @@ export interface FixedTaskApi {
   ): Promise<GetFixedTaskResponse>;
 }
 export interface WecomAccountApi {
-  startWecomAccountAuthorization(signal: AbortSignal): Promise<StartWecomAccountAuthorizationResponse>;
+  startWecomAccountAuthorization(signal: AbortSignal, body?: StartWecomAccountAuthorizationData["body"]): Promise<StartWecomAccountAuthorizationResponse>;
   completeWecomAccountAuthorization(
     body: CompleteWecomAccountAuthorizationData["body"],
     signal: AbortSignal,
@@ -427,12 +443,18 @@ export interface AccountResourceApi {
     token: string, body: GetWorkAccountNameConfigData["body"], signal: AbortSignal,
   ): Promise<GetWorkAccountNameConfigResponses[200]>;
 }
+export interface TaskExecutionApi extends Pick<WecomAccountApi, "startWecomAccountAuthorization" | "completeWecomAccountAuthorization"> {
+  getWecomTaskExecution(body: GetWecomTaskExecutionData["body"], signal: AbortSignal): Promise<GetWecomTaskExecutionResponse>;
+  launchWecomTaskStep(body: LaunchWecomTaskStepData["body"], signal: AbortSignal): Promise<LaunchWecomTaskStepResponse>;
+  confirmWecomTaskStep(body: ConfirmWecomTaskStepData["body"], signal: AbortSignal): Promise<ConfirmWecomTaskStepResponse>;
+}
 export interface AccountReadinessApi {
   getAccountReadiness(
     token: string, accountId: string, signal: AbortSignal,
   ): Promise<GetAccountReadinessResponse>;
 }
 export interface TerminalAccessApi {
+  getTerminalTaskQueue(token: string, terminalId: string, signal: AbortSignal): Promise<GetTerminalTaskQueueResponse>;
   publishFixedTaskConfiguration(
     token: string,
     terminalId: string,
@@ -490,7 +512,7 @@ export interface WecomExitApi {
 
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & WecomExitApi {
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & TaskExecutionApi & WecomExitApi {
   const client = createClient({ baseUrl });
   function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -1068,9 +1090,29 @@ export function createMudApi(
         BindingPageCompleteViewSchema,
       );
     },
-    async startWecomAccountAuthorization(signal) {
+    async getTerminalTaskQueue(token, terminalId, signal) {
+      return read<GetTerminalTaskQueueResponse>(await getTerminalTaskQueue({
+        client, auth: token, path: { terminalId }, cache: "no-store", signal: requestSignal(signal),
+      }), TerminalTaskQueueViewSchema);
+    },
+    async getWecomTaskExecution(body, signal) {
+      return read<GetWecomTaskExecutionResponse>(await getWecomTaskExecution({
+        client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomTaskExecutionViewSchema);
+    },
+    async launchWecomTaskStep(body, signal) {
+      return read<LaunchWecomTaskStepResponse>(await launchWecomTaskStep({
+        client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomTaskStepViewSchema);
+    },
+    async confirmWecomTaskStep(body, signal) {
+      return read<ConfirmWecomTaskStepResponse>(await confirmWecomTaskStep({
+        client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomTaskStepConfirmViewSchema);
+    },
+    async startWecomAccountAuthorization(signal, body = {}) {
       return read<StartWecomAccountAuthorizationResponse>(await startWecomAccountAuthorization({
-        client, body: {}, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+        client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomAccountAuthorizeViewSchema);
     },
     async completeWecomAccountAuthorization(body, signal) {

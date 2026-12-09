@@ -4,7 +4,7 @@ const lock = readFileSync(
   new URL("../pnpm-lock.yaml", import.meta.url),
   "utf8",
 );
-const current = "0.34.0";
+const current = "0.35.0";
 for (const [version, sha256, sha512] of [
   [
     "0.5.0",
@@ -50,6 +50,7 @@ for (const [version, sha256, sha512] of [
   ["0.32.0", "762dfd5900e6082175d9e6e222068e40e59c59f96a729b46d1512d51e469c4c3", "961b81f2069ce6aadf416fc7e194dd225bf2b4471cebbf610d0a8835b8e318ec27531cfa6ba03cbc78c21d71a26452aca78afdbd226b2f001f95893062a9113a"],
   ["0.33.0", "9594dc96d992ad0241a95ae85a48ad5bbf3cda3f30585f73bd4c854deb223081", "f5d75e4ba3f9c7ca7f901996edfd6092b10f0fb35149f789fb3e41afaf033ea7927c7a3f1b6ef12be4ba81e1766a1cdee9be21b18c1e12d680889b445f60f84b"],
   ["0.34.0", "4024f7cb7d39032d431cd04776e9b16c173b6fac81b4006a119527d14eef64e5", "bd127053f323b1618e9e83de23723fc017e6afb5dc0c7d57542a6c58e778f8356ba2900a337af9c81b879b044e4ad14fd0f517726756fdb58b1d118d93a8fb32"],
+  ["0.35.0", "09630ef27bbe21371243cb8a71bb47f988187715aeb29c62f7e18de82e012041", "2d495caf6f0048ce3b8938e0e6c7a68b7ebe42b4e7ebc1bbd61a6a494f8bacba2dfa59040a063b997df15d57e1b5e64d4b3096d8485b76dc8ea0177aa05c9819"],
 ]) {
   const data = readFileSync(
     new URL(`../vendor/maia-mud-client-${version}.tgz`, import.meta.url),
@@ -99,6 +100,10 @@ for (const key of [
   "getTerminalBindingNameConfig",
   "listAffectedFixedTasks",
   "getFixedTask",
+  "getTerminalTaskQueue",
+  "getWecomTaskExecution",
+  "launchWecomTaskStep",
+  "confirmWecomTaskStep",
   "getAccountReadiness",
   "setTerminalUseGrant",
   "setAccountUseGrant",
@@ -148,6 +153,10 @@ for (const key of [
   "WecomAccountCompleteInputSchema",
   "WecomAccountCompleteViewSchema",
   "WecomAccountStatusViewSchema",
+  "WecomTaskExecutionViewSchema",
+  "TerminalTaskQueueViewSchema",
+  "WecomTaskStepViewSchema",
+  "WecomTaskStepConfirmViewSchema",
   "WecomAccountBindInputSchema",
   "WecomAccountBindViewSchema",
   "ChannelInstanceViewSchema",

@@ -109,6 +109,7 @@ function record(id, name, state, sandbox=false) {
   const access=revoked?'已解除接入':paused?'已暂停':'已激活';
   const config=unknown||state==='low'?'未上报':(previous?'配置状态待确认':'待应用')+'<p class="muted">期望第 3 版，发布于 '+seen+'</p><p class="muted">最近应用第 2 版，应用于 '+seen+'</p>';
   const facts=[['接入状态',access],['终端 ID',id],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':(state==='low'?'0.1.0':'0.2.0')+'<p class="muted">最低 Celt 版本为 0.2.0。</p>'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime+(unknown?'':'<p class="muted">'+(previous?'上次检查 ':'检查时间 ')+seen+'</p>')],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
+  facts.push(['当前可见执行',id==='101'?'给客户 A 发送固定测试消息 · 准备执行':'无'],['可见等待数',id==='101'?'2':'0']);
   const displayName=terminalNames.get(id);
   if(displayName){
     facts.splice(1,0,['Windows 设备名',name]);
@@ -416,10 +417,12 @@ selector.onchange=render;render();
 </script></body></html>`;
 
 const taskContent = readFileSync(new URL("scripts/prototypes/fixed-tasks.html", root), "utf8");
+const executionContent = readFileSync(new URL("scripts/prototypes/task-execution.html", root), "utf8");
 const taskPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务 · Maia 原型</title><style>${tokens}
 ${css}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(4)}<main>${taskContent}</main></div></body></html>`;
 
 for (const [name, content] of [
+  ["task-execution", `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务执行</title><style>${tokens}\n${css}</style><body><header class="topbar"><div class="topbar-inner">${brand}</div></header>${executionContent}</body></html>`],
   ["fixed-tasks", taskPrototype],
   ["personal-workspace", html],
   ["terminals", terminals],

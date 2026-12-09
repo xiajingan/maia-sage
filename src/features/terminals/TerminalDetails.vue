@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
-import type { GetTerminalResponse } from "maia-mud-client";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import type { GetTerminalResponse, GetTerminalTaskQueueResponse } from "maia-mud-client";
+import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { AccountResourceApi, TerminalAccessApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import StatusText from "../../ui/StatusText.vue";
@@ -14,9 +15,18 @@ const props = defineProps<{
   access: TerminalStatus;
   controller: ReturnType<typeof createSessionController>;
   getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
+  getTaskQueue?: TerminalAccessApi["getTerminalTaskQueue"];
+  canOpenTask?: boolean;
   publishFixedTaskConfiguration?: TerminalAccessApi["publishFixedTaskConfiguration"];
 }>();
-const emit = defineEmits<{ configurationPublished: [] }>();
+const emit = defineEmits<{ configurationPublished: []; openTask: [taskId: string] }>();
+const queue = useWorkspaceRead<GetTerminalTaskQueueResponse>(props.controller, props.controller.state.session!.rootWorkspace.id);
+watch(() => [props.terminal, props.current, props.controller.state.session] as const, () => {
+  queue.clear();
+  const load = props.getTaskQueue;
+  if (load && props.current && props.controller.state.session)
+    void queue.read((token, signal) => load(token, props.terminal.terminalId, signal));
+}, { immediate: true });
 const publication = ref<"publishing" | "published" | "failed">();
 const publishSignal = new globalThis.AbortController();
 onBeforeUnmount(() => publishSignal.abort());
@@ -54,6 +64,38 @@ const capabilityLabels: Record<string, string> = {
 </script>
 
 <template>
+  <section
+    v-if="getTaskQueue"
+    aria-label="任务队列"
+  >
+    <h3 class="terminal-detail-heading">
+      任务队列
+    </h3>
+    <dl class="terminal-detail-facts">
+      <div>
+        <dt>当前可见执行</dt>
+        <dd v-if="queue.result.value?.current">
+          <button
+            v-if="canOpenTask"
+            type="button"
+            class="text-action"
+            @click="emit('openTask', queue.result.value.current.taskId)"
+          >
+            任务 {{ queue.result.value.current.taskId }}
+          </button>
+          <span v-else>任务 {{ queue.result.value.current.taskId }}</span>
+          · {{ queue.result.value.current.stage === "preparing" ? "准备执行" : "执行中" }}
+        </dd>
+        <dd v-else>
+          {{ queue.result.value ? "暂无可见执行" : queue.busy.value ? "正在读取…" : "暂时无法核实" }}
+        </dd>
+      </div>
+      <div>
+        <dt>可见等待数</dt>
+        <dd>{{ queue.result.value?.waitingCount ?? (queue.busy.value ? "正在读取…" : "暂时无法核实") }}</dd>
+      </div>
+    </dl>
+  </section>
   <h3 class="terminal-detail-heading">
     运行与配置
   </h3>

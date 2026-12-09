@@ -1,0 +1,15 @@
+<main id="main" class="notice"><header class="page-header"><a href="#account">返回企微账号</a><h1>任务执行</h1></header>
+<section class="panel notice"><p>当前账号　合成成员甲 · 125</p><h2>给客户 A 发送固定测试消息</h2><span class="status-text" data-tone="info" id="stage">准备执行</span>
+<p>目标客户　客户 A</p><div><button type="button" id="refresh">刷新当前任务</button> <button type="button" class="primary" id="action">打开任务会话</button></div>
+<p role="status" id="result"></p></section>
+<label>预览入口 <select id="entry"><option>工作台</option><option>已核验的客户单聊侧边栏</option><option>其他客户侧边栏</option><option>未核验的企微版本</option></select></label></main>
+<script>
+const entry=document.querySelector('#entry'),action=document.querySelector('#action'),result=document.querySelector('#result');
+function render(){const sidebar=entry.selectedIndex===1;action.hidden=entry.selectedIndex>1;action.disabled=false;action.textContent=sidebar?'填入聊天输入框':'打开任务会话';document.querySelector('#stage').textContent=sidebar?'执行中':'准备执行';result.textContent=['','','当前单聊与任务客户不一致。','当前企微版本尚未核验草稿填入。'][entry.selectedIndex];}
+entry.onchange=render;document.querySelector('#refresh').onclick=render;action.onclick=()=>{result.textContent=entry.selectedIndex===1?'已提交填入，等待 Celt 核对草稿。':'已打开任务会话。';action.disabled=true;};
+</script>
+<main id="account" hidden><header class="page-header"><h1>企微账号</h1></header><section class="panel notice"><span class="status-text" data-tone="success">已绑定企微账号</span><p>企微成员　合成成员甲</p><p>绑定账号　125</p><p>绑定终端连接　在线</p><a href="#main">打开任务执行页</a></section></main>
+<script>
+function navigate(){const account=location.hash==='#account';document.querySelector('#account').hidden=!account;document.querySelector('#main').hidden=account;}
+addEventListener('hashchange',navigate);navigate();
+</script>
