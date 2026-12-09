@@ -6,6 +6,7 @@ export type ListPosition = {
   itemId: string;
   cursor?: string;
   search?: string;
+  taskAccountSearch?: string;
   taskStatus?: NonNullable<ListFixedTasksData["query"]>["status"];
   attentionOnly?: boolean;
   objectName?: string;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ListToolbar from "../../ui/ListToolbar.vue";
+import ListSearch from "../../ui/ListSearch.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
 import { withPaginationFocus, type ListPosition } from "../../ui/pagination-focus";
 import Button from "primevue/button";
@@ -31,6 +32,11 @@ const tasks = useWorkspaceRead<TaskPage>(props.controller, props.workspaceId);
 const options = useWorkspaceRead<Options>(props.controller, props.workspaceId);
 const cursor = ref(props.returnPosition?.cursor);
 const search = ref(props.returnPosition?.search ?? "");
+const accountSearch = ref(props.returnPosition?.taskAccountSearch ?? "");
+const accountIdQuery = computed(() => accountSearch.value.trim());
+const invalidAccountId = computed(() => Boolean(accountIdQuery.value)
+  && (!/^[1-9]\d{0,18}$/.test(accountIdQuery.value)
+    || BigInt(accountIdQuery.value) > 9223372036854775807n));
 const status = ref<ListPosition["taskStatus"]>(props.returnPosition?.taskStatus);
 const publishOpen = ref(false);
 const publishTitle = useTemplateRef("publishTitle");
@@ -95,10 +101,12 @@ const previewText = computed(() => taskType.value && requestId.value
   : "");
 
 function load(next = cursor.value, background = false) {
-  if (tasks.busy.value) return;
+  if (tasks.busy.value || invalidAccountId.value) return;
   cursor.value = next;
   const q = search.value.trim();
-  return tasks.read((token, signal) => props.listTasks(token, { cursor: next, q: q || undefined, status: status.value }, signal), background);
+  return tasks.read((token, signal) => props.listTasks(token, {
+    cursor: next, q: q || undefined, status: status.value, accountId: accountIdQuery.value || undefined,
+  }, signal), background);
 }
 function turnPage(next?: string) {
   if (tasks.busy.value) return;
@@ -107,12 +115,14 @@ function turnPage(next?: string) {
 }
 
 function openTask(taskId: string, objectName?: string) {
-  emit("openTask", taskId, cursor.value, { search: search.value, taskStatus: status.value, objectName });
+  emit("openTask", taskId, cursor.value, {
+    search: search.value, taskAccountSearch: accountSearch.value, taskStatus: status.value, objectName,
+  });
 }
-watch([() => search.value.trim(), status], ([q], [previousQ], onCleanup) => {
+watch([() => search.value.trim(), accountIdQuery, status], ([q, id], [previousQ, previousId], onCleanup) => {
   cursor.value = undefined;
   tasks.clear();
-  if (q === previousQ) {
+  if (q === previousQ && id === previousId) {
     void load();
     return;
   }
@@ -402,6 +412,14 @@ onMounted(() => props.returnPosition
       :max-length="120"
       :count="tasks.result.value ? tasks.result.value.totalCount + ' 项任务' : undefined"
     >
+      <ListSearch
+        v-model="accountSearch"
+        label="按完整执行账号 ID 筛选"
+        inputmode="numeric"
+        :max-length="19"
+        :aria-invalid="invalidAccountId || undefined"
+        :aria-describedby="invalidAccountId ? 'task-account-query-help' : undefined"
+      />
       <select
         v-model="status"
         aria-label="任务状态"
@@ -430,7 +448,7 @@ onMounted(() => props.returnPosition
           label="刷新任务"
           severity="secondary"
           outlined
-          :disabled="tasks.busy.value"
+          :disabled="tasks.busy.value || invalidAccountId"
           @click="load()"
         />
         <Button
@@ -442,6 +460,13 @@ onMounted(() => props.returnPosition
         />
       </template>
     </ListToolbar>
+    <p
+      v-if="invalidAccountId"
+      id="task-account-query-help"
+      role="alert"
+    >
+      请输入完整的数字账号 ID，或清空账号条件以查看全部执行账号。
+    </p>
     <p
       v-if="tasks.failure.value && tasks.result.value"
       class="notice warning"

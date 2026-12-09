@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ListSearch from "./ListSearch.vue";
+
 defineProps<{ label: string; searchLabel?: string; maxLength?: number; count?: string }>();
 const search = defineModel<string>({ default: "" });
 </script>
@@ -9,14 +11,12 @@ const search = defineModel<string>({ default: "" });
     role="group"
     :aria-label="label"
   >
-    <input
+    <ListSearch
       v-if="searchLabel"
       v-model="search"
-      type="search"
-      :aria-label="searchLabel"
-      :placeholder="searchLabel"
-      :maxlength="maxLength"
-    >
+      :label="searchLabel"
+      :max-length="maxLength"
+    />
     <slot />
     <span
       v-if="count"

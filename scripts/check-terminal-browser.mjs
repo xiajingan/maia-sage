@@ -1142,11 +1142,13 @@ try {
     const params = new URL(route.request().url()).searchParams;
     assert.equal(params.get("includeCounts"), "true");
     const q = params.get("q") ?? "";
+    const accountId = params.get("accountId");
     const state = params.get("status");
     const cursor = Number(params.get("cursor") ?? 0);
-    taskQueryReads.push({ q, state, cursor });
+    taskQueryReads.push({ q, state, cursor, accountId });
     if (q === "旧查询") await stale;
-    const searched = collection.filter(item => item.name.includes(q) || item.accountId === q);
+    const searched = collection.filter(item => (!accountId || item.accountId === accountId)
+      && (item.name.includes(q) || item.accountId === q));
     const matching = searched.filter(item => !state || item.status === state);
     return route.fulfill({ json: {
       items: matching.slice(cursor, cursor + 20), totalCount: matching.length,
@@ -1160,7 +1162,8 @@ try {
   } }));
   await button("刷新任务").click();
   const toolbar = page.getByRole("group", { name: "任务搜索与筛选" });
-  const query = toolbar.getByRole("searchbox");
+  const query = toolbar.getByRole("searchbox", { name: "搜索任务名称或完整执行账号 ID" });
+  const accountSearch = toolbar.getByRole("searchbox", { name: "按完整执行账号 ID 筛选" });
   const priority = toolbar.getByRole("button", { name: /^需要处理/ });
   const thirdPageTask = page.getByRole("link", { name: "独立核验任务" });
   await expect(toolbar).toContainText("45 项任务");
@@ -1175,11 +1178,19 @@ try {
   await expect(toolbar).toContainText("0 项任务");
   await expect(priority).toHaveText(/需要处理\s*1/);
   await priority.click();
+  await accountSearch.fill("abc");
+  await expect(accountSearch).toHaveAttribute("aria-invalid", "true");
+  await accountSearch.fill("125");
+  await expect(toolbar).toContainText("0 项任务");
+  await accountSearch.fill("222");
+  await expect(thirdPageTask).toBeVisible();
+  assert.equal(taskQueryReads.at(-1).accountId, "222");
   await thirdPageTask.click();
   await expect(page.getByRole("heading", { name: "独立核验任务" })).toBeFocused();
   await expect(page.getByRole("region", { name: "任务结果" })).toContainText("结果未知");
   await button("返回任务列表").click();
   await expect(query).toHaveValue("222");
+  await expect(accountSearch).toHaveValue("222");
   await expect(priority).toHaveAttribute("aria-pressed", "true");
   await expect(thirdPageTask).toBeFocused();
   await page.setViewportSize({ width: 375, height: 812 });

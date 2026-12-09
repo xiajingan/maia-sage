@@ -2,6 +2,7 @@
   <h1 class="accessible-heading">任务</h1>
   <div class="list-toolbar" role="group" aria-label="任务搜索与筛选">
     <input id="query" type="search" aria-label="搜索任务名称或完整执行账号 ID" placeholder="搜索任务名称或完整执行账号 ID" maxlength="120">
+    <input id="account-query" type="search" aria-label="按完整执行账号 ID 筛选" placeholder="按完整执行账号 ID 筛选" inputmode="numeric" maxlength="19">
     <select id="status" aria-label="任务状态"><option>全部状态</option><option>排队中</option><option>执行中</option><option>已完成</option><option>失败</option><option>需要处理</option></select>
     <button type="button" id="priority" class="attention-filter" aria-pressed="false">需要处理</button>
     <span class="list-count" id="count" role="status"></span>
@@ -25,8 +26,9 @@ const tasks = [
 let lastId;
 function filterTasks() {
   const q = byId("query").value.trim();
+  const account = byId("account-query").value.trim();
   const status = byId("status").value;
-  const searched = tasks.filter(task => task.name.includes(q) || task.account === q);
+  const searched = tasks.filter(task => (!account || task.account === account) && (task.name.includes(q) || task.account === q));
   const shown = searched.filter(task => status === "全部状态" || task.status === status);
   const priority = byId("priority");
   priority.textContent = "需要处理 " + searched.filter(task => task.status === "需要处理").length;
@@ -58,6 +60,7 @@ function route() {
 byId("back").onclick = () => { location.hash = ""; };
 byId("refresh").onclick = () => { byId("feedback").textContent = "已刷新该任务的示例结果。"; };
 byId("query").oninput = filterTasks;
+byId("account-query").oninput = filterTasks;
 byId("status").onchange = filterTasks;
 byId("priority").onclick = () => { byId("status").value = byId("status").value === "需要处理" ? "全部状态" : "需要处理"; filterTasks(); };
 window.addEventListener("hashchange", route);
