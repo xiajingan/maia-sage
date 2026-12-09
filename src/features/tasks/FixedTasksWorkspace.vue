@@ -480,9 +480,6 @@ onMounted(() => props.returnPosition
               任务名称
             </th>
             <th scope="col">
-              任务类型
-            </th>
-            <th scope="col">
               执行账号
             </th>
             <th scope="col">
@@ -504,10 +501,11 @@ onMounted(() => props.returnPosition
                 :data-list-action="task.taskId"
                 @click.left.exact.prevent="openTask(task.taskId, task.name)"
               >{{ task.name }}</a>
+              <small
+                v-if="task.name !== typeLabel[task.type]"
+                class="task-kind muted"
+              >{{ typeLabel[task.type] }}</small>
             </th>
-            <td data-column="任务类型">
-              {{ typeLabel[task.type] }}
-            </td>
             <td data-column="执行账号">
               <WecomName
                 :active="!!names.config.value"

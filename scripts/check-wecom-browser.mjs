@@ -815,6 +815,43 @@ try {
     await authorizedInstances.getByRole("button", { name: "待核对或受限" }).click();
     await expect(button("管理员接入")).toHaveCount(0);
     await expect(button("查看内部联系人")).toHaveCount(0);
+    // The originating page, local filters and row action survive both browser and parent returns.
+    const collectionRoute = url => url.pathname === "/api/mud/v1/workspaces/1/channel-app-instances";
+    const cursors = [];
+    let emptyLastPage = false;
+    await page.route(collectionRoute, route => {
+      const cursor = new URL(route.request().url()).searchParams.get("cursor");
+      cursors.push(cursor);
+      const item = cursor ? { ...instance, status: "restricted" } : { ...instance, instanceId: "21", corporationName: "西区企业" };
+      return route.fulfill({ json: { items: emptyLastPage && cursor ? [] : [item], nextCursor: cursor ? null : "second" } });
+    });
+    await button("刷新安装状态").click();
+    await authorizedInstances.getByRole("button", { name: "下一页" }).click();
+    await instanceSearch.fill("青禾");
+    await authorizedInstances.getByRole("button", { name: "待核对或受限" }).click();
+    const originalAction = authorizedInstances.getByRole("button", { name: "查看接入详情" });
+    for (const viaBrowser of [true, false]) {
+      await originalAction.click();
+      await expect(page.getByRole("heading", { name: "青禾科技" })).toBeVisible();
+      if (viaBrowser) await page.goBack();
+      else {
+        await button("查看内部联系人").click();
+        await button("返回青禾科技").click();
+        await button("返回工作环境").click();
+      }
+      await expect(originalAction).toBeFocused();
+      await expect(instanceSearch).toHaveValue("青禾");
+      await expect(authorizedInstances.getByRole("button", { name: "待核对或受限" })).toHaveAttribute("aria-pressed", "true");
+      assert.equal(cursors.at(-1), "second");
+    }
+    await originalAction.click();
+    emptyLastPage = true;
+    await button("返回工作环境").click();
+    await expect(authorizedInstances).toContainText("本页没有匹配的企业实例");
+    await expect(app.getByText("待核对", { exact: true })).toBeVisible();
+    await expect(app.getByText("未安装", { exact: true })).toHaveCount(0);
+    await expect(authorizedInstances.getByRole("button", { name: "返回第一页" })).toBeFocused();
+    await page.unroute(collectionRoute);
     legacyInstanceStatus = "disabled";
     await button("刷新安装状态").click();
     await expect(card.getByText("青禾科技", { exact: true })).toBeVisible();

@@ -794,10 +794,10 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   .list-toolbar input { flex-basis: 100%; }
   .brand-host > :last-child { display: none; }
   .task-table thead { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }
-  .task-table tbody tr { display: grid; grid-template-columns: minmax(0,1fr) auto; padding: var(--space-3); gap: var(--space-1) var(--space-2); border-block-end: var(--line-thin) solid var(--color-line); }
+  .task-table tbody tr { display: grid; grid-template-columns: minmax(0,1fr); padding: var(--space-3); gap: var(--space-1) var(--space-2); border-block-end: var(--line-thin) solid var(--color-line); }
   .task-table :is(td,th) { padding: 0; border: 0; }
   .task-table td { grid-column: 1 / -1; font-size: var(--text-small); }
-  .task-table td[data-column="状态"] { grid-column: 2; grid-row: 1; }
+  .task-table td[data-column="状态"] { grid-row: 2; }
   .task-table td:not([data-column="状态"])::before { content: attr(data-column) " · "; color: var(--color-muted); }
 }
 
@@ -812,6 +812,8 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 }
 .workspace-layout .accounts-panel { margin: 0; padding: 0; }
 .workspace-layout .list-toolbar { padding-inline: var(--space-1); margin-block-end: var(--space-2); }
+
+.task-kind { display: block; font-weight: var(--weight-normal); }
 </style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="fixed-tasks.html" aria-current="page">任务</a></nav></aside><main><section id="task-list" aria-label="任务列表">
   <h1 class="accessible-heading">任务</h1>
   <div class="list-toolbar" role="group" aria-label="任务搜索与筛选">

@@ -1087,6 +1087,19 @@ try {
   assert.equal(firstPreview, `maia 任务实测 #${sent[0].requestId.slice(-6).toUpperCase()}`);
   await expect(page.getByRole("table", { name: "任务" })).toContainText("等待终端上线");
   await expect(page.getByRole("table", { name: "任务" })).toContainText("截止");
+  await expect(page.getByRole("table", { name: "任务" }).getByRole("columnheader")).toHaveText(["任务名称", "执行账号", "任务状态", "发布时间"]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const size of ["24px", "32px"]) {
+    await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size);
+    const name = page.getByRole("link", { name: testLabel });
+    await expect(name).toBeVisible();
+    const widths = await name.evaluate(link => ({
+      name: link.closest("th").getBoundingClientRect().width, table: link.closest("table").getBoundingClientRect().width,
+      overflow: document.documentElement.scrollWidth > innerWidth,
+    }));
+    assert(widths.name >= widths.table * 0.65 && !widths.overflow, JSON.stringify(widths));
+  }
+  await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
   waitingReason = "retry_wait";
   await expect(page.getByRole("table", { name: "任务" })).toContainText("准备执行时中断，等待自动重试", { timeout: 6500 });
   await page.route(endpoint + "/501", (route) => route.fulfill({ json: {

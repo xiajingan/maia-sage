@@ -14,7 +14,7 @@ import type { WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import ListToolbar from "../../ui/ListToolbar.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
-import { withPaginationFocus } from "../../ui/pagination-focus";
+import { withPaginationFocus, type ListPosition } from "../../ui/pagination-focus";
 import ResourceRow from "../../ui/ResourceRow.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
@@ -27,11 +27,12 @@ const props = defineProps<{
   session: ReturnType<typeof createSessionController>;
   workspaceId: string;
   operationId?: string;
+  returnPosition?: ListPosition;
 }>();
 const emit = defineEmits<{
   operation: [id: string];
   contacts: [instanceId: string];
-  instance: [instanceId: string];
+  instance: [instanceId: string, position?: ListPosition];
 }>();
 const page = createWecomPage({
   api: props.api,
@@ -147,14 +148,24 @@ const needsInstallationReview = computed(
   () =>
     !currentInstallation.value &&
     Boolean(
-      state.instances?.nextCursor ||
+      state.instanceCursor ||
+        state.instances?.nextCursor ||
         state.instances?.items.length ||
         (state.instances && state.operation?.phase === "completed"),
     ),
 );
-const instanceSearch = ref("");
-const reviewOnly = ref(false);
+const instanceSearch = ref(props.returnPosition?.search ?? "");
+const reviewOnly = ref(props.returnPosition?.attentionOnly ?? false);
 const instanceList = useTemplateRef("instanceList");
+const installationPanel = useTemplateRef("installationPanel");
+function openInstance(instanceId: string, fromRow: boolean) {
+  emit("instance", instanceId, {
+    itemId: fromRow ? instanceId : "installation-" + instanceId,
+    cursor: state.instanceCursor,
+    search: instanceSearch.value,
+    attentionOnly: reviewOnly.value,
+  });
+}
 const visibleInstances = computed(() => {
   const q = instanceSearch.value.trim().toLocaleLowerCase();
   return (state.instances?.items ?? []).filter(instance =>
@@ -195,14 +206,16 @@ watch(
   () => [state.operation?.operationId, state.operation?.phase] as const,
   ([id, phase], [previousId, previousPhase]) => {
     if (id && id !== previousId) emit("operation", id);
-    if (phase === "completed" && previousPhase !== "completed")
+    if (phase === "completed" && previousPhase !== "completed" && !restoringList)
       void page.refreshInstances("");
   },
 );
-async function resumeRoute(id?: string) {
+let restoringList = Boolean(props.returnPosition);
+async function resumeRoute(id?: string, position?: ListPosition) {
   if (!inWorkspace.value) return;
   await page.resume(id);
-  if (!state.instances && !state.listError) await page.refreshInstances();
+  if (!state.listError && (!state.instances || (position && state.instanceCursor !== position.cursor)))
+    await page.refreshInstances(position?.cursor ?? "");
 }
 watch(
   () => props.operationId,
@@ -225,14 +238,24 @@ async function prepareInstallation() {
   if (globalThis.document.activeElement === globalThis.document.body)
     choicesHeading.value?.focus();
 }
-onMounted(() => resumeRoute(props.operationId));
+onMounted(async () => {
+  const position = props.returnPosition;
+  if (position) {
+    await withPaginationFocus(
+      () => resumeRoute(props.operationId, position),
+      () => position.itemId.startsWith("installation-") ? installationPanel.value : instanceList.value ?? installationPanel.value,
+      position.itemId,
+    );
+    restoringList = false;
+  } else await resumeRoute(props.operationId);
+});
 onBeforeUnmount(page.dispose);
 </script>
 <template>
   <PageHeader
     compact
     title="工作环境"
-    focus-title
+    :focus-title="!returnPosition"
   >
     <template
       v-if="inWorkspace && !state.forbidden"
@@ -257,6 +280,8 @@ onBeforeUnmount(page.dispose);
   </section>
   <template v-else>
     <section
+      ref="installationPanel"
+      tabindex="-1"
       class="panel wecom-environment"
       aria-labelledby="environment-app-title"
       :aria-busy="state.listBusy"
@@ -313,7 +338,8 @@ onBeforeUnmount(page.dispose);
             label="查看接入详情"
             severity="secondary"
             outlined
-            @click="emit('instance', currentInstallation.instanceId)"
+            :data-list-action="'installation-' + currentInstallation.instanceId"
+            @click="openInstance(currentInstallation.instanceId, false)"
           />
         </div>
       </div>
@@ -387,7 +413,8 @@ onBeforeUnmount(page.dispose);
                 label="查看接入详情"
                 severity="secondary"
                 outlined
-                @click="emit('instance', instance.instanceId)"
+                :data-list-action="instance.instanceId"
+                @click="openInstance(instance.instanceId, true)"
               />
             </template>
           </ResourceRow>

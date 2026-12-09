@@ -73,10 +73,10 @@ const returningList = computed(() => {
   const position = listEntry.value ? positions.get(listEntry.value) : undefined;
   return position?.path === path.value ? position : undefined;
 });
-function rememberList(itemId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">) {
+function rememberList(position: ListPosition) {
   const key = listEntry.value && positions.get(listEntry.value)?.path === path.value
     ? listEntry.value : globalThis.crypto.randomUUID();
-  positions.set(key, { path: path.value, itemId, cursor, ...filters });
+  positions.set(key, { path: path.value, ...position });
   globalThis.history.replaceState({ ...globalThis.history.state, sageListEntry: key }, "");
   return key;
 }
@@ -140,27 +140,39 @@ function tasksPath() {
 }
 function operationPath(id: string) {
   const target = `${wecomPath()}/install-operations/${id}`;
+  if (path.value === target) return;
   path.value = target;
   if (typeof globalThis.history !== "undefined")
     globalThis.history.replaceState(null, "", target);
 }
 function contactsPath(instanceId: string) {
+  const fromInstance = Boolean(wecomInstanceRoute.value);
   navigate(
-    `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/channel-app-instances/${instanceId}/contacts`,
+    `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/channel-app-instances/${instanceId}/contacts`, fromInstance ? listEntry.value : undefined,
   );
+  if (fromInstance) globalThis.history.replaceState({ ...globalThis.history.state, sageFromInstance: true }, "");
 }
-function instancePath(instanceId: string) {
-  navigate(`${wecomPath()}/instances/${instanceId}`);
+function instancePath(instanceId: string, position?: ListPosition) {
+  if (contactsRoute.value && globalThis.history.state?.sageFromInstance) {
+    globalThis.history.back();
+    return;
+  }
+  const entry = position && rememberList(position);
+  navigate(`${wecomPath()}/instances/${instanceId}`, entry);
+}
+function backToEnvironment() {
+  const source = listEntry.value && positions.get(listEntry.value);
+  backToList(source ? source.path : wecomPath());
 }
 function openFixedTask(taskId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">) {
   const workspaceId = props.controller?.state.session?.rootWorkspace.id;
   if (workspaceId) navigate(fixedTaskPath(workspaceId, taskId),
-    fixedTasksRoute.value ? rememberList(taskId, cursor, filters) : undefined);
+    fixedTasksRoute.value ? rememberList({ itemId: taskId, cursor, ...filters }) : undefined);
 }
 function openAccount(accountId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">) {
   const workspaceId = props.controller?.state.session?.rootWorkspace.id;
   if (workspaceId) navigate(`/workspaces/${workspaceId}/accounts/${accountId}/readiness`,
-    accountsRoute.value ? rememberList(accountId, cursor, filters) : undefined);
+    accountsRoute.value ? rememberList({ itemId: accountId, cursor, ...filters }) : undefined);
 }
 const wecomRoute = computed(
   () => installRoute.value || wecomInstanceRoute.value,
@@ -302,7 +314,7 @@ watch(
           :workspace-id="wecomInstanceRoute[1]!"
           :instance-id="wecomInstanceRoute[2]!"
           @contacts="contactsPath(wecomInstanceRoute[2]!)"
-          @back="navigate(wecomPath())"
+          @back="backToEnvironment"
         />
         <WecomWorkspace
           v-else-if="installRoute && api && controller.state.session"
@@ -311,6 +323,7 @@ watch(
           :session="controller"
           :workspace-id="installRoute[1]!"
           :operation-id="installRoute[2]"
+          :return-position="returningList"
           @operation="operationPath"
           @contacts="contactsPath"
           @instance="instancePath"

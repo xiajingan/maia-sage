@@ -795,10 +795,10 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   .list-toolbar input { flex-basis: 100%; }
   .brand-host > :last-child { display: none; }
   .task-table thead { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }
-  .task-table tbody tr { display: grid; grid-template-columns: minmax(0,1fr) auto; padding: var(--space-3); gap: var(--space-1) var(--space-2); border-block-end: var(--line-thin) solid var(--color-line); }
+  .task-table tbody tr { display: grid; grid-template-columns: minmax(0,1fr); padding: var(--space-3); gap: var(--space-1) var(--space-2); border-block-end: var(--line-thin) solid var(--color-line); }
   .task-table :is(td,th) { padding: 0; border: 0; }
   .task-table td { grid-column: 1 / -1; font-size: var(--text-small); }
-  .task-table td[data-column="状态"] { grid-column: 2; grid-row: 1; }
+  .task-table td[data-column="状态"] { grid-row: 2; }
   .task-table td:not([data-column="状态"])::before { content: attr(data-column) " · "; color: var(--color-muted); }
 }
 
@@ -813,6 +813,8 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 }
 .workspace-layout .accounts-panel { margin: 0; padding: 0; }
 .workspace-layout .list-toolbar { padding-inline: var(--space-1); margin-block-end: var(--space-2); }
+
+.task-kind { display: block; font-weight: var(--weight-normal); }
 </style></head><body>
 <a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span><button id="logout">退出登录</button></div></header>
 <main id="main" tabindex="-1"><label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="signed-out">未登录</option><option value="connecting">连接中</option><option value="logout-pending">退出核实中</option><option value="logout-unknown">退出待核实</option></select></label><p class="footnote">原型使用示例账号，仅预览界面；真实登录请打开 Sage。</p><div id="view"></div></main>
