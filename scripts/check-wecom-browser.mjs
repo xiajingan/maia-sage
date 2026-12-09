@@ -778,6 +778,16 @@ try {
     await expect(page.locator(".page-header").getByRole("button", { name: "刷新安装状态" })).toBeVisible();
     await expect(card.getByText("青禾科技", { exact: true })).toBeVisible();
     await expect(card).toContainText("部分完成");
+    await expect(card.getByText("成员本人授权", { exact: true })).toBeVisible();
+    await expect(card.getByText("Mint、Tea 共用此实例", { exact: true })).toBeVisible();
+    await expect(card.getByText("未开通", { exact: true })).toBeVisible();
+    await expect(card.getByText("本次接入未配置终端", { exact: true })).toBeVisible();
+    const terminalNextStep = card.getByRole("link", { name: "接入终端并登记企微账号" });
+    await expect(terminalNextStep).toHaveAttribute("href", "/terminals");
+    await terminalNextStep.click();
+    await expect(page).toHaveURL(origin + "/terminals");
+    await page.goBack();
+    await expect(card).toBeVisible();
     await page.screenshot({ path: "/tmp/maia-sage-wecom-ui/environment.png" });
     await expect(card.getByText("已绑定", { exact: true })).toBeVisible();
     await expect(app.getByText("已安装", { exact: true })).toBeVisible();
@@ -785,8 +795,12 @@ try {
     await expect(button("管理员接入")).toHaveCount(0);
     instance.status = "pending_verification";
     instance.sync = "running";
+    instance.scope.completeness = "pending_verification";
     await button("刷新安装状态").click();
     await expect(card).toContainText("正在同步");
+    await expect(card.getByText("范围待核对", { exact: true })).toBeVisible();
+    await expect(card.getByText("成员本人授权", { exact: true })).toHaveCount(0);
+    await expect(terminalNextStep).toHaveCount(0);
     await expect(card.getByText("青禾科技", { exact: true })).toBeVisible();
     await expect(app.getByText("已安装", { exact: true })).toBeVisible();
     instance.corporationName = undefined;
@@ -798,6 +812,7 @@ try {
     instance.corporationName = "青禾科技";
     instance.status = "active";
     instance.sync = "partial";
+    instance.scope.completeness = "verified";
     legacyInstanceStatus = "active";
     await button("刷新安装状态").click();
     const legacyCard = page.locator('[data-instance-id="21"]');

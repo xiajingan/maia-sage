@@ -16,7 +16,7 @@ const props = defineProps<{
   workspaceId: string;
   instanceId: string;
 }>();
-defineEmits<{ contacts: []; back: [] }>();
+defineEmits<{ contacts: []; back: []; terminals: [event: globalThis.MouseEvent] }>();
 const page = shallowRef<GetChannelAppInstanceResponse>();
 const loading = ref(false);
 const message = ref("");
@@ -136,7 +136,10 @@ onBeforeUnmount(() => {
         >
           <StatusText v-bind="installationStatus(page)" />
         </div>
-        <WecomInstallationFacts :instance="page" />
+        <WecomInstallationFacts
+          :instance="page"
+          @terminals="$emit('terminals', $event)"
+        />
       </template>
     </div>
   </section>

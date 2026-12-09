@@ -32,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   operation: [id: string];
   contacts: [instanceId: string];
+  terminals: [event: globalThis.MouseEvent];
   instance: [instanceId: string, position?: ListPosition];
 }>();
 const page = createWecomPage({
@@ -326,6 +327,7 @@ onBeforeUnmount(page.dispose);
         <WecomInstallationFacts
           :instance="currentInstallation"
           show-corporation
+          @terminals="emit('terminals', $event)"
         />
         <div class="terminal-actions">
           <Button

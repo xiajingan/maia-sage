@@ -4,9 +4,18 @@ import StatusText from "../../ui/StatusText.vue";
 import { syncLabels } from "./wecom-status";
 
 defineProps<{
-  instance: Pick<GetChannelAppInstanceResponse, "corporationName" | "currentUserWecomBound" | "scope" | "sync">;
+  instance: Pick<GetChannelAppInstanceResponse, "corporationName" | "currentUserWecomBound" | "scope" | "sync" | "archive" | "terminal" | "status">;
   showCorporation?: boolean;
 }>();
+
+defineEmits<{ terminals: [event: globalThis.MouseEvent] }>();
+const scopeBasis = {
+  member_self: "成员本人授权",
+  administrator_explicit: "管理员指定范围",
+  pending_verification: "范围待核对",
+} satisfies Record<GetChannelAppInstanceResponse["scope"]["basis"], string>;
+const archiveLabel = { not_enabled: "未开通" } satisfies Record<GetChannelAppInstanceResponse["archive"], string>;
+const terminalLabel = { not_configured: "本次接入未配置终端" } satisfies Record<GetChannelAppInstanceResponse["terminal"], string>;
 
 const syncTones = {
   pending: "info", running: "info", completed: "success", partial: "warning",
@@ -35,7 +44,27 @@ const syncTones = {
     </div>
     <div>
       <dt>授权范围</dt>
-      <dd>{{ instance.scope.completeness === "verified" ? "当前范围已核实" : "范围待核对" }}</dd>
+      <dd>{{ instance.scope.completeness === "verified" ? scopeBasis[instance.scope.basis] : "范围待核对" }}</dd>
+    </div>
+    <div>
+      <dt>业务接入</dt>
+      <dd>Mint、Tea 共用此实例</dd>
+    </div>
+    <div>
+      <dt>Tea 会话存档</dt>
+      <dd>{{ archiveLabel[instance.archive] }}</dd>
+    </div>
+    <div>
+      <dt>终端接入</dt>
+      <dd>
+        <span>{{ terminalLabel[instance.terminal] }}</span>
+        <a
+          v-if="instance.status === 'active'"
+          href="/terminals"
+          class="terminal-next-step"
+          @click="$emit('terminals', $event)"
+        >接入终端并登记企微账号</a>
+      </dd>
     </div>
     <div>
       <dt>最近可信时间</dt>
@@ -64,5 +93,6 @@ const syncTones = {
 .installation-facts > div { min-inline-size: 0; overflow-wrap: anywhere; }
 .installation-facts dt { color: var(--color-muted); font-size: var(--text-small); }
 .installation-facts dd { margin: var(--space-1) 0 0; }
+.terminal-next-step { display: block; color: var(--color-action); text-underline-offset: .2em; }
 .installation-facts time { font-variant-numeric: tabular-nums; }
 </style>

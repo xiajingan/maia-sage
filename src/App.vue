@@ -314,6 +314,7 @@ watch(
           :workspace-id="wecomInstanceRoute[1]!"
           :instance-id="wecomInstanceRoute[2]!"
           @contacts="contactsPath(wecomInstanceRoute[2]!)"
+          @terminals="followWorkspace($event, '/terminals')"
           @back="backToEnvironment"
         />
         <WecomWorkspace
@@ -326,6 +327,7 @@ watch(
           :return-position="returningList"
           @operation="operationPath"
           @contacts="contactsPath"
+          @terminals="followWorkspace($event, '/terminals')"
           @instance="instancePath"
         />
         <TerminalWorkspace
