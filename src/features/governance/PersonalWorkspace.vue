@@ -7,7 +7,10 @@ defineProps<{ state: SessionState }>();
 defineEmits<{ reload: [] }>();
 </script>
 <template>
-  <PageHeader title="空间概览">
+  <PageHeader
+    compact
+    title="空间概览"
+  >
     <template #actions>
       <Button
         :label="state.phase === 'degraded' ? '重新读取成员' : '刷新成员'"

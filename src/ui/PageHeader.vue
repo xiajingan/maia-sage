@@ -6,6 +6,7 @@ const props = defineProps<{
   description?: string;
   focusTitle?: boolean;
   titleId?: string;
+  compact?: boolean;
 }>();
 const titleElement = ref<globalThis.HTMLHeadingElement>();
 onMounted(() => {
@@ -14,7 +15,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <header class="page-header">
+  <header
+    class="page-header"
+    :class="{ 'compact-header': compact }"
+  >
     <div
       v-if="$slots.breadcrumb"
       class="page-breadcrumb"

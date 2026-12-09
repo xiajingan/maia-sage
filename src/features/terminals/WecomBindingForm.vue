@@ -128,7 +128,7 @@ onBeforeUnmount(() => {
       </div>
       <div
         v-else-if="status"
-        class="binding-result"
+        class="binding-result result-summary"
         role="status"
       >
         <StatusText

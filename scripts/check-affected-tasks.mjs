@@ -118,7 +118,7 @@ export async function checkAffectedTasks({
   );
   await affected.getByRole("link", { name: "任务 501" }).click();
   await expect(page).toHaveURL(`${origin}/workspaces/1/fixed-tasks/501`);
-  await expect(page.getByRole("heading", { name: "任务详情" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "任务 501", exact: true })).toBeFocused();
   await expect(page.getByText("结果未知", { exact: true })).toHaveCount(2);
   await expect(page.getByText("终端已解除接入", { exact: true })).toBeVisible();
   await expect(

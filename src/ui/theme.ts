@@ -16,7 +16,7 @@ export const maiaTheme = {
             color: "var(--color-action)",
             contrastColor: "var(--color-surface)",
             hoverColor: "var(--color-action-hover)",
-            activeColor: "var(--color-workspace-chrome)",
+            activeColor: "var(--color-action-hover)",
           },
           text: {
             color: "var(--color-ink)",

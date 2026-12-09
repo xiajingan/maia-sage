@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import { useWorkspaceRead } from "../../auth/workspace-read";
-import { computed, onMounted, onScopeDispose, watch } from "vue";
+import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
 import type { GetFixedTaskResponse } from "maia-mud-client";
 import type { FixedTaskApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
-import ResourceHeading from "../../ui/ResourceHeading.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { impactReason } from "./fixed-task-read";
@@ -15,6 +14,7 @@ const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
   workspaceId: string;
   taskId: string;
+  objectName?: string;
   backLabel: string;
 }>();
 const emit = defineEmits<{ back: [] }>();
@@ -79,10 +79,24 @@ function load(background = false) {
   }, background);
 }
 
+const feedback = ref("");
+async function refreshTask() {
+  if (busy.value) return;
+  feedback.value = "正在读取任务详情…";
+  await load(true);
+  const task = result.value;
+  if (!task || failure.value) {
+    feedback.value = "";
+    return;
+  }
+  feedback.value = task.todo.status === "outcome_unknown" || task.execution?.status === "outcome_unknown"
+    ? "已刷新，执行结果仍待核实。" : "已刷新任务详情。";
+}
+
 let refreshTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
 watch([result, busy], ([task, reading]) => {
   globalThis.clearTimeout(refreshTimer);
-  if (!reading && (task?.status === "queued" || task?.status === "running"))
+  if (!reading && !failure.value && (task?.status === "queued" || task?.status === "running"))
     refreshTimer = globalThis.setTimeout(() => void load(true), 4000);
 });
 onMounted(() => void load());
@@ -91,7 +105,7 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
 
 <template>
   <PageHeader
-    title="任务详情"
+    :title="result ? objectName || `任务 ${taskId}` : '任务详情'"
     focus-title
   >
     <template #breadcrumb>
@@ -108,7 +122,7 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
         severity="secondary"
         outlined
         :disabled="busy"
-        @click="load()"
+        @click="refreshTask"
       />
     </template>
   </PageHeader>
@@ -137,29 +151,50 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
         />
       </div>
       <template v-else-if="result">
-        <ResourceHeading :title="`任务 ${result.taskId}`">
-          <StatusText
-            :label="statusLabel[result.status]"
-            :tone="taskTone[result.status]"
-          />
-        </ResourceHeading>
+        <section
+          class="result-summary"
+          :class="{ attention: result.status === 'needs_attention' || result.status === 'failed' }"
+          aria-label="任务结果"
+        >
+          <h2>
+            <StatusText
+              :label="result.todo.status === 'outcome_unknown' || result.execution?.status === 'outcome_unknown' ? statusLabel[result.status] + ' · 结果未知' : statusLabel[result.status]"
+              :tone="taskTone[result.status]"
+            />
+          </h2>
+          <p v-if="result.todo.reason">
+            {{ result.todo.reason === 'terminal_paused' && result.todo.status === 'queued' ? '等待终端：' : '' }}{{ impactReason[result.todo.reason] }}
+          </p>
+          <p
+            v-for="step in nextSteps"
+            :key="step"
+          >
+            {{ step }}
+          </p>
+          <span
+            v-if="objectName"
+            class="muted"
+          >任务 {{ result.taskId }}</span>
+          <p
+            v-if="feedback"
+            role="status"
+          >
+            {{ feedback }}
+          </p>
+        </section>
+        <p
+          v-if="failure"
+          class="notice warning"
+          role="alert"
+        >
+          刷新失败，当前显示上次读取的结果。
+        </p>
         <section aria-label="待办">
           <h3>待办 {{ result.todo.todoId }}</h3>
           <dl class="terminal-facts">
             <div>
               <dt>待办状态</dt>
               <dd>{{ statusLabel[result.todo.status] }}</dd>
-            </div>
-            <div v-if="result.todo.reason">
-              <dt>影响原因</dt>
-              <dd>
-                {{
-                  result.todo.reason === "terminal_paused" &&
-                    result.todo.status === "queued"
-                    ? "等待终端：" + impactReason.terminal_paused
-                    : impactReason[result.todo.reason]
-                }}
-              </dd>
             </div>
           </dl>
         </section>
@@ -192,21 +227,6 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
         <p v-else>
           暂无执行记录。
         </p>
-        <section
-          v-if="nextSteps.length"
-          class="task-next-step"
-          aria-labelledby="task-next-step-title"
-        >
-          <h3 id="task-next-step-title">
-            下一步
-          </h3>
-          <p
-            v-for="step in nextSteps"
-            :key="step"
-          >
-            {{ step }}
-          </p>
-        </section>
       </template>
     </div>
   </section>
@@ -217,11 +237,5 @@ h3 {
   margin: 0;
   font-size: var(--text-section);
   overflow-wrap: anywhere;
-}
-.task-next-step {
-  display: grid;
-  gap: var(--space-2);
-  border-block-start: var(--line-thin) solid var(--color-line);
-  padding-block-start: var(--space-3);
 }
 </style>

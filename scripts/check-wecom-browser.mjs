@@ -804,6 +804,15 @@ try {
     await expect(app.getByRole("alert")).toContainText("无法确认当前安装");
     await expect(card).toHaveCount(0);
     await expect(legacyCard).toHaveCount(0);
+    const authorizedInstances = page.getByRole("region", { name: "已接入的企业实例" });
+    await expect(authorizedInstances.getByRole("button", { name: "查看接入详情" })).toHaveCount(2);
+    const instanceSearch = authorizedInstances.getByRole("searchbox");
+    await instanceSearch.fill("青禾");
+    await expect(authorizedInstances.getByRole("button", { name: "查看接入详情" })).toHaveCount(1);
+    await authorizedInstances.getByRole("button", { name: "待核对或受限" }).click();
+    await expect(authorizedInstances).toContainText("本页没有匹配的企业实例");
+    await instanceSearch.fill("");
+    await authorizedInstances.getByRole("button", { name: "待核对或受限" }).click();
     await expect(button("管理员接入")).toHaveCount(0);
     await expect(button("查看内部联系人")).toHaveCount(0);
     legacyInstanceStatus = "disabled";
@@ -843,7 +852,7 @@ try {
     await button("返回青禾科技").click();
     await expect(page).toHaveURL(`${origin}/workspaces/1/wecom/instances/20`);
     await expect(
-      page.getByRole("heading", { name: "企业微信接入详情" }),
+      page.getByRole("heading", { name: "青禾科技" }),
     ).toBeVisible();
     await expect(
       page.getByText("青禾科技", { exact: true }),

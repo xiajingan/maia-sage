@@ -453,7 +453,7 @@ onBeforeUnmount(() => {
           role="status"
         />
       </div>
-      <div class="current-task-summary">
+      <div class="current-task-summary result-summary">
         <h3>{{ currentTask.name }}</h3>
         <p class="muted">
           任务编号 {{ currentTask.taskId }}

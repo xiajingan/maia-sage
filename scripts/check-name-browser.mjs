@@ -23,11 +23,12 @@ async function checkCursorPages(page, { apiPath, refresh, firstItem, nextItem, f
   const cursor = "2";
   await page.route(isList, async (route) => {
     const after = new URL(route.request().url()).searchParams.get("cursor");
-    if (after === null) return route.fulfill({ json: { items: [firstItem], nextCursor: cursor } });
+    const counts = apiPath.endsWith("/fixed-tasks") ? { totalCount: removed ? 1 : 2, needsAttentionCount: 0 } : {};
+    if (after === null) return route.fulfill({ json: { ...counts, items: [firstItem], nextCursor: cursor } });
     assert.equal(after, cursor);
     cursoredReads++;
     await (latestPage ?? hold);
-    return route.fulfill({ json: { items: removed ? [] : [nextItem], ...(apiPath.endsWith("/accounts") && { nextCursor: null }) } });
+    return route.fulfill({ json: { ...counts, items: removed ? [] : [nextItem], ...(apiPath.endsWith("/accounts") && { nextCursor: null }) } });
   });
   const pager = page.getByRole("navigation", { name: "列表分页" });
   const next = pager.getByRole("button", { name: "下一页" });
@@ -989,7 +990,7 @@ try {
   await expect(district).toHaveAttribute("aria-selected", "true");
   await expect(district).toBeFocused();
   const nav = directory.getByRole("navigation", { name: "工作空间" });
-  await expect(nav.getByRole("link", { name: "工作环境" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "工作环境" })).toHaveAttribute("aria-current", "location");
   await directory.setViewportSize({ width: 1280, height: 850 });
   assert.ok((await nav.boundingBox()).x < (await directory.getByRole("main").boundingBox()).x);
   await directory.setViewportSize({ width: 375, height: 812 });
@@ -1220,7 +1221,7 @@ try {
   const taskAccountRequests = [];
   await taskAccountsPage.route("**/api/mud/v1/accounts", (route) =>
     route.fulfill({ json: { items: [], nextCursor: null } }));
-  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks", (route) => route.fulfill({ json: { items: [{
+  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks?*", (route) => route.fulfill({ json: { totalCount: 1, needsAttentionCount: 0, items: [{
     taskId: "501", name: "合成任务", type: "fixed_test_send", accountId: "125", status: "queued",
     createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
   }] } }));
@@ -1260,7 +1261,7 @@ try {
   await checkCursorPages(taskAccountsPage, {
     apiPath: "/api/mud/v1/fixed-tasks", refresh: "刷新任务", backLabel: "返回任务列表",
     openDetail: taskAccountsPage.getByRole("link", { name: "末页任务" }),
-    detailFact: taskAccountsPage.getByRole("heading", { name: "任务 502" }),
+    detailFact: taskAccountsPage.getByRole("heading", { name: "末页任务" }),
     firstItem: { ...taskRecord, taskId: "501", name: "首页任务" },
     nextItem: { ...taskRecord, taskId: "502", name: "末页任务" },
     firstRecord: taskAccountsPage.getByRole("rowheader", { name: "首页任务" }),

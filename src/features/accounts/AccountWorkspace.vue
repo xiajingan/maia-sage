@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import ListToolbar from "../../ui/ListToolbar.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
 import { withPaginationFocus, type ListPosition } from "../../ui/pagination-focus";
 import Button from "primevue/button";
-import { onMounted, ref, useTemplateRef } from "vue";
+import { computed, onMounted, ref, useTemplateRef } from "vue";
 import type { ListAccountsResponse } from "maia-mud-client";
 import type { AccountResourceApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
@@ -21,12 +22,19 @@ const props = defineProps<{
   listAccounts: AccountResourceApi["listAccounts"];
   getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
 }>();
-const emit = defineEmits<{ terminals: []; openAccount: [accountId: string, cursor?: string] }>();
+const emit = defineEmits<{ terminals: []; openAccount: [accountId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">] }>();
 const { result, busy, failure, read } = useWorkspaceRead<ListAccountsResponse>(
   props.controller,
   props.workspaceId,
 );
 const cursor = ref(props.returnPosition?.cursor);
+const search = ref(props.returnPosition?.search ?? "");
+const unbound = ref(props.returnPosition?.attentionOnly ?? false);
+const matchingAccounts = computed(() => {
+  const q = search.value.trim().toLocaleLowerCase();
+  return (result.value?.items ?? []).filter(item => !q || item.accountId === q || item.terminal?.name.toLocaleLowerCase().includes(q));
+});
+const visibleIds = computed(() => new Set(matchingAccounts.value.filter(item => !unbound.value || !item.terminal).map(item => item.accountId)));
 const accounts = useTemplateRef("accounts");
 let accountReadTiming: { startedAt: number | undefined } | undefined;
 const names = useWorkAccountNames(
@@ -61,18 +69,10 @@ onMounted(() => props.returnPosition
 </script>
 
 <template>
-  <PageHeader title="账号">
-    <template #actions>
-      <Button
-        v-if="failure !== 'denied'"
-        :label="failure ? '重试读取' : '刷新账号'"
-        severity="secondary"
-        outlined
-        :disabled="busy"
-        @click="load()"
-      />
-    </template>
-  </PageHeader>
+  <PageHeader
+    compact
+    title="账号"
+  />
   <section
     ref="accounts"
     tabindex="-1"
@@ -80,6 +80,31 @@ onMounted(() => props.returnPosition
     aria-label="工作账号"
     :aria-busy="busy"
   >
+    <ListToolbar
+      v-if="failure !== 'denied'"
+      v-model="search"
+      label="账号搜索与筛选"
+      search-label="本页终端名称或完整账号 ID"
+      :count="result ? '本页 ' + visibleIds.size + ' 个账号' : undefined"
+    >
+      <button
+        type="button"
+        class="attention-filter"
+        :aria-pressed="unbound"
+        @click="unbound = !unbound"
+      >
+        未绑定终端
+      </button>
+      <template #actions>
+        <Button
+          :label="failure ? '重试读取' : '刷新账号'"
+          severity="secondary"
+          outlined
+          :disabled="busy"
+          @click="load()"
+        />
+      </template>
+    </ListToolbar>
     <p
       v-if="busy"
       role="status"
@@ -116,6 +141,7 @@ onMounted(() => props.returnPosition
       >
         <li
           v-for="account in result.items"
+          v-show="visibleIds.has(account.accountId)"
           :key="account.accountId"
           class="account-row"
         >
@@ -151,12 +177,18 @@ onMounted(() => props.returnPosition
                 size="small"
                 outlined
                 :data-list-action="account.accountId"
-                @click="emit('openAccount', account.accountId, cursor)"
+                @click="emit('openAccount', account.accountId, cursor, { search, attentionOnly: unbound })"
               />
             </template>
           </ResourceRow>
         </li>
       </ul>
+      <p
+        v-if="!visibleIds.size"
+        class="notice"
+      >
+        本页没有匹配的账号。可更改筛选或翻页。
+      </p>
     </template>
     <p v-else-if="result && cursor">
       当前页暂无账号。

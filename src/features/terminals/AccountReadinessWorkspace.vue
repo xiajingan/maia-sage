@@ -5,7 +5,6 @@ import type { GetAccountReadinessResponse } from "maia-mud-client";
 import type { AccountReadinessApi, AccountResourceApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
-import ResourceHeading from "../../ui/ResourceHeading.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
@@ -86,7 +85,7 @@ onMounted(() => void load());
 
 <template>
   <PageHeader
-    title="企微账号状态"
+    :title="result ? `企微账号 ${accountId}` : '企微账号状态'"
     focus-title
   >
     <template #breadcrumb>
@@ -132,12 +131,30 @@ onMounted(() => void load());
         />
       </div>
       <template v-else-if="result">
-        <ResourceHeading title="企微账号">
+        <div
+          class="result-summary"
+          :class="{ attention: nextSteps.length }"
+        >
           <StatusText
             :label="result.terminal ? '已绑定终端' : '未绑定终端'"
             :tone="result.terminal ? 'success' : 'neutral'"
           />
-        </ResourceHeading>
+          <section
+            v-if="nextSteps.length"
+            class="account-next-step"
+            aria-labelledby="account-next-step-title"
+          >
+            <h3 id="account-next-step-title">
+              下一步
+            </h3>
+            <p
+              v-for="step in nextSteps"
+              :key="step"
+            >
+              {{ step }}
+            </p>
+          </section>
+        </div>
         <dl class="terminal-facts">
           <div v-if="getNameConfig">
             <dt>姓名</dt>
@@ -202,21 +219,6 @@ onMounted(() => void load());
             </dd>
           </div>
         </dl>
-        <section
-          v-if="nextSteps.length"
-          class="account-next-step"
-          aria-labelledby="account-next-step-title"
-        >
-          <h3 id="account-next-step-title">
-            下一步
-          </h3>
-          <p
-            v-for="step in nextSteps"
-            :key="step"
-          >
-            {{ step }}
-          </p>
-        </section>
       </template>
     </div>
   </section>

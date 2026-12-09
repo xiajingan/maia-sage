@@ -991,8 +991,8 @@ try {
   await page.goto(`${origin}/workspaces/1/accounts/125/readiness`);
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   const account = page.getByRole("region", { name: "账号状态" });
-  await expect(page.getByRole("heading", { name: "企微账号状态" })).toBeFocused();
-  await expect(account.getByRole("heading", { name: "企微账号", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "企微账号 125" })).toBeFocused();
+  await expect(account.getByText("已绑定终端", { exact: true })).toBeVisible();
   await expect(account).toContainText(boundTerminalName);
   await expect(account).toContainText("当前账号未登录，暂不能发送");
   await expect(account.getByRole("region", { name: "下一步" })).toContainText("可刷新状态。如需重新绑定，请在「终端」解除绑定后发起绑定。");
@@ -1034,7 +1034,7 @@ try {
   ];
   await page.getByRole("link", { name: "账号", exact: true }).click();
   await expect(page.getByText("已绑定终端", { exact: true })).toBeVisible();
-  await expect(page.getByText("未绑定终端", { exact: true })).toBeVisible();
+  await expect(page.getByRole("listitem").getByText("未绑定终端", { exact: true })).toBeVisible();
   await expect(page.getByText("还没有工作账号")).toHaveCount(0);
 
   // The independent task workspace can queue against an offline terminal and retry the original request.
@@ -1056,6 +1056,7 @@ try {
     return route.fulfill({ json: { taskId: "501", todoId: "601" } });
   });
   await page.route(endpoint + "{,?*}", (route) => route.fulfill({ json: {
+    totalCount: published ? 1 : 0, needsAttentionCount: 0,
     items: published ? [{
       taskId: "501", name: testLabel, type: "fixed_test_send", accountId: "125",
       status: "queued", waitingReason,
@@ -1108,13 +1109,80 @@ try {
   for (let attempt = 1; attempt <= 2; attempt++) {
     await button("刷新任务详情").click();
     await expect.poll(() => detailReads).toBe(attempt);
-    await expect(detail.getByRole("heading", { name: "任务 501", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: testLabel, exact: true })).toBeVisible();
     await expect(detail.getByRole("region", { name: "执行记录" })).toContainText("结果未知");
     await expect(detail).toContainText("可刷新任务详情，核对同一任务的执行结果。");
     await expect(detail.getByText("已完成", { exact: true })).toHaveCount(0);
   }
   await button("返回任务列表").click();
   await expect(page).toHaveURL(taskPath);
+  // Third-page item is discoverable from page one. Search and counts come from the same authorized collection.
+  const collection = Array.from({ length: 45 }, (_, i) => ({
+    taskId: String(501 + i), accountId: i === 43 ? "222" : "125", type: "fixed_test_send",
+    name: i === 43 ? "独立核验任务" : "批次任务 " + i, status: i === 43 ? "needs_attention" : "succeeded",
+    createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
+  }));
+  const taskQueryReads = [];
+  let releaseOld;
+  const stale = new Promise(resolve => { releaseOld = resolve; });
+  await page.route(endpoint + "{,?*}", async route => {
+    const params = new URL(route.request().url()).searchParams;
+    assert.equal(params.get("includeCounts"), "true");
+    const q = params.get("q") ?? "";
+    const state = params.get("status");
+    const cursor = Number(params.get("cursor") ?? 0);
+    taskQueryReads.push({ q, state, cursor });
+    if (q === "旧查询") await stale;
+    const searched = collection.filter(item => item.name.includes(q) || item.accountId === q);
+    const matching = searched.filter(item => !state || item.status === state);
+    return route.fulfill({ json: {
+      items: matching.slice(cursor, cursor + 20), totalCount: matching.length,
+      needsAttentionCount: searched.filter(item => item.status === "needs_attention").length,
+      ...(matching.length > cursor + 20 && { nextCursor: String(cursor + 20) }),
+    } });
+  });
+  await page.route(endpoint + "/544", route => route.fulfill({ json: {
+    taskId: "544", status: "needs_attention", todo: { todoId: "610", status: "outcome_unknown", reason: "session_lost" },
+    execution: { executionId: "710", status: "outcome_unknown", startedAt: null },
+  } }));
+  await button("刷新任务").click();
+  const toolbar = page.getByRole("group", { name: "任务搜索与筛选" });
+  const query = toolbar.getByRole("searchbox");
+  const priority = toolbar.getByRole("button", { name: /^需要处理/ });
+  const thirdPageTask = page.getByRole("link", { name: "独立核验任务" });
+  await expect(toolbar).toContainText("45 项任务");
+  await expect(thirdPageTask).toHaveCount(0);
+  await priority.click();
+  await expect(thirdPageTask).toBeVisible();
+  assert.equal(taskQueryReads.at(-1).cursor, 0);
+  await toolbar.getByRole("combobox").selectOption("succeeded");
+  await expect(toolbar).toContainText("44 项任务");
+  await expect(priority).toHaveText(/需要处理\s*1/);
+  await query.fill("222");
+  await expect(toolbar).toContainText("0 项任务");
+  await expect(priority).toHaveText(/需要处理\s*1/);
+  await priority.click();
+  await thirdPageTask.click();
+  await expect(page.getByRole("heading", { name: "独立核验任务" })).toBeFocused();
+  await expect(page.getByRole("region", { name: "任务结果" })).toContainText("结果未知");
+  await button("返回任务列表").click();
+  await expect(query).toHaveValue("222");
+  await expect(priority).toHaveAttribute("aria-pressed", "true");
+  await expect(thirdPageTask).toBeFocused();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect(thirdPageTask).toBeVisible();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await query.fill("旧查询");
+  await expect.poll(() => taskQueryReads.at(-1).q).toBe("旧查询");
+  await query.fill("独立核验");
+  await expect(thirdPageTask).toBeVisible();
+  releaseOld();
+  await expect(thirdPageTask).toBeVisible();
+  await query.fill("没有此任务");
+  await expect(toolbar).toContainText("0 项任务");
+  await expect(priority).toHaveText(/需要处理\s*0/);
+  await expect(page.getByText("没有匹配的任务。可修改搜索词或切换状态。")).toBeVisible();
   assert.deepEqual(errors, []);
   console.log(
     `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微账号页、企微退出确认、专属 ZIP、键盘与移动布局通过`,

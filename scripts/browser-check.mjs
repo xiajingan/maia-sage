@@ -111,7 +111,7 @@ try {
   assert(new URL(page.url()).search === "");
   await expect(page.getByRole("rowheader", { name: new RegExp(name) })).toBeVisible();
   await expect(page.locator(".brand")).toHaveText("Maia");
-  await expect(page.locator(".topbar")).toHaveCSS("background-color", "rgb(37, 52, 38)");
+  await expect(page.locator(".topbar")).toHaveCSS("background-color", "rgb(255, 254, 250)");
   await expect(page.getByRole("link", { name: "空间概览" })).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "跳到主要内容" }).focus();
   await page.keyboard.press("Enter");

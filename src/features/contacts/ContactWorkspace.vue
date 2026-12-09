@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { withPaginationFocus } from "../../ui/pagination-focus";
+import ListToolbar from "../../ui/ListToolbar.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
 import {
   computed,
@@ -50,6 +51,12 @@ const {
   querySync,
   dispose,
 } = createContactPage({ api: props.api, session: props.session });
+const positionSearch = ref("");
+const matchingEmployees = computed(() => {
+  const q = positionSearch.value.trim().toLocaleLowerCase();
+  return new Set((state.page?.items ?? []).filter(item => !q ||
+    (item.positionAvailability === "available" && item.position?.toLocaleLowerCase().includes(q))).map(item => item.id));
+});
 const names =
   props.wecomNamesEnabled &&
   props.api.createNameContext &&
@@ -421,6 +428,7 @@ onBeforeUnmount(dispose);
 </script>
 <template>
   <PageHeader
+    compact
     title="内部联系人"
     focus-title
   >
@@ -485,6 +493,19 @@ onBeforeUnmount(dispose);
         class="contact-directory-results"
         tabindex="-1"
       >
+        <ListToolbar
+          v-if="state.page?.accessState === 'active'"
+          v-model="positionSearch"
+          label="员工搜索与筛选"
+          search-label="本页员工职位"
+          :count="'当前部门范围 · 本页 ' + matchingEmployees.size + ' 人'"
+        />
+        <p
+          v-if="state.page?.items.length && !matchingEmployees.size"
+          class="notice"
+        >
+          本页没有匹配职位。可更改搜索、切换部门或翻页。
+        </p>
         <div
           v-if="state.loading"
           class="notice"
@@ -706,6 +727,7 @@ onBeforeUnmount(dispose);
             <tbody>
               <tr
                 v-for="contact in state.page.items"
+                v-show="matchingEmployees.has(contact.id)"
                 :key="contact.id"
                 :data-contact-id="contact.id"
               >

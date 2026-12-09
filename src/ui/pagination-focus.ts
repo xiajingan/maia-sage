@@ -1,6 +1,15 @@
 import { nextTick } from "vue";
 
-export type ListPosition = { itemId: string; cursor?: string };
+import type { ListFixedTasksData } from "maia-mud-client";
+
+export type ListPosition = {
+  itemId: string;
+  cursor?: string;
+  search?: string;
+  taskStatus?: NonNullable<ListFixedTasksData["query"]>["status"];
+  attentionOnly?: boolean;
+  objectName?: string;
+};
 
 /** Restore keyboard navigation if the page request removed or disabled the focused control. */
 export async function withPaginationFocus(

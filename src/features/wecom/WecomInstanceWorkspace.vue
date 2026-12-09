@@ -4,7 +4,6 @@ import { onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
 import type { WecomApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import type { GetChannelAppInstanceResponse } from "maia-mud-client";
-import ResourceHeading from "../../ui/ResourceHeading.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { corporationLabel } from "./corporation-label";
@@ -80,7 +79,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <PageHeader
-    title="企业微信接入详情"
+    :title="page ? corporationLabel(page) : `企业微信实例 ${instanceId}`"
     focus-title
   >
     <template #breadcrumb>
@@ -131,9 +130,12 @@ onBeforeUnmount(() => {
         />
       </div>
       <template v-if="page">
-        <ResourceHeading :title="corporationLabel(page)">
+        <div
+          class="result-summary"
+          :class="{ attention: installationStatus(page).tone === 'warning' }"
+        >
           <StatusText v-bind="installationStatus(page)" />
-        </ResourceHeading>
+        </div>
         <WecomInstallationFacts :instance="page" />
       </template>
     </div>

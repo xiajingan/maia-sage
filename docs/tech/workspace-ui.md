@@ -8,9 +8,9 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 
 已登录时侧栏展示当前工作空间及同级导航，当前页带可读 `aria-current`。企业实例与通讯录、终端与账号或任务视图提供相应上级入口。企微内嵌首页继续使用原生「配置」折叠入口，独立绑定表单保留原生控件、标志和提交规则。身份、授权、资源读取、审核与保存以现有服务契约为准。
 
-已登录工作台的顶栏与导航使用冬土墨绿，芽标和当前导航用麦粒金，正文使用霜白底色和麦叶深绿主操作。桌面侧栏贴近视口左边，随实际顶栏高度填满剩余视口，正文区域独立限宽。窄屏导航紧贴顶栏排列，随可用宽度换行，正文与导航之间保留分隔线。
+已登录工作台使用暖白顶栏、浅色导航和叶绿主操作。导航以嵌套列表呈现上级入口与当前子页，用细侧线标识当前位置。平级列表页保留供读屏定位的一级标题，主要操作与查询工具紧邻。桌面侧栏贴近视口左边，随实际顶栏高度填满剩余视口，正文区域独立限宽。窄屏导航紧贴顶栏排列，随可用宽度换行，正文与导航之间保留分隔线。
 
-从账号或任务列表进入详情时，当前浏览器历史条目关联该页游标与对象 ID。页面返回按钮和浏览器后退都恢复同一个列表条目，重新向 Mud 读取该页。仍可访问对象时焦点回到原行的详情操作；对象消失时转到可用分页操作或列表区。用户在读取期间已移动的焦点保持原位。游标和对象 ID 只存于当前 SPA 会话内存，历史记录保存随机关联键。会话切换清除这些关联；直接打开详情时，返回入口打开列表首页。
+从账号或任务列表进入详情时，当前浏览器历史条目关联该页搜索条件、游标、对象 ID 和列表中的任务名。页面返回按钮和浏览器后退都恢复同一个列表条目，重新向 Mud 读取该页。仍可访问对象时焦点回到原行的详情操作；对象消失时转到可用分页操作或列表区。用户在读取期间已移动的焦点保持原位。游标和对象 ID 只存于当前 SPA 会话内存，历史记录保存随机关联键。会话切换清除这些关联；直接打开详情时，返回入口打开列表首页。
 
 ### 共享组件与调用位置
 
@@ -19,9 +19,10 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 | 组件 | 公开接口与职责 | 消费者与核验 |
 |---|---|---|
 | BrandMark、StandaloneHeader | BrandMark 渲染双叶芽标和 Maia 字标；StandaloneHeader 提供品牌顶栏和跳至正文链接。 | App、企微账号页、绑定页和姓名授权独立返回页。 |
-| PageHeader、ResourceHeading | PageHeader 接收 title、description、focusTitle、titleId 及 breadcrumb、actions 插槽；ResourceHeading 接收对象 title 和展示状态的默认插槽。 | 任务、账号和企微实例详情的页面标题与对象状态。 |
+| PageHeader、ResourceHeading | PageHeader 接收 title、description、focusTitle、titleId、compact 及 breadcrumb、actions 插槽；ResourceHeading 接收对象 title 和展示状态的默认插槽。 | 任务、账号和企微实例详情的页面标题与对象状态。 |
 | StatusText、ResourceMenu | StatusText 接收 label、tone。ResourceMenu 接收 items 和可选 describedby，各菜单项包含 label、可选 disabled、danger，以及 select(trigger)。 | 终端行、账号行与详情。打开 Dialog 后用原触发点恢复焦点。 |
 | ResourceRow | identity、status、metadata、actions 具名插槽；selected 表示当前行已选或展开。消费者在容器启用 inline-size 查询以适应窄屏。 | [终端列表](../../src/features/terminals/TerminalWorkspace.vue)和[账号列表](../../src/features/accounts/AccountWorkspace.vue)保留各自的对象标识、按权限显示的操作和姓名控件。 |
+| ListToolbar | searchLabel 与 v-model 提供原生搜索框，maxLength 控制输入上限，count 独立播报结果。默认插槽提供业务筛选与优先事项按钮，actions 容纳刷新或发布。 | 任务、账号、终端、员工列表和有多个实例或游标的工作环境。 |
 | CursorPagination | hasFirst、hasNext 控制可用方向，busy 决定禁用态，firstLabel、nextLabel 可选；first 和 next 事件由页面处理。 | [账号列表](../../src/features/accounts/AccountWorkspace.vue)、[任务列表](../../src/features/tasks/FixedTasksWorkspace.vue)、终端及联系人各自管理游标。[分页状态回归](../../tests/cursor-pagination.test.ts) |
 
 ## 构建与验收
@@ -37,3 +38,9 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 登录成功且恢复页面后，Sage 可后台读取账号首页。存在已绑定的企微账号时，用 `X-Maia-Name-Preparation: 1` 向姓名配置接口请求提前签名。成功响应为空，浏览器随后预取公开 SDK。实际进入账号页仍读取当前列表并发起正常配置请求，Mud 重新核对当前 Maia 权限、绑定及已发布的本地范围后使用适用的预签。登录回跳直接落到账号页时沿用实际页面的读取。后台拒绝或超时不改变前台登录状态，退出时取消后台请求。
 
 个人终端所有者可从工作台行菜单打开「重命名」。保存确认后更新原终端行，再核对当前列表，丢弃更早开始的读取。标题、绑定与任务入口使用已指定的显示名称，详情保留 Windows 设备名。服务端接受名称前重新检查终端接入状态与所属关系。
+
+## 列表查询范围
+
+任务使用 Mud 的 `listFixedTasks` 和 `includeCounts=true`。名称按字面包含匹配，账号按完整 ID 匹配，`status` 为五种任务状态之一。总数应用本次所有条件，需要处理数独立于选中的状态。两项计数缺失时展示读取失败。输入变化从首页查询，清除旧行、游标与计数。结果详情点名列表中的任务；直接打开的详情按授权响应显示任务编号。执行结果未知时只核对原任务。
+
+账号按当前页的终端名或完整账号 ID 查找，可筛出未绑定账号；终端按本页名称、需处理筛选。联系人先按授权部门读取页面，再按本页可见职位查找。各页面的企微姓名由宿主控件绘制，不读取控件文字参与检索。工作环境单实例直接呈现安装状态，多实例或分页时显示可见实例集合，可按本页企业名称或实例标签及待核对、受限状态筛选。总数仅由任务查询提供。可直接打开[任务原型](../prototypes/fixed-tasks.html)与[账号原型](../prototypes/accounts.html)，对照搜索框、优先入口和返回焦点。

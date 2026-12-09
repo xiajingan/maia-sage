@@ -12,10 +12,14 @@ import {
 } from "vue";
 import type { WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
+import ListToolbar from "../../ui/ListToolbar.vue";
+import CursorPagination from "../../ui/CursorPagination.vue";
+import { withPaginationFocus } from "../../ui/pagination-focus";
+import ResourceRow from "../../ui/ResourceRow.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { createWecomPage } from "./wecom-page";
-import { hasConfirmedWecomInstallation } from "./corporation-label";
+import { corporationLabel, hasConfirmedWecomInstallation } from "./corporation-label";
 import WecomInstallationFacts from "./WecomInstallationFacts.vue";
 import { installationStatus } from "./wecom-status";
 const props = defineProps<{
@@ -148,6 +152,18 @@ const needsInstallationReview = computed(
         (state.instances && state.operation?.phase === "completed"),
     ),
 );
+const instanceSearch = ref("");
+const reviewOnly = ref(false);
+const instanceList = useTemplateRef("instanceList");
+const visibleInstances = computed(() => {
+  const q = instanceSearch.value.trim().toLocaleLowerCase();
+  return (state.instances?.items ?? []).filter(instance =>
+    (!reviewOnly.value || installationStatus(instance).tone === "warning") &&
+    corporationLabel(instance).toLocaleLowerCase().includes(q));
+});
+function turnInstancePage(cursor: string) {
+  return withPaginationFocus(() => page.refreshInstances(cursor), () => instanceList.value);
+}
 const appStatus = computed(() => {
   const installation = currentInstallation.value;
   if (installation)
@@ -214,6 +230,7 @@ onBeforeUnmount(page.dispose);
 </script>
 <template>
   <PageHeader
+    compact
     title="工作环境"
     focus-title
   >
@@ -268,7 +285,7 @@ onBeforeUnmount(page.dispose);
         class="notice warning"
         role="alert"
       >
-        无法确认当前安装。请刷新状态，若仍待核对，请联系管理员。
+        无法确认当前安装。请逐个查看企业实例或刷新安装状态。
       </p>
       <div
         v-else-if="state.listBusy && !state.instances"
@@ -332,6 +349,65 @@ onBeforeUnmount(page.dispose);
       </div>
     </section>
     <section
+      v-if="state.instances && (state.instances.items.length > 1 || state.instances.nextCursor || state.instanceCursor)"
+      ref="instanceList"
+      class="panel instance-list feature-section"
+      aria-label="已接入的企业实例"
+      tabindex="-1"
+    >
+      <ListToolbar
+        v-model="instanceSearch"
+        label="企业实例搜索与筛选"
+        search-label="本页企业名称或实例标签"
+        :count="'本页 ' + visibleInstances.length + ' 个实例'"
+      >
+        <button
+          type="button"
+          class="attention-filter"
+          :aria-pressed="reviewOnly"
+          @click="reviewOnly = !reviewOnly"
+        >
+          待核对或受限
+        </button>
+      </ListToolbar>
+      <ul role="list">
+        <li
+          v-for="instance in visibleInstances"
+          :key="instance.instanceId"
+        >
+          <ResourceRow>
+            <template #identity>
+              <h2>{{ corporationLabel(instance) }}</h2>
+            </template>
+            <template #status>
+              <StatusText v-bind="installationStatus(instance)" />
+            </template>
+            <template #actions>
+              <Button
+                label="查看接入详情"
+                severity="secondary"
+                outlined
+                @click="emit('instance', instance.instanceId)"
+              />
+            </template>
+          </ResourceRow>
+        </li>
+      </ul>
+      <p
+        v-if="!visibleInstances.length"
+        class="notice"
+      >
+        本页没有匹配的企业实例。
+      </p>
+      <CursorPagination
+        :has-first="!!state.instanceCursor"
+        :has-next="!!state.instances.nextCursor"
+        :busy="state.listBusy"
+        @first="turnInstancePage('')"
+        @next="state.instances.nextCursor && turnInstancePage(state.instances.nextCursor)"
+      />
+    </section>
+    <section
       v-if="showInstallationPanel"
       class="panel wecom-install"
       aria-labelledby="install-title"
@@ -370,7 +446,11 @@ onBeforeUnmount(page.dispose);
           </p>
         </div>
         <template v-if="state.operation">
-          <h3 aria-live="polite">
+          <h3
+            class="result-summary"
+            :class="{ attention: phaseTone[state.operation.phase] === 'warning' }"
+            aria-live="polite"
+          >
             <StatusText
               :label="phases[state.operation.phase]"
               :tone="phaseTone[state.operation.phase]"

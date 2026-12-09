@@ -1,18 +1,18 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 工作环境 · 交互原型</title><style>:root {
-  --color-page: #f5f6f1;
-  --color-workspace-chrome: #253426;
-  --color-surface: #ffffff;
-  --color-surface-muted: #eff1e9;
-  --color-ink: #21291f;
-  --color-muted: #52604f;
-  --color-line: #cdd3c7;
-  --color-action: #40572d;
-  --color-action-hover: #334724;
-  --color-soft: #ebf0e1;
-  --color-active-line: #e5c780;
-  --color-chrome-text: #e1e8d9;
-  --color-chrome-hover: #334734;
-  --color-focus: #345f9b;
+  --color-page: #fffefa;
+  --color-workspace-chrome: #f6f6ed;
+  --color-surface: #fffefa;
+  --color-surface-muted: #f5f6ee;
+  --color-ink: #253320;
+  --color-muted: #5e695a;
+  --color-line: #e1e4d8;
+  --color-action: #406a37;
+  --color-action-hover: #34572c;
+  --color-soft: #edf4e6;
+  --color-active-line: #829c69;
+  --color-chrome-text: #42503d;
+  --color-chrome-hover: #eef1e6;
+  --color-focus: #406a85;
   --color-unknown: #55515d;
   --color-unknown-bg: #eae7eb;
   --color-success: #16635d;
@@ -26,7 +26,7 @@
   --text-small: 0.8125rem;
   --text-body: 1rem;
   --text-section: 1.125rem;
-  --text-title: 2.25rem;
+  --text-title: 1.85rem;
   --font-brand: Baskerville, Georgia, "Songti SC", serif;
   --weight-normal: 400;
   --weight-medium: 500;
@@ -153,8 +153,9 @@ button.text-action:not(.p-button):hover:not(:disabled) { background: var(--color
   transform: none;
 }
 .topbar {
-  background: var(--color-workspace-chrome);
-  color: var(--color-chrome-text);
+  background: var(--color-page);
+  color: var(--color-ink);
+  border-block-end: var(--line-thin) solid var(--color-line);
 }
 .topbar-inner {
   max-width: var(--content-width);
@@ -202,8 +203,8 @@ button.text-action:not(.p-button):hover:not(:disabled) { background: var(--color
   border-radius: 0 100% 0 100%;
   transform: skewY(9deg);
 }
-.topbar .brand { color: var(--color-surface); }
-.topbar .brand-mark { color: var(--color-active-line); }
+.topbar .brand { color: var(--color-action); }
+.brand-mark { border-color: var(--color-warning); }
 .topbar button:not(.p-button) {
   color: var(--color-chrome-text);
   background: transparent;
@@ -211,10 +212,10 @@ button.text-action:not(.p-button):hover:not(:disabled) { background: var(--color
 }
 .topbar button:hover:not(:disabled), .topbar button:active:not(:disabled) {
   background: var(--color-chrome-hover);
-  color: var(--color-surface);
+  color: var(--color-action);
   border-color: currentColor;
 }
-:is(.topbar, .workspace-sidebar) :focus-visible { outline-color: var(--color-active-line); }
+:is(.topbar, .workspace-sidebar) :focus-visible { outline-color: var(--color-focus); }
 @media (forced-colors: active) {
   .brand-mark::before, .brand-mark::after { background: CanvasText; forced-color-adjust: none; }
 }
@@ -380,8 +381,7 @@ tbody tr:last-child td {
 }
 .topbar:has(+ .workspace-layout) {
   position: relative;
-  background: var(--color-workspace-chrome);
-  border-block-end: 0;
+  background: var(--color-page);
 }
 .topbar:has(+ .workspace-layout) .topbar-inner {
   max-width: none;
@@ -389,7 +389,7 @@ tbody tr:last-child td {
 .topbar:has(+ .workspace-layout)::after {
   position: absolute;
   inset-block-end: 0;
-  inset-inline: var(--workspace-sidebar-width) 0;
+  inset-inline: 0;
   border-block-end: var(--line-thin) solid var(--color-line);
   pointer-events: none;
   content: "";
@@ -422,7 +422,7 @@ tbody tr:last-child td {
 .workspace-context {
   margin-block-end: var(--space-4);
   padding-inline: var(--space-3);
-  color: var(--color-surface);
+  color: var(--color-ink);
   font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
@@ -449,15 +449,14 @@ tbody tr:last-child td {
   font-weight: var(--weight-medium);
 }
 .workspace-nav a:hover,
-.workspace-nav a[aria-current="page"] {
+.workspace-nav a[aria-current] {
   background: var(--color-chrome-hover);
-  color: var(--color-surface);
+  color: var(--color-action);
 }
-.workspace-nav a[aria-current="page"] {
+.workspace-nav a[aria-current] {
   border-inline-start-color: var(--color-active-line);
-  text-decoration: underline;
-  text-underline-offset: .3em;
-  text-decoration-color: var(--color-active-line);
+  background: transparent;
+  border-radius: 0;
   font-weight: var(--weight-strong);
 }
 @media (max-width: 48rem) {
@@ -727,7 +726,93 @@ tbody tr:last-child td {
 .contacts-table {
   min-width: var(--contacts-table-width);
 }
-</style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span><a href="personal-workspace.html">个人工作空间</a></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html" aria-current="page">工作环境</a></nav></aside><main id="main"><div id="wecom-entry"><header class="page-header"><div class="page-header-row"><div class="page-heading"><h1>工作环境</h1></div><div class="page-actions"><button id="refresh">刷新安装状态</button></div></div></header><p class="footnote">合成数据原型，不代表真实安装通过；复制按钮仅演示失败后的手工传递。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="member-scan">等待成员扫码</option><option value="member-completed">本次接入已完成</option><option value="member-expired">本次接入已过期</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="unknown">结果未知</option><option value="administrator">独立管理员身份核验</option><option value="recovery-source">已保存结果可恢复</option><option value="recovery-expired">本轮恢复过期</option><option value="source-expired">已保存结果不可核验</option><option value="copy-failed">复制失败</option><option value="recovery-unknown">核验发起结果未知</option></select></label></p><section id="instances-panel" class="panel feature-section" aria-labelledby="instances-title"><div class="panel-heading"><h2 id="instances-title">已接入的企业</h2></div><div id="instances"></div></section><section id="install-panel" class="panel feature-section" aria-labelledby="install-title"><div class="panel-heading"><h2 id="install-title">本次接入</h2></div><div id="operation" class="notice"></div></section></div>
+
+.brand-host, .list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.brand-host > :last-child {
+  padding-inline-start: var(--space-4);
+  border-inline-start: var(--line-thin) solid var(--color-line);
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+.workspace-nav { margin-inline-start: var(--space-2); }
+.workspace-nav ul { list-style: none; margin: 0; padding: 0; }
+.workspace-nav li { min-inline-size: 0; }
+.workspace-nav ul ul { margin-inline-start: var(--space-3); font-size: var(--text-small); }
+.workspace-nav li > span { display: block; padding: var(--space-1) var(--space-3); border-inline-start: var(--line-thin) solid var(--color-active-line); color: var(--color-action); }
+@media (max-width: 48rem) {
+  .workspace-nav > ul { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: start; }
+  .workspace-nav > ul > li { flex: auto; }
+}
+.compact-header .page-heading, .accessible-heading {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.compact-header .page-header-row { justify-content: end; }
+.compact-header:has(.page-heading :focus-visible) { outline: var(--focus-width) solid var(--color-focus); }
+.list-toolbar {
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2);
+}
+.list-toolbar > :is(input, select) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: var(--control-height);
+  padding: var(--space-1) var(--space-3);
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+.list-toolbar input { inline-size: min(100%, 19em); }
+.list-count { margin-inline-start: auto; color: var(--color-muted); font-size: var(--text-small); }
+.list-toolbar button.attention-filter { color: var(--color-warning); }
+.list-toolbar button.attention-filter:is(:hover, [aria-pressed=true]) {
+  border-color: var(--color-warning);
+  background: var(--color-warning-bg);
+}
+table thead th, .terminal-record-header { background: var(--color-surface-muted); }
+tbody tr:hover, .resource-row:not([data-selected]):hover { background: var(--color-surface-muted); }
+tbody a { color: var(--color-ink); text-underline-offset: .2em; }
+.result-summary {
+  border-inline-start: var(--focus-width) solid var(--color-active-line);
+  background: var(--color-soft);
+  padding: var(--space-3) var(--space-4);
+  display: grid;
+  gap: var(--space-2);
+}
+.result-summary.attention { background: var(--color-warning-bg); border-color: var(--color-warning); }
+@media (max-width: 40rem) {
+  .list-toolbar input { flex-basis: 100%; }
+  .brand-host > :last-child { display: none; }
+  .task-table thead { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }
+  .task-table tbody tr { display: grid; grid-template-columns: minmax(0,1fr) auto; padding: var(--space-3); gap: var(--space-1) var(--space-2); border-block-end: var(--line-thin) solid var(--color-line); }
+  .task-table :is(td,th) { padding: 0; border: 0; }
+  .task-table td { grid-column: 1 / -1; font-size: var(--text-small); }
+  .task-table td[data-column="状态"] { grid-column: 2; grid-row: 1; }
+  .task-table td:not([data-column="状态"])::before { content: attr(data-column) " · "; color: var(--color-muted); }
+}
+
+.instance-list { container-type: inline-size; }
+.instance-list ul { list-style: none; margin: 0; padding: 0; }
+.instance-list li + li { border-block-start: var(--line-thin) solid var(--color-line); }
+
+.compact-header:not(:has(.page-actions, .page-breadcrumb)) { margin: 0; }
+.workspace-layout main > .panel:not(.landing, .feature-section), .workspace-layout .accounts-panel {
+  border: 0;
+  border-radius: 0;
+}
+.workspace-layout .accounts-panel { margin: 0; padding: 0; }
+.workspace-layout .list-toolbar { padding-inline: var(--space-1); margin-block-end: var(--space-2); }
+</style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span><a href="personal-workspace.html">个人工作空间</a></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html" aria-current="page">工作环境</a><a href="fixed-tasks.html">任务</a></nav></aside><main id="main"><div id="wecom-entry"><header class="page-header"><div class="page-header-row"><div class="page-heading"><h1 class="accessible-heading">工作环境</h1></div><div class="page-actions"><button id="refresh">刷新安装状态</button></div></div></header><p class="footnote">合成数据原型，不代表真实安装通过；复制按钮仅演示失败后的手工传递。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="member-scan">等待成员扫码</option><option value="member-completed">本次接入已完成</option><option value="member-expired">本次接入已过期</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="unknown">结果未知</option><option value="administrator">独立管理员身份核验</option><option value="recovery-source">已保存结果可恢复</option><option value="recovery-expired">本轮恢复过期</option><option value="source-expired">已保存结果不可核验</option><option value="copy-failed">复制失败</option><option value="recovery-unknown">核验发起结果未知</option></select></label></p><section id="instances-panel" class="panel feature-section" aria-labelledby="instances-title"><div class="panel-heading"><h2 id="instances-title">已接入的企业</h2></div><div id="instances"></div></section><section id="install-panel" class="panel feature-section" aria-labelledby="install-title"><div class="panel-heading"><h2 id="install-title">本次接入</h2></div><div id="operation" class="notice"></div></section></div>
 <div id="wecom-details" hidden>
   <header class="page-header">
     <div class="page-breadcrumb"><a href="#entry">返回工作环境</a></div>
@@ -739,7 +824,7 @@ tbody tr:last-child td {
   <section class="panel" aria-label="接入状态">
     <div class="notice">
       <p id="instance-feedback" role="status" hidden></p>
-      <div class="terminal-title"><h2>青禾科技</h2><span class="status-text" data-tone="success">已接入</span></div>
+      <div class="result-summary"><h2>青禾科技</h2><span class="status-text" data-tone="success">已接入</span></div>
       <dl class="terminal-facts"><div><dt>我的企微身份</dt><dd>已绑定</dd></div><div><dt>通讯录</dt><dd><span class="status-text" data-tone="info">正在同步</span></dd></div><div><dt>授权范围</dt><dd>范围待核对</dd></div><div><dt>最近可信时间</dt><dd>2026年11月15日 10:00</dd></div></dl>
     </div>
   </section>

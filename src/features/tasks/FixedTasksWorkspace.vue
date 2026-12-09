@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListToolbar from "../../ui/ListToolbar.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
 import { withPaginationFocus, type ListPosition } from "../../ui/pagination-focus";
 import Button from "primevue/button";
@@ -25,10 +26,12 @@ const props = defineProps<{
   publishTask?: FixedTaskApi["publishFixedTask"];
   getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
 }>();
-const emit = defineEmits<{ openTask: [taskId: string, cursor?: string] }>();
+const emit = defineEmits<{ openTask: [taskId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">] }>();
 const tasks = useWorkspaceRead<TaskPage>(props.controller, props.workspaceId);
 const options = useWorkspaceRead<Options>(props.controller, props.workspaceId);
 const cursor = ref(props.returnPosition?.cursor);
+const search = ref(props.returnPosition?.search ?? "");
+const status = ref<ListPosition["taskStatus"]>(props.returnPosition?.taskStatus);
 const publishOpen = ref(false);
 const publishTitle = useTemplateRef("publishTitle");
 const selectedAccount = ref("");
@@ -94,13 +97,28 @@ const previewText = computed(() => taskType.value && requestId.value
 function load(next = cursor.value, background = false) {
   if (tasks.busy.value) return;
   cursor.value = next;
-  return tasks.read((token, signal) => props.listTasks(token, next, signal), background);
+  const q = search.value.trim();
+  return tasks.read((token, signal) => props.listTasks(token, { cursor: next, q: q || undefined, status: status.value }, signal), background);
 }
 function turnPage(next?: string) {
   if (tasks.busy.value) return;
   cursor.value = next;
   return withPaginationFocus(() => load(), () => taskList.value);
 }
+
+function openTask(taskId: string, objectName?: string) {
+  emit("openTask", taskId, cursor.value, { search: search.value, taskStatus: status.value, objectName });
+}
+watch([() => search.value.trim(), status], ([q], [previousQ], onCleanup) => {
+  cursor.value = undefined;
+  tasks.clear();
+  if (q === previousQ) {
+    void load();
+    return;
+  }
+  const timer = globalThis.setTimeout(() => void load(), 220);
+  onCleanup(() => globalThis.clearTimeout(timer));
+}, { flush: "sync" });
 
 function pendingKey() {
   const session = props.controller.state.session;
@@ -179,6 +197,7 @@ async function publish() {
     publishedId.value = result.taskId;
     publishOpen.value = false;
     cursor.value = undefined;
+    tasks.clear();
     void load();
   } catch (error) {
     if (signal.aborted) return;
@@ -208,7 +227,7 @@ onScopeDispose(clearPublish);
 let refreshTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
 watch([tasks.result, tasks.busy], ([page, reading]) => {
   globalThis.clearTimeout(refreshTimer);
-  if (!reading && page?.items.some(task => task.status === "queued" || task.status === "running"))
+  if (!reading && !tasks.failure.value && page?.items.some(task => task.status === "queued" || task.status === "running"))
     refreshTimer = globalThis.setTimeout(() => void load(cursor.value, true), 4000);
 });
 onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
@@ -219,26 +238,10 @@ onMounted(() => props.returnPosition
 
 <template>
   <PageHeader
+    compact
     title="任务"
     :focus-title="!returnPosition"
-  >
-    <template #actions>
-      <Button
-        label="刷新任务"
-        severity="secondary"
-        outlined
-        :disabled="tasks.busy.value"
-        @click="load()"
-      />
-      <Button
-        v-if="getOptions && publishTask"
-        id="publish-task-toggle"
-        label="发布任务"
-        :disabled="publishOpen"
-        @click="openPublish"
-      />
-    </template>
-  </PageHeader>
+  />
   <section
     v-if="publishOpen"
     class="panel notice publish-panel"
@@ -381,7 +384,7 @@ onMounted(() => props.returnPosition
     <div>
       <a
         :href="fixedTaskPath(workspaceId, publishedId)"
-        @click.left.exact.prevent="emit('openTask', publishedId)"
+        @click.left.exact.prevent="openTask(publishedId)"
       >查看已发布任务</a>
     </div>
   </div>
@@ -392,6 +395,60 @@ onMounted(() => props.returnPosition
     aria-label="任务列表"
     :aria-busy="tasks.busy.value"
   >
+    <ListToolbar
+      v-model="search"
+      label="任务搜索与筛选"
+      search-label="搜索任务名称或完整执行账号 ID"
+      :max-length="120"
+      :count="tasks.result.value ? tasks.result.value.totalCount + ' 项任务' : undefined"
+    >
+      <select
+        v-model="status"
+        aria-label="任务状态"
+      >
+        <option :value="undefined">
+          全部状态
+        </option>
+        <option
+          v-for="(label, key) in statusLabel"
+          :key="key"
+          :value="key"
+        >
+          {{ label }}
+        </option>
+      </select>
+      <button
+        type="button"
+        class="attention-filter"
+        :aria-pressed="status === 'needs_attention'"
+        @click="status = status === 'needs_attention' ? undefined : 'needs_attention'"
+      >
+        需要处理 <span v-if="tasks.result.value">{{ tasks.result.value.needsAttentionCount }}</span>
+      </button>
+      <template #actions>
+        <Button
+          label="刷新任务"
+          severity="secondary"
+          outlined
+          :disabled="tasks.busy.value"
+          @click="load()"
+        />
+        <Button
+          v-if="getOptions && publishTask"
+          id="publish-task-toggle"
+          label="发布任务"
+          :disabled="publishOpen"
+          @click="openPublish"
+        />
+      </template>
+    </ListToolbar>
+    <p
+      v-if="tasks.failure.value && tasks.result.value"
+      class="notice warning"
+      role="status"
+    >
+      刷新失败，当前显示上次读取的任务与计数。
+    </p>
     <p
       v-if="tasks.busy.value && !tasks.result.value"
       class="notice"
@@ -413,7 +470,10 @@ onMounted(() => props.returnPosition
       role="region"
       aria-label="任务列表"
     >
-      <table aria-label="任务">
+      <table
+        aria-label="任务"
+        class="task-table"
+      >
         <thead>
           <tr>
             <th scope="col">
@@ -442,11 +502,13 @@ onMounted(() => props.returnPosition
               <a
                 :href="fixedTaskPath(workspaceId, task.taskId)"
                 :data-list-action="task.taskId"
-                @click.left.exact.prevent="emit('openTask', task.taskId, cursor)"
+                @click.left.exact.prevent="openTask(task.taskId, task.name)"
               >{{ task.name }}</a>
             </th>
-            <td>{{ typeLabel[task.type] }}</td>
-            <td>
+            <td data-column="任务类型">
+              {{ typeLabel[task.type] }}
+            </td>
+            <td data-column="执行账号">
               <WecomName
                 :active="!!names.config.value"
                 :corp-id="names.config.value?.corpId"
@@ -454,7 +516,7 @@ onMounted(() => props.returnPosition
                 :fallback="names.unavailable(task.accountId)"
               />
             </td>
-            <td>
+            <td data-column="状态">
               <StatusText
                 :label="statusLabel[task.status]"
                 :tone="statusTone[task.status]"
@@ -469,7 +531,9 @@ onMounted(() => props.returnPosition
                 截止 <time :datetime="task.expiresAt">{{ formatDate(task.expiresAt) }}</time>
               </div>
             </td>
-            <td><time :datetime="task.createdAt">{{ formatDate(task.createdAt) }}</time></td>
+            <td data-column="发布时间">
+              <time :datetime="task.createdAt">{{ formatDate(task.createdAt) }}</time>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -478,7 +542,7 @@ onMounted(() => props.returnPosition
       v-else-if="tasks.result.value"
       class="notice"
     >
-      {{ cursor ? "当前页暂无任务。" : "还没有任务。" }}
+      {{ cursor ? "当前页暂无任务。" : search.trim() || status ? "没有匹配的任务。可修改搜索词或切换状态。" : "还没有任务。" }}
     </p>
     <CursorPagination
       :has-first="!!cursor"

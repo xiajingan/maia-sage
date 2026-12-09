@@ -73,10 +73,10 @@ const returningList = computed(() => {
   const position = listEntry.value ? positions.get(listEntry.value) : undefined;
   return position?.path === path.value ? position : undefined;
 });
-function rememberList(itemId: string, cursor?: string) {
+function rememberList(itemId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">) {
   const key = listEntry.value && positions.get(listEntry.value)?.path === path.value
     ? listEntry.value : globalThis.crypto.randomUUID();
-  positions.set(key, { path: path.value, itemId, cursor });
+  positions.set(key, { path: path.value, itemId, cursor, ...filters });
   globalThis.history.replaceState({ ...globalThis.history.state, sageListEntry: key }, "");
   return key;
 }
@@ -152,15 +152,15 @@ function contactsPath(instanceId: string) {
 function instancePath(instanceId: string) {
   navigate(`${wecomPath()}/instances/${instanceId}`);
 }
-function openFixedTask(taskId: string, cursor?: string) {
+function openFixedTask(taskId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">) {
   const workspaceId = props.controller?.state.session?.rootWorkspace.id;
   if (workspaceId) navigate(fixedTaskPath(workspaceId, taskId),
-    fixedTasksRoute.value ? rememberList(taskId, cursor) : undefined);
+    fixedTasksRoute.value ? rememberList(taskId, cursor, filters) : undefined);
 }
-function openAccount(accountId: string, cursor?: string) {
+function openAccount(accountId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">) {
   const workspaceId = props.controller?.state.session?.rootWorkspace.id;
   if (workspaceId) navigate(`/workspaces/${workspaceId}/accounts/${accountId}/readiness`,
-    accountsRoute.value ? rememberList(accountId, cursor) : undefined);
+    accountsRoute.value ? rememberList(accountId, cursor, filters) : undefined);
 }
 const wecomRoute = computed(
   () => installRoute.value || wecomInstanceRoute.value,
@@ -184,7 +184,9 @@ watch(
   >跳到主要内容</a>
   <header class="topbar">
     <div class="topbar-inner">
-      <BrandMark />
+      <div class="brand-host">
+        <BrandMark /><span>Sage 工作空间</span>
+      </div>
       <div class="terminal-actions">
         <button
           v-if="controller?.state.canLogout"
@@ -212,34 +214,61 @@ watch(
         class="workspace-nav"
         aria-label="工作空间"
       >
-        <a
-          href="/"
-          :aria-current="appHome ? 'page' : undefined"
-          @click="followWorkspace($event, '/')"
-        >空间概览</a>
-        <a
-          href="/terminals"
-          :aria-current="path === '/terminals' ? 'page' : undefined"
-          @click="followWorkspace($event, '/terminals')"
-        >终端</a>
-        <a
-          v-if="api?.listAccounts"
-          :href="accountsPath()"
-          :aria-current="accountsRoute || accountRoute ? 'page' : undefined"
-          @click="followWorkspace($event, accountsPath())"
-        >账号</a>
-        <a
-          v-if="api?.listFixedTasks"
-          :href="tasksPath()"
-          :aria-current="fixedTasksRoute || fixedTaskRoute ? 'page' : undefined"
-          @click="followWorkspace($event, tasksPath())"
-        >任务</a>
-        <a
-          v-if="api"
-          :href="wecomPath()"
-          :aria-current="wecomRoute || contactsRoute ? 'page' : undefined"
-          @click="followWorkspace($event, wecomPath())"
-        >工作环境</a>
+        <ul>
+          <li>
+            <a
+              href="/"
+              :aria-current="appHome ? 'page' : undefined"
+              @click="followWorkspace($event, '/')"
+            >空间概览</a>
+          </li>
+          <li>
+            <a
+              href="/terminals"
+              :aria-current="path === '/terminals' ? 'page' : undefined"
+              @click="followWorkspace($event, '/terminals')"
+            >终端</a>
+          </li>
+          <li v-if="api?.listAccounts">
+            <a
+              :href="accountsPath()"
+              :aria-current="accountsRoute ? 'page' : accountRoute ? 'location' : undefined"
+              @click="followWorkspace($event, accountsPath())"
+            >账号</a>
+            <ul v-if="accountRoute">
+              <li><span aria-current="page">账号状态</span></li>
+            </ul>
+          </li>
+          <li v-if="api?.listFixedTasks">
+            <a
+              :href="tasksPath()"
+              :aria-current="fixedTasksRoute ? 'page' : fixedTaskRoute ? 'location' : undefined"
+              @click="followWorkspace($event, tasksPath())"
+            >任务</a>
+            <ul v-if="fixedTaskRoute">
+              <li><span aria-current="page">任务详情</span></li>
+            </ul>
+          </li>
+          <li v-if="api">
+            <a
+              :href="wecomPath()"
+              :aria-current="installRoute && !installRoute[2] ? 'page' : wecomRoute || contactsRoute ? 'location' : undefined"
+              @click="followWorkspace($event, wecomPath())"
+            >工作环境</a>
+            <ul v-if="contactsRoute || wecomInstanceRoute || installRoute?.[2]">
+              <li v-if="contactsRoute">
+                <a
+                  :href="wecomPath() + '/instances/' + contactsRoute[2]"
+                  @click="followWorkspace($event, wecomPath() + '/instances/' + contactsRoute[2])"
+                >企业实例</a>
+                <ul><li><span aria-current="page">内部联系人</span></li></ul>
+              </li>
+              <li v-else>
+                <span aria-current="page">{{ wecomInstanceRoute ? "企业实例" : "本次接入" }}</span>
+              </li>
+            </ul>
+          </li>
+        </ul>
       </nav>
     </aside>
     <main
@@ -303,6 +332,7 @@ watch(
           :get-task="api.getFixedTask"
           :workspace-id="fixedTaskRoute[1]!"
           :task-id="fixedTaskRoute[2]!"
+          :object-name="listEntry && positions.get(listEntry)?.itemId === fixedTaskRoute[2] ? positions.get(listEntry)?.objectName : undefined"
           :back-label="api.listFixedTasks ? '返回任务列表' : '返回终端'"
           @back="backToList(api.listFixedTasks ? tasksPath() : '/terminals')"
         />

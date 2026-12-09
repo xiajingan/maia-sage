@@ -1,0 +1,65 @@
+<section id="task-list" aria-label="任务列表">
+  <h1 class="accessible-heading">任务</h1>
+  <div class="list-toolbar" role="group" aria-label="任务搜索与筛选">
+    <input id="query" type="search" aria-label="搜索任务名称或完整执行账号 ID" placeholder="搜索任务名称或完整执行账号 ID" maxlength="120">
+    <select id="status" aria-label="任务状态"><option>全部状态</option><option>排队中</option><option>执行中</option><option>已完成</option><option>失败</option><option>需要处理</option></select>
+    <button type="button" id="priority" class="attention-filter" aria-pressed="false">需要处理</button>
+    <span class="list-count" id="count" role="status"></span>
+  </div>
+  <table class="task-table" aria-label="任务"><thead><tr><th scope="col">任务名称</th><th scope="col">执行账号</th><th scope="col">任务状态</th><th scope="col">发布时间</th></tr></thead><tbody></tbody></table>
+  <p id="empty" hidden>没有匹配的任务。可修改搜索词或切换状态。</p>
+</section>
+<section id="detail" hidden>
+  <button id="back" type="button">返回任务列表</button>
+  <h1 id="name" tabindex="-1"></h1>
+  <div class="result-summary" id="result"><h2 id="outcome"></h2><p id="reason"></p><button id="refresh" type="button">刷新任务详情</button><p id="feedback" role="status"></p></div>
+</section>
+<p class="footnote">交互原型使用示例任务与账号。</p>
+<script>
+const byId = id => document.getElementById(id);
+const tasks = [
+  { id: "501", name: "发送客户回访消息", account: "125", status: "需要处理", reason: "执行期间终端连接中断。可刷新原任务核对结果。" },
+  { id: "502", name: "发送到访提醒", account: "126", status: "执行中", reason: "终端正在发送消息，等待执行回执。" },
+  { id: "503", name: "发送交付确认消息", account: "125", status: "已完成", reason: "终端已回报该任务执行成功。" },
+];
+let lastId;
+function filterTasks() {
+  const q = byId("query").value.trim();
+  const status = byId("status").value;
+  const searched = tasks.filter(task => task.name.includes(q) || task.account === q);
+  const shown = searched.filter(task => status === "全部状态" || task.status === status);
+  const priority = byId("priority");
+  priority.textContent = "需要处理 " + searched.filter(task => task.status === "需要处理").length;
+  priority.setAttribute("aria-pressed", String(status === "需要处理"));
+  byId("count").textContent = shown.length + " 项任务";
+  byId("empty").hidden = shown.length > 0;
+  document.querySelector("tbody").innerHTML = shown.map(task =>
+    '<tr><th scope="row"><a id="task-' + task.id + '" href="#' + task.id + '">' + task.name + '</a></th><td data-column="执行账号">账号 ' + task.account +
+    '</td><td data-column="状态"><span class="status-text" data-tone="' + (task.status === "需要处理" ? "warning" : task.status === "已完成" ? "success" : "info") + '">' +
+    task.status + '</span></td><td data-column="发布时间">12月9日</td></tr>').join("");
+}
+function route() {
+  const task = tasks.find(item => item.id === location.hash.slice(1));
+  byId("task-list").hidden = Boolean(task);
+  byId("detail").hidden = !task;
+  if (task) {
+    lastId = task.id;
+    byId("name").textContent = task.name;
+    byId("outcome").textContent = task.status === "需要处理" ? "需要处理 · 结果未知" : task.status;
+    byId("reason").textContent = task.reason;
+    byId("result").classList.toggle("attention", task.status === "需要处理");
+    byId("feedback").textContent = "";
+    byId("name").focus();
+  } else {
+    filterTasks();
+    if (lastId) (byId("task-" + lastId) || byId("query")).focus();
+  }
+}
+byId("back").onclick = () => { location.hash = ""; };
+byId("refresh").onclick = () => { byId("feedback").textContent = "已刷新该任务的示例结果。"; };
+byId("query").oninput = filterTasks;
+byId("status").onchange = filterTasks;
+byId("priority").onclick = () => { byId("status").value = byId("status").value === "需要处理" ? "全部状态" : "需要处理"; filterTasks(); };
+window.addEventListener("hashchange", route);
+route();
+</script>

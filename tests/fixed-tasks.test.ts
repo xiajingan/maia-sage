@@ -98,3 +98,20 @@ test("生成客户端按当前账号范围读授权记录并拒绝原始任务�
   expect(detail.method).toBe("GET");
   expect(detail.cache).toBe("no-store");
 });
+
+test("任务查询显式读取跨页计数，0 与计数缺失分别处理", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  const api = createMudApi("https://localhost");
+  const signal = new AbortController().signal;
+  const response = { items: [], totalCount: 0, needsAttentionCount: 2 };
+  fetch.mockResolvedValueOnce(Response.json(response));
+  await expect(api.listFixedTasks("access", { q: "客户%_", accountId: "222", status: "failed" }, signal)).resolves.toEqual(response);
+  const request = fetch.mock.calls[0]?.[0] as Request;
+  expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
+    includeCounts: "true", q: "客户%_", accountId: "222", status: "failed",
+  });
+  for (const counts of [{}, { totalCount: 0 }, { totalCount: -1, needsAttentionCount: 0 }]) {
+    fetch.mockResolvedValueOnce(Response.json({ items: [], ...counts }));
+    await expect(api.listFixedTasks("access", {}, signal)).rejects.toMatchObject({ status: 0 });
+  }
+});

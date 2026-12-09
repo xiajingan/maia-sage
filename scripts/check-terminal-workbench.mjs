@@ -29,13 +29,13 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   await refresh();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("终端");
   await expect(page.getByRole("complementary")).toContainText("个人工作空间");
-  await expect(page.getByRole("main").locator("header").getByRole("button", { name: "添加终端" })).toBeInViewport();
+  await expect(page.getByRole("group", { name: "终端搜索与筛选" }).getByRole("button", { name: "添加终端" })).toBeInViewport();
   await expect(page.getByRole("heading", { name: "已接入终端" })).toHaveCount(0);
-  await expect(page.locator(".topbar")).toHaveCSS("background-color", "rgb(37, 52, 38)");
-  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(245, 246, 241)");
-  await expect(button("添加终端")).toHaveCSS("background-color", "rgb(64, 87, 45)");
+  await expect(page.locator(".topbar")).toHaveCSS("background-color", "rgb(255, 254, 250)");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(255, 254, 250)");
+  await expect(button("添加终端")).toHaveCSS("background-color", "rgb(64, 106, 55)");
   await expect(page.locator(".brand")).toHaveText("Maia");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("font-size", "36px");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("font-size", "29.6px");
   for (const terminal of [first, second]) {
     await expect(row(terminal.terminalId).getByRole("heading", { name: terminal.hostname })).toBeInViewport();
     await expect(row(terminal.terminalId).getByText("在线", { exact: true })).toBeInViewport();
@@ -65,7 +65,7 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
     assert.equal(frame.railLeft, 0);
     assert.equal(frame.railTop, frame.topbarBottom);
     assert.equal(frame.railBottom, 900);
-    assert(frame.sharedSurface && frame.contrastsWithPage);
+    assert(!frame.sharedSurface && frame.contrastsWithPage);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(row("101")).not.toContainText(/可执行|已就绪|终端 ID|1920 × 1080|Celt 版本/);
@@ -73,8 +73,8 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   await detail.click();
   await expect(detail).toHaveAttribute("aria-expanded", "true");
   const selected = row("101").locator(".resource-row");
-  await expect(selected).toHaveCSS("background-color", "rgb(235, 240, 225)");
-  await expect(selected).toHaveCSS("border-inline-start-color", "rgb(64, 87, 45)");
+  await expect(selected).toHaveCSS("background-color", "rgb(237, 244, 230)");
+  await expect(selected).toHaveCSS("border-inline-start-color", "rgb(64, 106, 55)");
   const runtime = row("101").getByText("运行检查通过", { exact: true });
   await expect(runtime).toHaveCount(2);
   for (const field of await runtime.all()) {

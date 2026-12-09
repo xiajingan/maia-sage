@@ -1,18 +1,18 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 账号 · 交互原型</title><style>:root {
-  --color-page: #f5f6f1;
-  --color-workspace-chrome: #253426;
-  --color-surface: #ffffff;
-  --color-surface-muted: #eff1e9;
-  --color-ink: #21291f;
-  --color-muted: #52604f;
-  --color-line: #cdd3c7;
-  --color-action: #40572d;
-  --color-action-hover: #334724;
-  --color-soft: #ebf0e1;
-  --color-active-line: #e5c780;
-  --color-chrome-text: #e1e8d9;
-  --color-chrome-hover: #334734;
-  --color-focus: #345f9b;
+  --color-page: #fffefa;
+  --color-workspace-chrome: #f6f6ed;
+  --color-surface: #fffefa;
+  --color-surface-muted: #f5f6ee;
+  --color-ink: #253320;
+  --color-muted: #5e695a;
+  --color-line: #e1e4d8;
+  --color-action: #406a37;
+  --color-action-hover: #34572c;
+  --color-soft: #edf4e6;
+  --color-active-line: #829c69;
+  --color-chrome-text: #42503d;
+  --color-chrome-hover: #eef1e6;
+  --color-focus: #406a85;
   --color-unknown: #55515d;
   --color-unknown-bg: #eae7eb;
   --color-success: #16635d;
@@ -26,7 +26,7 @@
   --text-small: 0.8125rem;
   --text-body: 1rem;
   --text-section: 1.125rem;
-  --text-title: 2.25rem;
+  --text-title: 1.85rem;
   --font-brand: Baskerville, Georgia, "Songti SC", serif;
   --weight-normal: 400;
   --weight-medium: 500;
@@ -153,8 +153,9 @@ button.text-action:not(.p-button):hover:not(:disabled) { background: var(--color
   transform: none;
 }
 .topbar {
-  background: var(--color-workspace-chrome);
-  color: var(--color-chrome-text);
+  background: var(--color-page);
+  color: var(--color-ink);
+  border-block-end: var(--line-thin) solid var(--color-line);
 }
 .topbar-inner {
   max-width: var(--content-width);
@@ -202,8 +203,8 @@ button.text-action:not(.p-button):hover:not(:disabled) { background: var(--color
   border-radius: 0 100% 0 100%;
   transform: skewY(9deg);
 }
-.topbar .brand { color: var(--color-surface); }
-.topbar .brand-mark { color: var(--color-active-line); }
+.topbar .brand { color: var(--color-action); }
+.brand-mark { border-color: var(--color-warning); }
 .topbar button:not(.p-button) {
   color: var(--color-chrome-text);
   background: transparent;
@@ -211,10 +212,10 @@ button.text-action:not(.p-button):hover:not(:disabled) { background: var(--color
 }
 .topbar button:hover:not(:disabled), .topbar button:active:not(:disabled) {
   background: var(--color-chrome-hover);
-  color: var(--color-surface);
+  color: var(--color-action);
   border-color: currentColor;
 }
-:is(.topbar, .workspace-sidebar) :focus-visible { outline-color: var(--color-active-line); }
+:is(.topbar, .workspace-sidebar) :focus-visible { outline-color: var(--color-focus); }
 @media (forced-colors: active) {
   .brand-mark::before, .brand-mark::after { background: CanvasText; forced-color-adjust: none; }
 }
@@ -380,8 +381,7 @@ tbody tr:last-child td {
 }
 .topbar:has(+ .workspace-layout) {
   position: relative;
-  background: var(--color-workspace-chrome);
-  border-block-end: 0;
+  background: var(--color-page);
 }
 .topbar:has(+ .workspace-layout) .topbar-inner {
   max-width: none;
@@ -389,7 +389,7 @@ tbody tr:last-child td {
 .topbar:has(+ .workspace-layout)::after {
   position: absolute;
   inset-block-end: 0;
-  inset-inline: var(--workspace-sidebar-width) 0;
+  inset-inline: 0;
   border-block-end: var(--line-thin) solid var(--color-line);
   pointer-events: none;
   content: "";
@@ -422,7 +422,7 @@ tbody tr:last-child td {
 .workspace-context {
   margin-block-end: var(--space-4);
   padding-inline: var(--space-3);
-  color: var(--color-surface);
+  color: var(--color-ink);
   font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
@@ -449,15 +449,14 @@ tbody tr:last-child td {
   font-weight: var(--weight-medium);
 }
 .workspace-nav a:hover,
-.workspace-nav a[aria-current="page"] {
+.workspace-nav a[aria-current] {
   background: var(--color-chrome-hover);
-  color: var(--color-surface);
+  color: var(--color-action);
 }
-.workspace-nav a[aria-current="page"] {
+.workspace-nav a[aria-current] {
   border-inline-start-color: var(--color-active-line);
-  text-decoration: underline;
-  text-underline-offset: .3em;
-  text-decoration-color: var(--color-active-line);
+  background: transparent;
+  border-radius: 0;
   font-weight: var(--weight-strong);
 }
 @media (max-width: 48rem) {
@@ -728,6 +727,92 @@ tbody tr:last-child td {
   min-width: var(--contacts-table-width);
 }
 
+.brand-host, .list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.brand-host > :last-child {
+  padding-inline-start: var(--space-4);
+  border-inline-start: var(--line-thin) solid var(--color-line);
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+.workspace-nav { margin-inline-start: var(--space-2); }
+.workspace-nav ul { list-style: none; margin: 0; padding: 0; }
+.workspace-nav li { min-inline-size: 0; }
+.workspace-nav ul ul { margin-inline-start: var(--space-3); font-size: var(--text-small); }
+.workspace-nav li > span { display: block; padding: var(--space-1) var(--space-3); border-inline-start: var(--line-thin) solid var(--color-active-line); color: var(--color-action); }
+@media (max-width: 48rem) {
+  .workspace-nav > ul { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: start; }
+  .workspace-nav > ul > li { flex: auto; }
+}
+.compact-header .page-heading, .accessible-heading {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.compact-header .page-header-row { justify-content: end; }
+.compact-header:has(.page-heading :focus-visible) { outline: var(--focus-width) solid var(--color-focus); }
+.list-toolbar {
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2);
+}
+.list-toolbar > :is(input, select) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: var(--control-height);
+  padding: var(--space-1) var(--space-3);
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+.list-toolbar input { inline-size: min(100%, 19em); }
+.list-count { margin-inline-start: auto; color: var(--color-muted); font-size: var(--text-small); }
+.list-toolbar button.attention-filter { color: var(--color-warning); }
+.list-toolbar button.attention-filter:is(:hover, [aria-pressed=true]) {
+  border-color: var(--color-warning);
+  background: var(--color-warning-bg);
+}
+table thead th, .terminal-record-header { background: var(--color-surface-muted); }
+tbody tr:hover, .resource-row:not([data-selected]):hover { background: var(--color-surface-muted); }
+tbody a { color: var(--color-ink); text-underline-offset: .2em; }
+.result-summary {
+  border-inline-start: var(--focus-width) solid var(--color-active-line);
+  background: var(--color-soft);
+  padding: var(--space-3) var(--space-4);
+  display: grid;
+  gap: var(--space-2);
+}
+.result-summary.attention { background: var(--color-warning-bg); border-color: var(--color-warning); }
+@media (max-width: 40rem) {
+  .list-toolbar input { flex-basis: 100%; }
+  .brand-host > :last-child { display: none; }
+  .task-table thead { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }
+  .task-table tbody tr { display: grid; grid-template-columns: minmax(0,1fr) auto; padding: var(--space-3); gap: var(--space-1) var(--space-2); border-block-end: var(--line-thin) solid var(--color-line); }
+  .task-table :is(td,th) { padding: 0; border: 0; }
+  .task-table td { grid-column: 1 / -1; font-size: var(--text-small); }
+  .task-table td[data-column="状态"] { grid-column: 2; grid-row: 1; }
+  .task-table td:not([data-column="状态"])::before { content: attr(data-column) " · "; color: var(--color-muted); }
+}
+
+.instance-list { container-type: inline-size; }
+.instance-list ul { list-style: none; margin: 0; padding: 0; }
+.instance-list li + li { border-block-start: var(--line-thin) solid var(--color-line); }
+
+.compact-header:not(:has(.page-actions, .page-breadcrumb)) { margin: 0; }
+.workspace-layout main > .panel:not(.landing, .feature-section), .workspace-layout .accounts-panel {
+  border: 0;
+  border-radius: 0;
+}
+.workspace-layout .accounts-panel { margin: 0; padding: 0; }
+.workspace-layout .list-toolbar { padding-inline: var(--space-1); margin-block-end: var(--space-2); }
+
 .accounts-panel {
   padding: var(--space-4);
   container-type: inline-size;
@@ -755,11 +840,16 @@ tbody tr:last-child td {
 .account-list + .pagination {
   margin-block-start: var(--space-4);
 }
-</style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html" aria-current="page">账号</a><a href="wecom-onboarding.html">工作环境</a></nav></aside><main id="main" tabindex="-1"><header class="page-header"><div class="page-header-row"><h1>账号</h1><div class="actions"><label>预览状态 <select id="account-state"><option value="ready">已登记</option><option value="empty">未登记</option><option value="names">姓名受限</option></select></label></div></div></header>
-<section class="panel feature-section accounts-panel" aria-label="工作账号" data-accounts></section></main></div>
+</style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html" aria-current="page">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="fixed-tasks.html">任务</a></nav></aside><main id="main" tabindex="-1"><header class="page-header"><div class="page-header-row"><h1 class="accessible-heading">账号</h1><div class="actions"><label>预览状态 <select id="account-state"><option value="ready">已登记</option><option value="empty">未登记</option><option value="names">姓名受限</option></select></label></div></div></header>
+<section class="panel feature-section accounts-panel" aria-label="工作账号">
+<div class="list-toolbar" role="group" aria-label="账号搜索与筛选"><input type="search" id="account-search" placeholder="本页终端名称或完整账号 ID" aria-label="本页终端名称或完整账号 ID"><button id="unbound" class="attention-filter" aria-pressed="false">未绑定终端</button><span class="list-count" id="account-count" role="status"></span></div><div data-accounts></div></section></main></div>
 <script>
 const selector=document.querySelector('#account-state');
 const view=document.querySelector('[data-accounts]');
+const accountSearch=document.querySelector('#account-search');
+const unbound=document.querySelector('#unbound');
+accountSearch.oninput=render;
+unbound.onclick=()=>{unbound.setAttribute('aria-pressed',String(unbound.getAttribute('aria-pressed')!=='true'));render()};
 function accountRow(title, bound) {
   const status=bound?'已绑定终端':'未绑定终端';
   const terminal=bound?'<p title="前台电脑">前台电脑</p>':'<p>—</p>';
@@ -768,9 +858,12 @@ function accountRow(title, bound) {
 function render(){
   const mode=selector.value;
   const unavailable='企微通讯录未提供姓名';
+  const q=accountSearch.value.trim();
+  const shown=[{title:'合成成员甲', id:'125',terminal:'前台电脑'}, {title:'合成成员乙',id:'126',terminal:''}].filter(x=>(unbound.getAttribute('aria-pressed')!=='true'||!x.terminal)&&(!q||x.terminal.includes(q)||x.id===q));
+  document.querySelector('#account-count').textContent='本页 '+(mode==='empty'?0:shown.length)+' 个账号';
   view.innerHTML=mode==='empty'
     ? '<h2>还没有工作账号</h2><p>选择终端并绑定企微账号，完成后即可在这里查看。</p><a class="action-link" href="terminals.html">选择终端</a>'
-    : '<ul class="account-list" role="list">'+accountRow(mode==='names'?unavailable:'合成成员甲',true)+accountRow(mode==='names'?unavailable:'合成成员乙',false)+'</ul>';
+    : '<ul class="account-list" role="list">'+shown.map(x=>accountRow(mode==='names'?unavailable:x.title,Boolean(x.terminal))).join('')+'</ul>';
 }
 view.addEventListener('click',event=>{
   if(event.target.matches('[data-back]')) return render();

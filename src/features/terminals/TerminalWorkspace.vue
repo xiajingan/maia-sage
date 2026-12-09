@@ -24,6 +24,7 @@ import type {
 import type { ChangeTerminalAccessData, GetTerminalResponse } from "maia-mud-client";
 import PageHeader from "../../ui/PageHeader.vue";
 import { withPaginationFocus } from "../../ui/pagination-focus";
+import ListToolbar from "../../ui/ListToolbar.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
 import ResourceRow from "../../ui/ResourceRow.vue";
 import ResourceMenu from "../../ui/ResourceMenu.vue";
@@ -160,10 +161,12 @@ const records = computed(() => result.value?.items.map((terminal) => {
     attention: Boolean(status.guidance || notice?.phase === "unverified" || notice?.phase === "failed" || bindingNotice?.unverified),
   };
 }) ?? []);
-const visibleRecords = computed(() => needsAttention.value
-  ? records.value.filter((record) => record.attention)
-  : records.value,
-);
+const search = ref("");
+const searchedRecords = computed(() => {
+  const q = search.value.trim().toLocaleLowerCase();
+  return records.value.filter(({ terminal }) => !q || (terminal.displayName ?? terminal.hostname).toLocaleLowerCase().includes(q));
+});
+const visibleRecords = computed(() => searchedRecords.value.filter(record => !needsAttention.value || record.attention));
 watch(cursor, () => details.value.clear());
 
 const terminalList = useTemplateRef("terminalList");
@@ -520,19 +523,10 @@ onBeforeUnmount(() => {
 
 <template>
   <PageHeader
+    compact
     title="终端"
     title-id="terminal-page-title"
-  >
-    <template #actions>
-      <button
-        type="button"
-        class="primary"
-        @click="addTerminal"
-      >
-        添加终端
-      </button>
-    </template>
-  </PageHeader>
+  />
 
   <section
     ref="terminalList"
@@ -541,42 +535,47 @@ onBeforeUnmount(() => {
     :aria-busy="loading"
     aria-labelledby="terminal-page-title"
   >
-    <div class="terminal-toolbar">
-      <div v-if="records.length || needsAttention">
-        <button
-          ref="filterButton"
-          type="button"
-          class="attention-filter"
-          :aria-pressed="needsAttention"
-          @click="needsAttention = !needsAttention"
-        >
-          需处理
-        </button>
-        <button
-          v-if="needsAttention"
-          type="button"
-          class="text-action"
-          @click="clearFilter"
-        >
-          清除筛选
-        </button>
-        <p
-          v-if="needsAttention"
-          class="terminal-notice-caption"
-          role="status"
-        >
-          当前页 {{ visibleRecords.length }} 台需处理
-        </p>
-      </div>
+    <ListToolbar
+      v-model="search"
+      label="终端搜索与筛选"
+      search-label="本页终端名称"
+      :count="result ? (needsAttention ? '当前页 ' + visibleRecords.length + ' 台需处理' : '当前页 ' + visibleRecords.length + ' 台终端') : undefined"
+    >
       <button
-        ref="refreshButton"
+        ref="filterButton"
         type="button"
-        :disabled="loading"
-        @click="refresh()"
+        class="attention-filter"
+        :aria-pressed="needsAttention"
+        @click="needsAttention = !needsAttention"
       >
-        刷新终端
+        需处理
       </button>
-    </div>
+      <button
+        v-if="needsAttention"
+        type="button"
+        class="text-action"
+        @click="clearFilter"
+      >
+        清除筛选
+      </button>
+      <template #actions>
+        <button
+          ref="refreshButton"
+          type="button"
+          :disabled="loading"
+          @click="refresh()"
+        >
+          刷新终端
+        </button>
+        <button
+          type="button"
+          class="primary"
+          @click="addTerminal"
+        >
+          添加终端
+        </button>
+      </template>
+    </ListToolbar>
 
     <template v-if="loading && !result && !listError">
       <p
@@ -791,7 +790,7 @@ onBeforeUnmount(() => {
       v-else-if="result && (needsAttention || !listError)"
       class="notice"
     >
-      {{ needsAttention ? "当前页没有需处理的终端。" : "暂无终端。选择“添加终端”开始接入。" }}
+      {{ search.trim() ? "当前页没有匹配的终端。可修改搜索或翻页。" : needsAttention ? "当前页没有需处理的终端。" : "暂无终端。选择“添加终端”开始接入。" }}
     </p>
     <div
       v-if="cursor || result?.nextCursor"

@@ -67,5 +67,5 @@ export function useWorkspaceRead<T>(
     }
   }
 
-  return { result, busy, failure, read };
+  return { result, busy, failure, read, clear };
 }

@@ -74,6 +74,7 @@ import {
   type GetFixedTaskOptionsResponse,
   type PublishFixedTaskData,
   type PublishFixedTaskResponse,
+  type ListFixedTasksData,
   type ListFixedTasksResponse,
   getFixedTask,
   type ListAffectedFixedTasksData,
@@ -391,7 +392,7 @@ export interface TerminalBindingApi {
 export interface FixedTaskApi {
   getFixedTaskOptions(token: string, signal: AbortSignal): Promise<GetFixedTaskOptionsResponse>;
   publishFixedTask(token: string, body: PublishFixedTaskData["body"], signal: AbortSignal): Promise<PublishFixedTaskResponse>;
-  listFixedTasks(token: string, cursor: string | undefined, signal: AbortSignal): Promise<ListFixedTasksResponse>;
+  listFixedTasks(token: string, query: NonNullable<ListFixedTasksData["query"]>, signal: AbortSignal): Promise<ListFixedTasksResponse & { totalCount: number; needsAttentionCount: number }>;
   listAffectedFixedTasks(
     token: string,
     body: ListAffectedFixedTasksData["body"],
@@ -950,10 +951,13 @@ export function createMudApi(
         client, auth: token, body, cache: "no-store", signal: requestSignal(signal),
       }), FixedTaskCreatedSchema);
     },
-    async listFixedTasks(token, cursor, signal) {
-      return read<ListFixedTasksResponse>(await listFixedTasks({
-        client, auth: token, ...(cursor && { query: { cursor } }), cache: "no-store", signal: requestSignal(signal),
+    async listFixedTasks(token, query, signal) {
+      const page = read<ListFixedTasksResponse>(await listFixedTasks({
+        client, auth: token, query: { ...query, includeCounts: "true" }, cache: "no-store", signal: requestSignal(signal),
       }), FixedTaskListViewSchema);
+      const { totalCount, needsAttentionCount } = page;
+      if (totalCount === undefined || needsAttentionCount === undefined) throw new ApiFailure(0);
+      return { ...page, totalCount, needsAttentionCount };
     },
     async listAffectedFixedTasks(token, body, signal) {
       return read<ListAffectedFixedTasksResponse>(
