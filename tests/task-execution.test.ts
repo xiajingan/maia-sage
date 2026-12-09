@@ -1,7 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createTaskExecutionPage } from "../src/features/tasks/task-execution-page";
 import type { TaskExecutionApi } from "../src/api/mud";
-
 afterEach(() => vi.useRealTimers());
 const account = { state: "bound", accountId: "125", memberId: "member", connection: "online" } as const;
 const task = { taskId: "501", executionId: "701", actionVersion: 2, actionType: "wecom.send_message", step: "open_chat", type: "fixed_test_send",
@@ -84,5 +83,32 @@ test("服务端切换账号或同任务换执行后，迟到的步骤许可不�
   expect(page.phase.value).toBe("unauthorized");
   expect(page.task.value).toBeUndefined();
   expect(page.action.value).toBeUndefined();
+  page.dispose();
+});
+
+// TC-SAGE-010
+test.each([
+  ["701", "preparing", 1], ["701", "running", 0], ["702", "preparing", 0],
+] as const)("签出后慢 SDK 跨四秒：执行 %s 阶段 %s 产生 %i 次确认", async (executionId, stage, expected) => {
+  vi.useFakeTimers();
+  const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValueOnce(fixture)
+    .mockResolvedValue({ ...fixture, currentTask: { ...task, executionId, stage, step: "none" } });
+  const launch = { ...fixture.hostConfig, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
+  const confirm = vi.fn();
+  let success!: () => void;
+  const page = createTaskExecutionPage({ getWecomTaskExecution: read,
+    launchWecomTaskStep: async () => ({ launch }), confirmWecomTaskStep: confirm },
+  "context", account, { inspect: async () => "workbench", apply: async (_launch, _signal, _step, _text, dispatch) => {
+    dispatch();
+    await new Promise<void>(resolve => { success = resolve; });
+  } });
+  await page.refresh();
+  const pending = page.perform();
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(read.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(page.action.value).toBeUndefined();
+  success();
+  await pending;
+  expect(confirm).toHaveBeenCalledTimes(expected);
   page.dispose();
 });

@@ -92,7 +92,14 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
         if (!sameAccount(view.account)) return deny();
       }
       const current = view.account.state === "bound" ? view.currentTask : null;
-      if (!current || !task.value || key(task.value) !== key(current)) clearWork();
+      const previous = task.value;
+      const sameAttempt = previous && current && previous.taskId === current.taskId &&
+        previous.executionId === current.executionId && previous.stage === current.stage &&
+        previous.actionType === current.actionType && previous.actionVersion === current.actionVersion &&
+        previous.recipientRef === current.recipientRef && previous.text === current.text;
+      // Mud withdraws the one-use step as soon as it issues the launch.
+      // Its in-flight callback can still confirm this exact attempt.
+      if (!sameAttempt || (previous.step !== current.step && !(operation && current.step === "none"))) clearWork();
       account.value = view.account;
       task.value = current ?? undefined;
       if (!current) {
