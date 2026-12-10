@@ -4,13 +4,13 @@ import { Check } from "typebox/value";
 import { WecomAccountBindInputSchema } from "maia-mud-client/schemas";
 import type { WecomAccountApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
-import StandaloneHeader from "../../ui/StandaloneHeader.vue";
-import PageHeader from "../../ui/PageHeader.vue";
-import StatusText from "../../ui/StatusText.vue";
+import MemberProfileName from "../contacts/MemberProfileName.vue";
+import { useAccountProfile } from "./account-profile";
+import "../../styles/wecom-mobile.css";
 import BindingCodeForm from "./BindingCodeForm.vue";
 import { openWecomTaskChat } from "../contacts/wecom-sdk";
 import {
-  consumeReloginAuthorization,
+  consumeAccountAuthorizationIntent,
   readWecomAccountEntry,
   rememberReloginAuthorization,
   taskExecutionPath,
@@ -25,6 +25,7 @@ const props = defineProps<{
 type AccountStatus = Awaited<ReturnType<WecomAccountApi["getWecomAccountStatus"]>>;
 type Account = AccountStatus["account"];
 const account = shallowRef<Account>();
+const { profile, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession);
 const currentTask = shallowRef<AccountStatus["currentTask"]>();
 const busy = ref(false);
 const reauthorizing = ref(false);
@@ -33,16 +34,21 @@ const message = ref("");
 const accessDenied = ref(false);
 const bindingCode = ref("");
 const relogin = ref(false);
+const rebind = ref(false);
+const bindingMismatch = ref(false);
 const reloginNotice = ref("");
 const reloginTrigger = useTemplateRef("reloginTrigger");
 const chatBusy = ref(false);
 const chatMessage = ref("");
 const lifetime = new globalThis.AbortController();
-const showCodeForm = computed(() => !pending.value && !reauthorizing.value &&
-  (relogin.value || account.value?.state === "unbound"));
+const showCodeForm = computed(() => !pending.value && !reauthorizing.value && !bindingMismatch.value &&
+  (rebind.value || relogin.value || profile.value?.bindingState === "unbound"));
 const title = computed(() => showCodeForm.value ? "账号绑定" : "企微账号");
 watchEffect(() => { globalThis.document.title = title.value; });
 const connectionLabel = { online: "在线", offline: "离线", unknown: "待确认" };
+const bindingLabels = { bound: "已绑定", unbound: "未绑定", identity_conflict: "身份错误" };
+const bindingState = computed(() => bindingMismatch.value ? "identity_conflict" : profile.value?.bindingState);
+const terminal = computed(() => bindingState.value === "bound" ? profile.value?.terminal : undefined);
 const invalidBinding = "未能完成绑定，请核对绑定码和 Sage 中的本轮状态。";
 const invalidRelogin = "未能核验重新登录，请核对绑定码和 Sage 中的本轮状态。";
 const reloginMismatch = "扫码账号与终端原绑定账号不一致，请在 Sage 核对当前登录会话后重试。";
@@ -65,11 +71,14 @@ function updateCurrentTask(task?: AccountStatus["currentTask"]) {
 }
 
 function loseAccountSession() {
+  clearProfile();
   account.value = undefined;
   context = undefined;
   pending.value = false;
   bindingCode.value = "";
   relogin.value = false;
+  rebind.value = false;
+  bindingMismatch.value = false;
   reloginNotice.value = "";
   updateCurrentTask();
   message.value = "企微认证已失效，请重新认证。";
@@ -91,6 +100,13 @@ async function refreshCurrentTask() {
   try {
     const result = await props.api.getWecomAccountStatus(context, lifetime.signal);
     if (lifetime.signal.aborted || relogin.value) return;
+    const previous = account.value;
+    if (previous?.state === "bound" && result.account.state === "bound" &&
+        (previous.accountId !== result.account.accountId || previous.memberId !== result.account.memberId)) {
+      loseAccountSession();
+      return;
+    }
+    if (previous?.state !== result.account.state) void refreshProfile(context);
     account.value = result.account;
     updateCurrentTask(result.account.state === "bound" ? result.currentTask : undefined);
   } catch (error) {
@@ -104,7 +120,7 @@ async function refreshCurrentTask() {
   }
 }
 
-async function authorize(forRelogin = false) {
+async function authorize(forRelogin = false, intent: "relogin" | "rebind" = "relogin") {
   if (busy.value || lifetime.signal.aborted) return;
   if (!props.api) {
     globalThis.location.reload();
@@ -120,7 +136,7 @@ async function authorize(forRelogin = false) {
     const { authorizationUrl } = await props.api.startWecomAccountAuthorization(lifetime.signal);
     if (lifetime.signal.aborted) return;
     const destination = wecomAuthorizationDestination(authorizationUrl);
-    if (forRelogin) rememberReloginAuthorization(destination);
+    if (forRelogin) rememberReloginAuthorization(destination, intent);
     globalThis.location.replace(destination);
   } catch {
     if (lifetime.signal.aborted) return;
@@ -137,16 +153,18 @@ async function completeAuthorization() {
   }
   busy.value = true;
   const authorization = props.entry.authorization;
-  const restoreRelogin = consumeReloginAuthorization(authorization.state);
+  const intent = consumeAccountAuthorizationIntent(authorization.state);
   try {
     const result = await props.api.completeWecomAccountAuthorization(authorization, lifetime.signal);
     if (lifetime.signal.aborted) return;
     context = result.context;
     account.value = result.account;
+    await refreshProfile(result.context);
+    if (lifetime.signal.aborted || !context) return;
     updateCurrentTask(result.currentTask);
-    if (restoreRelogin) {
-      relogin.value = result.account.state === "bound";
-      void nextTick(() => globalThis.document.getElementById("binding-code")?.focus());
+    if (intent) {
+      rebind.value = intent === "rebind";
+      relogin.value = intent === "relogin" && result.account.state === "bound";
     }
   } catch (error) {
     if (lifetime.signal.aborted) return;
@@ -165,6 +183,10 @@ async function completeAuthorization() {
     if (!lifetime.signal.aborted) {
       busy.value = false;
       scheduleTaskRefresh(0);
+      if (intent) {
+        await nextTick();
+        globalThis.document.getElementById("binding-code")?.focus();
+      }
     }
   }
 }
@@ -177,6 +199,7 @@ async function readStatus(remaining = 0) {
     const result = await props.api.getWecomAccountStatus(context, lifetime.signal);
     if (lifetime.signal.aborted) return;
     account.value = result.account;
+    void refreshProfile(context);
     updateCurrentTask(result.account.state === "bound" ? result.currentTask : undefined);
     if (result.account.state === "bound") {
       pending.value = false;
@@ -215,6 +238,7 @@ async function submit() {
       closeRelogin(result.phase === "completed" ? "企微重新登录已核验。" : "已提交核验，请在 Sage 查看本轮重新登录结果。");
       return;
     }
+    rebind.value = false;
     pending.value = true;
     await readStatus(5);
   } catch (error) {
@@ -229,6 +253,10 @@ async function submit() {
           (recovery === reloginMismatch || recovery === existingLoginMismatch ||
             recovery === unnamedEnterpriseMismatch || namedEnterpriseMismatch.test(recovery))) {
         bindingCode.value = "";
+        if (recovery === reloginMismatch || recovery === existingLoginMismatch) {
+          bindingMismatch.value = true;
+          updateCurrentTask();
+        }
         message.value = recovery;
       } else message.value = invalidCode;
     } else if (verifyingRelogin) {
@@ -265,7 +293,7 @@ function checkStatus() {
 }
 
 async function openTrialChat() {
-  if (!props.api || !context || chatBusy.value || account.value?.state !== "bound" ||
+  if (!props.api || !context || chatBusy.value || bindingState.value !== "bound" || account.value?.state !== "bound" ||
       !account.value.trialTask || currentTask.value?.stage !== "preparing") return;
   const taskId = currentTask.value.taskId;
   chatBusy.value = true;
@@ -288,6 +316,7 @@ async function openTrialChat() {
 
 function dispose() {
   lifetime.abort();
+  clearProfile();
   globalThis.clearTimeout(statusTimer);
   globalThis.clearTimeout(taskTimer);
   account.value = undefined;
@@ -313,76 +342,71 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <StandaloneHeader />
-  <main
-    id="main"
-    tabindex="-1"
-    class="account-page"
-    :aria-busy="busy"
-  >
-    <PageHeader :title="title" />
-    <section
-      v-if="account || pending || message"
-      class="panel notice account-panel"
+  <div class="wecom-mobile">
+    <main
+      id="main"
+      class="wecom-mobile-main"
+      :aria-busy="busy"
+      tabindex="-1"
+      aria-label="企微账号"
     >
-      <template v-if="account?.state === 'bound' && !relogin">
-        <div class="account-status-header">
-          <div role="status">
-            <StatusText
-              label="已绑定企微账号"
-              tone="success"
-            />
+      <section
+        class="mobile-card mobile-binding"
+        aria-label="企微绑定状态"
+      >
+        <div class="mobile-between">
+          <div>
+            <p class="mobile-label">
+              企微绑定状态
+            </p>
+            <h2
+              v-if="bindingState"
+              :class="{ 'binding-good': bindingState === 'bound' }"
+            >
+              <i
+                v-if="bindingState === 'bound'"
+                class="mobile-dot"
+                aria-hidden="true"
+              />{{ bindingLabels[bindingState] }}
+            </h2>
+            <p
+              v-else-if="!message && !pending"
+              role="status"
+            >
+              正在核对…
+            </p>
           </div>
+          <div
+            v-if="account"
+            class="mobile-person"
+          >
+            <strong><MemberProfileName :grant="profile?.name" /></strong>
+            <small>{{ profile?.corporationName ?? account.corporationName ?? "企业名称暂不可展示" }}</small>
+          </div>
+        </div>
+        <p
+          v-if="message"
+          role="alert"
+        >
+          {{ message }}
+        </p>
+        <div
+          v-if="bindingState === 'identity_conflict' && !showCodeForm"
+          class="mobile-feedback"
+        >
+          <p>当前企微身份与终端原绑定账号不一致。</p>
           <button
             type="button"
             :disabled="busy"
-            @click="checkStatus"
+            @click="authorize(true, relogin ? 'relogin' : 'rebind')"
           >
-            刷新状态
+            重新绑定
           </button>
         </div>
-        <dl class="terminal-facts account-state-facts">
-          <div v-if="account.corporationName">
-            <dt>企业</dt>
-            <dd>{{ account.corporationName }}</dd>
-          </div>
-          <div>
-            <dt>企微成员</dt>
-            <dd>{{ account.memberId }}</dd>
-          </div>
-          <div>
-            <dt>绑定账号</dt>
-            <dd>{{ account.accountId }}</dd>
-          </div>
-          <div>
-            <dt>绑定终端连接</dt>
-            <dd>{{ connectionLabel[account.connection] }}</dd>
-          </div>
-        </dl>
-        <a
-          :href="taskExecutionPath"
-          class="action-link"
-        >打开任务执行页</a>
-        <button
-          ref="reloginTrigger"
-          type="button"
-          :disabled="busy || chatBusy"
-          @click="openRelogin"
-        >
-          重新登录验证
-        </button>
-        <p
-          v-if="reloginNotice"
-          role="status"
-        >
-          {{ reloginNotice }}
-        </p>
-      </template>
-      <template v-else-if="pending">
-        <p role="status">
-          正在核对本轮绑定结果。也可回到 Sage 查看进度。
-        </p>
-        <div>
+        <template v-if="pending">
+          <p role="status">
+            正在核对本轮绑定结果。也可回到 Sage 查看进度。
+          </p>
           <button
             type="button"
             :disabled="busy"
@@ -391,178 +415,155 @@ onBeforeUnmount(() => {
             检查绑定结果
           </button>
           <a :href="wecomAccountPath">重新认证</a>
-        </div>
-      </template>
-      <template v-else-if="showCodeForm">
-        <p v-if="account?.corporationName">
-          当前企微企业「{{ account.corporationName }}」
-        </p>
-        <p>{{ relogin ? "Celt 将填写本轮重新登录的绑定码。" : "当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。" }}</p>
-        <BindingCodeForm
-          v-model="bindingCode"
-          :busy="busy"
-          @submit="submit"
-        />
-        <p
-          v-if="busy"
-          role="status"
-        >
-          正在提交绑定码…
-        </p>
+        </template>
+        <template v-else-if="showCodeForm">
+          <h2>账号绑定</h2>
+          <p v-if="account?.corporationName">
+            当前企微企业「{{ account.corporationName }}」
+          </p>
+          <p>{{ relogin ? "Celt 将填写本轮重新登录的绑定码。" : rebind ? "请输入 Sage 本轮终端绑定码。" : "当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。" }}</p>
+          <BindingCodeForm
+            v-model="bindingCode"
+            :busy="busy"
+            @submit="submit"
+          />
+          <p
+            v-if="busy"
+            role="status"
+          >
+            正在提交绑定码…
+          </p>
+          <button
+            type="button"
+            :disabled="busy"
+            @click="authorize(true, rebind ? 'rebind' : 'relogin')"
+          >
+            重新认证
+          </button>
+          <button
+            v-if="relogin"
+            type="button"
+            :disabled="busy"
+            @click="closeRelogin()"
+          >
+            返回企微账号
+          </button>
+        </template>
         <button
-          type="button"
-          :disabled="busy"
-          @click="authorize(true)"
-        >
-          重新认证
-        </button>
-        <button
-          v-if="relogin"
-          type="button"
-          :disabled="busy"
-          @click="closeRelogin()"
-        >
-          返回企微账号
-        </button>
-      </template>
-      <p
-        v-if="message"
-        role="alert"
-      >
-        {{ message }}
-      </p>
-      <div v-if="!account && !pending && message && !accessDenied">
-        <button
+          v-if="!account && !pending && message && !accessDenied"
           type="button"
           :disabled="busy"
           @click="authorize()"
         >
           重新认证
         </button>
-      </div>
-    </section>
-    <section
-      v-if="account?.state === 'bound' && currentTask && !relogin"
-      class="panel notice account-panel current-task"
-      aria-labelledby="current-task-title"
-      :data-task-id="currentTask.taskId"
-      :data-task-stage="currentTask.stage"
-    >
-      <div class="current-task-header">
-        <h2 id="current-task-title">
-          当前任务
-        </h2>
-        <StatusText
-          :label="currentTask.stage === 'preparing' ? '准备执行' : '执行中'"
-          tone="info"
-          role="status"
-        />
-      </div>
-      <div class="current-task-summary result-summary">
-        <h3>{{ currentTask.name }}</h3>
-        <p class="muted">
-          任务编号 {{ currentTask.taskId }}
-        </p>
-      </div>
-      <div
-        v-if="currentTask.stage === 'preparing'"
-        class="task-recipient"
-      >
-        <span class="muted">收件人</span>
-        <button
-          type="button"
-          class="action-link"
-          :aria-label="`打开任务会话：${currentTask.recipient}`"
-          :disabled="chatBusy"
-          @click="openTrialChat"
+      </section>
+      <template v-if="account && !relogin && !rebind && !pending">
+        <section
+          class="mobile-card"
+          aria-labelledby="mobile-terminal-title"
         >
-          {{ currentTask.recipient }}
-        </button>
-      </div>
-      <dl class="terminal-facts">
-        <div v-if="currentTask.stage !== 'preparing'">
-          <dt>收件人</dt>
-          <dd>{{ currentTask.recipient }}</dd>
-        </div>
-        <div>
-          <dt>消息</dt>
-          <dd>{{ currentTask.text }}</dd>
-        </div>
-      </dl>
-      <p
-        v-if="chatBusy || chatMessage"
-        role="status"
-      >
-        {{ chatBusy ? "正在打开聊天…" : chatMessage }}
-      </p>
-    </section>
-    <section
-      v-else-if="account?.state === 'bound' && account.trialTask"
-      class="panel notice account-panel"
-      aria-labelledby="empty-task-title"
+          <div class="mobile-between">
+            <h2 id="mobile-terminal-title">
+              绑定终端
+            </h2>
+            <span
+              v-if="terminal"
+              class="mobile-connection"
+            >
+              <i
+                class="mobile-dot"
+                :class="{ muted: terminal.connection !== 'online' }"
+                aria-hidden="true"
+              />{{ connectionLabel[terminal.connection] }}
+            </span>
+          </div>
+          <template v-if="terminal">
+            <p class="mobile-device">
+              {{ terminal.name }}
+            </p>
+            <dl class="mobile-facts">
+              <dt>Celt 版本</dt><dd>{{ terminal.celtVersion ?? "未上报" }}</dd>
+              <dt>Windows 版本</dt><dd>{{ terminal.windowsVersion ?? "未上报" }}</dd>
+              <dt>屏幕分辨率</dt><dd>{{ terminal.resolution ? terminal.resolution.width + " × " + terminal.resolution.height : "未上报" }}</dd>
+            </dl>
+          </template>
+          <p
+            v-else
+            class="mobile-label"
+          >
+            {{ profileFailed ? "暂时无法核实绑定终端" : bindingState === "unbound" ? "暂无绑定终端" : bindingState === "identity_conflict" ? "请先核对绑定身份" : "终端信息暂不可展示" }}
+          </p>
+          <button
+            v-if="profileFailed"
+            type="button"
+            @click="checkStatus"
+          >
+            刷新状态
+          </button>
+        </section>
+        <section
+          class="mobile-card mobile-management"
+          aria-labelledby="mobile-management-title"
+        >
+          <h2 id="mobile-management-title">
+            账号管理
+          </h2>
+          <details><summary>会话</summary><p>会话列表尚未接入</p></details>
+          <details><summary>消息</summary><p>消息列表尚未接入</p></details>
+          <details>
+            <summary>联系人</summary>
+            <details><summary>外部联系人</summary><p>外部联系人列表尚未接入</p></details>
+            <details><summary>群</summary><p>群列表尚未接入</p></details>
+          </details>
+          <button
+            v-if="bindingState === 'bound'"
+            ref="reloginTrigger"
+            type="button"
+            class="text-action mobile-relogin"
+            :disabled="busy || chatBusy"
+            @click="openRelogin"
+          >
+            重新登录验证
+          </button>
+          <p
+            v-if="reloginNotice"
+            role="status"
+          >
+            {{ reloginNotice }}
+          </p>
+          <section
+            v-if="bindingState === 'bound' && currentTask?.stage === 'preparing'"
+            aria-label="当前任务"
+            class="mobile-legacy-task"
+          >
+            <p>任务编号 {{ currentTask.taskId }}</p>
+            <button
+              type="button"
+              :aria-label="`打开任务会话：${currentTask.recipient}`"
+              :disabled="chatBusy"
+              @click="openTrialChat"
+            >
+              {{ currentTask.recipient }}
+            </button>
+            <p
+              v-if="chatBusy || chatMessage"
+              role="status"
+            >
+              {{ chatBusy ? "正在打开聊天…" : chatMessage }}
+            </p>
+          </section>
+        </section>
+      </template>
+    </main>
+    <footer
+      v-if="account && bindingState === 'bound' && !relogin && !rebind && !pending"
+      class="mobile-footer"
     >
-      <h2 id="empty-task-title">
-        当前任务
-      </h2>
-      <p>暂无正在执行的任务。</p>
-    </section>
-  </main>
+      <a
+        class="mobile-primary"
+        :href="taskExecutionPath"
+      >查看当前任务</a>
+    </footer>
+  </div>
 </template>
-
-<style scoped>
-.account-page {
-  max-inline-size: var(--reading-width);
-}
-.account-panel {
-  overflow-wrap: anywhere;
-}
-.account-status-header {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-.account-state-facts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2) var(--space-3);
-  margin-block: 0;
-}
-.current-task {
-  margin-block-start: var(--space-3);
-  border-inline-start: var(--line-accent) solid var(--color-action);
-  background: var(--color-soft);
-}
-.account-state-facts > div {
-  min-inline-size: 0;
-  border-block-start: var(--line-thin) solid var(--color-line);
-  padding-block-start: var(--space-2);
-}
-.account-state-facts dt { color: var(--color-muted); }
-.account-state-facts dd { margin-inline-start: 0; }
-@media (max-width: 30rem) {
-  .account-state-facts { grid-template-columns: minmax(0, 1fr); }
-}
-.current-task-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-.current-task-header h2,
-.current-task-summary :is(h3, p) {
-  margin: 0;
-}
-.task-recipient {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.task-recipient button {
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-</style>

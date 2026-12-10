@@ -2,30 +2,36 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, ref } from "vue";
 import type { TaskExecutionApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
-import PageHeader from "../../ui/PageHeader.vue";
-import StandaloneHeader from "../../ui/StandaloneHeader.vue";
-import StatusText from "../../ui/StatusText.vue";
+import MemberProfileName from "../contacts/MemberProfileName.vue";
+import { useAccountProfile } from "../terminals/account-profile";
+import "../../styles/wecom-mobile.css";
 import { loadWecomSdk } from "../contacts/wecom-sdk";
-import { readWecomAccountEntry, taskExecutionPath, wecomAccountPath, wecomAuthorizationDestination } from "../terminals/wecom-binding-route";
+import { legacyTaskExecutionPath, readWecomAccountEntry, taskExecutionPath, wecomAccountPath, wecomAuthorizationDestination } from "../terminals/wecom-binding-route";
 import { applyTaskStep, inspectTaskHost } from "./task-host";
 import { createTaskExecutionPage } from "./task-execution-page";
 
 const props = defineProps<{
   api?: TaskExecutionApi;
   entry: ReturnType<typeof readWecomAccountEntry>;
+  taskPath: typeof taskExecutionPath | typeof legacyTaskExecutionPath;
   verifiedVersions?: string[];
 }>();
 const page = shallowRef<ReturnType<typeof createTaskExecutionPage>>();
 const notice = ref("");
 const lifetime = new globalThis.AbortController();
+const { profile, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, () => {
+  page.value?.dispose();
+  page.value = undefined;
+  notice.value = "企微授权已失效，请重新认证。";
+});
 const authorized = computed(() => page.value && page.value.phase.value !== "unauthorized");
-const account = computed(() => authorized.value ? page.value?.account.value : undefined);
-const task = computed(() => page.value?.task.value);
+const task = computed(() => profile.value?.bindingState === "bound" ? page.value?.task.value : undefined);
 const phase = computed(() => page.value?.phase.value);
-const action = computed(() => page.value?.action.value);
-const operationLabel = computed(() => action.value === "open_chat" ? "打开任务会话" : "填入聊天输入框");
+const action = computed(() => profile.value?.bindingState === "bound" ? page.value?.action.value : undefined);
 const guidance = computed(() => {
-  if (!task.value || page.value?.busy.value || action.value || page.value?.message.value) return "";
+  if (!task.value || page.value?.busy.value || page.value?.message.value) return "";
+  if (action.value === "open_chat") return "打开目标单聊后，在该会话的侧边栏填入正文。";
+  if (action.value === "sidebar_draft") return "已核对目标单聊，可填入正文。";
   if (task.value.actionVersion !== 2) return "本次执行由 Celt 按原版本处理。";
   if (task.value.step === "none") return "等待 Celt 核对本次执行。";
   switch (page.value?.host.value) {
@@ -42,7 +48,7 @@ async function enter() {
   const { signal } = lifetime;
   try {
     if (entry.kind === "entry") {
-      const result = await api.startWecomAccountAuthorization(signal, { returnTo: taskExecutionPath });
+      const result = await api.startWecomAccountAuthorization(signal, { returnTo: props.taskPath });
       if (!signal.aborted) globalThis.location.replace(wecomAuthorizationDestination(result.authorizationUrl));
       return;
     }
@@ -56,6 +62,7 @@ async function enter() {
       apply: async (launch, request, step, text, dispatch) =>
         applyTaskStep((await loadWecomSdk()).wx, launch, request, step, text, policy, dispatch),
     });
+    void refreshProfile(result.context);
     if (!globalThis.document.hidden) await page.value.refresh();
   } catch (error) {
     if (!signal.aborted) notice.value = error instanceof ApiFailure && [400, 401, 403, 404, 410].includes(error.status)
@@ -71,6 +78,7 @@ function restore(event: globalThis.PageTransitionEvent) {
 }
 function dispose() {
   lifetime.abort();
+  clearProfile();
   page.value?.dispose();
 }
 onMounted(() => {
@@ -91,102 +99,125 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <StandaloneHeader />
-  <main
-    id="main"
-    tabindex="-1"
-    class="execution-page"
-  >
-    <PageHeader title="任务执行">
-      <template #breadcrumb>
-        <a :href="wecomAccountPath">返回企微账号</a>
-      </template>
-      <template
-        v-if="authorized"
-        #actions
-      >
+  <div class="wecom-mobile">
+    <main
+      id="main"
+      tabindex="-1"
+      class="wecom-mobile-main"
+    >
+      <header class="mobile-between mobile-task-head">
+        <h1>当前任务</h1>
         <button
+          v-if="authorized && (task || phase === 'unavailable')"
           type="button"
+          class="text-action"
           @click="page?.refresh()"
         >
           刷新当前任务
         </button>
-      </template>
-    </PageHeader>
-    <section
-      class="panel notice"
-      aria-label="当前执行"
-    >
-      <p v-if="account?.state === 'bound'">
-        当前账号 {{ account.memberId }} · {{ account.accountId }}
-      </p>
-      <template v-if="task">
-        <h2>{{ task.name }}</h2>
-        <StatusText
-          :label="task.stage === 'preparing' ? '准备执行' : '执行中'"
-          tone="info"
-        />
-        <p>目标客户 {{ task.recipient }}</p>
+      </header>
+      <article
+        v-if="task"
+        class="mobile-card mobile-task"
+        aria-label="当前执行"
+      >
+        <div class="mobile-between">
+          <h2>{{ task.name }}</h2>
+          <span class="mobile-stage">{{ task.stage === "preparing" ? "准备执行" : "执行中" }}</span>
+        </div>
+        <p class="mobile-label">
+          执行账号 · <MemberProfileName :grant="profile?.name" />
+        </p>
+        <p class="mobile-label mobile-field-title">
+          目标联系人
+        </p>
         <button
-          v-if="action"
-          :key="`${task.executionId}/${action}`"
+          v-if="action === 'open_chat'"
+          :key="task.executionId"
           type="button"
-          class="primary"
-          :aria-label="`${operationLabel}${action === 'open_chat' ? '：' + task.recipient : ''}（执行 ${task.executionId}）`"
+          class="mobile-target"
+          :aria-label="`打开任务会话：${task.recipient}（执行 ${task.executionId}）`"
           @click="page?.perform()"
         >
-          {{ operationLabel }}
+          <strong>{{ task.recipient }}</strong><span>打开会话 ›</span>
+        </button>
+        <p
+          v-else
+          class="mobile-target"
+        >
+          <strong>{{ task.recipient }}</strong>
+        </p>
+        <p class="mobile-label mobile-field-title">
+          待发送正文
+        </p>
+        <p class="mobile-message">
+          {{ task.text }}
+        </p>
+        <button
+          type="button"
+          class="mobile-primary primary"
+          :disabled="action !== 'sidebar_draft'"
+          :aria-label="action === 'sidebar_draft' ? `填入聊天输入框（执行 ${task.executionId}）` : undefined"
+          @click="page?.perform()"
+        >
+          填入聊天输入框
         </button>
         <p
           v-if="guidance || page?.message.value || page?.busy.value"
           role="status"
+          class="mobile-label mobile-hint"
         >
           {{ page?.busy.value ? "正在核对当前步骤…" : page?.message.value || guidance }}
         </p>
-        <p class="muted">
-          执行 {{ task.executionId }}
-        </p>
-        <p class="execution-text">
-          {{ task.text }}
-        </p>
-      </template>
-      <p
-        v-else-if="phase === 'idle'"
+      </article>
+      <section
+        v-else-if="phase === 'idle' && profile?.bindingState === 'bound'"
+        class="mobile-card mobile-idle"
         role="status"
       >
-        暂无正在执行的任务。
-      </p>
-      <p
-        v-else-if="phase === 'unbound'"
-        role="status"
-      >
-        当前企微账号尚未绑定，请返回企微账号完成绑定。
-      </p>
-      <p
-        v-else-if="phase === 'unavailable'"
-        role="alert"
-      >
-        暂时无法核实当前任务。
-      </p>
-      <template v-else-if="notice || phase === 'unauthorized'">
-        <p role="alert">
-          {{ notice || "企微授权已失效，请重新认证。" }}
+        <span
+          aria-hidden="true"
+          class="mobile-idle-mark"
+        >✓</span>
+        <h2>当前没有正在执行的任务</h2>
+        <p class="mobile-label">
+          执行账号 · <MemberProfileName :grant="profile?.name" />
         </p>
-        <a :href="taskExecutionPath">重新认证</a>
-      </template>
-      <p
+      </section>
+      <section
         v-else
-        role="status"
+        class="mobile-card"
+        aria-label="任务状态"
       >
-        正在核对当前任务…
-      </p>
-    </section>
-  </main>
+        <template v-if="profile?.bindingState === 'identity_conflict' || profile?.bindingState === 'unbound' || phase === 'unbound'">
+          <p role="status">
+            {{ profile?.bindingState === "identity_conflict" ? "当前企微绑定身份错误。" : "当前企微账号尚未绑定。" }}
+          </p>
+          <a :href="wecomAccountPath">返回企微账号</a>
+        </template>
+        <p
+          v-else-if="phase === 'unavailable'"
+          role="alert"
+        >
+          暂时无法核实当前任务。
+        </p>
+        <template v-else-if="notice || phase === 'unauthorized'">
+          <p role="alert">
+            {{ notice || "企微授权已失效，请重新认证。" }}
+          </p><a :href="taskPath">重新认证</a>
+        </template>
+        <template v-else-if="profileFailed">
+          <p role="alert">
+            暂时无法核实当前账号。
+          </p><a :href="taskPath">重新核对账号</a>
+        </template>
+        <p
+          v-else
+          role="status"
+        >
+          正在核对当前任务…
+        </p>
+      </section>
+    </main>
+  </div>
 </template>
-
-<style scoped>
-.execution-page { max-inline-size: var(--reading-width); overflow-wrap: anywhere; }
-.execution-page .panel { justify-items: start; gap: var(--space-2); }
-.execution-page .panel :is(h2, p) { margin-block: 0; }
-.execution-text { white-space: pre-wrap; }
-</style>

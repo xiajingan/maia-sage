@@ -17,6 +17,7 @@ import {
   terminalBindingPath,
   terminalBindingReturnPath,
   taskExecutionPath,
+  legacyTaskExecutionPath,
   wecomAccountPath,
 } from "./features/terminals/wecom-binding-route";
 import {
@@ -36,8 +37,9 @@ const styleCsp =
     ? { nonce: styleNonce }
     : undefined;
 async function boot() {
-  const taskPage = location.pathname === taskExecutionPath;
-  const accountEntry = location.pathname === wecomAccountPath || taskPage
+  const taskPath = location.pathname === taskExecutionPath ? taskExecutionPath :
+    location.pathname === legacyTaskExecutionPath ? legacyTaskExecutionPath : undefined;
+  const accountEntry = location.pathname === wecomAccountPath || taskPath
     ? readWecomAccountEntry(location.search) : undefined;
   const bindingReturn = location.pathname === terminalBindingReturnPath;
   const binding = bindingReturn || location.pathname === terminalBindingPath;
@@ -59,8 +61,8 @@ async function boot() {
   try {
     const config = await loadRuntimeConfig();
     const api = createMudApi(config.apiBaseUrl);
-    if (taskPage && accountEntry) {
-      createApp(TaskExecutionPage, { api, entry: accountEntry, verifiedVersions: config.wecomWindowsDraftVersions })
+    if (taskPath && accountEntry) {
+      createApp(TaskExecutionPage, { api, entry: accountEntry, taskPath, verifiedVersions: config.wecomWindowsDraftVersions })
         .use(PrimeVue, { theme: maiaTheme, csp: styleCsp }).mount("#app");
       return;
     }
@@ -115,8 +117,8 @@ async function boot() {
       if (controller.state.phase !== "authenticating") clearNameReturn();
     }
   } catch {
-    if (taskPage && accountEntry) {
-      createApp(TaskExecutionPage, { entry: accountEntry }).use(PrimeVue, { theme: maiaTheme, csp: styleCsp }).mount("#app");
+    if (taskPath && accountEntry) {
+      createApp(TaskExecutionPage, { entry: accountEntry, taskPath }).use(PrimeVue, { theme: maiaTheme, csp: styleCsp }).mount("#app");
       return;
     }
     if (accountEntry) {

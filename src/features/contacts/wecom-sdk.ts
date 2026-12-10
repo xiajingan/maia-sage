@@ -1,4 +1,5 @@
 import type {
+  GetWecomAccountProfileResponse,
   GetNameComponentConfigResponse,
   GetBoundNameComponentConfigResponse,
   GetTerminalBindingNameConfigResponse,
@@ -7,6 +8,8 @@ import type {
 export type NameComponentConfig =
   GetNameComponentConfigResponse | GetBoundNameComponentConfigResponse |
   GetTerminalBindingNameConfigResponse | GetWorkAccountNameConfigResponses[200];
+type ProfileNameConfig = NonNullable<GetWecomAccountProfileResponse["name"]> &
+  { pageKey: "account_profile"; pageUrl: string; environment: "member" };
 type NameSetupStep = "load" | "config" | "agentConfig" | "checkSession";
 type ConfigRejection = "signature" | "domain" | "permission" | "rejected";
 export type NameRenderStatus = {
@@ -133,13 +136,22 @@ export async function configureTaskSdk(wx: Wx, input: TaskSignature, signal: Abo
     });
   }
   const shared = { nonceStr: input.nonceStr, timestamp: input.timestamp, jsApiList: api };
-  await step(({ success, fail }) => {
-    wx.config({ ...shared, beta: true, debug: false, appId: input.corpId, signature: input.corpSignature });
-    wx.ready(success);
-    wx.error(fail);
-  });
-  await step(callbacks => wx.agentConfig({ ...shared, ...callbacks, corpid: input.corpId,
-    agentid: input.agentId, signature: input.agentSignature }));
+  while (initializing && !signal.aborted) await initializing;
+  check();
+  let finish!: () => void;
+  initializing = new Promise<void>(resolve => { finish = resolve; });
+  try {
+    await step(({ success, fail }) => {
+      wx.config({ ...shared, beta: true, debug: false, appId: input.corpId, signature: input.corpSignature });
+      wx.ready(success);
+      wx.error(fail);
+    });
+    await step(callbacks => wx.agentConfig({ ...shared, ...callbacks, corpid: input.corpId,
+      agentid: input.agentId, signature: input.agentSignature }));
+  } finally {
+    initializing = undefined;
+    finish();
+  }
   return step;
 }
 
@@ -216,11 +228,12 @@ function classifyConfigRejection(response: unknown): ConfigRejection {
     return "permission";
   return "rejected";
 }
-function matchesNameReference(input: NameComponentConfig, element: Element) {
+function matchesNameReference(input: NameComponentConfig | ProfileNameConfig, element: Element) {
   if (!element.isConnected || element.getAttribute("corpid") !== input.corpId)
     return false;
   const type = element.getAttribute("type");
   const id = element.getAttribute("openid");
+  if (input.pageKey === "account_profile") return type === "userName" && id === input.userId;
   if (type === "userName")
     return input.references.some((ref) => ref.userId === id);
   return (
@@ -248,7 +261,7 @@ let uncertain = false;
 let nativeScriptLoaded = false;
 let nativeRegistration: { pageUrl: string; scope: string; openData: OpenData } | undefined;
 export async function bindNames(
-  input: NameComponentConfig,
+  input: NameComponentConfig | ProfileNameConfig,
   binding: NameBinding,
 ): Promise<NameRenderStatus> {
   const { signal } = binding;
@@ -411,7 +424,7 @@ export async function bindNames(
       memberHost &&
       usesNativeAndroidOpenData()
     ) {
-      const scope = JSON.stringify([input.pageUrl, input.instanceId, input.corpId, input.agentId]);
+      const scope = JSON.stringify([input.pageUrl, "instanceId" in input ? input.instanceId : undefined, input.corpId, input.agentId]);
       if (nativeRegistration?.scope === scope) {
         openData = nativeRegistration.openData;
       } else {

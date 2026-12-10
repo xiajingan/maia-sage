@@ -1,5 +1,7 @@
 // TC-SAGE-010 — production entry points and generated client, isolated WeCom / Mud responses.
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { mkdir } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 import { build } from "vite";
 
@@ -11,17 +13,28 @@ const context = "b".repeat(64);
 const receipt = "e".repeat(64);
 const provider = "https://open.weixin.qq.com/connect/oauth2/authorize?state=" + state;
 const account = { state: "bound", accountId: "125", memberId: "合成成员甲", connection: "online" };
-let task = { taskId: "501", executionId: "701", name: "给客户 A 发送固定测试消息", type: "fixed_test_send",
-  actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat", recipient: "客户 A",
-  recipientRef: "customer-a", text: "合成验收正文" };
+let task = { taskId: "501", executionId: "701", name: "发送客户消息", type: "fixed_test_send",
+  actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat", recipient: "周宁",
+  recipientRef: "customer-a", text: "周宁，您好。周五的项目沟通安排在下午三点，请问您方便参加吗？" };
 const hostConfig = { corpId: "corp", agentId: "agent", nonceStr: "nonce", timestamp: 1,
   corpSignature: "corp-signature", agentSignature: "agent-signature", expiresAt: Date.now() + 600000 };
 const version = "4.1.36.6000";
 const browser = await chromium.launch({ executablePath: process.env.SAGE_CHROME || undefined });
 try {
-  const page = await browser.newPage({ viewport: { width: 375, height: 812 },
+  const page = await browser.newPage({ viewport: { width: 360, height: 640 },
     userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) wxwork/${version}` });
   let reads = 0;
+  let bindingState = "bound";
+  let reported = true;
+  let returnTo = "/account";
+  const authorizations = [];
+  const capture = async name => {
+    const directory = process.env.SAGE_SCREENSHOTS;
+    if (directory) {
+      await mkdir(directory, { recursive: true });
+      await page.screenshot({ path: join(directory, "mobile-account-" + name + ".png") });
+    }
+  };
   let status = 200;
   let versions = [];
   let entry = "normal";
@@ -32,14 +45,14 @@ try {
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.href === provider) return route.fulfill({ status: 303, headers: {
-      location: `${origin}/task-execution?code=synthetic&state=${state}` } });
+      location: `${origin}${returnTo}?code=synthetic&state=${state}` } });
     if (url.origin === "https://res.wx.qq.com") return route.fulfill({ contentType: "application/javascript", body: `
       window.entry=${JSON.stringify(entry)}; window.customer="customer-a"; window.sdkWrites=[];
       window.wx={config(){}, ready(done){done()}, error(){}, agentConfig({success}){success()},
         openEnterpriseChat({externalUserIds,success}){window.sdkWrites.push(externalUserIds);success()},
         invoke(name,input,done){if(name==="sendChatMessage")window.sdkWrites.push(input.text.content);
           done({err_msg:name+":ok",entry:window.entry,userId:window.customer});}};` });
-    if (url.origin === "https://open.work.weixin.qq.com") return route.fulfill({ contentType: "application/javascript", body: "" });
+    if (url.origin === "https://open.work.weixin.qq.com") return route.fulfill({ contentType: "application/javascript", body: `window.WWOpenData={checkSession({success}){success()},bind(element){element.textContent="林禾"}};` });
     assert.equal(url.origin, origin);
     if (url.pathname === "/runtime-config.json") return route.fulfill({ json: {
       apiBaseUrl: origin, issuer: origin+"/api/mud/auth", redirectUri: origin+"/auth/callback",
@@ -50,8 +63,18 @@ try {
       assert.equal(route.request().headers().authorization, undefined);
       switch (url.pathname.replace("/api/mud/v1/wecom/account/", "")) {
         case "authorize":
-          assert.deepEqual(body, { returnTo: "/task-execution" });
+          returnTo = body.returnTo ?? "/account";
+          assert(["/account", "/account/exec/", "/task-execution"].includes(returnTo));
+          authorizations.push(returnTo);
           return route.fulfill({ json: { authorizationUrl: provider } });
+        case "profile":
+          assert.deepEqual(body, { context, includeName: true });
+          return route.fulfill({ json: { bindingState, corporationName: "春禾科技",
+            name: reported ? { ...hostConfig, userId: "synthetic-member", type: "userName" } : null,
+            terminal: bindingState === "bound" ? {
+              name: "运营工作站", connection: "online", celtVersion: reported ? "0.3.7" : null,
+              windowsVersion: reported ? "Windows 11 24H2" : null, resolution: reported ? { width: 1920, height: 1080, observedAt: "2026-12-10T08:00:00.000Z" } : null
+            } : null } });
         case "complete": return route.fulfill({ json: { context, account } });
         case "execution":
           assert.equal(body.context, context);
@@ -66,7 +89,7 @@ try {
         default: throw new Error("Unexpected API " + url.pathname);
       }
     }
-    const asset = assets.get(url.pathname === "/account" || url.pathname === "/task-execution" ? "/index.html" : url.pathname);
+    const asset = assets.get(["/account", "/task-execution", "/account/exec/"].includes(url.pathname) ? "/index.html" : url.pathname);
     if (!asset) return route.fulfill({ status: 404 });
     return asset.type === "chunk"
       ? route.fulfill({ contentType: "application/javascript", body: asset.code })
@@ -75,12 +98,31 @@ try {
   const button = name => page.getByRole("button", { name, exact: true });
   const refresh = button("刷新当前任务");
   await page.goto(`${origin}/account?code=synthetic&state=${state}`);
-  await page.getByRole("link", { name: "打开任务执行页" }).click();
-  await expect(page).toHaveURL(origin+"/task-execution");
+  await expect(page.getByRole("banner")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "企微账号" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "绑定终端" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "账号管理" })).toBeVisible();
+  await expect(page.getByText("林禾", { exact: true })).toBeVisible();
+  await expect(page.getByText("春禾科技", { exact: true })).toBeVisible();
+  await expect(page.getByText("运营工作站", { exact: true })).toBeVisible();
+  await expect(page.getByText("1920 × 1080")).toBeVisible();
+  const link = page.getByRole("link", { name: "查看当前任务" });
+  await expect(link).toHaveAttribute("href", "/account/exec/");
+  await expect(link).toBeInViewport();
+  await capture("bound");
+  await page.getByText("联系人", { exact: true }).click();
+  await page.getByText("外部联系人", { exact: true }).click();
+  await expect(page.getByText("外部联系人列表尚未接入")).toBeVisible();
+  await expect(link).toBeInViewport();
+  await link.click();
+  await expect(page).toHaveURL(origin+"/account/exec/");
+  await expect.poll(() => authorizations.at(-1)).toBe("/account/exec/");
   await expect(page).toHaveTitle("任务执行");
-  const open = button("打开任务会话：客户 A（执行 701）");
+  const open = button("打开任务会话：周宁（执行 701）");
   await expect(open).toBeVisible();
   await expect(open).toBeInViewport();
+  await expect(page.getByText("林禾", { exact: true })).toBeVisible();
+  await capture("active");
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await open.scrollIntoViewIfNeeded();
   await expect(open).toBeInViewport();
@@ -96,6 +138,7 @@ try {
   task = { ...task, stage: "running", step: "sidebar_draft" };
   await page.goto(origin+"/task-execution");
   await expect(page.getByText("当前企微版本尚未核验草稿填入。")).toBeVisible();
+  assert.equal(authorizations.at(-1), "/task-execution");
   const fill = button("填入聊天输入框（执行 701）");
   await expect(fill).toHaveCount(0);
   versions = [version];
@@ -112,7 +155,7 @@ try {
   await expect(fill).toBeVisible();
   await fill.click();
   await expect.poll(() => confirmations.length).toBe(2);
-  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), ["合成验收正文"]);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), [task.text]);
   await refresh.click();
   await expect(fill).toHaveCount(0);
   assert.equal(confirmations.length, 2);
@@ -122,11 +165,32 @@ try {
   status = 200;
   task = null;
   await refresh.click();
-  await expect(page.getByText("暂无正在执行的任务。")).toBeVisible();
+  await expect(page.getByText("当前没有正在执行的任务")).toBeVisible();
+  await expect(page.getByRole("button")).toHaveCount(0);
+  await expect(page.getByText("林禾", { exact: true })).toBeVisible();
+  await capture("idle");
+  task = { taskId: "502", executionId: "702", name: "新任务", type: "fixed_test_send",
+    actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat",
+    recipient: "周宁", recipientRef: "customer-a", text: "新任务正文" };
+  await expect(page.getByRole("heading", { name: "新任务" })).toBeVisible({timeout: 9000});
+  assert.equal(confirmations.length, 2);
   status = 403;
-  await refresh.click();
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
   await expect(page.getByRole("alert")).toContainText("企微授权已失效");
   await expect(refresh).toHaveCount(0);
+  reported = false;
+  await page.goto(origin + "/account");
+  await expect(page.getByText("未上报", { exact: true })).toHaveCount(3);
+  await expect(page.getByText("姓名暂不可展示")).toBeVisible();
+  await expect(page.getByText("合成成员甲", { exact: true })).toHaveCount(0);
+  bindingState = "identity_conflict";
+  await page.goto(origin + "/account");
+  await expect(button("重新绑定")).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await expect(page.getByText("运营工作站", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "绑定码" })).toHaveCount(0);
+  await button("重新绑定").click();
+  await expect(page.getByRole("textbox", { name: "绑定码" })).toBeFocused();
   assert(reads >= 7);
   assert.deepEqual(errors, []);
   console.log("TC-SAGE-010 生产入口、企微授权、恢复强刷、可见锚点与隔离模拟宿主通过");

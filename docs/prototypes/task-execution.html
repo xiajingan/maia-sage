@@ -814,19 +814,154 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 .workspace-layout .list-toolbar { padding-inline: var(--space-1); margin-block-end: var(--space-2); }
 
 .task-kind { display: block; font-weight: var(--weight-normal); }
-</style><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span></div></header><main id="main" class="notice"><header class="page-header"><a href="#account">返回企微账号</a><h1>任务执行</h1></header>
-<section class="panel notice"><p>当前账号　合成成员甲 · 125</p><h2>给客户 A 发送固定测试消息</h2><span class="status-text" data-tone="info" id="stage">准备执行</span>
-<p>目标客户　客户 A</p><div><button type="button" id="refresh">刷新当前任务</button> <button type="button" class="primary" id="action">打开任务会话</button></div>
-<p role="status" id="result"></p></section>
-<label>预览入口 <select id="entry"><option>工作台</option><option>已核验的客户单聊侧边栏</option><option>其他客户侧边栏</option><option>未核验的企微版本</option></select></label></main>
+
+.wecom-mobile {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-workspace-chrome);
+}
+.wecom-mobile-main {
+  width: min(100%, var(--reading-width));
+  flex: 1;
+  overflow: auto;
+  min-block-size: 0;
+  margin-inline: auto;
+  margin-block: 0;
+  padding: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.mobile-card {
+  padding: var(--space-4);
+  margin-block-end: var(--space-3);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+}
+.mobile-binding { background: var(--color-soft); }
+.mobile-binding > * + * { margin-block-start: var(--space-3); }
+.mobile-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.mobile-between > * { min-inline-size: 0; }
+.mobile-person { text-align: end; }
+.mobile-person > * { display: block; }
+.mobile-label, .mobile-person small, .mobile-facts dt { color: var(--color-muted); font-size: var(--text-small); }
+.binding-good, .mobile-connection { color: var(--color-action); font-weight: var(--weight-strong); }
+.mobile-dot {
+  display: inline-block;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  margin-inline-end: var(--space-2);
+  background: currentColor;
+}
+.mobile-dot.muted { color: var(--color-muted); }
+.mobile-device { margin: var(--space-2) 0 var(--space-3); font-size: var(--text-section); font-weight: var(--weight-strong); }
+.mobile-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  padding-block-start: var(--space-2);
+  border-block-start: var(--line-thin) solid var(--color-line);
+  margin: 0;
+}
+.mobile-facts dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.mobile-management { padding-block-end: var(--space-1); }
+.mobile-management h2 { margin-block-end: var(--space-2); }
+.mobile-management details { border-block-start: var(--line-thin) solid var(--color-line); }
+.mobile-management details details { margin-inline-start: var(--space-3); }
+.mobile-management summary {
+  min-block-size: var(--touch-target);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+}
+.mobile-management summary::-webkit-details-marker { display: none; }
+.mobile-management summary::after { content: "›"; color: var(--color-muted); }
+.mobile-management details[open] > summary::after { transform: rotate(90deg); }
+.mobile-management details p { padding: 0 0 var(--space-3) var(--space-2); color: var(--color-muted); }
+.mobile-legacy-task { border-block-start: var(--line-thin) solid var(--color-line); padding-block: var(--space-2); }
+.mobile-footer { background: var(--color-surface); border-block-start: var(--line-thin) solid var(--color-line); padding: var(--space-2) var(--space-4) max(var(--space-2), env(safe-area-inset-bottom)); }
+.mobile-primary {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-block-size: var(--touch-target);
+  padding-inline: var(--space-3);
+  text-decoration: none;
+  border-radius: var(--radius-control);
+  background: var(--color-action);
+  color: var(--color-page);
+  font-weight: var(--weight-strong);
+}
+.mobile-footer .mobile-primary { max-inline-size: calc(var(--reading-width) - var(--space-7)); margin-inline: auto; }
+.mobile-task-head { margin-block-end: var(--space-4); }
+.mobile-stage { padding: var(--space-1) var(--space-2); color: var(--color-action); background: var(--color-soft); border-radius: var(--radius-control); font-size: var(--text-small); flex-shrink: 0; }
+.mobile-field-title { margin-block: var(--space-4) var(--space-1); }
+.mobile-task .mobile-target {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  text-align: start;
+  background: var(--color-soft);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+  padding: var(--space-3);
+  color: var(--color-action);
+}
+.mobile-target span { font-size: var(--text-small); }
+.mobile-message { white-space: pre-wrap; padding: var(--space-3); margin-block-end: var(--space-3); background: var(--color-surface-muted); border-radius: var(--radius-control); }
+.mobile-hint { margin-block-start: var(--space-2); }
+.mobile-idle { text-align: center; padding-block: var(--space-6); }
+.mobile-idle-mark { display: inline-grid; place-items: center; width: var(--control-height); height: var(--control-height); margin-block-end: var(--space-3); border-radius: var(--radius-pill); border: var(--line-thin) solid var(--color-active-line); color: var(--color-action); }
+</style><body><div class="wecom-mobile">
+  <main id="account" class="wecom-mobile-main">
+    <section class="mobile-card mobile-binding mobile-between"><div><p class="mobile-label">企微绑定状态</p><h2 class="binding-good"><i class="mobile-dot"></i>已绑定</h2></div><div class="mobile-person"><strong>林禾</strong><small>春禾科技</small></div></section>
+    <section class="mobile-card"><div class="mobile-between"><h2>绑定终端</h2><span class="mobile-connection"><i class="mobile-dot"></i>在线</span></div><p class="mobile-device">运营工作站</p><dl class="mobile-facts"><dt>Celt 版本</dt><dd>0.3.7</dd><dt>Windows 版本</dt><dd>Windows 11 24H2</dd><dt>屏幕分辨率</dt><dd>1920 × 1080</dd></dl></section>
+    <section class="mobile-card mobile-management"><h2>账号管理</h2><details><summary>会话</summary><p>会话列表尚未接入</p></details><details><summary>消息</summary><p>消息列表尚未接入</p></details><details><summary>联系人</summary><details><summary>外部联系人</summary><p>外部联系人列表尚未接入</p></details><details><summary>群</summary><p>群列表尚未接入</p></details></details></section>
+  </main>
+  <main id="active" class="wecom-mobile-main" hidden>
+    <header class="mobile-between mobile-task-head"><h1>当前任务</h1><button id="refresh" class="text-action">刷新当前任务</button></header>
+    <article class="mobile-card mobile-task"><div class="mobile-between"><h2>发送客户消息</h2><span id="stage" class="mobile-stage">准备执行</span></div><p class="mobile-label">执行账号 · 林禾</p>
+      <p class="mobile-label mobile-field-title">目标联系人</p><button class="mobile-target" id="open"><strong>周宁</strong><span>打开会话 ›</span></button>
+      <p class="mobile-label mobile-field-title">待发送正文</p><p class="mobile-message">周宁，您好。周五的项目沟通安排在下午三点，请问您方便参加吗？</p>
+      <button id="fill" class="mobile-primary primary" disabled>填入聊天输入框</button><p id="guide" class="mobile-label mobile-hint" role="status">打开目标单聊后，在该会话的侧边栏填入正文。</p>
+    </article>
+  </main>
+  <main id="idle" class="wecom-mobile-main" hidden><header class="mobile-task-head"><h1>当前任务</h1></header><article class="mobile-card mobile-idle"><i class="mobile-idle-mark">✓</i><h2>当前没有正在执行的任务</h2><p class="mobile-label">执行账号 · 林禾</p></article></main>
+  <footer id="account-footer" class="mobile-footer"><a class="mobile-primary" href="#active">查看当前任务</a></footer>
+</div>
+<nav aria-label="原型场景"><a href="#account">账号页</a> · <a href="#active">有任务</a> · <a href="#idle">无任务</a></nav>
 <script>
-const entry=document.querySelector('#entry'),action=document.querySelector('#action'),result=document.querySelector('#result');
-function render(){const sidebar=entry.selectedIndex===1;action.hidden=entry.selectedIndex>1;action.disabled=false;action.textContent=sidebar?'填入聊天输入框':'打开任务会话';document.querySelector('#stage').textContent=sidebar?'执行中':'准备执行';result.textContent=['','','当前单聊与任务客户不一致。','当前企微版本尚未核验草稿填入。'][entry.selectedIndex];}
-entry.onchange=render;document.querySelector('#refresh').onclick=render;action.onclick=()=>{result.textContent=entry.selectedIndex===1?'已提交填入，等待 Celt 核对草稿。':'已打开任务会话。';action.disabled=true;};
-</script>
-<main id="account" hidden><header class="page-header"><h1>企微账号</h1></header><section class="panel notice"><span class="status-text" data-tone="success">已绑定企微账号</span><p>企微成员　合成成员甲</p><p>绑定账号　125</p><p>绑定终端连接　在线</p><a href="#main">打开任务执行页</a></section></main>
-<script>
-function navigate(){const account=location.hash==='#account';document.querySelector('#account').hidden=!account;document.querySelector('#main').hidden=account;}
-addEventListener('hashchange',navigate);navigate();
+const byId = id => document.getElementById(id);
+function navigate() {
+  const view = ['#active', '#idle'].includes(location.hash) ? location.hash.slice(1) : 'account';
+  for (const id of ['account', 'active', 'idle']) byId(id).hidden = view !== id;
+  byId('account-footer').hidden = view !== 'account';
+  window.scrollTo(0,0);
+}
+addEventListener('hashchange', navigate);
+byId('refresh').onclick = () => { byId('guide').textContent = '已刷新当前任务。'; };
+byId('open').onclick = () => {
+  byId('open').disabled = true;
+  byId('fill').disabled = false;
+  byId('stage').textContent = '执行中';
+  byId('guide').textContent = '已核对目标单聊，可填入正文。';
+};
+byId('fill').onclick = () => {
+  byId('fill').disabled = true;
+  byId('guide').textContent = '已填入，等待 Celt 核对草稿。';
+};
+navigate();
 </script>
 </body></html>

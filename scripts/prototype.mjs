@@ -417,12 +417,13 @@ selector.onchange=render;render();
 </script></body></html>`;
 
 const taskContent = readFileSync(new URL("scripts/prototypes/fixed-tasks.html", root), "utf8");
+const mobileStyles = readFileSync(new URL("src/styles/wecom-mobile.css", root), "utf8");
 const executionContent = readFileSync(new URL("scripts/prototypes/task-execution.html", root), "utf8");
 const taskPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务 · Maia 原型</title><style>${tokens}
 ${css}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(4)}<main>${taskContent}</main></div></body></html>`;
 
 for (const [name, content] of [
-  ["task-execution", `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务执行</title><style>${tokens}\n${css}</style><body><header class="topbar"><div class="topbar-inner">${brand}</div></header>${executionContent}</body></html>`],
+  ["task-execution", `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务执行</title><style>${tokens}\n${css}\n${mobileStyles}</style><body>${executionContent}</body></html>`],
   ["fixed-tasks", taskPrototype],
   ["personal-workspace", html],
   ["terminals", terminals],

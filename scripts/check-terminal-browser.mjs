@@ -276,6 +276,10 @@ try {
       context: authorizedContext, account: boundAccount ? currentAccount : unboundAccount,
     } });
   });
+  await page.route(`${accountApi}/profile`, route => route.fulfill({ json: {
+    bindingState: boundAccount ? "bound" : "unbound", name: null, terminal: null,
+    corporationName: (boundAccount ? currentAccount : unboundAccount).corporationName,
+  } }));
   await page.route(`${accountApi}/bind`, (route) => {
     assert.equal(route.request().headers().authorization, undefined);
     accountBinds++;
@@ -357,15 +361,15 @@ try {
   assert.equal(accountBinds, 4);
   await bindingCode.fill("1".repeat(32));
   await button("提交").click();
-  await expect(page.getByRole("status")).toContainText("已绑定企微账号");
-  await expect(page.getByText("synthetic-member", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "已绑定", exact: true })).toBeVisible();
+  await expect(page.getByText("synthetic-member", { exact: true })).toHaveCount(0);
   await expect(bindingCode).toHaveCount(0);
   assert.equal(accountBinds, 5);
 
-  await expect(page.getByRole("link", { name: "打开任务执行页" })).toHaveAttribute("href", "/task-execution");
+  await expect(page.getByRole("link", { name: "查看当前任务" })).toHaveAttribute("href", "/account/exec/");
   await page.goto(`${origin}/account`);
   await expect.poll(() => accountAuthorizations).toBe(4);
-  await expect(page.getByRole("status")).toContainText("已绑定企微账号");
+  await expect(page.getByRole("heading", { name: "已绑定", exact: true })).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
   let releaseRelogin;
   reloginAuthorization = new Promise((resolve) => { releaseRelogin = resolve; });
@@ -393,6 +397,10 @@ try {
   await bindingCode.fill("6".repeat(32));
   await button("提交").click();
   await expect(page.getByRole("alert")).toContainText("扫码账号与终端原绑定账号不一致");
+  await expect(page.getByRole("heading", { name: "身份错误" })).toBeVisible();
+  await expect(bindingCode).toHaveCount(0);
+  await button("重新绑定").click();
+  await expect(bindingCode).toBeFocused();
   await expect(bindingCode).toHaveValue("");
 
   reloginOutcome = 503;
@@ -415,8 +423,8 @@ try {
   await expect(page.getByRole("alert")).toContainText("未能核验当前企微身份");
   await expect(button("重新认证")).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
-  assert.equal(accountAuthorizations, 7);
-  assert.equal(accountCompletions, 7);
+  assert.equal(accountAuthorizations, 8);
+  assert.equal(accountCompletions, 8);
 
   await page.goto(`${origin}/account`);
   await expect(button("重新登录验证")).toBeVisible();
@@ -485,7 +493,8 @@ try {
     return route.fulfill({ json: { account: taskAccount, currentTask } });
   });
   await page.goto(`${origin}/account`);
-  await expect(page.getByText("暂无正在执行的任务。")).toBeVisible();
+  await expect(page.getByRole("link", { name: "查看当前任务" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "当前任务" })).toHaveCount(0);
   const handoffField = page.getByRole("textbox", { name: "任务会话码" });
   await expect(handoffField).toHaveCount(0);
   currentTask = {
@@ -493,9 +502,9 @@ try {
     stage: "preparing", recipient: "企鹅", text: "maia 任务实测 #ABC123",
   };
   const taskCard = page.getByRole("region", { name: "当前任务" });
-  await expect(taskCard.getByText("准备执行")).toBeVisible();
+  await expect(taskCard.getByText("准备执行")).toHaveCount(0);
   await expect(taskCard.getByText("任务编号 501", { exact: true })).toBeVisible();
-  await expect(taskCard.getByText("maia 任务实测 #ABC123", { exact: true })).toBeVisible();
+  await expect(taskCard.getByText("maia 任务实测 #ABC123", { exact: true })).toHaveCount(0);
   await expect(handoffField).toHaveCount(0);
   const recipientButton = taskCard.getByRole("button", { name: "打开任务会话：企鹅" });
   await expect(recipientButton).toBeVisible();
@@ -505,7 +514,8 @@ try {
   await expect(taskCard.getByText("任务编号 501", { exact: true })).toBeVisible();
   const retriedTask = currentTask;
   currentTask = undefined;
-  await expect(page.getByText("暂无正在执行的任务。")).toBeVisible();
+  await expect(page.getByRole("link", { name: "查看当前任务" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "当前任务" })).toHaveCount(0);
   currentTask = retriedTask;
   await expect(recipientButton).toBeVisible();
   await recipientButton.click();
@@ -521,10 +531,11 @@ try {
   assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(globalThis.lastTaskChat))),
     { chatId: "authorized-group" });
   currentTask = { ...currentTask, stage: "running" };
-  await expect(taskCard.getByText("执行中")).toBeVisible();
+  await expect(taskCard).toHaveCount(0);
   await expect(handoffField).toHaveCount(0);
   currentTask = undefined;
-  await expect(page.getByText("暂无正在执行的任务。")).toBeVisible();
+  await expect(page.getByRole("link", { name: "查看当前任务" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "当前任务" })).toHaveCount(0);
 
   await page.clock.install();
   await page.goto(origin);

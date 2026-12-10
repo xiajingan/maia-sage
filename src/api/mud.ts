@@ -91,6 +91,9 @@ import {
   completeWecomAccountAuthorization,
   getWecomAccountStatus,
   getWecomTaskExecution,
+  getWecomAccountProfile,
+  type GetWecomAccountProfileData,
+  type GetWecomAccountProfileResponse,
   launchWecomTaskStep,
   confirmWecomTaskStep,
   getTerminalTaskQueue,
@@ -158,6 +161,7 @@ import {
   WecomAccountCompleteViewSchema,
   WecomAccountStatusViewSchema,
   WecomTaskExecutionViewSchema,
+  WecomAccountProfileViewSchema,
   WecomTaskStepViewSchema,
   WecomTaskStepConfirmViewSchema,
   TerminalTaskQueueViewSchema,
@@ -421,6 +425,7 @@ export interface FixedTaskApi {
   ): Promise<GetFixedTaskResponse>;
 }
 export interface WecomAccountApi {
+  getWecomAccountProfile(body: GetWecomAccountProfileData["body"], signal: AbortSignal): Promise<GetWecomAccountProfileResponse>;
   startWecomAccountAuthorization(signal: AbortSignal, body?: StartWecomAccountAuthorizationData["body"]): Promise<StartWecomAccountAuthorizationResponse>;
   completeWecomAccountAuthorization(
     body: CompleteWecomAccountAuthorizationData["body"],
@@ -443,7 +448,7 @@ export interface AccountResourceApi {
     token: string, body: GetWorkAccountNameConfigData["body"], signal: AbortSignal,
   ): Promise<GetWorkAccountNameConfigResponses[200]>;
 }
-export interface TaskExecutionApi extends Pick<WecomAccountApi, "startWecomAccountAuthorization" | "completeWecomAccountAuthorization"> {
+export interface TaskExecutionApi extends Pick<WecomAccountApi, "startWecomAccountAuthorization" | "completeWecomAccountAuthorization" | "getWecomAccountProfile"> {
   getWecomTaskExecution(body: GetWecomTaskExecutionData["body"], signal: AbortSignal): Promise<GetWecomTaskExecutionResponse>;
   launchWecomTaskStep(body: LaunchWecomTaskStepData["body"], signal: AbortSignal): Promise<LaunchWecomTaskStepResponse>;
   confirmWecomTaskStep(body: ConfirmWecomTaskStepData["body"], signal: AbortSignal): Promise<ConfirmWecomTaskStepResponse>;
@@ -1099,6 +1104,11 @@ export function createMudApi(
       return read<GetWecomTaskExecutionResponse>(await getWecomTaskExecution({
         client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomTaskExecutionViewSchema);
+    },
+    async getWecomAccountProfile(body, signal) {
+      return read<GetWecomAccountProfileResponse>(await getWecomAccountProfile({
+        client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      }), WecomAccountProfileViewSchema);
     },
     async launchWecomTaskStep(body, signal) {
       return read<LaunchWecomTaskStepResponse>(await launchWecomTaskStep({

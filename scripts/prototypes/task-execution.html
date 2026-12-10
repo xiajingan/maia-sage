@@ -1,15 +1,40 @@
-<main id="main" class="notice"><header class="page-header"><a href="#account">返回企微账号</a><h1>任务执行</h1></header>
-<section class="panel notice"><p>当前账号　合成成员甲 · 125</p><h2>给客户 A 发送固定测试消息</h2><span class="status-text" data-tone="info" id="stage">准备执行</span>
-<p>目标客户　客户 A</p><div><button type="button" id="refresh">刷新当前任务</button> <button type="button" class="primary" id="action">打开任务会话</button></div>
-<p role="status" id="result"></p></section>
-<label>预览入口 <select id="entry"><option>工作台</option><option>已核验的客户单聊侧边栏</option><option>其他客户侧边栏</option><option>未核验的企微版本</option></select></label></main>
+<div class="wecom-mobile">
+  <main id="account" class="wecom-mobile-main">
+    <section class="mobile-card mobile-binding mobile-between"><div><p class="mobile-label">企微绑定状态</p><h2 class="binding-good"><i class="mobile-dot"></i>已绑定</h2></div><div class="mobile-person"><strong>林禾</strong><small>春禾科技</small></div></section>
+    <section class="mobile-card"><div class="mobile-between"><h2>绑定终端</h2><span class="mobile-connection"><i class="mobile-dot"></i>在线</span></div><p class="mobile-device">运营工作站</p><dl class="mobile-facts"><dt>Celt 版本</dt><dd>0.3.7</dd><dt>Windows 版本</dt><dd>Windows 11 24H2</dd><dt>屏幕分辨率</dt><dd>1920 × 1080</dd></dl></section>
+    <section class="mobile-card mobile-management"><h2>账号管理</h2><details><summary>会话</summary><p>会话列表尚未接入</p></details><details><summary>消息</summary><p>消息列表尚未接入</p></details><details><summary>联系人</summary><details><summary>外部联系人</summary><p>外部联系人列表尚未接入</p></details><details><summary>群</summary><p>群列表尚未接入</p></details></details></section>
+  </main>
+  <main id="active" class="wecom-mobile-main" hidden>
+    <header class="mobile-between mobile-task-head"><h1>当前任务</h1><button id="refresh" class="text-action">刷新当前任务</button></header>
+    <article class="mobile-card mobile-task"><div class="mobile-between"><h2>发送客户消息</h2><span id="stage" class="mobile-stage">准备执行</span></div><p class="mobile-label">执行账号 · 林禾</p>
+      <p class="mobile-label mobile-field-title">目标联系人</p><button class="mobile-target" id="open"><strong>周宁</strong><span>打开会话 ›</span></button>
+      <p class="mobile-label mobile-field-title">待发送正文</p><p class="mobile-message">周宁，您好。周五的项目沟通安排在下午三点，请问您方便参加吗？</p>
+      <button id="fill" class="mobile-primary primary" disabled>填入聊天输入框</button><p id="guide" class="mobile-label mobile-hint" role="status">打开目标单聊后，在该会话的侧边栏填入正文。</p>
+    </article>
+  </main>
+  <main id="idle" class="wecom-mobile-main" hidden><header class="mobile-task-head"><h1>当前任务</h1></header><article class="mobile-card mobile-idle"><i class="mobile-idle-mark">✓</i><h2>当前没有正在执行的任务</h2><p class="mobile-label">执行账号 · 林禾</p></article></main>
+  <footer id="account-footer" class="mobile-footer"><a class="mobile-primary" href="#active">查看当前任务</a></footer>
+</div>
+<nav aria-label="原型场景"><a href="#account">账号页</a> · <a href="#active">有任务</a> · <a href="#idle">无任务</a></nav>
 <script>
-const entry=document.querySelector('#entry'),action=document.querySelector('#action'),result=document.querySelector('#result');
-function render(){const sidebar=entry.selectedIndex===1;action.hidden=entry.selectedIndex>1;action.disabled=false;action.textContent=sidebar?'填入聊天输入框':'打开任务会话';document.querySelector('#stage').textContent=sidebar?'执行中':'准备执行';result.textContent=['','','当前单聊与任务客户不一致。','当前企微版本尚未核验草稿填入。'][entry.selectedIndex];}
-entry.onchange=render;document.querySelector('#refresh').onclick=render;action.onclick=()=>{result.textContent=entry.selectedIndex===1?'已提交填入，等待 Celt 核对草稿。':'已打开任务会话。';action.disabled=true;};
-</script>
-<main id="account" hidden><header class="page-header"><h1>企微账号</h1></header><section class="panel notice"><span class="status-text" data-tone="success">已绑定企微账号</span><p>企微成员　合成成员甲</p><p>绑定账号　125</p><p>绑定终端连接　在线</p><a href="#main">打开任务执行页</a></section></main>
-<script>
-function navigate(){const account=location.hash==='#account';document.querySelector('#account').hidden=!account;document.querySelector('#main').hidden=account;}
-addEventListener('hashchange',navigate);navigate();
+const byId = id => document.getElementById(id);
+function navigate() {
+  const view = ['#active', '#idle'].includes(location.hash) ? location.hash.slice(1) : 'account';
+  for (const id of ['account', 'active', 'idle']) byId(id).hidden = view !== id;
+  byId('account-footer').hidden = view !== 'account';
+  window.scrollTo(0,0);
+}
+addEventListener('hashchange', navigate);
+byId('refresh').onclick = () => { byId('guide').textContent = '已刷新当前任务。'; };
+byId('open').onclick = () => {
+  byId('open').disabled = true;
+  byId('fill').disabled = false;
+  byId('stage').textContent = '执行中';
+  byId('guide').textContent = '已核对目标单聊，可填入正文。';
+};
+byId('fill').onclick = () => {
+  byId('fill').disabled = true;
+  byId('guide').textContent = '已填入，等待 Celt 核对草稿。';
+};
+navigate();
 </script>

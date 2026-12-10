@@ -4,7 +4,8 @@ import { Check } from "typebox/value";
 export const terminalBindingPath = "/wecom/terminal-binding";
 export const terminalBindingReturnPath = `${terminalBindingPath}/return`;
 export const wecomAccountPath = "/account";
-export const taskExecutionPath = "/task-execution";
+export const taskExecutionPath = "/account/exec/";
+export const legacyTaskExecutionPath = "/task-execution";
 const reloginAuthorizationKey = "sage.wecom-relogin.authorization";
 const reloginAuthorizationTtl = 120_000;
 
@@ -16,21 +17,25 @@ export function wecomAuthorizationDestination(value: string) {
   return url.href;
 }
 
-export function rememberReloginAuthorization(destination: string) {
+export function rememberReloginAuthorization(destination: string, intent: "relogin" | "rebind" = "relogin") {
   const states = new URL(destination).searchParams.getAll("state");
   if (states.length !== 1 || !Check(WecomAccountCompleteInputSchema.properties.state, states[0]))
     throw new Error("Invalid WeCom relogin authorization state");
-  globalThis.sessionStorage.setItem(reloginAuthorizationKey, `${states[0]}:${Date.now() + reloginAuthorizationTtl}`);
+  globalThis.sessionStorage.setItem(reloginAuthorizationKey, `${states[0]}:${Date.now() + reloginAuthorizationTtl}:${intent}`);
 }
 
 export function consumeReloginAuthorization(state: string) {
+  return consumeAccountAuthorizationIntent(state) === "relogin";
+}
+
+export function consumeAccountAuthorizationIntent(state: string) {
   try {
-    const [expected, expiresAt] = (globalThis.sessionStorage.getItem(reloginAuthorizationKey) ?? "").split(":");
-    if (state !== expected) return false;
+    const [expected, expiresAt, intent = "relogin"] = (globalThis.sessionStorage.getItem(reloginAuthorizationKey) ?? "").split(":");
+    if (state !== expected) return;
     globalThis.sessionStorage.removeItem(reloginAuthorizationKey);
     const remaining = Number(expiresAt) - Date.now();
-    return remaining > 0 && remaining <= reloginAuthorizationTtl;
-  } catch { return false; }
+    if (remaining > 0 && remaining <= reloginAuthorizationTtl && (intent === "relogin" || intent === "rebind")) return intent;
+  } catch { return undefined; }
 }
 
 export function readWecomAccountEntry(search: string) {

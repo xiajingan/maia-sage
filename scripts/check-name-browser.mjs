@@ -505,7 +505,7 @@ try {
           nextCursor: departmentId && !cursor ? departmentCursor : null,
         };
       }
-    } else throw Error("Unexpected synthetic endpoint");
+    } else throw Error("Unexpected synthetic endpoint " + url.pathname);
     await route.fulfill({
       json: data,
       headers: url.pathname.endsWith("/name-context-operations")
@@ -1071,6 +1071,9 @@ try {
   };
   await accountsPage.route("**/api/mud/v1/terminals?*", (route) =>
     route.fulfill({ json: { items: [resourceTerminal], nextCursor: null } }),
+  );
+  await accountsPage.route("**/api/mud/v1/terminals/101/task-queue", route =>
+    route.fulfill({ json: { current: null, waitingCount: 0 } }),
   );
   const longTerminalName = "前台电脑 · 上海办公区长名称用于验证窄屏显示";
   await accountsPage.route("**/api/mud/v1/accounts", async (route) => {
