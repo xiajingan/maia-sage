@@ -276,8 +276,12 @@ try {
       context: authorizedContext, account: boundAccount ? currentAccount : unboundAccount,
     } });
   });
+  let reloginPending = false;
   await page.route(`${accountApi}/profile`, route => route.fulfill({ json: {
-    bindingState: boundAccount ? "bound" : "unbound", name: null, terminal: null,
+    bindingState: boundAccount ? "bound" : "unbound", reloginPending: boundAccount && reloginPending, name: null,
+    terminal: boundAccount
+      ? { name: "测试工作站", connection: "offline", celtVersion: null, windowsVersion: null, resolution: null }
+      : null,
     corporationName: (boundAccount ? currentAccount : unboundAccount).corporationName,
   } }));
   await page.route(`${accountApi}/bind`, (route) => {
@@ -371,6 +375,10 @@ try {
   await expect.poll(() => accountAuthorizations).toBe(4);
   await expect(page.getByRole("heading", { name: "已绑定", exact: true })).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
+  await expect(page.getByText("离线", { exact: true })).toBeVisible();
+  await expect(button("重新登录验证")).toHaveCount(0);
+  reloginPending = true;
+  await expect(button("重新登录验证")).toBeVisible({ timeout: 8000 });
   let releaseRelogin;
   reloginAuthorization = new Promise((resolve) => { releaseRelogin = resolve; });
   await button("重新登录验证").click();
@@ -399,7 +407,7 @@ try {
   await expect(page.getByRole("alert")).toContainText("扫码账号与终端原绑定账号不一致");
   await expect(page.getByRole("heading", { name: "身份错误" })).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
-  await button("重新绑定").click();
+  await button("重新认证").click();
   await expect(bindingCode).toBeFocused();
   await expect(bindingCode).toHaveValue("");
 

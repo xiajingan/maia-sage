@@ -34,7 +34,6 @@ const message = ref("");
 const accessDenied = ref(false);
 const bindingCode = ref("");
 const relogin = ref(false);
-const rebind = ref(false);
 const bindingMismatch = ref(false);
 const reloginNotice = ref("");
 const reloginTrigger = useTemplateRef("reloginTrigger");
@@ -42,12 +41,13 @@ const chatBusy = ref(false);
 const chatMessage = ref("");
 const lifetime = new globalThis.AbortController();
 const showCodeForm = computed(() => !pending.value && !reauthorizing.value && !bindingMismatch.value &&
-  (rebind.value || relogin.value || profile.value?.bindingState === "unbound"));
+  (relogin.value || profile.value?.bindingState === "unbound"));
 const title = computed(() => showCodeForm.value ? "账号绑定" : "企微账号");
 watchEffect(() => { globalThis.document.title = title.value; });
-const connectionLabel = { online: "在线", offline: "离线", unknown: "待确认" };
+const connectionLabel = { online: "在线", offline: "离线", unknown: "状态未知" };
 const bindingLabels = { bound: "已绑定", unbound: "未绑定", identity_conflict: "身份错误" };
 const bindingState = computed(() => bindingMismatch.value ? "identity_conflict" : profile.value?.bindingState);
+const canVerifyRelogin = computed(() => bindingState.value === "bound" && profile.value?.reloginPending === true);
 const terminal = computed(() => bindingState.value === "bound" ? profile.value?.terminal : undefined);
 const invalidBinding = "未能完成绑定，请核对绑定码和 Sage 中的本轮状态。";
 const invalidRelogin = "未能核验重新登录，请核对绑定码和 Sage 中的本轮状态。";
@@ -77,7 +77,6 @@ function loseAccountSession() {
   pending.value = false;
   bindingCode.value = "";
   relogin.value = false;
-  rebind.value = false;
   bindingMismatch.value = false;
   reloginNotice.value = "";
   updateCurrentTask();
@@ -162,10 +161,7 @@ async function completeAuthorization() {
     await refreshProfile(result.context);
     if (lifetime.signal.aborted || !context) return;
     updateCurrentTask(result.currentTask);
-    if (intent) {
-      rebind.value = intent === "rebind";
-      relogin.value = intent === "relogin" && result.account.state === "bound";
-    }
+    relogin.value = intent === "relogin" && canVerifyRelogin.value;
   } catch (error) {
     if (lifetime.signal.aborted) return;
     if (error instanceof ApiFailure && error.status === 403) {
@@ -238,7 +234,6 @@ async function submit() {
       closeRelogin(result.phase === "completed" ? "企微重新登录已核验。" : "已提交核验，请在 Sage 查看本轮重新登录结果。");
       return;
     }
-    rebind.value = false;
     pending.value = true;
     await readStatus(5);
   } catch (error) {
@@ -272,7 +267,7 @@ async function submit() {
 }
 
 function openRelogin() {
-  if (busy.value || chatBusy.value || account.value?.state !== "bound") return;
+  if (busy.value || chatBusy.value || !canVerifyRelogin.value) return;
   reloginNotice.value = "";
   void authorize(true);
 }
@@ -283,6 +278,7 @@ function closeRelogin(notice = "") {
   message.value = "";
   reloginNotice.value = notice;
   scheduleTaskRefresh();
+  if (context) void refreshProfile(context, false);
   void nextTick(() => reloginTrigger.value?.focus());
 }
 
@@ -319,15 +315,22 @@ function dispose() {
   clearProfile();
   globalThis.clearTimeout(statusTimer);
   globalThis.clearTimeout(taskTimer);
+  globalThis.clearInterval(bindingTimer);
   account.value = undefined;
   updateCurrentTask();
   context = undefined;
   bindingCode.value = "";
 }
+function refreshBindingOverview() {
+  if (context && !busy.value && !pending.value && !relogin.value && globalThis.document.visibilityState === "visible")
+    void refreshProfile(context, false);
+}
+let bindingTimer: ReturnType<typeof setInterval> | undefined;
 function restore(event: globalThis.PageTransitionEvent) {
   if (event.persisted) globalThis.location.reload();
 }
 onMounted(() => {
+  bindingTimer = globalThis.setInterval(refreshBindingOverview, 4000);
   globalThis.window.addEventListener("pagehide", dispose, { once: true });
   globalThis.window.addEventListener("pageshow", restore);
   if (!props.api) message.value = "暂时无法打开企微账号页面。";
@@ -394,13 +397,13 @@ onBeforeUnmount(() => {
           v-if="bindingState === 'identity_conflict' && !showCodeForm"
           class="mobile-feedback"
         >
-          <p>当前企微身份与终端原绑定账号不一致。</p>
+          <p>企微身份核验发现账号不一致。请切换到正确的企微账号，再重新认证。</p>
           <button
             type="button"
             :disabled="busy"
-            @click="authorize(true, relogin ? 'relogin' : 'rebind')"
+            @click="authorize(true)"
           >
-            重新绑定
+            重新认证
           </button>
         </div>
         <template v-if="pending">
@@ -421,7 +424,7 @@ onBeforeUnmount(() => {
           <p v-if="account?.corporationName">
             当前企微企业「{{ account.corporationName }}」
           </p>
-          <p>{{ relogin ? "Celt 将填写本轮重新登录的绑定码。" : rebind ? "请输入 Sage 本轮终端绑定码。" : "当前企微账号尚未绑定。请输入 Sage 本轮终端绑定码。" }}</p>
+          <p>{{ relogin ? "Celt 将填写本轮重新登录的绑定码。" : "当前企微账号未绑定终端。请在 Sage 发起绑定后，提交本轮绑定码。" }}</p>
           <BindingCodeForm
             v-model="bindingCode"
             :busy="busy"
@@ -436,7 +439,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             :disabled="busy"
-            @click="authorize(true, rebind ? 'rebind' : 'relogin')"
+            @click="authorize(true, relogin ? 'relogin' : 'rebind')"
           >
             重新认证
           </button>
@@ -458,7 +461,7 @@ onBeforeUnmount(() => {
           重新认证
         </button>
       </section>
-      <template v-if="account && !relogin && !rebind && !pending">
+      <template v-if="account && !relogin && !pending">
         <section
           class="mobile-card"
           aria-labelledby="mobile-terminal-title"
@@ -492,7 +495,7 @@ onBeforeUnmount(() => {
             v-else
             class="mobile-label"
           >
-            {{ profileFailed ? "暂时无法核实绑定终端" : bindingState === "unbound" ? "暂无绑定终端" : bindingState === "identity_conflict" ? "请先核对绑定身份" : "终端信息暂不可展示" }}
+            {{ profileFailed ? "暂时无法核实绑定终端" : bindingState === "unbound" ? "未绑定终端" : bindingState === "identity_conflict" ? "请先核对绑定身份" : "终端信息暂不可展示" }}
           </p>
           <button
             v-if="profileFailed"
@@ -501,6 +504,22 @@ onBeforeUnmount(() => {
           >
             刷新状态
           </button>
+          <button
+            v-if="canVerifyRelogin"
+            ref="reloginTrigger"
+            type="button"
+            class="text-action mobile-relogin"
+            :disabled="busy || chatBusy"
+            @click="openRelogin"
+          >
+            重新登录验证
+          </button>
+          <p
+            v-if="reloginNotice"
+            role="status"
+          >
+            {{ reloginNotice }}
+          </p>
         </section>
         <section
           class="mobile-card mobile-management"
@@ -516,22 +535,6 @@ onBeforeUnmount(() => {
             <details><summary>外部联系人</summary><p>外部联系人列表尚未接入</p></details>
             <details><summary>群</summary><p>群列表尚未接入</p></details>
           </details>
-          <button
-            v-if="bindingState === 'bound'"
-            ref="reloginTrigger"
-            type="button"
-            class="text-action mobile-relogin"
-            :disabled="busy || chatBusy"
-            @click="openRelogin"
-          >
-            重新登录验证
-          </button>
-          <p
-            v-if="reloginNotice"
-            role="status"
-          >
-            {{ reloginNotice }}
-          </p>
           <section
             v-if="bindingState === 'bound' && currentTask?.stage === 'preparing'"
             aria-label="当前任务"
@@ -557,7 +560,7 @@ onBeforeUnmount(() => {
       </template>
     </main>
     <footer
-      v-if="account && bindingState === 'bound' && !relogin && !rebind && !pending"
+      v-if="account && bindingState === 'bound' && !relogin && !pending"
       class="mobile-footer"
     >
       <a
