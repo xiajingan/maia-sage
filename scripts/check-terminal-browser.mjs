@@ -471,15 +471,28 @@ try {
     contentType: "application/javascript",
     body: 'window.WWOpenData={checkSession({success}){success()},bind(element){element.textContent="林禾"}};',
   }));
-  await page.route(`${accountApi}/profile`, route => route.fulfill({ json: {
-    bindingState: "bound", corporationName: "测试企业", terminal: null,
-    name: route.request().postDataJSON().includeName ? {
-      userId: "synthetic-member", type: "userName", corpId: "corp", agentId: "agent",
-      nonceStr: "nonce", timestamp: 1, corpSignature: "corp-sig",
-      agentSignature: "agent-sig", expiresAt: Date.now() + 60000,
-    } : null,
-  } }));
+  let releaseName = () => {};
+  const holdName = new Promise(resolve => { releaseName = resolve; });
+  await page.route(`${accountApi}/profile`, async route => {
+    const input = route.request().postDataJSON();
+    if (input.includeName) {
+      assert.equal(input.includeTerminalMetrics, false);
+      await holdName;
+    }
+    return route.fulfill({ json: {
+      bindingState: "bound", corporationName: "测试企业", terminal: null,
+      name: input.includeName ? {
+        userId: "synthetic-member", type: "userName", corpId: "corp", agentId: "agent",
+        nonceStr: "nonce", timestamp: 1, corpSignature: "corp-sig",
+        agentSignature: "agent-sig", expiresAt: Date.now() + 60000,
+      } : null,
+    } });
+  });
   await page.goto(`${origin}/account`);
+  await expect(page.getByRole("heading", { name: "已绑定", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "查看当前任务" })).toBeEnabled();
+  await expect(page.getByText("正在核对姓名…", { exact: true })).toBeVisible();
+  releaseName();
   await expect(page.getByText("企微 JSSDK 应用配置核验失败", { exact: true })).toBeVisible();
   rejectNameAgentConfig = false;
   await page.goto(`${origin}/account`);

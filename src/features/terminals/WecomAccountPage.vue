@@ -25,7 +25,7 @@ const props = defineProps<{
 type AccountStatus = Awaited<ReturnType<WecomAccountApi["getWecomAccountStatus"]>>;
 type Account = AccountStatus["account"];
 const account = shallowRef<Account>();
-const { profile, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession);
+const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession);
 const currentTask = shallowRef<AccountStatus["currentTask"]>();
 const busy = ref(false);
 const reauthorizing = ref(false);
@@ -383,7 +383,7 @@ onBeforeUnmount(() => {
             v-if="account"
             class="mobile-person"
           >
-            <strong><MemberProfileName :grant="profile?.name" /></strong>
+            <strong><MemberProfileName :grant="name" /></strong>
             <small>{{ profile?.corporationName ?? account.corporationName ?? "企业名称暂不可展示" }}</small>
           </div>
         </div>
