@@ -458,6 +458,39 @@ try {
   await expect(page.getByRole("alert")).toContainText("暂时无法完成企微认证");
   await expect(button("重新认证")).toBeVisible();
 
+  // TC-SAGE-002: workbench identity verification and name rendering fail independently.
+  accountCompletionError = undefined;
+  await page.goto(`${origin}/account`);
+  await expect(page.getByText("未取得姓名展示授权", { exact: true })).toBeVisible();
+  let rejectNameAgentConfig = true;
+  await page.route("https://res.wx.qq.com/open/js/jweixin-1.2.0.js", route => route.fulfill({
+    contentType: "application/javascript",
+    body: `window.wx={config(){},ready(done){done()},error(){},agentConfig(input){input[${JSON.stringify(rejectNameAgentConfig ? "fail" : "success")}]()}};`,
+  }));
+  await page.route("https://open.work.weixin.qq.com/wwopen/js/jwxwork-1.0.0.js", route => route.fulfill({
+    contentType: "application/javascript",
+    body: 'window.WWOpenData={checkSession({success}){success()},bind(element){element.textContent="林禾"}};',
+  }));
+  await page.route(`${accountApi}/profile`, route => route.fulfill({ json: {
+    bindingState: "bound", corporationName: "测试企业", terminal: null,
+    name: route.request().postDataJSON().includeName ? {
+      userId: "synthetic-member", type: "userName", corpId: "corp", agentId: "agent",
+      nonceStr: "nonce", timestamp: 1, corpSignature: "corp-sig",
+      agentSignature: "agent-sig", expiresAt: Date.now() + 60000,
+    } : null,
+  } }));
+  await page.goto(`${origin}/account`);
+  await expect(page.getByText("企微 JSSDK 核验失败", { exact: true })).toBeVisible();
+  rejectNameAgentConfig = false;
+  await page.goto(`${origin}/account`);
+  await expect(page.getByText("林禾", { exact: true })).toBeVisible();
+  await page.unroute(`${accountApi}/profile`);
+  await page.route(`${accountApi}/profile`, route => route.fulfill({ json: {
+    bindingState: "bound", corporationName: "测试企业", terminal: null, name: null,
+  } }));
+  await page.unroute("https://res.wx.qq.com/open/js/jweixin-1.2.0.js");
+  await page.unroute("https://open.work.weixin.qq.com/wwopen/js/jwxwork-1.0.0.js");
+
   // The account consumes only its current task, including workbench claim transitions.
   const taskAccount = { ...currentAccount, trialTask: { recipient: "企鹅", text: "maia 任务实测" } };
   let currentTask;
