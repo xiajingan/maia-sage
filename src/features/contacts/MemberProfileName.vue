@@ -10,8 +10,8 @@ const issue = ref("");
 function handleStatus(status: NameRenderStatus) {
   if (status.stage === "expired") issue.value = "姓名授权已到期";
   else if (status.failedAt === "load") issue.value = "企微姓名组件加载失败";
-  else if (status.failedAt === "config" || status.failedAt === "agentConfig")
-    issue.value = "企微 JSSDK 核验失败";
+  else if (status.failedAt === "config") issue.value = "企微 JSSDK 企业配置核验失败";
+  else if (status.failedAt === "agentConfig") issue.value = "企微 JSSDK 应用配置核验失败";
   else if (status.failedAt === "checkSession" || status.stage === "browser_session_unavailable")
     issue.value = "企微姓名组件会话核验失败";
   else if (status.failedAt === "bind") issue.value = "企微姓名组件渲染失败";

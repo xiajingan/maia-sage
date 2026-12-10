@@ -480,7 +480,7 @@ try {
     } : null,
   } }));
   await page.goto(`${origin}/account`);
-  await expect(page.getByText("企微 JSSDK 核验失败", { exact: true })).toBeVisible();
+  await expect(page.getByText("企微 JSSDK 应用配置核验失败", { exact: true })).toBeVisible();
   rejectNameAgentConfig = false;
   await page.goto(`${origin}/account`);
   await expect(page.getByText("林禾", { exact: true })).toBeVisible();

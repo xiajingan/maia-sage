@@ -163,14 +163,17 @@ export async function openWecomTaskChat(input: TaskChat, signal: AbortSignal) {
   const target = "chatId" in input ? { chatId: input.chatId } : { externalUserIds: input.recipientRef };
   await step(callbacks => open.call(wx, { ...callbacks, cancel: callbacks.fail, ...target }));
 }
-function usesNativeAndroidOpenData() {
-  const ua = globalThis.navigator?.userAgent ?? "";
+function supportsNativeOpenData(ua: string) {
   const version = /\bwxwork\/(\d+)\.(\d+)\.(\d+)/i.exec(ua);
-  if (!/\bAndroid\b/i.test(ua) || !version) return false;
+  if (!version) return false;
   const major = Number(version[1]),
     minor = Number(version[2]),
     patch = Number(version[3]);
   return major > 3 || (major === 3 && (minor > 0 || patch >= 24));
+}
+function usesNativeAndroidOpenData() {
+  const ua = globalThis.navigator?.userAgent ?? "";
+  return /\bAndroid\b/i.test(ua) && supportsNativeOpenData(ua);
 }
 let webScriptsPreloaded = false;
 export function preloadWebNameSdk(): void {
@@ -422,7 +425,8 @@ export async function bindNames(
     if (
       !binding.sdk &&
       memberHost &&
-      usesNativeAndroidOpenData()
+      (usesNativeAndroidOpenData() || (input.pageKey === "account_profile" &&
+        supportsNativeOpenData(globalThis.navigator?.userAgent ?? "")))
     ) {
       const scope = JSON.stringify([input.pageUrl, "instanceId" in input ? input.instanceId : undefined, input.corpId, input.agentId]);
       if (nativeRegistration?.scope === scope) {
