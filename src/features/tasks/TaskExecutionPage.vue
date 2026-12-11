@@ -29,10 +29,11 @@ const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: cl
   notice.value = "企微授权已失效，请重新认证。";
 });
 const authorized = computed(() => page.value && page.value.phase.value !== "unauthorized");
-const task = computed(() => profile.value?.bindingState === "bound" ? page.value?.task.value : undefined);
+const canShowExecution = computed(() => !profile.value || profile.value.bindingState === "bound");
+const task = computed(() => canShowExecution.value ? page.value?.task.value : undefined);
 const phase = computed(() => page.value?.phase.value);
 watch(phase, (next) => { if (next === "unauthorized") emit("sessionLost"); });
-const action = computed(() => profile.value?.bindingState === "bound" ? page.value?.action.value : undefined);
+const action = computed(() => canShowExecution.value ? page.value?.action.value : undefined);
 const guidance = computed(() => {
   if (!task.value || page.value?.busy.value || page.value?.message.value) return "";
   if (action.value === "open_chat") return task.value.actionVersion === 2
@@ -179,7 +180,7 @@ onBeforeUnmount(() => {
         </p>
       </article>
       <section
-        v-else-if="phase === 'idle' && profile?.bindingState === 'bound'"
+        v-else-if="phase === 'idle' && canShowExecution"
         class="mobile-card mobile-idle"
         role="status"
       >

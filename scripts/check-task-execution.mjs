@@ -32,6 +32,7 @@ try {
   let reads = 0;
   const executionPages = [];
   let bindingState = "bound";
+  let profileAvailable = true;
   let reported = true;
   let returnTo = "/account";
   const authorizations = [];
@@ -91,6 +92,7 @@ try {
           authorizations.push(returnTo);
           return route.fulfill({ json: { authorizationUrl: provider } });
         case "profile":
+          if (!profileAvailable) return route.fulfill({ status: 503, json: {} });
           if (body.includeRelogin === true) assert.deepEqual(body, { context, includeRelogin: true });
           else assert.deepEqual(body, { context, includeName: true, includeTerminalMetrics: false });
           return route.fulfill({ json: { bindingState, corporationName: "春禾科技",
@@ -171,6 +173,12 @@ try {
   const fill = button("填入聊天输入框（执行 701）");
   await expect(fill).toHaveCount(0);
   versions = [version];
+  profileAvailable = false;
+  await page.goto(origin+"/task-execution");
+  await expect(page.getByText("执行中", { exact: true })).toBeVisible();
+  await expect(page.getByText(task.text, { exact: true })).toBeVisible();
+  await expect(fill).toBeVisible();
+  profileAvailable = true;
   await page.goto(origin+"/task-execution");
   await expect(fill).toBeVisible();
   await page.evaluate(() => { globalThis.customer = "customer-b"; });
