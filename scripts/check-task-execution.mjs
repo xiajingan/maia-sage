@@ -179,7 +179,7 @@ try {
   await expect(fill).toBeVisible();
   await page.evaluate(() => { globalThis.customer = "customer-b"; });
   await fill.click();
-  await expect(page.getByText("未能完成当前步骤，请刷新当前任务。")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "当前单聊与任务客户不一致。" })).toBeVisible();
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), []);
   assert.equal(confirmations.length, 1);
   await refresh.click();
