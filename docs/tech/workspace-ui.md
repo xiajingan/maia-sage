@@ -53,3 +53,5 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 Sage 依据服务端 Action 版本、执行阶段及单次凭据控制操作。Windows 单聊侧栏由企微 `getContext` 识别，`getCurExternalContact` 核对本次客户。网页端无需企微版本名单。「填入聊天输入框」调用 `sendChatMessage` 把本次正文交给企微，成功回调确认本次交接。Celt 独立核对原生草稿、前台输入焦点和零条新增外发，再按一次 Enter。[宿主适配](../../src/features/tasks/task-host.ts) · [企微 SDK](https://developer.work.weixin.qq.com/document/path/100749)
 
 已认领的准备中和执行中任务均由任务查询返回。姓名和终端资料读取失败时，页面仍展示任务查询已核验的当前执行。明确的解绑、身份冲突或会话失效会撤下任务。企微签名或步骤交接暂不可用时，保留任务内容并等待操作许可恢复。
+
+后台轮询保留同一执行、同一步骤已核验的按钮，直到观察到授权、执行或宿主变化。用户触发操作后仍重新核对企微入口和目标客户。页面用固定文案标出应用注册、入口、客户 ID 或发送接口的核验失败，不显示原始响应和签名。接口契约见 [US-099 移动任务执行页](../../../docs/iterations/2026-12-wheat-sprout/mobile-execution.md)。

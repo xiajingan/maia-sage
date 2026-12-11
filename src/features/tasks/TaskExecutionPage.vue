@@ -38,6 +38,7 @@ const guidance = computed(() => {
   if (action.value === "open_chat") return task.value.actionVersion === 2
     ? "打开目标单聊后，在该会话的侧边栏填入正文。" : "点击联系人名称打开目标单聊。";
   if (action.value === "sidebar_draft") return "已核对目标单聊，可填入正文。";
+  if (page.value?.hostIssue.value) return page.value.hostIssue.value;
   if (task.value.actionVersion !== 2) return "本次执行由 Celt 按原版本处理。";
   if (task.value.step === "none") return "等待 Celt 核对本次执行。";
   switch (page.value?.host.value) {

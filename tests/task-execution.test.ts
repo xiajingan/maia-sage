@@ -9,6 +9,26 @@ const fixture = { account, currentTask: task, hostConfig: { expiresAt: Date.now(
   corpId: "corp", agentId: "agent", nonceStr: "nonce", timestamp: 1, corpSignature: "c", agentSignature: "a" } };
 
 // TC-SAGE-010
+test("同一执行的后台轮询不撤下填入锚点，宿主复核失败后立即撤下", async () => {
+  vi.useFakeTimers();
+  const view = { ...fixture, currentTask: { ...task, stage: "running", step: "sidebar_draft" } } as const;
+  const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValue(view);
+  let finish!: (host: "different_chat") => void;
+  const inspect = vi.fn().mockResolvedValueOnce("sidebar")
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const page = createTaskExecutionPage({ getWecomTaskExecution: read, launchWecomTaskStep: vi.fn(),
+    confirmWecomTaskStep: vi.fn() }, "context", account, { inspect, apply: vi.fn() });
+  await page.refresh();
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(inspect).toHaveBeenCalledTimes(2);
+  expect(page.action.value).toBe("sidebar_draft");
+  finish("different_chat");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(page.action.value).toBeUndefined();
+  page.dispose();
+});
+
+// TC-SAGE-010
 test("企微脚本仍在加载时，四秒后仍能及时读到任务结束并撤下操作", async () => {
   vi.useFakeTimers();
   const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValueOnce(fixture)

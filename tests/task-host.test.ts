@@ -37,3 +37,18 @@ test("执行步骤重新核对宿主和收件人，然后将正文提交给 JSSD
   ]);
   expect(wx.openEnterpriseChat).not.toHaveBeenCalled();
 });
+
+// TC-SAGE-010
+test("客户基础信息权限错误保留接口名，且不会分发发送", async () => {
+  const wx = sdk("single_chat_tools", "customer-a");
+  wx.invoke.mockImplementation((name, _input, done) => {
+    done(name === "getContext" ? { err_msg: "getContext:ok", entry: "single_chat_tools" }
+      : { err_msg: "getCurExternalContact:fail no permission" });
+  });
+  const dispatch = vi.fn();
+  const launch = { ...signature, recipientRef: "customer-a" };
+  await expect(applyTaskStep(wx, launch, signal, "sidebar_draft", true, "验收正文", dispatch))
+    .rejects.toThrow("getCurExternalContact：请核对应用签名和客户基础信息权限。");
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(wx.invoke.mock.calls.map(([name]) => name)).toEqual(["getContext", "getCurExternalContact"]);
+});

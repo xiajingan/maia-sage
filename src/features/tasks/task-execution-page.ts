@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef } from "vue";
 import type { TaskExecutionApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
-import type { TaskHost } from "./task-host";
+import { TaskSdkFailure, type TaskHost } from "./task-host";
 
 type Api = Pick<TaskExecutionApi, "getWecomTaskExecution" | "launchWecomTaskStep" | "confirmWecomTaskStep">;
 type View = Awaited<ReturnType<Api["getWecomTaskExecution"]>>;
@@ -19,6 +19,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
   const task = shallowRef<Task>();
   const phase = ref<"loading" | "idle" | "active" | "unavailable" | "unauthorized" | "unbound">("loading");
   const host = ref<TaskHost>("other");
+  const hostIssue = ref("");
   const message = ref("");
   const busy = ref(false);
   const consumed = ref<string>();
@@ -53,6 +54,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     dispatched = false;
     busy.value = false;
     host.value = "other";
+    hostIssue.value = "";
     message.value = "";
   }
   function deny() {
@@ -110,19 +112,31 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       phase.value = "active";
       if (sign || view.hostConfig || config?.execution !== current.executionId)
         config = view.hostConfig ? { execution: current.executionId, value: view.hostConfig } : undefined;
-      if (busy.value || inspection) return;
-      host.value = "other";
-      if (current.type !== "fixed_test_send" || current.actionType !== "wecom.send_message" || current.step === "none" ||
-          !config || config.execution !== current.executionId || config.value.expiresAt <= Date.now()) return;
+      if (busy.value) return;
+      if (current.type !== "fixed_test_send" || current.actionType !== "wecom.send_message") return;
+      if (!config || config.execution !== current.executionId || config.value.expiresAt <= Date.now()) {
+        inspection?.abort();
+        inspection = undefined;
+        host.value = "other";
+        hostIssue.value = "暂未取得当前页面的企微应用签名。";
+        return;
+      }
+      if (current.step === "none" || inspection) return;
       const checking = new AbortController();
       inspection = checking;
       read = undefined;
       schedule();
       try {
         const detected = await adapter.inspect(config.value, checking.signal, current.recipientRef);
-        if (!checking.signal.aborted) host.value = detected;
-      } catch {
-        if (!checking.signal.aborted) host.value = "other";
+        if (!checking.signal.aborted) {
+          host.value = detected;
+          hostIssue.value = "";
+        }
+      } catch (error) {
+        if (!checking.signal.aborted) {
+          host.value = "other";
+          hostIssue.value = error instanceof TaskSdkFailure ? error.message : "暂时无法加载企微 JSSDK。";
+        }
       } finally {
         if (inspection === checking) inspection = undefined;
       }
@@ -168,7 +182,9 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof ApiFailure && [401, 403, 410].includes(error.status)) return deny();
-      message.value = dispatched ? "本次操作结果待核实，请等待 Celt 核对。" : "未能完成当前步骤，请刷新当前任务。";
+      const detail = error instanceof TaskSdkFailure ? error.message : "";
+      message.value = dispatched ? detail + "本次操作结果待核实，请等待 Celt 核对。"
+        : detail || "未能完成当前步骤，请刷新当前任务。";
       host.value = "other";
     } finally {
       if (operation === request) {
@@ -194,5 +210,5 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     task.value = undefined;
     config = undefined;
   }
-  return { account, task, phase, host, action, busy, message, refresh, perform, suspend, dispose };
+  return { account, task, phase, host, hostIssue, action, busy, message, refresh, perform, suspend, dispose };
 }
