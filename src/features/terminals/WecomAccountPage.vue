@@ -8,7 +8,6 @@ import MemberProfileName from "../contacts/MemberProfileName.vue";
 import { useAccountProfile } from "./account-profile";
 import "../../styles/wecom-mobile.css";
 import BindingCodeForm from "./BindingCodeForm.vue";
-import { openWecomTaskChat } from "../contacts/wecom-sdk";
 import {
   consumeAccountAuthorizationIntent,
   readWecomAccountEntry,
@@ -18,15 +17,17 @@ import {
   wecomAuthorizationDestination,
 } from "./wecom-binding-route";
 
+type Session = Awaited<ReturnType<WecomAccountApi["completeWecomAccountAuthorization"]>>;
 const props = defineProps<{
   api?: WecomAccountApi;
   entry: ReturnType<typeof readWecomAccountEntry>;
+  session?: Session;
 }>();
+const emit = defineEmits<{ authenticated: [session: Session]; sessionLost: []; task: [] }>();
 type AccountStatus = Awaited<ReturnType<WecomAccountApi["getWecomAccountStatus"]>>;
 type Account = AccountStatus["account"];
 const account = shallowRef<Account>();
 const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession);
-const currentTask = shallowRef<AccountStatus["currentTask"]>();
 const busy = ref(false);
 const reauthorizing = ref(false);
 const pending = ref(false);
@@ -37,8 +38,6 @@ const relogin = ref(false);
 const bindingMismatch = ref(false);
 const reloginNotice = ref("");
 const reloginTrigger = useTemplateRef("reloginTrigger");
-const chatBusy = ref(false);
-const chatMessage = ref("");
 const lifetime = new globalThis.AbortController();
 const showCodeForm = computed(() => !pending.value && !reauthorizing.value && !bindingMismatch.value &&
   (relogin.value || profile.value?.bindingState === "unbound"));
@@ -59,18 +58,8 @@ const unnamedEnterpriseMismatch = "本轮要求使用另一家企业的企微账
 const namedEnterpriseMismatch = /^本轮需绑定「[^\r\n]+」，请在 Sage 重新发起绑定，并使用该企业的企微账号扫码。$/u;
 let context: string | undefined;
 let statusTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
-let taskTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
-let readingTask = false;
-const taskRefreshDelayMs = 2500;
-
-function updateCurrentTask(task?: AccountStatus["currentTask"]) {
-  if (task?.taskId !== currentTask.value?.taskId || task?.stage !== currentTask.value?.stage) {
-    chatMessage.value = "";
-  }
-  currentTask.value = task;
-}
-
 function loseAccountSession() {
+  emit("sessionLost");
   clearProfile();
   account.value = undefined;
   context = undefined;
@@ -79,44 +68,8 @@ function loseAccountSession() {
   relogin.value = false;
   bindingMismatch.value = false;
   reloginNotice.value = "";
-  updateCurrentTask();
+
   message.value = "企微认证已失效，请重新认证。";
-}
-
-function scheduleTaskRefresh(delay = taskRefreshDelayMs) {
-  globalThis.clearTimeout(taskTimer);
-  if (lifetime.signal.aborted || relogin.value || account.value?.state !== "bound" || !account.value.trialTask) return;
-  taskTimer = globalThis.setTimeout(() => void refreshCurrentTask(), delay);
-}
-
-async function refreshCurrentTask() {
-  if (!props.api || !context || lifetime.signal.aborted) return;
-  if (readingTask || busy.value || chatBusy.value) {
-    scheduleTaskRefresh();
-    return;
-  }
-  readingTask = true;
-  try {
-    const result = await props.api.getWecomAccountStatus(context, lifetime.signal);
-    if (lifetime.signal.aborted || relogin.value) return;
-    const previous = account.value;
-    if (previous?.state === "bound" && result.account.state === "bound" &&
-        (previous.accountId !== result.account.accountId || previous.memberId !== result.account.memberId)) {
-      loseAccountSession();
-      return;
-    }
-    if (previous?.state !== result.account.state) void refreshProfile(context);
-    account.value = result.account;
-    updateCurrentTask(result.account.state === "bound" ? result.currentTask : undefined);
-  } catch (error) {
-    if (lifetime.signal.aborted || relogin.value) return;
-    if (error instanceof ApiFailure && [401, 403, 410].includes(error.status))
-      loseAccountSession();
-    else updateCurrentTask();
-  } finally {
-    readingTask = false;
-    scheduleTaskRefresh();
-  }
 }
 
 async function authorize(forRelogin = false, intent: "relogin" | "rebind" = "relogin") {
@@ -156,11 +109,12 @@ async function completeAuthorization() {
   try {
     const result = await props.api.completeWecomAccountAuthorization(authorization, lifetime.signal);
     if (lifetime.signal.aborted) return;
+    emit("authenticated", result);
     context = result.context;
     account.value = result.account;
     await refreshProfile(result.context);
     if (lifetime.signal.aborted || !context) return;
-    updateCurrentTask(result.currentTask);
+
     relogin.value = intent === "relogin" && canVerifyRelogin.value;
   } catch (error) {
     if (lifetime.signal.aborted) return;
@@ -178,7 +132,7 @@ async function completeAuthorization() {
   } finally {
     if (!lifetime.signal.aborted) {
       busy.value = false;
-      scheduleTaskRefresh(0);
+
       if (intent) {
         await nextTick();
         globalThis.document.getElementById("binding-code")?.focus();
@@ -193,13 +147,13 @@ async function readStatus(remaining = 0) {
   message.value = "";
   try {
     const result = await props.api.getWecomAccountStatus(context, lifetime.signal);
-    if (lifetime.signal.aborted) return;
+    if (lifetime.signal.aborted || !context) return;
     account.value = result.account;
+    emit("authenticated", { context, account: result.account });
     void refreshProfile(context);
-    updateCurrentTask(result.account.state === "bound" ? result.currentTask : undefined);
+
     if (result.account.state === "bound") {
       pending.value = false;
-      scheduleTaskRefresh();
     } else if (remaining > 0)
       statusTimer = globalThis.setTimeout(() => void readStatus(remaining - 1), 2000);
   } catch (error) {
@@ -207,7 +161,6 @@ async function readStatus(remaining = 0) {
     if (error instanceof ApiFailure && [401, 403, 410].includes(error.status)) {
       loseAccountSession();
     } else {
-      updateCurrentTask();
       message.value = "暂时无法核对账号状态，请稍后再检查。";
     }
   } finally {
@@ -250,7 +203,7 @@ async function submit() {
         bindingCode.value = "";
         if (recovery === reloginMismatch || recovery === existingLoginMismatch) {
           bindingMismatch.value = true;
-          updateCurrentTask();
+
         }
         message.value = recovery;
       } else message.value = invalidCode;
@@ -267,7 +220,7 @@ async function submit() {
 }
 
 function openRelogin() {
-  if (busy.value || chatBusy.value || !canVerifyRelogin.value) return;
+  if (busy.value || !canVerifyRelogin.value) return;
   reloginNotice.value = "";
   void authorize(true);
 }
@@ -277,47 +230,24 @@ function closeRelogin(notice = "") {
   bindingCode.value = "";
   message.value = "";
   reloginNotice.value = notice;
-  scheduleTaskRefresh();
+
   if (context) void refreshProfile(context, false);
   void nextTick(() => reloginTrigger.value?.focus());
 }
 
 function checkStatus() {
-  if (busy.value || chatBusy.value || readingTask) return;
+  if (busy.value) return;
   globalThis.clearTimeout(statusTimer);
   void readStatus();
-}
-
-async function openTrialChat() {
-  if (!props.api || !context || chatBusy.value || bindingState.value !== "bound" || account.value?.state !== "bound" ||
-      !account.value.trialTask || currentTask.value?.stage !== "preparing") return;
-  const taskId = currentTask.value.taskId;
-  chatBusy.value = true;
-  chatMessage.value = "";
-  try {
-    const { chatLaunch } = await props.api.getWecomAccountStatus(context, lifetime.signal, true, { taskId });
-    if (!chatLaunch?.handoffReceipt) throw new Error("unavailable");
-    await openWecomTaskChat(chatLaunch, lifetime.signal);
-    await props.api.getWecomAccountStatus(context, lifetime.signal, undefined, { taskId, receipt: chatLaunch.handoffReceipt });
-    chatMessage.value = "已打开聊天，等待 Celt 执行。";
-  } catch (error) {
-    if (!lifetime.signal.aborted)
-      chatMessage.value = error instanceof ApiFailure && error.status === 401
-        ? "企微认证已过期。请重新打开账号页。"
-        : "未能打开任务会话。";
-  } finally {
-    chatBusy.value = false;
-  }
 }
 
 function dispose() {
   lifetime.abort();
   clearProfile();
   globalThis.clearTimeout(statusTimer);
-  globalThis.clearTimeout(taskTimer);
   globalThis.clearInterval(bindingTimer);
   account.value = undefined;
-  updateCurrentTask();
+
   context = undefined;
   bindingCode.value = "";
 }
@@ -334,7 +264,11 @@ onMounted(() => {
   globalThis.window.addEventListener("pagehide", dispose, { once: true });
   globalThis.window.addEventListener("pageshow", restore);
   if (!props.api) message.value = "暂时无法打开企微账号页面。";
-  else if (props.entry.kind === "entry") void authorize();
+  else if (props.session) {
+    context = props.session.context;
+    account.value = props.session.account;
+    void refreshProfile(context);
+  } else if (props.entry.kind === "entry") void authorize();
   else void completeAuthorization();
 });
 onBeforeUnmount(() => {
@@ -512,7 +446,7 @@ onBeforeUnmount(() => {
             ref="reloginTrigger"
             type="button"
             class="text-action mobile-relogin"
-            :disabled="busy || chatBusy"
+            :disabled="busy"
             @click="openRelogin"
           >
             重新登录验证
@@ -538,27 +472,6 @@ onBeforeUnmount(() => {
             <details><summary>外部联系人</summary><p>外部联系人列表尚未接入</p></details>
             <details><summary>群</summary><p>群列表尚未接入</p></details>
           </details>
-          <section
-            v-if="bindingState === 'bound' && currentTask?.stage === 'preparing'"
-            aria-label="当前任务"
-            class="mobile-legacy-task"
-          >
-            <p>任务编号 {{ currentTask.taskId }}</p>
-            <button
-              type="button"
-              :aria-label="`打开任务会话：${currentTask.recipient}`"
-              :disabled="chatBusy"
-              @click="openTrialChat"
-            >
-              {{ currentTask.recipient }}
-            </button>
-            <p
-              v-if="chatBusy || chatMessage"
-              role="status"
-            >
-              {{ chatBusy ? "正在打开聊天…" : chatMessage }}
-            </p>
-          </section>
         </section>
       </template>
     </main>
@@ -569,6 +482,7 @@ onBeforeUnmount(() => {
       <a
         class="mobile-primary"
         :href="taskExecutionPath"
+        @click.prevent="emit('task')"
       >查看当前任务</a>
     </footer>
   </div>

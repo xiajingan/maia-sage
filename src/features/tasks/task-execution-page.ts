@@ -24,10 +24,10 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
   const consumed = ref<string>();
   const action = computed(() => {
     const current = task.value;
-    if (phase.value !== "active" || busy.value || !current || current.actionVersion !== 2 ||
+    if (phase.value !== "active" || busy.value || !current ||
         current.type !== "fixed_test_send" || current.actionType !== "wecom.send_message" || consumed.value === key(current)) return undefined;
     if (current.step === "open_chat" && current.stage === "preparing" && host.value === "workbench") return current.step;
-    if (current.step === "sidebar_draft" && current.stage === "running" && host.value === "sidebar") return current.step;
+    if (current.actionVersion === 2 && current.step === "sidebar_draft" && current.stage === "running" && host.value === "sidebar") return current.step;
     return undefined;
   });
   let read: AbortController | undefined;
@@ -112,7 +112,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
         config = view.hostConfig ? { execution: current.executionId, value: view.hostConfig } : undefined;
       if (busy.value || inspection) return;
       host.value = "other";
-      if (current.actionVersion !== 2 || current.type !== "fixed_test_send" || current.actionType !== "wecom.send_message" || current.step === "none" ||
+      if (current.type !== "fixed_test_send" || current.actionType !== "wecom.send_message" || current.step === "none" ||
           !config || config.execution !== current.executionId || config.value.expiresAt <= Date.now()) return;
       const checking = new AbortController();
       inspection = checking;

@@ -30,6 +30,7 @@ try {
     };
   });
   let reads = 0;
+  const executionPages = [];
   let bindingState = "bound";
   let reported = true;
   let returnTo = "/account";
@@ -101,6 +102,7 @@ try {
         case "complete": return route.fulfill({ json: { context, account } });
         case "execution":
           assert.equal(body.context, context);
+          executionPages.push(route.request().headers()["x-maia-wecom-page"]);
           reads++;
           return route.fulfill({ status, json: { account, currentTask: task, ...(body.includeHostConfig && task && { hostConfig }) } });
         case "execution/step":
@@ -137,13 +139,17 @@ try {
   await page.getByText("外部联系人", { exact: true }).click();
   await expect(page.getByText("外部联系人列表尚未接入")).toBeVisible();
   await expect(link).toBeInViewport();
+  assert.equal(reads, 0);
+  await page.evaluate(() => { globalThis.accountDocument = true; });
   await link.click();
   await expect(page).toHaveURL(origin+"/account/exec/");
-  await expect.poll(() => authorizations.at(-1)).toBe("/account/exec/");
+  assert.equal(await page.evaluate(() => globalThis.accountDocument), true);
+  assert.deepEqual(authorizations, []);
   await expect(page).toHaveTitle("任务执行");
   const open = button("打开任务会话：周宁（执行 701）");
   await expect(open).toBeVisible();
   await expect(open).toBeInViewport();
+  assert.equal(executionPages.at(-1), "/account/exec/");
   await expect(page.getByText("林禾", { exact: true })).toBeVisible();
   await capture("active");
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });

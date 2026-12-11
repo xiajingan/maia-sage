@@ -192,6 +192,12 @@ const terminalReadHeaders = {
   "x-maia-terminal-verify-login": "1",
 } as const;
 
+function wecomPageHeader() {
+  const page = globalThis.location?.pathname;
+  return page === "/account" || page === "/account/exec/" || page === "/task-execution"
+    ? { headers: { "X-Maia-Wecom-Page": page } } : {};
+}
+
 function requestSignal(signal: AbortSignal) {
   return AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
 }
@@ -1102,17 +1108,17 @@ export function createMudApi(
     },
     async getWecomTaskExecution(body, signal) {
       return read<GetWecomTaskExecutionResponse>(await getWecomTaskExecution({
-        client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+        client, body, ...wecomPageHeader(), credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomTaskExecutionViewSchema);
     },
     async getWecomAccountProfile(body, signal) {
       return read<GetWecomAccountProfileResponse>(await getWecomAccountProfile({
-        client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+        client, body, ...wecomPageHeader(), credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomAccountProfileViewSchema);
     },
     async launchWecomTaskStep(body, signal) {
       return read<LaunchWecomTaskStepResponse>(await launchWecomTaskStep({
-        client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+        client, body, ...wecomPageHeader(), credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomTaskStepViewSchema);
     },
     async confirmWecomTaskStep(body, signal) {

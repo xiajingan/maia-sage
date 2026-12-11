@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, shallowRef, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
 import type { TaskExecutionApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
 import MemberProfileName from "../contacts/MemberProfileName.vue";
@@ -10,16 +10,20 @@ import { legacyTaskExecutionPath, readWecomAccountEntry, taskExecutionPath, weco
 import { applyTaskStep, inspectTaskHost } from "./task-host";
 import { createTaskExecutionPage } from "./task-execution-page";
 
+type Session = Awaited<ReturnType<TaskExecutionApi["completeWecomAccountAuthorization"]>>;
 const props = defineProps<{
   api?: TaskExecutionApi;
   entry: ReturnType<typeof readWecomAccountEntry>;
   taskPath: typeof taskExecutionPath | typeof legacyTaskExecutionPath;
   verifiedVersions?: string[];
+  session?: Session;
 }>();
+const emit = defineEmits<{ authenticated: [session: Session]; sessionLost: []; account: [] }>();
 const page = shallowRef<ReturnType<typeof createTaskExecutionPage>>();
 const notice = ref("");
 const lifetime = new globalThis.AbortController();
 const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, () => {
+  emit("sessionLost");
   page.value?.dispose();
   page.value = undefined;
   notice.value = "企微授权已失效，请重新认证。";
@@ -27,10 +31,12 @@ const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: cl
 const authorized = computed(() => page.value && page.value.phase.value !== "unauthorized");
 const task = computed(() => profile.value?.bindingState === "bound" ? page.value?.task.value : undefined);
 const phase = computed(() => page.value?.phase.value);
+watch(phase, (next) => { if (next === "unauthorized") emit("sessionLost"); });
 const action = computed(() => profile.value?.bindingState === "bound" ? page.value?.action.value : undefined);
 const guidance = computed(() => {
   if (!task.value || page.value?.busy.value || page.value?.message.value) return "";
-  if (action.value === "open_chat") return "打开目标单聊后，在该会话的侧边栏填入正文。";
+  if (action.value === "open_chat") return task.value.actionVersion === 2
+    ? "打开目标单聊后，在该会话的侧边栏填入正文。" : "点击联系人名称打开目标单聊。";
   if (action.value === "sidebar_draft") return "已核对目标单聊，可填入正文。";
   if (task.value.actionVersion !== 2) return "本次执行由 Celt 按原版本处理。";
   if (task.value.step === "none") return "等待 Celt 核对本次执行。";
@@ -47,14 +53,16 @@ async function enter() {
   if (!api) { notice.value = "暂时无法打开任务执行页。"; return; }
   const { signal } = lifetime;
   try {
-    if (entry.kind === "entry") {
+    if (!props.session && entry.kind === "entry") {
       const result = await api.startWecomAccountAuthorization(signal, { returnTo: props.taskPath });
       if (!signal.aborted) globalThis.location.replace(wecomAuthorizationDestination(result.authorizationUrl));
       return;
     }
-    if (!entry.authorization) { notice.value = "未能核验当前企微身份，请重新认证。"; return; }
-    const result = await api.completeWecomAccountAuthorization(entry.authorization, signal);
+    const authorization = entry.kind === "return" ? entry.authorization : undefined;
+    if (!props.session && !authorization) { notice.value = "未能核验当前企微身份，请重新认证。"; return; }
+    const result = props.session ?? await api.completeWecomAccountAuthorization(authorization!, signal);
     if (signal.aborted) return;
+    emit("authenticated", result);
     const policy = { userAgent: globalThis.navigator.userAgent, versions: props.verifiedVersions ?? [] };
     page.value = createTaskExecutionPage(api, result.context, result.account, {
       inspect: async (config, request, recipient) =>
@@ -193,7 +201,7 @@ onBeforeUnmount(() => {
           <p role="status">
             {{ profile?.bindingState === "identity_conflict" ? "当前企微绑定身份错误。" : "当前企微账号尚未绑定。" }}
           </p>
-          <a :href="wecomAccountPath">返回企微账号</a>
+          <a :href="wecomAccountPath" @click.prevent="emit('account')">返回企微账号</a>
         </template>
         <p
           v-else-if="phase === 'unavailable'"

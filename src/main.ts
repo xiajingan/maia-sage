@@ -8,12 +8,10 @@ import { createMudApi } from "./api/mud";
 import { createSessionController } from "./auth/session";
 import { prepareAccountNames } from "./features/accounts/account-name-warmup";
 import WecomBindingForm from "./features/terminals/WecomBindingForm.vue";
-import WecomAccountPage from "./features/terminals/WecomAccountPage.vue";
-import TaskExecutionPage from "./features/tasks/TaskExecutionPage.vue";
+import WecomMobileApp from "./features/terminals/WecomMobileApp.vue";
 import NameResultNotice from "./features/contacts/NameResultNotice.vue";
 import {
   readTerminalBindingReturn,
-  readWecomAccountEntry,
   terminalBindingPath,
   terminalBindingReturnPath,
   taskExecutionPath,
@@ -39,14 +37,13 @@ const styleCsp =
 async function boot() {
   const taskPath = location.pathname === taskExecutionPath ? taskExecutionPath :
     location.pathname === legacyTaskExecutionPath ? legacyTaskExecutionPath : undefined;
-  const accountEntry = location.pathname === wecomAccountPath || taskPath
-    ? readWecomAccountEntry(location.search) : undefined;
+  const mobile = location.pathname === wecomAccountPath || taskPath !== undefined;
   const bindingReturn = location.pathname === terminalBindingReturnPath;
   const binding = bindingReturn || location.pathname === terminalBindingPath;
   const bindingAuthorization = bindingReturn
     ? readTerminalBindingReturn(location.search)
     : undefined;
-  if ((accountEntry || binding) && (location.search || location.hash))
+  if (binding && (location.search || location.hash))
     history.replaceState(null, "", location.pathname);
   const isNameResult = location.pathname === "/wecom/name-context-result";
   const nameReturn = isNameResult ? handleNameResult() : undefined;
@@ -61,13 +58,8 @@ async function boot() {
   try {
     const config = await loadRuntimeConfig();
     const api = createMudApi(config.apiBaseUrl);
-    if (taskPath && accountEntry) {
-      createApp(TaskExecutionPage, { api, entry: accountEntry, taskPath, verifiedVersions: config.wecomWindowsDraftVersions })
-        .use(PrimeVue, { theme: maiaTheme, csp: styleCsp }).mount("#app");
-      return;
-    }
-    if (accountEntry) {
-      createApp(WecomAccountPage, { api, entry: accountEntry })
+    if (mobile) {
+      createApp(WecomMobileApp, { api, verifiedVersions: config.wecomWindowsDraftVersions })
         .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
         .mount("#app");
       return;
@@ -117,12 +109,8 @@ async function boot() {
       if (controller.state.phase !== "authenticating") clearNameReturn();
     }
   } catch {
-    if (taskPath && accountEntry) {
-      createApp(TaskExecutionPage, { entry: accountEntry, taskPath }).use(PrimeVue, { theme: maiaTheme, csp: styleCsp }).mount("#app");
-      return;
-    }
-    if (accountEntry) {
-      createApp(WecomAccountPage, { entry: accountEntry })
+    if (mobile) {
+      createApp(WecomMobileApp)
         .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
         .mount("#app");
       return;
