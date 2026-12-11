@@ -7,7 +7,7 @@ import { taskExecutionPath, legacyTaskExecutionPath, wecomAccountPath, readWecom
 
 type Session = Awaited<ReturnType<WecomAccountApi["completeWecomAccountAuthorization"]>>;
 type Page = typeof wecomAccountPath | typeof taskExecutionPath | typeof legacyTaskExecutionPath;
-defineProps<{ api?: WecomAccountApi & TaskExecutionApi; verifiedVersions?: string[] }>();
+defineProps<{ api?: WecomAccountApi & TaskExecutionApi }>();
 const initial = readWecomAccountEntry(globalThis.location.search);
 const entry = shallowRef(initial);
 const session = shallowRef<Session>();
@@ -37,6 +37,6 @@ onBeforeUnmount(() => globalThis.removeEventListener("popstate", pop));
   <WecomAccountPage v-if="page === wecomAccountPath" :api="api" :entry="entry" :session="session"
     @authenticated="remember" @session-lost="session = undefined" @task="navigate(taskExecutionPath)" />
   <TaskExecutionPage v-else :key="page" :api="api" :entry="entry" :session="session"
-    :task-path="page" :verified-versions="verifiedVersions"
+    :task-path="page"
     @authenticated="remember" @session-lost="session = undefined" @account="navigate(wecomAccountPath)" />
 </template>

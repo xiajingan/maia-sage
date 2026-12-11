@@ -59,7 +59,7 @@ async function boot() {
     const config = await loadRuntimeConfig();
     const api = createMudApi(config.apiBaseUrl);
     if (mobile) {
-      createApp(WecomMobileApp, { api, verifiedVersions: config.wecomWindowsDraftVersions })
+      createApp(WecomMobileApp, { api })
         .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
         .mount("#app");
       return;

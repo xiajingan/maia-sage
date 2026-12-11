@@ -15,7 +15,6 @@ const props = defineProps<{
   api?: TaskExecutionApi;
   entry: ReturnType<typeof readWecomAccountEntry>;
   taskPath: typeof taskExecutionPath | typeof legacyTaskExecutionPath;
-  verifiedVersions?: string[];
   session?: Session;
 }>();
 const emit = defineEmits<{ authenticated: [session: Session]; sessionLost: []; account: [] }>();
@@ -43,7 +42,6 @@ const guidance = computed(() => {
   if (task.value.step === "none") return "等待 Celt 核对本次执行。";
   switch (page.value?.host.value) {
     case "different_chat": return "当前单聊与任务客户不一致。";
-    case "unverified": return "当前企微版本尚未核验草稿填入。";
     case "workbench": return "请在任务客户的单聊侧边栏继续。";
     case "sidebar": return "请从企微工作台打开任务会话。";
     default: return "正在核对企微入口，暂时无法操作。";
@@ -64,12 +62,12 @@ async function enter() {
     const result = props.session ?? await api.completeWecomAccountAuthorization(authorization!, signal);
     if (signal.aborted) return;
     emit("authenticated", result);
-    const policy = { userAgent: globalThis.navigator.userAgent, versions: props.verifiedVersions ?? [] };
+    const windows = /\bWindows NT\b/i.test(globalThis.navigator.userAgent);
     page.value = createTaskExecutionPage(api, result.context, result.account, {
       inspect: async (config, request, recipient) =>
-        inspectTaskHost((await loadWecomSdk()).wx, config, request, recipient, policy),
-      apply: async (launch, request, step, dispatch) =>
-        applyTaskStep((await loadWecomSdk()).wx, launch, request, step, policy, dispatch),
+        inspectTaskHost((await loadWecomSdk()).wx, config, request, recipient, windows),
+      apply: async (launch, request, step, text, dispatch) =>
+        applyTaskStep((await loadWecomSdk()).wx, launch, request, step, windows, text, dispatch),
     });
     void refreshProfile(result.context);
     if (!globalThis.document.hidden) await page.value.refresh();

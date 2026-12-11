@@ -98,7 +98,7 @@ test.each([
   let success!: () => void;
   const page = createTaskExecutionPage({ getWecomTaskExecution: read,
     launchWecomTaskStep: async () => ({ launch }), confirmWecomTaskStep: confirm },
-  "context", account, { inspect: async () => "workbench", apply: async (_launch, _signal, _step, dispatch) => {
+  "context", account, { inspect: async () => "workbench", apply: async (_launch, _signal, _step, _text, dispatch) => {
     dispatch();
     await new Promise<void>(resolve => { success = resolve; });
   } });

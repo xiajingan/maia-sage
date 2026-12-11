@@ -11,7 +11,7 @@ type Step = Parameters<Api["launchWecomTaskStep"]>[0]["step"];
 type Launch = Awaited<ReturnType<Api["launchWecomTaskStep"]>>["launch"];
 type Host = {
   inspect(config: Config, signal: AbortSignal, recipient: string): Promise<TaskHost>;
-  apply(launch: Launch, signal: AbortSignal, step: Step, dispatch: () => void): Promise<void>;
+  apply(launch: Launch, signal: AbortSignal, step: Step, text: string, dispatch: () => void): Promise<void>;
 };
 
 export function createTaskExecutionPage(api: Api, context: string, identity: View["account"], adapter: Host) {
@@ -157,7 +157,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       const { launch } = await api.launchWecomTaskStep(input, signal);
       signal.throwIfAborted();
       if (launch.recipientRef !== current.recipientRef) throw new Error("目标已变更");
-      await adapter.apply(launch, signal, step, () => {
+      await adapter.apply(launch, signal, step, current.text, () => {
         signal.throwIfAborted();
         dispatched = true;
         consumed.value = key(current);

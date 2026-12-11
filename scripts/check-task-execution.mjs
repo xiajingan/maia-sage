@@ -18,7 +18,6 @@ let task = { taskId: "501", executionId: "701", name: "发送客户消息", type
   recipientRef: "customer-a", text: "周宁，您好。周五的项目沟通安排在下午三点，请问您方便参加吗？" };
 const hostConfig = { corpId: "corp", agentId: "agent", nonceStr: "nonce", timestamp: 1,
   corpSignature: "corp-signature", agentSignature: "agent-signature", expiresAt: Date.now() + 600000 };
-const version = "4.1.36.6000";
 const browser = await chromium.launch({ executablePath: process.env.SAGE_CHROME || undefined });
 try {
   const page = await browser.newPage({ viewport: { width: 360, height: 640 },
@@ -44,7 +43,6 @@ try {
     }
   };
   let status = 200;
-  let versions = [];
   let entry = "normal";
   const errors = [];
   const launches = [];
@@ -80,7 +78,7 @@ try {
     assert.equal(url.origin, origin);
     if (url.pathname === "/runtime-config.json") return route.fulfill({ json: {
       apiBaseUrl: origin, issuer: origin+"/api/mud/auth", redirectUri: origin+"/auth/callback",
-      clientId: "sage", version: "test", wecomWindowsDraftVersions: versions,
+      clientId: "sage", version: "test",
     } });
     if (url.pathname.startsWith("/api/")) {
       const body = route.request().postDataJSON();
@@ -168,11 +166,9 @@ try {
   entry = "single_chat_tools";
   task = { ...task, stage: "running", step: "sidebar_draft" };
   await page.goto(origin+"/task-execution");
-  await expect(page.getByText("当前企微版本尚未核验草稿填入。")).toBeVisible();
-  assert.equal(authorizations.at(-1), "/task-execution");
   const fill = button("填入聊天输入框（执行 701）");
-  await expect(fill).toHaveCount(0);
-  versions = [version];
+  await expect(fill).toBeVisible();
+  assert.equal(authorizations.at(-1), "/task-execution");
   profileAvailable = false;
   await page.goto(origin+"/task-execution");
   await expect(page.getByText("执行中", { exact: true })).toBeVisible();
@@ -192,7 +188,7 @@ try {
   await expect(fill).toBeVisible();
   await fill.click();
   await expect.poll(() => confirmations.length).toBe(2);
-  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), []);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), [task.text]);
   await refresh.click();
   await expect(fill).toHaveCount(0);
   assert.equal(confirmations.length, 2);
