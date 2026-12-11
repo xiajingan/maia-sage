@@ -429,20 +429,23 @@ onBeforeUnmount(() => {
             v-model="bindingCode"
             :busy="busy"
             @submit="submit"
-          />
+          >
+            <template #actions>
+              <button
+                type="button"
+                :disabled="busy"
+                @click="authorize(true, relogin ? 'relogin' : 'rebind')"
+              >
+                重新认证
+              </button>
+            </template>
+          </BindingCodeForm>
           <p
             v-if="busy"
             role="status"
           >
             正在提交绑定码…
           </p>
-          <button
-            type="button"
-            :disabled="busy"
-            @click="authorize(true, relogin ? 'relogin' : 'rebind')"
-          >
-            重新认证
-          </button>
           <button
             v-if="relogin"
             type="button"

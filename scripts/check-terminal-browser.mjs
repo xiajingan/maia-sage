@@ -340,6 +340,16 @@ try {
   await expect(page).toHaveTitle("账号绑定");
   await expect(bindingCode).toHaveAttribute("id", "binding-code");
   await expect(page.getByText("请在终端管理发起绑定，并提交绑定码。", { exact: true })).toBeVisible();
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 640 });
+  const [submitBox, reauthorizeBox] = await Promise.all([
+    button("提交").boundingBox(),
+    button("重新认证").boundingBox(),
+  ]);
+  assert.ok(submitBox && reauthorizeBox);
+  assert.equal(submitBox.y, reauthorizeBox.y, "绑定操作应在同一行");
+  assert.ok(submitBox.x + submitBox.width <= reauthorizeBox.x && reauthorizeBox.x + reauthorizeBox.width <= 320);
+  await page.setViewportSize(viewport);
   await expect(button("提交")).toBeEnabled();
   await expect(page.getByText("当前企微企业「江苏微盛武汉分公司」", { exact: true })).toBeVisible();
   await bindingCode.fill("5".repeat(32));

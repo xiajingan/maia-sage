@@ -20,7 +20,7 @@ defineEmits<{ submit: [] }>();
       :spellcheck="false"
       :disabled="busy"
     >
-    <div>
+    <div class="binding-actions">
       <button
         type="submit"
         :disabled="busy"
@@ -28,6 +28,7 @@ defineEmits<{ submit: [] }>();
       >
         提交
       </button>
+      <slot name="actions" />
     </div>
   </form>
 </template>
@@ -36,6 +37,10 @@ defineEmits<{ submit: [] }>();
 .binding-code-form {
   display: grid;
   gap: var(--space-3);
+}
+.binding-actions {
+  display: flex;
+  gap: var(--space-2);
 }
 .binding-code-form input {
   inline-size: 100%;
