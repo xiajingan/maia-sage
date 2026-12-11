@@ -339,6 +339,7 @@ try {
   await expect(page.getByRole("heading", { name: "账号绑定", exact: true })).toBeVisible();
   await expect(page).toHaveTitle("账号绑定");
   await expect(bindingCode).toHaveAttribute("id", "binding-code");
+  await expect(page.getByText("请在终端管理发起绑定，并提交绑定码。", { exact: true })).toBeVisible();
   await expect(button("提交")).toBeEnabled();
   await expect(page.getByText("当前企微企业「江苏微盛武汉分公司」", { exact: true })).toBeVisible();
   await bindingCode.fill("5".repeat(32));

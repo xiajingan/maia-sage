@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
           <p v-if="account?.corporationName">
             当前企微企业「{{ account.corporationName }}」
           </p>
-          <p>{{ relogin ? "Celt 将填写本轮重新登录的绑定码。" : "当前企微账号未绑定终端。请在 Sage 发起绑定后，提交本轮绑定码。" }}</p>
+          <p>{{ relogin ? "Celt 将填写本轮重新登录的绑定码。" : "请在终端管理发起绑定，并提交绑定码。" }}</p>
           <BindingCodeForm
             v-model="bindingCode"
             :busy="busy"
