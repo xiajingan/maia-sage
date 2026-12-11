@@ -6,8 +6,11 @@ type HostPolicy = { versions: readonly string[]; userAgent: string };
 export type TaskHost = "workbench" | "sidebar" | "different_chat" | "unverified" | "other";
 
 function verifiedWindowsVersion({ userAgent, versions }: HostPolicy) {
-  const version = /\bwxwork\/(\d+(?:\.\d+){3})(?=[\s;)]|$)/i.exec(userAgent)?.[1];
-  return /\bWindows NT\b/i.test(userAgent) && version !== undefined && versions.includes(version);
+  const version = /\bwxwork\/(\d+(?:\.\d+){2,3})(?=[\s;)]|$)/i.exec(userAgent)?.[1];
+  if (!/\bWindows NT\b/i.test(userAgent) || version === undefined) return false;
+  if (version.split(".").length === 4) return versions.includes(version);
+  // Windows WeCom exposes only the release in some WebViews; Celt checks the full build.
+  return versions.some(build => build.slice(0, build.lastIndexOf(".")) === version);
 }
 
 async function invoke(wx: Wx, step: SignedCall, method: string, data: object) {

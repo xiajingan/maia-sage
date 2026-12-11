@@ -22,7 +22,7 @@ const version = "4.1.36.6000";
 const browser = await chromium.launch({ executablePath: process.env.SAGE_CHROME || undefined });
 try {
   const page = await browser.newPage({ viewport: { width: 360, height: 640 },
-    userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) wxwork/${version}` });
+    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) wxwork/4.1.36" });
   await page.addInitScript(() => {
     globalThis.WeixinSandBox = {};
     globalThis.WeixinJSBridge = {

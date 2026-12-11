@@ -50,6 +50,6 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 
 底部「查看当前任务」切换到同一 Vue 应用的 `/account/exec/`，沿用内存中的企微会话。单聊侧边栏可直接打开该地址，按宿主窗口独立授权。旧入口 `/task-execution` 仍可访问。OAuth 回跳参数由应用入口从地址栏清除，JSSDK 使用当前路由的签名。任务数据由任务页获取，前台每次读取结束四秒后再次查询，打开及恢复时立即重查。有任务时显示名称、阶段、执行账号、客户、正文及当前获准步骤。v1 和 v2 在 Celt 提供开聊交接后均可点击客户名称。空闲时只显示「当前没有正在执行的任务」，只读轮询会发现随后到达的执行。读取失败显示「暂时无法核实当前任务」。[页面](../../src/features/tasks/TaskExecutionPage.vue) · [控制器](../../src/features/tasks/task-execution-page.ts) · [交互样例](../prototypes/task-execution.html)
 
-Sage 依据服务端 Action 版本、执行阶段及单次凭据控制操作。宿主由企微 `getContext` 核对。草稿交接还须运行配置 `wecomWindowsDraftVersions` 精确命中已实测的 Windows 企微版本，并通过 `getCurExternalContact` 核对本次客户。默认名单为空。「填入聊天输入框」只确认本次交接。Celt 填入原生文本草稿、核对正文并按 Enter。[宿主适配](../../src/features/tasks/task-host.ts) · [企微 SDK](https://developer.work.weixin.qq.com/document/path/100735)
+Sage 依据服务端 Action 版本、执行阶段及单次凭据控制操作。宿主由企微 `getContext` 核对，草稿交接还用 `getCurExternalContact` 核对本次客户。运行配置 `wecomWindowsDraftVersions` 保留已实测的 Windows 企微完整构建号，默认名单为空。有四段版本的 WebView 必须完整匹配，只有三段版本的 WebView 必须匹配名单内的发行版本，Celt 始终在原生宿主检查完整构建号。「填入聊天输入框」只确认本次交接。Celt 填入原生文本草稿、核对正文并按 Enter。[宿主适配](../../src/features/tasks/task-host.ts) · [企微 SDK](https://developer.work.weixin.qq.com/document/path/100735)
 
 已认领的准备中和执行中任务均由任务查询返回。姓名和终端资料读取失败时，页面仍展示任务查询已核验的当前执行。明确的解绑、身份冲突或会话失效会撤下任务。企微签名或步骤交接暂不可用时，保留任务内容并等待操作许可恢复。

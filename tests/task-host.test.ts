@@ -23,6 +23,14 @@ test("只读识别单聊；未核验的 Windows 版本或不同客户均不可�
   expect(await inspect("customer-a", [])).toBe("unverified");
   expect(await inspect("customer-b", [version])).toBe("different_chat");
   expect(await inspect("customer-a", [version])).toBe("sidebar");
+  const browserVersion = userAgent.replace(version, "4.1.36");
+  expect(await inspectTaskHost(wx, signature, signal, "customer-a", { userAgent: browserVersion, versions: [version] })).toBe("sidebar");
+  expect(await inspectTaskHost(wx, signature, signal, "customer-a", {
+    userAgent: userAgent.replace(version, "4.1.36.6001"), versions: [version],
+  })).toBe("unverified");
+  expect(await inspectTaskHost(wx, signature, signal, "customer-a", {
+    userAgent: userAgent.replace(version, "4.1.37"), versions: [version],
+  })).toBe("unverified");
   expect(wx.invoke.mock.calls.map(([name]) => name)).not.toContain("sendChatMessage");
 });
 
