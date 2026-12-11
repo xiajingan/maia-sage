@@ -39,15 +39,14 @@ export async function inspectTaskHost(wx: Wx, signature: Signature, signal: Abor
 }
 
 export async function applyTaskStep(wx: Wx, launch: Signature & { recipientRef: string }, signal: AbortSignal,
-  action: "open_chat" | "sidebar_draft", text: string, policy: HostPolicy, onDispatch?: () => void) {
-  const api = action === "open_chat" ? "openEnterpriseChat" : "sendChatMessage";
-  const step = await configureTaskSdk(wx, launch, signal, [...reads, api]);
+  action: "open_chat" | "sidebar_draft", policy: HostPolicy, onDispatch?: () => void) {
+  const apis = action === "open_chat" ? [...reads, "openEnterpriseChat"] : reads;
+  const step = await configureTaskSdk(wx, launch, signal, apis);
   const host = await inspect(wx, step, launch.recipientRef, policy);
   if (action === "sidebar_draft" && host === "sidebar") {
-    // Only deployments with independently verified native draft behavior opt into this exact build.
+    // The controller confirms the handoff to Celt after this check. The SDK never receives the draft.
     signal.throwIfAborted();
     onDispatch?.();
-    await invoke(wx, step, api, { msgtype: "text", text: { content: text }, enterChat: false });
   } else if (action === "open_chat" && host === "workbench" && wx.openEnterpriseChat) {
     await step(callbacks => {
       onDispatch?.();

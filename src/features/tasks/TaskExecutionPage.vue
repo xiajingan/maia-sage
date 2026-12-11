@@ -59,8 +59,8 @@ async function enter() {
     page.value = createTaskExecutionPage(api, result.context, result.account, {
       inspect: async (config, request, recipient) =>
         inspectTaskHost((await loadWecomSdk()).wx, config, request, recipient, policy),
-      apply: async (launch, request, step, text, dispatch) =>
-        applyTaskStep((await loadWecomSdk()).wx, launch, request, step, text, policy, dispatch),
+      apply: async (launch, request, step, dispatch) =>
+        applyTaskStep((await loadWecomSdk()).wx, launch, request, step, policy, dispatch),
     });
     void refreshProfile(result.context);
     if (!globalThis.document.hidden) await page.value.refresh();

@@ -178,7 +178,7 @@ try {
   await expect(fill).toBeVisible();
   await fill.click();
   await expect.poll(() => confirmations.length).toBe(2);
-  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), [task.text]);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), []);
   await refresh.click();
   await expect(fill).toHaveCount(0);
   assert.equal(confirmations.length, 2);

@@ -50,4 +50,4 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 
 底部「查看当前任务」和单聊侧边栏都进入 `/account/exec/`。旧入口 `/task-execution` 继续按原地址完成授权与签名。两条入口在挂载前清除 OAuth 回跳参数，页面凭据留在内存。前台每次读取结束四秒后再次查询，打开及恢复时立即重查。有任务时显示名称、阶段、执行账号、客户、正文及当前获准步骤。空闲时只显示「当前没有正在执行的任务」，后台的只读轮询会发现随后到达的执行。读取失败显示「暂时无法核实当前任务」。[页面](../../src/features/tasks/TaskExecutionPage.vue) · [控制器](../../src/features/tasks/task-execution-page.ts) · [交互样例](../prototypes/task-execution.html)
 
-Sage 依据服务端 Action 版本、执行阶段及单次凭据控制操作。宿主由企微 `getContext` 核对。草稿填入还须运行配置 `wecomWindowsDraftVersions` 精确命中已实测的 Windows 企微版本，并通过 `getCurExternalContact` 核对本次客户。默认名单为空。真实发送及 Enter 由 Celt 执行。[宿主适配](../../src/features/tasks/task-host.ts) · [企微 SDK](https://developer.work.weixin.qq.com/document/path/100735)
+Sage 依据服务端 Action 版本、执行阶段及单次凭据控制操作。宿主由企微 `getContext` 核对。草稿交接还须运行配置 `wecomWindowsDraftVersions` 精确命中已实测的 Windows 企微版本，并通过 `getCurExternalContact` 核对本次客户。默认名单为空。「填入聊天输入框」只确认本次交接。Celt 填入原生文本草稿、核对正文并按 Enter。[宿主适配](../../src/features/tasks/task-host.ts) · [企微 SDK](https://developer.work.weixin.qq.com/document/path/100735)

@@ -27,13 +27,15 @@ test("只读识别单聊；未核验的 Windows 版本或不同客户均不可�
 });
 
 // TC-SAGE-010
-test("执行步骤重新核对宿主和收件人；同意的单聊只调用一次指定正文", async () => {
+test("执行步骤重新核对宿主和收件人；通过后只确认交接，不调用发送 SDK", async () => {
   const wx = sdk("single_chat_tools", "customer-a");
   const launch = { ...signature, recipientRef: "customer-a" };
-  await expect(applyTaskStep(wx, launch, signal, "sidebar_draft", "草稿", { userAgent, versions: [] })).rejects.toThrow();
-  await expect(applyTaskStep(wx, { ...launch, recipientRef: "customer-b" }, signal, "sidebar_draft", "草稿", { userAgent, versions: [version] })).rejects.toThrow();
-  await applyTaskStep(wx, launch, signal, "sidebar_draft", "草稿", { userAgent, versions: [version] });
-  expect(wx.invoke.mock.calls.filter(([name]) => name === "sendChatMessage").map(([, input]) => input))
-    .toEqual([{ msgtype: "text", text: { content: "草稿" }, enterChat: false }]);
+  const dispatch = vi.fn();
+  await expect(applyTaskStep(wx, launch, signal, "sidebar_draft", { userAgent, versions: [] }, dispatch)).rejects.toThrow();
+  await expect(applyTaskStep(wx, { ...launch, recipientRef: "customer-b" }, signal, "sidebar_draft", { userAgent, versions: [version] }, dispatch)).rejects.toThrow();
+  expect(dispatch).not.toHaveBeenCalled();
+  await applyTaskStep(wx, launch, signal, "sidebar_draft", { userAgent, versions: [version] }, dispatch);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(wx.invoke.mock.calls.map(([name]) => name)).not.toContain("sendChatMessage");
   expect(wx.openEnterpriseChat).not.toHaveBeenCalled();
 });
