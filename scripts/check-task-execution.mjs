@@ -23,6 +23,12 @@ const browser = await chromium.launch({ executablePath: process.env.SAGE_CHROME 
 try {
   const page = await browser.newPage({ viewport: { width: 360, height: 640 },
     userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) wxwork/${version}` });
+  await page.addInitScript(() => {
+    globalThis.WeixinSandBox = {};
+    globalThis.WeixinJSBridge = {
+      invoke(method, _params, callback) { callback({ err_msg: method + ":ok" }); },
+    };
+  });
   let reads = 0;
   let bindingState = "bound";
   let reported = true;
@@ -44,15 +50,31 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
-    if (url.href === provider) return route.fulfill({ status: 303, headers: {
-      location: `${origin}${returnTo}?code=synthetic&state=${state}` } });
+    if (url.href === provider) return route.fulfill({ contentType: "text/html", body:
+      `<script>location.replace(${JSON.stringify(`${origin}${returnTo}?code=synthetic&state=${state}`)})</script>` });
     if (url.origin === "https://res.wx.qq.com") return route.fulfill({ contentType: "application/javascript", body: `
       window.entry=${JSON.stringify(entry)}; window.customer="customer-a"; window.sdkWrites=[];
       window.wx={config(){}, ready(done){done()}, error(){}, agentConfig({success}){success()},
         openEnterpriseChat({externalUserIds,success}){window.sdkWrites.push(externalUserIds);success()},
         invoke(name,input,done){if(name==="sendChatMessage")window.sdkWrites.push(input.text.content);
           done({err_msg:name+":ok",entry:window.entry,userId:window.customer});}};` });
-    if (url.origin === "https://open.work.weixin.qq.com") return route.fulfill({ contentType: "application/javascript", body: `window.WWOpenData={checkSession({success}){success()},bind(element){element.textContent="林禾"}};` });
+    if (url.origin === "https://open.work.weixin.qq.com") return route.fulfill({ contentType: "application/javascript", body: `
+      (() => {
+      const listeners = { error: new Set(), update: new Set() };
+      window.WWOpenData = {
+        initJSSDK() {},
+        checkSession({success}) { success(); },
+        bind(element) {
+          const shadow = element.shadowRoot || element.attachShadow({mode: "open"});
+          const name = document.createElement("span");
+          name.textContent = "林禾";
+          shadow.replaceChildren(name);
+          for (const callback of listeners.update) callback({type: "update", detail: {element, hasData: true}});
+        },
+        on(event, callback) { listeners[event].add(callback); },
+        off(event, callback) { listeners[event].delete(callback); },
+      };
+      })();` });
     assert.equal(url.origin, origin);
     if (url.pathname === "/runtime-config.json") return route.fulfill({ json: {
       apiBaseUrl: origin, issuer: origin+"/api/mud/auth", redirectUri: origin+"/auth/callback",
@@ -68,9 +90,10 @@ try {
           authorizations.push(returnTo);
           return route.fulfill({ json: { authorizationUrl: provider } });
         case "profile":
-          assert.deepEqual(body, { context, includeName: true });
+          if (body.includeRelogin === true) assert.deepEqual(body, { context, includeRelogin: true });
+          else assert.deepEqual(body, { context, includeName: true, includeTerminalMetrics: false });
           return route.fulfill({ json: { bindingState, corporationName: "春禾科技",
-            name: reported ? { ...hostConfig, userId: "synthetic-member", type: "userName" } : null,
+            name: reported && body.includeName ? { ...hostConfig, userId: "synthetic-member", type: "userName" } : null,
             terminal: bindingState === "bound" ? {
               name: "运营工作站", connection: "online", celtVersion: reported ? "0.3.7" : null,
               windowsVersion: reported ? "Windows 11 24H2" : null, resolution: reported ? { width: 1920, height: 1080, observedAt: "2026-12-10T08:00:00.000Z" } : null
@@ -181,16 +204,19 @@ try {
   reported = false;
   await page.goto(origin + "/account");
   await expect(page.getByText("未上报", { exact: true })).toHaveCount(3);
-  await expect(page.getByText("姓名暂不可展示")).toBeVisible();
+  await expect(page.getByText("未取得姓名展示授权")).toBeVisible();
   await expect(page.getByText("合成成员甲", { exact: true })).toHaveCount(0);
   bindingState = "identity_conflict";
   await page.goto(origin + "/account");
-  await expect(button("重新绑定")).toBeVisible();
+  await expect(button("重新认证")).toBeVisible();
   await expect(link).toHaveCount(0);
   await expect(page.getByText("运营工作站", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "绑定码" })).toHaveCount(0);
-  await button("重新绑定").click();
-  await expect(page.getByRole("textbox", { name: "绑定码" })).toBeFocused();
+  const beforeReauthentication = authorizations.length;
+  await button("重新认证").click();
+  await expect.poll(() => authorizations.length).toBe(beforeReauthentication + 1);
+  await expect(button("重新认证")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "绑定码" })).toHaveCount(0);
   assert(reads >= 7);
   assert.deepEqual(errors, []);
   console.log("TC-SAGE-010 生产入口、企微授权、恢复强刷、可见锚点与隔离模拟宿主通过");

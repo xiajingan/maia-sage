@@ -19,7 +19,7 @@ const props = defineProps<{
 const page = shallowRef<ReturnType<typeof createTaskExecutionPage>>();
 const notice = ref("");
 const lifetime = new globalThis.AbortController();
-const { profile, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, () => {
+const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, () => {
   page.value?.dispose();
   page.value = undefined;
   notice.value = "企微授权已失效，请重新认证。";
@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
           <span class="mobile-stage">{{ task.stage === "preparing" ? "准备执行" : "执行中" }}</span>
         </div>
         <p class="mobile-label">
-          执行账号 · <MemberProfileName :grant="profile?.name" />
+          执行账号 · <MemberProfileName :grant="name" />
         </p>
         <p class="mobile-label mobile-field-title">
           目标联系人
@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
         >✓</span>
         <h2>当前没有正在执行的任务</h2>
         <p class="mobile-label">
-          执行账号 · <MemberProfileName :grant="profile?.name" />
+          执行账号 · <MemberProfileName :grant="name" />
         </p>
       </section>
       <section
