@@ -255,7 +255,7 @@ function refreshBindingOverview() {
   if (context && !busy.value && !pending.value && !relogin.value && globalThis.document.visibilityState === "visible")
     void refreshProfile(context, false);
 }
-let bindingTimer: ReturnType<typeof setInterval> | undefined;
+let bindingTimer: ReturnType<typeof globalThis.setInterval> | undefined;
 function restore(event: globalThis.PageTransitionEvent) {
   if (event.persisted) globalThis.location.reload();
 }
