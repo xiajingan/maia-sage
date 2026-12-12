@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { chromium, expect } from "@playwright/test";
 import { build } from "vite";
 
@@ -47,6 +48,7 @@ try {
   const errors = [];
   const launches = [];
   const confirmations = [];
+  const requestedScripts = new Set();
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
@@ -116,6 +118,7 @@ try {
     }
     const asset = assets.get(["/account", "/task-execution", "/account/exec/"].includes(url.pathname) ? "/index.html" : url.pathname);
     if (!asset) return route.fulfill({ status: 404 });
+    if (asset.type === "chunk") requestedScripts.add(asset);
     return asset.type === "chunk"
       ? route.fulfill({ contentType: "application/javascript", body: asset.code })
       : route.fulfill({ contentType: asset.fileName.endsWith(".css") ? "text/css" : "text/html", body: asset.source });
@@ -131,6 +134,12 @@ try {
   await expect(page.getByText("春禾科技", { exact: true })).toBeVisible();
   await expect(page.getByText("运营工作站", { exact: true })).toBeVisible();
   await expect(page.getByText("1920 × 1080")).toBeVisible();
+  const initialScripts = [...requestedScripts];
+  assert(initialScripts.some(asset => /\/WecomAccountPage\.vue$/.test(asset.facadeModuleId ?? "")));
+  assert(!initialScripts.some(asset => /\/(?:App\.vue|theme\.ts|oidc\.ts|TaskExecutionPage\.vue)$/.test(asset.facadeModuleId ?? "")));
+  const bytes = initialScripts.reduce((sum, asset) => sum + Buffer.byteLength(asset.code), 0);
+  const gzip = initialScripts.reduce((sum, asset) => sum + gzipSync(asset.code).length, 0);
+  console.log(`/account first render: ${initialScripts.length} local JS files, ${bytes} bytes, ${gzip} gzip bytes`);
   const link = page.getByRole("link", { name: "查看当前任务" });
   await expect(link).toHaveAttribute("href", "/account/exec/");
   await expect(link).toBeInViewport();

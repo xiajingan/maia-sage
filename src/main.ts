@@ -1,15 +1,7 @@
 import { createApp } from "vue";
-import PrimeVue from "primevue/config";
-import { maiaTheme } from "./ui/theme";
-import App from "./App.vue";
 import { loadRuntimeConfig } from "./config";
-import { businessReturnPath, createOidc } from "./auth/oidc";
 import { createMudApi } from "./api/mud";
 import { createSessionController } from "./auth/session";
-import { prepareAccountNames } from "./features/accounts/account-name-warmup";
-import WecomBindingForm from "./features/terminals/WecomBindingForm.vue";
-import WecomMobileApp from "./features/terminals/WecomMobileApp.vue";
-import NameResultNotice from "./features/contacts/NameResultNotice.vue";
 import {
   readTerminalBindingReturn,
   terminalBindingPath,
@@ -18,12 +10,6 @@ import {
   legacyTaskExecutionPath,
   wecomAccountPath,
 } from "./features/terminals/wecom-binding-route";
-import {
-  handleNameResult,
-  readNameReturn,
-  clearNameReturn,
-  prepareNameNavigation,
-} from "./features/contacts/name-context";
 import "./styles/tokens.css";
 import "./styles/workspace.css";
 
@@ -34,10 +20,24 @@ const styleCsp =
   styleNonce && /^[A-Za-z0-9_-]{24}$/.test(styleNonce)
     ? { nonce: styleNonce }
     : undefined;
+async function primeVueOptions() {
+  const [{ default: plugin }, { maiaTheme }] = await Promise.all([
+    import("primevue/config"), import("./ui/theme"),
+  ]);
+  return { plugin, options: { theme: maiaTheme, csp: styleCsp } };
+}
 async function boot() {
   const taskPath = location.pathname === taskExecutionPath ? taskExecutionPath :
     location.pathname === legacyTaskExecutionPath ? legacyTaskExecutionPath : undefined;
   const mobile = location.pathname === wecomAccountPath || taskPath !== undefined;
+  if (mobile) {
+    const [{ default: WecomMobileApp }, config] = await Promise.all([
+      import("./features/terminals/WecomMobileApp.vue"),
+      loadRuntimeConfig().catch(() => undefined),
+    ]);
+    createApp(WecomMobileApp, { api: config && createMudApi(config.apiBaseUrl) }).mount("#app");
+    return;
+  }
   const bindingReturn = location.pathname === terminalBindingReturnPath;
   const binding = bindingReturn || location.pathname === terminalBindingPath;
   const bindingAuthorization = bindingReturn
@@ -45,9 +45,29 @@ async function boot() {
     : undefined;
   if (binding && (location.search || location.hash))
     history.replaceState(null, "", location.pathname);
+  if (binding) {
+    const [config, { default: WecomBindingForm }, theme] = await Promise.all([
+      loadRuntimeConfig().catch(() => undefined),
+      import("./features/terminals/WecomBindingForm.vue"), primeVueOptions(),
+    ]);
+    if (config) {
+      createApp(WecomBindingForm, {
+        api: createMudApi(config.apiBaseUrl),
+        returned: bindingReturn,
+        authorization: bindingAuthorization,
+      }).use(theme.plugin, theme.options).mount("#app");
+    } else {
+      const { default: App } = await import("./App.vue");
+      createApp(App, { bootError: true }).use(theme.plugin, theme.options).mount("#app");
+    }
+    return;
+  }
   const isNameResult = location.pathname === "/wecom/name-context-result";
+  const { handleNameResult, readNameReturn, clearNameReturn, prepareNameNavigation } =
+    await import("./features/contacts/name-context");
   const nameReturn = isNameResult ? handleNameResult() : undefined;
   if (isNameResult && !nameReturn) {
+    const { default: NameResultNotice } = await import("./features/contacts/NameResultNotice.vue");
     createApp(NameResultNotice).mount("#app");
     return;
   }
@@ -55,25 +75,13 @@ async function boot() {
   const callback =
     location.pathname === "/auth/callback" ? location.href : undefined;
   if (callback) history.replaceState(null, "", "/");
+  const [{ default: App }, theme, { businessReturnPath, createOidc }, { prepareAccountNames }] = await Promise.all([
+    import("./App.vue"), primeVueOptions(), import("./auth/oidc"),
+    import("./features/accounts/account-name-warmup"),
+  ]);
   try {
     const config = await loadRuntimeConfig();
     const api = createMudApi(config.apiBaseUrl);
-    if (mobile) {
-      createApp(WecomMobileApp, { api })
-        .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
-        .mount("#app");
-      return;
-    }
-    if (binding) {
-      createApp(WecomBindingForm, {
-        api,
-        returned: bindingReturn,
-        authorization: bindingAuthorization,
-      })
-        .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
-        .mount("#app");
-      return;
-    }
     const controller = createSessionController({
       oidc: createOidc(config),
       api,
@@ -83,7 +91,7 @@ async function boot() {
       api,
       wecomNamesEnabled: config.wecomNamesEnabled ?? false,
     })
-      .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
+      .use(theme.plugin, theme.options)
       .mount("#app");
     window.addEventListener("pagehide", () => {
       prepareNameNavigation();
@@ -109,14 +117,8 @@ async function boot() {
       if (controller.state.phase !== "authenticating") clearNameReturn();
     }
   } catch {
-    if (mobile) {
-      createApp(WecomMobileApp)
-        .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
-        .mount("#app");
-      return;
-    }
     createApp(App, { bootError: true })
-      .use(PrimeVue, { theme: maiaTheme, csp: styleCsp })
+      .use(theme.plugin, theme.options)
       .mount("#app");
   }
 }

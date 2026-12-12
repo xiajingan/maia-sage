@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, shallowRef, ref } from "vue";
+import { defineAsyncComponent, onBeforeUnmount, onMounted, shallowRef, ref } from "vue";
 import type { TaskExecutionApi, WecomAccountApi } from "../../api/mud";
-import TaskExecutionPage from "../tasks/TaskExecutionPage.vue";
-import WecomAccountPage from "./WecomAccountPage.vue";
 import { taskExecutionPath, legacyTaskExecutionPath, wecomAccountPath, readWecomAccountEntry } from "./wecom-binding-route";
 
 type Session = Awaited<ReturnType<WecomAccountApi["completeWecomAccountAuthorization"]>>;
+const TaskExecutionPage = defineAsyncComponent(() => import("../tasks/TaskExecutionPage.vue"));
+const WecomAccountPage = defineAsyncComponent(() => import("./WecomAccountPage.vue"));
 type Page = typeof wecomAccountPath | typeof taskExecutionPath | typeof legacyTaskExecutionPath;
 defineProps<{ api?: WecomAccountApi & TaskExecutionApi }>();
 const initial = readWecomAccountEntry(globalThis.location.search);

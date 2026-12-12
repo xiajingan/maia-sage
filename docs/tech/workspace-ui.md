@@ -48,6 +48,8 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 
 工作台的 `/account` 以三张卡片展示绑定状态和企业成员姓名、绑定终端、可展开的账号管理入口。账号与终端来自当前网页授权的 profile。官方组件显示姓名，缺少终端上报时相应字段显示「未上报」。会话、消息、外部联系人和群目前仅展示接入状态。绑定操作返回明确的成员身份错误时，页面显示 Sage 恢复指引；「重新绑定」发起新的企微认证，再填写本轮绑定码。
 
+企微账号和任务路径进入移动页面入口，按当前路由加载账号页或任务页。管理端外壳、PrimeVue 主题和 OIDC 从管理端入口加载。账号首次进入并行读取公开配置和移动入口模块。生产制品的账号页浏览器检查记录首屏 JavaScript 下载量，并检查管理端和任务页模块是否提前请求。
+
 底部「查看当前任务」切换到同一 Vue 应用的 `/account/exec/`，沿用内存中的企微会话。单聊侧边栏可直接打开该地址，按宿主窗口独立授权。旧入口 `/task-execution` 仍可访问。OAuth 回跳参数由应用入口从地址栏清除，JSSDK 使用当前路由的签名。任务数据由任务页获取，前台每次读取结束四秒后再次查询，打开及恢复时立即重查。有任务时显示名称、阶段、执行账号、客户、正文及当前获准步骤。v1 和 v2 在 Celt 提供开聊交接后均可点击客户名称。空闲时只显示「当前没有正在执行的任务」，只读轮询会发现随后到达的执行。读取失败显示「暂时无法核实当前任务」。[页面](../../src/features/tasks/TaskExecutionPage.vue) · [控制器](../../src/features/tasks/task-execution-page.ts) · [交互样例](../prototypes/task-execution.html)
 
 Sage 依据服务端 Action 版本、执行阶段及单次凭据控制操作。Windows 单聊侧栏由企微 `getContext` 识别，`getCurExternalContact` 核对本次客户。网页端无需企微版本名单。「填入聊天输入框」调用 `sendChatMessage` 把本次正文交给企微，成功回调确认本次交接。Celt 独立核对原生草稿、前台输入焦点和零条新增外发，再按一次 Enter。[宿主适配](../../src/features/tasks/task-host.ts) · [企微 SDK](https://developer.work.weixin.qq.com/document/path/100749)
