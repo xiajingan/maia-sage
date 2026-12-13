@@ -14,3 +14,4 @@
 | [TC-SAGE-010](TC-SAGE-010.md) | 移动任务执行、单聊宿主与终端可见队列     | P0     | US-099 AC-09～11       |
 | [TC-SAGE-011](TC-SAGE-011.md) | 登记并启用获准的 Plugin 版本 | P1 | US-014 |
 | [TC-SAGE-012](TC-SAGE-012.md) | 按已确认的企业微信实例查看可用 Operation | P1 | US-014 |
+| [TC-SAGE-013](TC-SAGE-013.md) | 选择终端安装指定 Plugin 版本并逐台核对状态 | P1 | US-077 |

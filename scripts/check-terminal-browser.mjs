@@ -11,6 +11,7 @@ import { checkAffectedTasks } from "./check-affected-tasks.mjs";
 import { checkTerminalAccess } from "./check-terminal-access.mjs";
 import { checkTerminalBindingControls } from "./check-terminal-binding-controls.mjs";
 import { checkTerminalWecomExit } from "./check-terminal-wecom-exit.mjs";
+import { checkPluginInstallation } from "./check-terminal-plugin-installation.mjs";
 import { checkTerminalWorkbench } from "./check-terminal-workbench.mjs";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-terminal-browser-"));
@@ -133,6 +134,12 @@ try {
     eligible: true,
     binding: { state: "unbound" },
   };
+  const installationPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await checkPluginInstallation({ page: installationPage, origin, sample });
+  } finally {
+    await installationPage.close();
+  }
   const observedAt = "2026-11-05T07:59:00.000Z";
   const readiness = {
     registration: "registered",

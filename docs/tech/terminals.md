@@ -117,3 +117,11 @@ Mud 返回正式的 `503 UNAVAILABLE` 表示操作明确未完成，保留原状
 旧版执行继续使用工作台 `/account` 的「当前任务」卡片。新版固定单聊执行使用[任务执行页](workspace-ui.md#企微任务执行页)，Celt 通过含执行编号的按钮名称核对领取尝试。
 
 任务排队或执行期间，任务页和详情自动刷新。开始前中断退回队列时显示等待自动重试，详情保留上一次执行。暂时读取失败时保留上次结果；失去权限时清除已显示任务。
+
+## Plugin 安装
+
+在「终端」打开「Plugin 安装状态」，选择一个已启用的签名版本，然后在原终端列表逐台勾选。已观测有接入管理权限且处于登记状态的终端可选。选择跨终端分页保留，单批最多 32 台，可在提交前移除。Mud 逐台核对 Own 和目标版本的 Use，安装状态读取同样按当前权限过滤。
+
+[安装页面状态](../../src/features/terminals/plugin-installations.ts) 通过 Mud 生成客户端的 `installPluginVersion` 提交期望版本，另以 `listPluginInstallations` 翻页读取结果。普通刷新只读，失败后的「重新安装」随请求提交原失败安装 ID，结果未知时继续读取原目标。页面分别显示期望与实际 Plugin 版本和最近观测的 Celt 版本。在线等待领取由终端实际处理，动作就绪继续在同一终端详情核对。
+
+[麦芽安装原型](../prototypes/plugin-installation.html) · [TC-SAGE-013](../test-cases/TC-SAGE-013.md) · `pnpm check:terminal-browser`

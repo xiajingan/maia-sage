@@ -428,8 +428,17 @@ const pluginPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="
 ${css}
 ${pluginStyles}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(5)}<main id="main" tabindex="-1">${pluginContent}</main></div></body></html>`;
 
+const installationContent = readFileSync(new URL("scripts/prototypes/plugin-installation.html", root), "utf8");
+const installationStyles = readFileSync(new URL("src/features/terminals/plugin-installation.css", root), "utf8");
+const installationPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plugin 安装 · Maia 原型</title><style>${tokens}
+${css}
+${terminalListStyles}
+${pluginStyles}
+${installationStyles}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(1)}<main id="main" tabindex="-1">${installationContent}</main></div></body></html>`;
+
 for (const [name, content] of [
   ["plugins", pluginPrototype],
+  ["plugin-installation", installationPrototype],
   ["task-execution", `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务执行</title><style>${tokens}\n${css}\n${mobileStyles}</style><body>${executionContent}</body></html>`],
   ["fixed-tasks", taskPrototype],
   ["personal-workspace", html],

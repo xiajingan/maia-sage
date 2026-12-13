@@ -1,6 +1,11 @@
 import {
   createClient,
   listPlugins,
+  listPluginInstallations,
+  installPluginVersion,
+  type InstallPluginVersionData,
+  type InstallPluginVersionResponse,
+  type ListPluginInstallationsResponse,
   registerPlugin,
   enablePluginVersion,
   listWecomPluginOperations,
@@ -133,6 +138,8 @@ import {
 } from "maia-mud-client";
 import {
   PluginCatalogSchema,
+  PluginInstallationPageSchema,
+  PluginInstallationsSchema,
   PluginBundleSchema,
   PluginErrorViewSchema,
   PluginCatalogItemSchema,
@@ -544,6 +551,17 @@ export interface PluginApi {
   listWecomPluginOperations(token: string, workspaceId: string, instanceId: string, signal: AbortSignal): Promise<ListWecomPluginOperationsResponse>;
 }
 
+export interface PluginInstallationApi {
+  listPluginInstallations(
+    token: string, workspaceId: string, pluginId: string, version: number,
+    cursor: string | undefined, signal: AbortSignal,
+  ): Promise<ListPluginInstallationsResponse>;
+  installPluginVersion(
+    token: string, workspaceId: string, pluginId: string, version: number,
+    input: Omit<InstallPluginVersionData["body"], "workspaceId">, signal: AbortSignal,
+  ): Promise<InstallPluginVersionResponse>;
+}
+
 type MudErrorSchema =
   | typeof ErrorViewSchema
   | typeof TerminalErrorViewSchema
@@ -551,7 +569,7 @@ type MudErrorSchema =
 
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & TaskExecutionApi & WecomExitApi & PluginApi {
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & TaskExecutionApi & WecomExitApi & PluginApi & PluginInstallationApi {
   const client = createClient({ baseUrl });
   function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -606,6 +624,36 @@ export function createMudApi(
     return read<WecomExitOperation>({ response, data: payload, error: payload }, wecomExitOperationSchema);
   }
   return {
+    async listPluginInstallations(token, workspaceId, pluginId, version, cursor, signal) {
+      return read<ListPluginInstallationsResponse>(
+        await listPluginInstallations({
+          client,
+          auth: token,
+          path: { pluginId, version },
+          query: { workspaceId, cursor },
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: requestSignal(signal),
+        }),
+        PluginInstallationPageSchema,
+        PluginErrorViewSchema,
+      );
+    },
+    async installPluginVersion(token, workspaceId, pluginId, version, input, signal) {
+      return read<InstallPluginVersionResponse>(
+        await installPluginVersion({
+          client,
+          auth: token,
+          path: { pluginId, version },
+          body: { ...input, workspaceId },
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: requestSignal(signal),
+        }),
+        PluginInstallationsSchema,
+        PluginErrorViewSchema,
+      );
+    },
     async listPlugins(token, workspaceId, signal) {
       return read<ListPluginsResponse>(
         await listPlugins({

@@ -15,6 +15,8 @@ import type {
   NameApi,
   AccountResourceApi,
   TerminalAccessApi,
+  PluginApi,
+  PluginInstallationApi,
   TerminalBindingApi,
   TerminalRelogin,
   WecomExitApi,
@@ -41,11 +43,15 @@ import { createWecomExitPage } from "./wecom-exit";
 import { createReloginRecovery, type ReloginRecovery } from "./relogin-recovery";
 import { readBindingDialog, saveBindingDialog, type BindingDialogRecovery } from "./binding-dialog-recovery";
 import { terminalAccessState, terminalListStatus } from "./terminal-list-status";
+import { ownsPluginInstallTarget, usePluginInstallations } from "./plugin-installations";
+import PluginInstallationControls from "./PluginInstallationControls.vue";
+import PluginInstallationResults from "./PluginInstallationResults.vue";
 import "./terminal-list.css";
+import "./plugin-installation.css";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
-  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi>;
+  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & PluginApi & PluginInstallationApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const emit = defineEmits<{ openTask: [taskId: string]; openAccount: [accountId: string] }>();
@@ -140,6 +146,31 @@ type RevokeInput = Extract<ChangeTerminalAccessData["body"], { action: "revoke" 
 const revoked = (terminal: GetTerminalResponse) => terminalAccessState(terminal) === "revoked";
 const needsAttention = ref(false);
 const current = computed(() => !listError.value && !pollingPaused.value);
+const { listPlugins, listPluginInstallations, installPluginVersion } = props.api ?? {};
+const supportsInstallations = Boolean(listPlugins && listPluginInstallations && installPluginVersion);
+const pluginInstallation = usePluginInstallations(
+  props.controller,
+  listPlugins && listPluginInstallations && installPluginVersion ?
+    { listPlugins, listPluginInstallations, installPluginVersion } : undefined,
+  props.controller.state.session?.rootWorkspace.id ?? "",
+  () => current.value,
+);
+const {
+  openPanel: pluginInstallOpen, selected: pluginInstallVersion, installations: pluginInstallations,
+  targets: pluginTargets, canWrite: canInstallPlugin, maxTargets: maxInstallTargets,
+} = pluginInstallation;
+const installButton = useTemplateRef("installButton");
+watch(result, page => {
+  if (page) pluginInstallation.observe(page.items);
+}, { immediate: true });
+async function closePluginInstall() {
+  pluginInstallation.close();
+  await nextTick();
+  installButton.value?.focus();
+}
+function installSelected(terminalId: string) {
+  return pluginTargets.value.some(item => item.terminalId === terminalId);
+}
 const canViewExit = (terminal?: GetTerminalResponse) => !!terminal?.access?.allowedActions.includes("revoke");
 const canManageExit = (terminal?: GetTerminalResponse) =>
   terminal && canViewExit(terminal) && terminalAccessState(terminal) === "registered";
@@ -551,6 +582,27 @@ onBeforeUnmount(() => {
     compact
     title="终端"
     title-id="terminal-page-title"
+  >
+    <template
+      v-if="supportsInstallations"
+      #actions
+    >
+      <button
+        ref="installButton"
+        type="button"
+        :aria-expanded="pluginInstallOpen"
+        :disabled="pluginInstallOpen"
+        @click="pluginInstallation.open"
+      >
+        Plugin 安装状态
+      </button>
+    </template>
+  </PageHeader>
+
+  <PluginInstallationControls
+    v-if="pluginInstallOpen"
+    :panel="pluginInstallation"
+    @close="closePluginInstall"
   />
 
   <section
@@ -710,6 +762,18 @@ onBeforeUnmount(() => {
                 </p>
               </template>
               <template #actions>
+                <label
+                  v-if="pluginInstallVersion && ownsPluginInstallTarget(terminal) && !pluginInstallations.has(terminal.terminalId)"
+                  class="plugin-install-choice"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="installSelected(terminal.terminalId)"
+                    :disabled="!canInstallPlugin || (!installSelected(terminal.terminalId) && pluginTargets.length >= maxInstallTargets)"
+                    @change="pluginInstallation.toggle(terminal)"
+                  >
+                  选择终端<span class="accessible-heading"> {{ terminal.displayName ?? terminal.hostname }}</span>
+                </label>
                 <button
                   v-if="bindingApi && !revoked(terminal) && terminal.binding?.state === 'unbound'"
                   type="button"
@@ -796,6 +860,14 @@ onBeforeUnmount(() => {
               role="region"
               :aria-labelledby="`terminal-name-${terminal.terminalId}`"
             >
+              <p
+                v-if="pluginInstallations.has(terminal.terminalId) && details.has(terminal.terminalId)"
+                class="notice"
+              >
+                {{ pluginInstallVersion?.id }} · 实际 Plugin
+                {{ pluginInstallations.get(terminal.terminalId)?.actualPluginVersion === undefined
+                  ? "待确认" : "v" + pluginInstallations.get(terminal.terminalId)?.actualPluginVersion }}
+              </p>
               <TerminalDetails
                 v-if="details.has(terminal.terminalId)"
                 :terminal="terminal"
@@ -840,6 +912,11 @@ onBeforeUnmount(() => {
       />
     </div>
   </section>
+
+  <PluginInstallationResults
+    v-if="pluginInstallVersion"
+    :panel="pluginInstallation"
+  />
 
   <TerminalBindingDialog
     v-if="bindingTerminal && bindingApi"
