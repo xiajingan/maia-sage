@@ -196,6 +196,10 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
               <dt>待办状态</dt>
               <dd>{{ statusLabel[result.todo.status] }}</dd>
             </div>
+            <div v-if="result.publishedAction">
+              <dt>发布动作版本</dt>
+              <dd>Action {{ result.publishedAction.id }} · v{{ result.publishedAction.version }}</dd>
+            </div>
           </dl>
         </section>
         <section

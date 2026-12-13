@@ -1057,16 +1057,36 @@ try {
   const testLabel = "给企鹅发送固定测试消息";
   let published = false;
   let waitingReason = "terminal_offline";
-  await page.route(endpoint + "/options{,?*}", (route) => route.fulfill({ json: {
-    accounts: [{ accountId: "125", label: "彦祖" }],
-    types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
-    actions: [{ id: "801", version: 2, name: "已发布的校验发送",
-      inputs: { recipientName: { type: "string", required: true }, text: { type: "string", required: true } } }],
-  } }));
+  let failActionPage = true;
+  await page.route(endpoint + "/options{,?*}", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    assert.equal(params.get("fixedDefinitions"), "true");
+    const cursor = params.get("actionCursor");
+    if (cursor === "900" && failActionPage) {
+      failActionPage = false;
+      return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+    }
+    return route.fulfill({ json: {
+      accounts: [{ accountId: "125", label: "彦祖" }],
+      types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
+      ...(cursor === "900" ? {
+        actions: [{ id: "801", version: 2, name: "已发布的校验发送",
+          inputs: {
+            recipientName: { type: "string", required: true, label: "联系人名称" },
+            text: { type: "string", required: true, label: "消息文本" },
+          } }],
+      } : { actions: [], nextActionCursor: "900" }),
+    } });
+  });
   await page.route(endpoint + "/publish", (route) => {
     assert.equal(route.request().headers().authorization, "Bearer browser-fixture");
     sent.push(route.request().postDataJSON());
     if (sent.length === 1 || sent.length === 3) return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+    if (sent.length === 5) {
+      return route.fulfill({ status: 409, json: {
+        code: "INCOMPATIBLE", requestId: "plugin-missing", message: "合成拒绝", recovery: "核对终端版本",
+      } });
+    }
     published = true;
     return route.fulfill({ json: { taskId: "501", todoId: "601" } });
   });
@@ -1102,24 +1122,42 @@ try {
   assert.equal(firstPreview, `maia 任务实测 #${sent[0].requestId.slice(-6).toUpperCase()}`);
 
   await button("发布任务").click();
+  await button("加载更多已发布动作").click();
+  await expect(page.getByText("暂时无法读取后续动作，可以重试。")).toBeVisible();
+  await button("加载更多已发布动作").click();
   await page.getByRole("combobox", { name: "任务类型" }).selectOption("action:801:2");
+  await expect(button("加载更多已发布动作")).toHaveCount(0);
   await expect(button("立即执行")).toBeDisabled();
-  await page.getByLabel("recipientName").fill("企鹅");
-  await page.getByLabel("text", { exact: true }).fill("由动作输入提供的合成文本");
+  await page.getByLabel("联系人名称").fill("企鹅");
+  await page.getByLabel("消息文本", { exact: true }).fill("由动作输入提供的合成文本");
   await button("立即执行").click();
   await expect(page.getByText("暂未确认发布结果，可继续提交同一请求。")).toBeVisible();
   assert.equal(await page.evaluate(() => Object.values(sessionStorage).some(value => value.includes("由动作输入提供的合成文本"))), false);
   await page.reload();
   await button("发布任务").click();
+  await expect(page.getByText("请加载更多动作以找回原版本。")).toBeVisible();
+  await button("加载更多已发布动作").click();
   await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("action:801:2");
   await expect(button("继续提交原请求")).toBeDisabled();
-  await page.getByLabel("recipientName").fill("企鹅");
-  await page.getByLabel("text", { exact: true }).fill("由动作输入提供的合成文本");
+  await page.getByLabel("联系人名称").fill("企鹅");
+  await page.getByLabel("消息文本", { exact: true }).fill("由动作输入提供的合成文本");
   await button("继续提交原请求").click();
   await expect(page.getByText("任务已发布。", { exact: true })).toBeVisible();
   assert.deepEqual(sent[2], sent[3]);
   assert.deepEqual(sent[3].action, { id: "801", version: 2 });
   assert.deepEqual(sent[3].inputs, { recipientName: "企鹅", text: "由动作输入提供的合成文本" });
+  await button("发布任务").click();
+  await button("加载更多已发布动作").click();
+  const typePicker = page.getByRole("combobox", { name: "任务类型" });
+  await typePicker.selectOption("action:801:2");
+  await page.getByLabel("联系人名称").fill("企鹅");
+  await page.getByLabel("消息文本").fill("用于核对资格的合成文本");
+  await button("立即执行").click();
+  await expect(page.getByText("当前终端缺少此动作所需的 Plugin 版本。", { exact: false })).toBeVisible();
+  await expect(typePicker).toBeEnabled();
+  await expect(page.getByLabel("消息文本")).toHaveValue("用于核对资格的合成文本");
+  await expect(button("继续提交原请求")).toHaveCount(0);
+  await button("关闭发布表单").click();
   await expect(page.getByRole("table", { name: "任务" })).toContainText("等待终端上线");
   await expect(page.getByRole("table", { name: "任务" })).toContainText("截止");
   await expect(page.getByRole("table", { name: "任务" }).getByRole("columnheader")).toHaveText(["任务名称", "执行账号", "任务状态", "发布时间"]);
@@ -1137,16 +1175,21 @@ try {
   await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
   waitingReason = "retry_wait";
   await expect(page.getByRole("table", { name: "任务" })).toContainText("准备执行时中断，等待自动重试", { timeout: 6500 });
-  await page.route(endpoint + "/501", (route) => route.fulfill({ json: {
-    taskId: "501", status: "queued", todo: { todoId: "601", status: "queued", reason: "retry_wait" },
-    execution: { executionId: "701", status: "failed", startedAt: null },
-  } }));
+  await page.route(endpoint + "/501{,?*}", (route) => {
+    assert.equal(new URL(route.request().url()).searchParams.get("includePublishedAction"), "true");
+    return route.fulfill({ json: {
+      taskId: "501", status: "queued", todo: { todoId: "601", status: "queued", reason: "retry_wait" },
+      execution: { executionId: "701", status: "failed", startedAt: null },
+      publishedAction: { id: "801", version: 2 },
+    } });
+  });
   await page.getByRole("link", { name: testLabel }).click();
   await expect(page).toHaveURL(`${taskPath}/501`);
   await expect(page.getByText("准备执行时中断，等待自动重试")).toBeVisible();
   await expect(page.getByRole("heading", { name: "上一次执行 701" })).toBeVisible();
+  await expect(page.getByText("Action 801 · v2", { exact: true })).toBeVisible();
   let detailReads = 0;
-  await page.route(endpoint + "/501", (route) => {
+  await page.route(endpoint + "/501{,?*}", (route) => {
     detailReads++;
     return route.fulfill({ json: {
       taskId: "501", status: "needs_attention", todo: { todoId: "601", status: "outcome_unknown", reason: "device_unknown" },
@@ -1191,7 +1234,7 @@ try {
       ...(matching.length > cursor + 20 && { nextCursor: String(cursor + 20) }),
     } });
   });
-  await page.route(endpoint + "/544", route => route.fulfill({ json: {
+  await page.route(endpoint + "/544{,?*}", route => route.fulfill({ json: {
     taskId: "544", status: "needs_attention", todo: { todoId: "610", status: "outcome_unknown", reason: "session_lost" },
     execution: { executionId: "710", status: "outcome_unknown", startedAt: null },
   } }));

@@ -456,7 +456,7 @@ export interface TerminalBindingApi {
   ): Promise<CompleteTerminalBindingPageResponse>;
 }
 export interface FixedTaskApi {
-  getFixedTaskOptions(token: string, signal: AbortSignal, configured?: true): Promise<GetFixedTaskOptionsResponse>;
+  getFixedTaskOptions(token: string, signal: AbortSignal, configured?: true, actionCursor?: string): Promise<GetFixedTaskOptionsResponse>;
   publishFixedTask(token: string, body: PublishFixedTaskData["body"], signal: AbortSignal): Promise<PublishFixedTaskResponse>;
   listFixedTasks(token: string, query: NonNullable<ListFixedTasksData["query"]>, signal: AbortSignal): Promise<ListFixedTasksResponse & { totalCount: number; needsAttentionCount: number }>;
   listAffectedFixedTasks(
@@ -1222,10 +1222,10 @@ export function createMudApi(
         TerminalErrorViewSchema,
       );
     },
-    async getFixedTaskOptions(token, signal, configured) {
+    async getFixedTaskOptions(token, signal, configured, actionCursor) {
       return read<GetFixedTaskOptionsResponse>(await getFixedTaskOptions({
         client, auth: token, cache: "no-store", signal: requestSignal(signal),
-        ...(configured && { query: { fixedDefinitions: "true" } }),
+        ...(configured && { query: { fixedDefinitions: "true", actionCursor } }),
       }), FixedTaskOptionsSchema);
     },
     async publishFixedTask(token, body, signal) {
@@ -1259,6 +1259,7 @@ export function createMudApi(
           client,
           auth: token,
           path: { taskId },
+          query: { includePublishedAction: "true" },
           cache: "no-store",
           signal: requestSignal(signal),
         }),

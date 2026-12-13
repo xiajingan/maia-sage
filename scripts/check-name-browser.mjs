@@ -1257,7 +1257,7 @@ try {
     type: "fixed_test_send", accountId: "125", status: "queued",
     createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
   };
-  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks/502", (route) => route.fulfill({ json: {
+  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks/502{,?*}", (route) => route.fulfill({ json: {
     taskId: "502", status: "queued", todo: { todoId: "602", status: "queued", reason: "retry_wait" },
     execution: { executionId: "702", status: "failed", startedAt: null },
   } }));

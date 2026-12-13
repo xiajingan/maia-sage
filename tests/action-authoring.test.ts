@@ -74,7 +74,7 @@ test("动作将合法常量、用户输入与固定发布 Resource 编入已声�
     name: "校验会话",
     operationId: "verify-draft",
     operationVersion: 1,
-    inputs: { contactName: { type: "string", required: true } },
+    inputs: { contactName: { type: "string", required: true, label: "联系人" } },
     bindings: {
       recipient: { kind: "input", input: "contactName" },
       region: { kind: "resource", resourceId: "90", resourceVersion: 1 },

@@ -9,7 +9,7 @@ import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import {
   compatibleResource, initialField, issueLabel, operationFields, resourceKey,
-  toActionDraft, type FieldDraft, type OperationField,
+  supportsBinding, toActionDraft, type FieldDraft, type OperationField,
 } from "./action-authoring";
 
 const props = defineProps<{
@@ -159,17 +159,20 @@ function save() {
               <option value="none">
                 未设置
               </option>
-              <option value="value">
+              <option
+                v-if="supportsBinding(operation, field, 'value')"
+                value="value"
+              >
                 常量
               </option>
               <option
-                v-if="field.type !== 'object' && field.type !== 'array'"
+                v-if="supportsBinding(operation, field, 'input')"
                 value="input"
               >
                 Action 输入
               </option>
               <option
-                v-if="field.type === 'object'"
+                v-if="supportsBinding(operation, field, 'resource')"
                 value="resource"
               >
                 Resource 版本
@@ -225,6 +228,12 @@ function save() {
                 v-model="edits[field.id]!.input"
                 maxlength="128"
                 :aria-invalid="Boolean(errorFor('bindings.' + field.id))"
+              >
+              <label :for="'input-label-' + field.id">{{ field.title }}输入显示名称</label>
+              <input
+                :id="'input-label-' + field.id"
+                v-model="edits[field.id]!.inputLabel"
+                maxlength="128"
               >
               <template v-if="field.type === 'number'">
                 <label :for="'type-' + field.id">{{ field.title }}输入类型</label>

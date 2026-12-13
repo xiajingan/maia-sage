@@ -822,7 +822,8 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
     <form id="publish-example">
       <fieldset><legend>执行账号</legend><label><input type="radio" name="account" checked> 示例账号</label></fieldset>
       <label for="task-type">任务类型</label>
-      <select id="task-type"><option value="fixed">固定测试发送</option><option value="configured">已发布的校验发送 · v2</option></select>
+      <select id="task-type"><option value="fixed">固定测试发送</option></select>
+      <button id="more-actions" type="button">加载更多已发布动作</button>
       <div id="action-arguments" hidden>
         <label for="recipient">联系人名称</label><input id="recipient" type="text">
         <label for="task-text">消息文本</label><input id="task-text" type="text">
@@ -899,6 +900,11 @@ byId("priority").onclick = () => { byId("status").value = byId("status").value =
 const publishPanel = byId("publish-form-panel");
 byId("show-publish").onclick = () => { publishPanel.hidden = false; byId("publish-title").focus(); };
 byId("close-publish").onclick = () => { publishPanel.hidden = true; byId("show-publish").focus(); };
+byId("more-actions").onclick = () => {
+  byId("task-type").add(new Option("已发布的校验发送 · v2", "configured"));
+  byId("more-actions").hidden = true;
+  byId("task-type").focus();
+};
 byId("task-type").onchange = () => {
   const configured = byId("task-type").value === "configured";
   byId("action-arguments").hidden = !configured;

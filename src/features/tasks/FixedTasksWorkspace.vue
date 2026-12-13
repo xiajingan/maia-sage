@@ -35,6 +35,11 @@ const props = defineProps<{
 const emit = defineEmits<{ openTask: [taskId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">] }>();
 const tasks = useWorkspaceRead<TaskPage>(props.controller, props.workspaceId);
 const options = useWorkspaceRead<Options>(props.controller, props.workspaceId);
+const actionPage = useWorkspaceRead<Options>(props.controller, props.workspaceId);
+const extraActions = ref<ActionOption[]>([]);
+const moreActionsCursor = computed(() =>
+  (actionPage.result.value ?? options.result.value)?.nextActionCursor,
+);
 const cursor = ref(props.returnPosition?.cursor);
 const search = ref(props.returnPosition?.search ?? "");
 const accountSearch = ref(props.returnPosition?.taskAccountSearch ?? "");
@@ -45,6 +50,7 @@ const invalidAccountId = computed(() => Boolean(accountIdQuery.value)
 const status = ref<ListPosition["taskStatus"]>(props.returnPosition?.taskStatus);
 const publishOpen = ref(false);
 const publishTitle = useTemplateRef("publishTitle");
+const publishType = useTemplateRef("publishType");
 const selectedAccount = ref("");
 const selectedType = ref("");
 const requestId = ref("");
@@ -101,7 +107,11 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
 });
 const formatDate = (value: string) => dateFormat.format(new Date(value));
 const actionKey = (action: Pick<ActionOption, "id" | "version">) => `action:${action.id}:${action.version}`;
-const action = computed(() => options.result.value?.actions?.find(item => actionKey(item) === selectedType.value));
+const actionChoices = computed(() => [
+  ...(options.result.value?.actions ?? []),
+  ...extraActions.value,
+]);
+const action = computed(() => actionChoices.value.find(item => actionKey(item) === selectedType.value));
 const taskType = computed(() => options.result.value?.types.find(
   ({ type }) => type === (action.value ? "fixed_test_send" : selectedType.value),
 ));
@@ -186,9 +196,29 @@ function savePending(key: string | undefined, input?: PendingMetadata) {
   } catch { /* Preserve correlation in memory for this visit. */ }
 }
 
+async function loadMoreActions() {
+  const get = props.getOptions;
+  const next = moreActionsCursor.value;
+  if (!get || !next || actionPage.busy.value) return;
+  await actionPage.read((token, signal) => get(token, signal, true, next), true);
+  if (!actionPage.failure.value) {
+    const seen = new Set(actionChoices.value.map(actionKey));
+    const page = actionPage.result.value;
+    extraActions.value.push(...(page?.actions ?? []).filter(
+      item => !seen.has(actionKey(item)),
+    ));
+    if (page && !page.nextActionCursor && !locked.value) {
+      await nextTick();
+      publishType.value?.focus();
+    }
+  }
+}
+
 async function loadOptions() {
   const get = props.getOptions;
   if (!get) return;
+  actionPage.clear();
+  extraActions.value = [];
   await options.read((token, signal) => get(token, signal, true));
   if (!publishOpen.value || locked.value) return;
   selectedAccount.value = options.result.value?.accounts[0]?.accountId ?? "";
@@ -257,11 +287,14 @@ async function publish() {
     void load();
   } catch (error) {
     if (signal.aborted) return;
-    if (error instanceof ApiFailure && error.status === 400 && "action" in input) {
+    if (error instanceof ApiFailure && "action" in input &&
+        (error.status === 400 || error.code === "INCOMPATIBLE")) {
       pending.value = undefined;
       pendingMetadata.value = undefined;
       savePending(key);
-      publishMessage.value = "动作输入与发布定义不符，请检查字段及当前收件人。";
+      publishMessage.value = error.code === "INCOMPATIBLE"
+        ? "当前终端缺少此动作所需的 Plugin 版本。可更换动作或账号，或先更新终端。"
+        : "动作输入与发布定义不符，请检查字段及当前收件人。";
       return;
     }
     publishMessage.value = error instanceof ApiFailure && [403, 404].includes(error.status)
@@ -274,6 +307,8 @@ async function publish() {
 
 function clearPublish() {
   publishRequest?.abort();
+  actionPage.clear();
+  extraActions.value = [];
   publishRequest = undefined;
   pending.value = undefined;
   pendingMetadata.value = undefined;
@@ -390,6 +425,7 @@ onMounted(() => props.returnPosition
         <label for="publish-type">任务类型</label>
         <select
           id="publish-type"
+          ref="publishType"
           v-model="selectedType"
           :disabled="publishing || locked"
           required
@@ -402,19 +438,41 @@ onMounted(() => props.returnPosition
             {{ item.label }}
           </option>
           <option
-            v-for="item in options.result.value.actions"
+            v-for="item in actionChoices"
             :key="actionKey(item)"
             :value="actionKey(item)"
           >
             {{ item.name }} · v{{ item.version }}
           </option>
         </select>
+        <Button
+          v-if="moreActionsCursor"
+          label="加载更多已发布动作"
+          severity="secondary"
+          outlined
+          type="button"
+          :loading="actionPage.busy.value"
+          :disabled="publishing"
+          @click="loadMoreActions"
+        />
+        <p
+          v-if="actionPage.failure.value"
+          role="status"
+        >
+          暂时无法读取后续动作，可以重试。
+        </p>
+        <p
+          v-else-if="pendingMetadata?.action && !action"
+          role="status"
+        >
+          {{ moreActionsCursor ? "请加载更多动作以找回原版本。" : "原动作版本当前不可选，请核对任务列表。" }}
+        </p>
         <template v-if="action">
           <template
             v-for="[field, input] in actionInputs"
             :key="field"
           >
-            <label :for="'publish-input-' + field">{{ field }}</label>
+            <label :for="'publish-input-' + field">{{ input.label || field }}</label>
             <select
               v-if="input.type === 'boolean'"
               :id="'publish-input-' + field"

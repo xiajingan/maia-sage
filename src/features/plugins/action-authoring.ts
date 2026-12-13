@@ -20,6 +20,7 @@ export type FieldDraft = {
   kind: "none" | ActionDraft["bindings"][string]["kind"];
   value: string;
   input: string;
+  inputLabel: string;
   inputType?: InputKind;
   required: boolean;
   resource: string;
@@ -40,6 +41,27 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const resourceKey = (item: { id: string; version: number }) =>
   `${item.id}:${item.version}`;
 
+const sendFieldTitles: Record<string, string> = {
+  recipientName: "联系人名称",
+  text: "消息文本",
+  allowPreviewOcr: "允许用 OCR 核验预览",
+  ocrRegion: "OCR 识别区域",
+};
+
+export function supportsBinding(
+  operation: PluginOperation | undefined,
+  field: OperationField,
+  kind: ActionDraft["bindings"][string]["kind"],
+) {
+  if (operation?.implementation === "wecom.send_message") {
+    if (field.id === "allowPreviewOcr") return kind === "value";
+    if (field.id === "ocrRegion") return kind === "resource";
+  }
+  if (kind === "input") return field.type !== "object" && field.type !== "array";
+  if (kind === "resource") return field.type === "object";
+  return true;
+}
+
 export function operationFields(operation?: PluginOperation): OperationField[] {
   const schema = operation?.inputSchema;
   if (!isRecord(schema?.properties)) return [];
@@ -54,7 +76,10 @@ export function operationFields(operation?: PluginOperation): OperationField[] {
       {
         id,
         type: field.type as OperationField["type"],
-        title: typeof field.title === "string" ? field.title : id,
+        title: typeof field.title === "string" ? field.title
+          : operation?.implementation === "wecom.send_message" && Object.hasOwn(sendFieldTitles, id)
+            ? sendFieldTitles[id]!
+            : id,
         description:
           typeof field.description === "string" ? field.description : undefined,
         required:
@@ -78,6 +103,8 @@ export function initialField(
           : (JSON.stringify(binding.value, null, 2) ?? "")
         : "",
     input: binding?.kind === "input" ? binding.input : field.id,
+    inputLabel: binding?.kind === "input" ? (action?.inputs[binding.input]?.label ?? "")
+      : field.title !== field.id ? field.title : "",
     inputType: binding?.kind === "input" ? action?.inputs[binding.input]?.type :
       field.type !== "object" && field.type !== "array" ? field.type : undefined,
     required:
@@ -132,6 +159,10 @@ export function toActionDraft(
     if (!edit || edit.kind === "none") continue; // An incomplete draft may be saved.
     const issue = (code: PluginDefinitionIssue["code"]) =>
       issues.push({ field: "bindings." + field.id, code });
+    if (!supportsBinding(operation, field, edit.kind)) {
+      issue("invalid_input");
+      continue;
+    }
     if (edit.kind === "input") {
       const input = edit.input.trim();
       if (
@@ -144,15 +175,20 @@ export function toActionDraft(
         continue;
       }
       const inputType = field.type === "number" && edit.inputType === "integer" ? "integer" : field.type;
+      const label = edit.inputLabel.trim();
+      if (Array.from(label).length > 128) {
+        issue("invalid_input");
+        continue;
+      }
       const previous = definition.inputs[input];
       if (
         previous &&
-        (previous.type !== inputType || previous.required !== edit.required)
+        (previous.type !== inputType || previous.required !== edit.required || (previous.label ?? "") !== label)
       ) {
         issue("invalid_input");
         continue;
       }
-      definition.inputs[input] = { type: inputType, required: edit.required };
+      definition.inputs[input] = { type: inputType, required: edit.required, ...(label && { label }) };
       definition.bindings[field.id] = { kind: "input", input };
     } else if (edit.kind === "resource") {
       const selected = resources.find(

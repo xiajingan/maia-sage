@@ -76,10 +76,9 @@ export async function checkTerminalAccess({ page, card, sample, setTerminals }) 
   assert.deepEqual(writes, [{ action: "pause", expectedVersion: 1 }]);
 
   detailFailure = 503;
-  reply = async (route) => {
-    owner.access = registered(3);
-    await route.fulfill({ status: 503, json: { code: "RESULT_UNKNOWN", requestId: "change-request" } });
-  };
+  reply = (route) => route.fulfill({
+    status: 503, json: { code: "RESULT_UNKNOWN", requestId: "change-request" },
+  });
   await choose("恢复接入");
   await expect(terminal.getByRole("status")).toContainText("接入变更结果未知");
   await expect(terminal.getByRole("status")).toContainText("change-request");
@@ -88,6 +87,7 @@ export async function checkTerminalAccess({ page, card, sample, setTerminals }) 
   await unresolvedMenu.press("Escape");
   await expect(hasState("已暂停")).toBeVisible();
   detailFailure = undefined;
+  owner.access = registered(3);
   await trigger("核对接入状态").click();
   await expect(hasState("已激活")).toBeVisible();
   assert.equal(detailReads.length, 2);
