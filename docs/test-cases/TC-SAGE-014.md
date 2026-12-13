@@ -34,3 +34,5 @@ US-014 AC-09，US-015 AC-01、AC-03、AC-04、AC-06、AC-07 的工作区定义�
 - `scripts/check-plugin-authoring-browser.mjs` — TC-SAGE-014，由 `pnpm check:plugins-browser` 执行。
 - `tests/action-authoring.test.ts` — TC-SAGE-014，Schema 值、映射与固定引用。
 - `tests/plugin-definitions.test.ts` — TC-SAGE-014，由读取原版本恢复未知写入。
+
+在同一 Action 的派生草稿中选择同 Plugin 已启用的新版本。核对禁用版本不可选、共同字段保留、重新发布产生 v2，并重新打开 v1 核对原 Operation 未变化。

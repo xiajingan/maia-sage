@@ -59,6 +59,11 @@ const selectedItem = computed(() => {
     (item) => item.id === selected.id && item.version === selected.version,
   );
 });
+const actionPluginVersions = computed(() =>
+  result.value?.items
+    .filter(item => item.id === selectedItem.value?.id && item.state === "enabled")
+    .sort((a, b) => a.version - b.version) ?? [],
+);
 const canEnable = computed(
   () =>
     !props.area && props.api.enablePluginVersion &&
@@ -296,6 +301,7 @@ async function submitRegistration() {
     v-if="!busy && selectedItem && area && authoringApi"
     :area="area"
     :item="selectedItem"
+    :action-plugin-versions="actionPluginVersions"
     :workspace-id="workspaceId"
     :session="session"
     :api="authoringApi"

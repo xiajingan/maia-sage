@@ -12,6 +12,7 @@ import "./plugin-authoring.css";
 const props = defineProps<{
   area: "actions" | "resources";
   item: PluginCatalogItem;
+  actionPluginVersions: PluginCatalogItem[];
   workspaceId: string;
   session: ReturnType<typeof createSessionController>;
   api: PluginAuthoringApi;
@@ -36,7 +37,8 @@ const enabled = computed(() => props.item.state === "enabled");
         :read-only="readonly"
         :busy="busy"
         :issues="issues"
-        :operations="item.operations"
+        :plugin-versions="actionPluginVersions"
+        :anchor-operations="item.operations"
         :scope="scope"
         :session="session"
         :enabled="enabled"

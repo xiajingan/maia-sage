@@ -50,6 +50,9 @@ export async function checkPluginAuthoring({ page, origin }) {
     actions: [],
     resources: [],
   };
+  const nextOperation = { ...operation, version: 2 };
+  const nextPlugin = { ...plugin, version: 2, digest: "2".repeat(64), source: "signed", operations: [nextOperation] };
+  const disabledPlugin = { ...nextPlugin, version: 3, digest: "3".repeat(64), state: "registered" };
   const prefix = "/api/mud/v1/plugins/wecom-default/versions/1";
   const clientPath = `${origin}/workspaces/1/plugins/wecom-default/versions/1`;
   const resources = [];
@@ -91,7 +94,7 @@ export async function checkPluginAuthoring({ page, origin }) {
       return route.fulfill({ json: { items: [], nextCursor: null } });
     if (path === "/api/mud/v1/plugins") {
       assert.equal(url.searchParams.get("workspaceId"), "1");
-      return route.fulfill({ json: { items: [plugin] } });
+      return route.fulfill({ json: { items: [plugin, nextPlugin, disabledPlugin] } });
     }
     assert(path.startsWith(prefix));
     const [segment, id, , version, intent] = path
@@ -331,6 +334,22 @@ export async function checkPluginAuthoring({ page, origin }) {
   await expect(page.getByText("草稿已保存。")).toBeVisible();
   assert.deepEqual(bodies.at(-1), originalSave);
   assert.equal(actions[0].bindings.threshold.value, 3);
+
+  const pluginVersion = page.getByLabel("Operation 来源 Plugin 版本");
+  await expect(pluginVersion.getByRole("option")).toHaveText(["v1", "v2"]);
+  await pluginVersion.selectOption("2");
+  await expect(page.getByLabel("Operation", { exact: true })).toHaveValue("verify-draft:2");
+  await expect(page.getByLabel("阈值常量")).toHaveValue("5");
+  await button("保存草稿").click();
+  await expect(page.getByText("草稿已保存。")).toBeVisible();
+  await button("发布版本").click();
+  await expect(page.getByText("已发布 v2", { exact: true })).toBeVisible();
+  assert.equal(actions[1].operationPluginVersion, 2);
+  assert.equal(actions[1].operationVersion, 2);
+  await button("返回列表").click();
+  await button("查看 核对单聊草稿 · v1").click();
+  await expect(pluginVersion).toHaveValue("1");
+  await expect(page.getByLabel("Operation", { exact: true })).toHaveValue("verify-draft:1");
 
   await button("返回列表").click();
   await button("新建草稿").click();

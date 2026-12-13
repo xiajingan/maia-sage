@@ -4,7 +4,7 @@ import type {
   ActionDraft, ActionVersion, PluginAuthoringApi, PluginDefinitionIssue,
   PluginDefinitionScope, ResourceVersion,
 } from "../../api/plugin-authoring";
-import type { PluginOperation } from "../../api/mud";
+import type { PluginCatalogItem, PluginOperation } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import {
@@ -17,7 +17,8 @@ const props = defineProps<{
   readOnly: boolean;
   busy: boolean;
   issues: PluginDefinitionIssue[];
-  operations: PluginOperation[];
+  anchorOperations: PluginOperation[];
+  pluginVersions: PluginCatalogItem[];
   enabled: boolean;
   resources: PluginAuthoringApi["resources"];
   scope: PluginDefinitionScope;
@@ -29,7 +30,10 @@ const emit = defineEmits<{
 const operationKey = (item: Pick<PluginOperation, "id" | "version">) => `${item.id}:${item.version}`;
 const name = ref(props.draft?.name ?? "");
 const selected = ref(props.draft ? `${props.draft.operationId}:${props.draft.operationVersion}` : "");
-const operation = computed(() => props.operations.find(item => operationKey(item) === selected.value));
+const pluginVersion = ref(props.draft?.operationPluginVersion ?? props.scope.version);
+const operations = computed(() => props.pluginVersions.find(item => item.version === pluginVersion.value)?.operations
+  ?? (pluginVersion.value === props.scope.version ? props.anchorOperations : []));
+const operation = computed(() => operations.value.find(item => operationKey(item) === selected.value));
 const fields = computed(() => operationFields(operation.value));
 const edits = ref<Record<string, FieldDraft>>(Object.fromEntries(
   fields.value.map(field => [field.id, initialField(field, props.draft)]),
@@ -52,10 +56,26 @@ async function readResources(cursor?: string) {
   }
 }
 onMounted(() => {
-  if (props.operations.some(item => operationFields(item).some(field => field.type === "object"))) void readResources();
+  const available = [...props.anchorOperations, ...props.pluginVersions.flatMap(item => item.operations)];
+  if (available.some(item => operationFields(item).some(field => field.type === "object"))) void readResources();
 });
 function chooseOperation() {
   edits.value = Object.fromEntries(fields.value.map(field => [field.id, initialField(field)]));
+  localIssues.value = [];
+}
+function choosePluginVersion() {
+  if (!operation.value) {
+    const previousId = selected.value.split(":")[0];
+    const replacement = operations.value.findLast(item => item.id === previousId);
+    selected.value = replacement ? operationKey(replacement) : "";
+  }
+  const previous = edits.value;
+  edits.value = Object.fromEntries(fields.value.map(field => {
+    const edit = previous[field.id];
+    return [field.id, edit && (edit.kind === "none" || supportsBinding(operation.value, field, edit.kind))
+      ? edit
+      : initialField(field)];
+  }));
   localIssues.value = [];
 }
 function markDirty() {
@@ -79,6 +99,7 @@ function save() {
   if (!operation.value || props.busy || props.readOnly) return;
   const { definition, issues } = toActionDraft(name.value, operation.value, fields.value, edits.value, visibleResources.value, props.draft);
   localIssues.value = issues;
+  if (pluginVersion.value !== props.scope.version) definition.operationPluginVersion = pluginVersion.value;
   if (definition.name && !issues.length) emit("save", definition);
 }
 </script>
@@ -107,6 +128,28 @@ function save() {
         {{ errorFor('name') }}
       </p>
 
+      <template v-if="pluginVersions.length > 1 || pluginVersion !== scope.version">
+        <label for="action-plugin-version">Operation 来源 Plugin 版本</label>
+        <select
+          id="action-plugin-version"
+          v-model="pluginVersion"
+          @change="choosePluginVersion"
+        >
+          <option
+            v-if="!pluginVersions.some(item => item.version === pluginVersion)"
+            :value="pluginVersion"
+          >
+            v{{ pluginVersion }}
+          </option>
+          <option
+            v-for="item in pluginVersions"
+            :key="item.version"
+            :value="item.version"
+          >
+            v{{ item.version }}
+          </option>
+        </select>
+      </template>
       <label for="action-operation">Operation</label>
       <select
         id="action-operation"
