@@ -111,3 +111,6 @@
 .work-definition{border:0;padding:0;margin:0;min-inline-size:0}
 .work-dialog{width:min(var(--reading-width),calc(100vw - var(--space-6)));overflow-wrap:anywhere}
 .work-dialog pre{white-space:pre-wrap}
+.work-stack .actions, .work-dialog .actions{margin-block-start:0}
+fieldset.flow-column{margin:0}
+.flow-column code{font-size:var(--text-small)}

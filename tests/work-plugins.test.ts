@@ -433,3 +433,73 @@ test("映射排除没有默认值的可选输入和可能跳过的步骤，允�
   expect(paths).not.toContain("$input.optional");
   expect(paths).not.toContain("$prev.press.success");
 });
+test("提交未知期间不发新命令，核对复用原命令及输入，工作空间变化后丢弃迟到结果", async () => {
+  const scope = effectScope();
+  const controller = session();
+  let complete!: (result: typeof published) => void;
+  const saveAction = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("network"))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+  const page = scope.run(() =>
+    useWorkPlugin(
+      controller,
+      { detail: vi.fn().mockResolvedValue(detail), saveAction },
+      "1",
+      "default",
+    ),
+  )!;
+  await page.refresh();
+  const flow = sample();
+  await page.submit("saveAction", published, flow);
+  flow.name = "变更";
+  await page.submit("saveAction", published, flow);
+  expect(page.unknown.value).toBe(true);
+  expect(saveAction).toHaveBeenCalledTimes(1);
+  const pending = page.reconcile();
+  expect(saveAction.mock.calls[0]?.[2]).toEqual(saveAction.mock.calls[1]?.[2]);
+  expect(saveAction.mock.calls[1]?.[2].definition.name).toBe("检查工作台");
+  controller.state.session = undefined;
+  complete(published);
+  await pending;
+  expect(page.result.value).toBeUndefined();
+  expect(page.unknown.value).toBe(false);
+  scope.stop();
+});
+test("仅查看时可以选择步骤检查参数，禁止插入和修改", async () => {
+  const html = await renderToString(
+    h(ActionFlowEditor, {
+      modelValue: sample(),
+      operations,
+      resources: [],
+      readOnly: true,
+    }),
+  );
+  expect(html).not.toContain("插入步骤");
+  expect(html).toContain("模板定位");
+  expect(html).toMatch(/<fieldset[^>]*disabled/);
+});
+import FlowSample from "../src/features/plugins/FlowSample.vue";
+test("样例演算只预览选择的映射和分支，缺失的前序值不会被视作否定", async () => {
+  const flow = sample();
+  flow.steps.splice(2, 0, {
+    kind: "condition",
+    id: "check",
+    condition: {
+      logic: "and",
+      clauses: [{ source: "$prev.find.output.found", operator: "is_true" }],
+      on_true: { action: "continue" },
+      on_false: { action: "stop_failure" },
+    },
+  });
+  const html = await renderToString(h(FlowSample, { flow }));
+  expect(html).toContain("find.confidence");
+  expect(html).toContain("0.9");
+  expect(html).toContain("等待样例值");
+  expect(html).not.toContain("结束 · 失败");
+});

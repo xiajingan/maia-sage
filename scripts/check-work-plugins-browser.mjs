@@ -209,6 +209,14 @@ export async function checkWork(page, origin) {
   await field("新字段标识").fill("clicked");
   await button("添加输出").click();
   await field("返回来源").selectOption("$prev.click.success");
+  await button("样例演算").click();
+  const sample = page.getByRole("dialog", { name: "样例演算" });
+  await sample
+    .getByRole("combobox", { name: "$prev.cv_locate.output.found" })
+    .selectOption({ label: "否" });
+  await expect(sample).toContainText("结束 · 失败");
+  await page.keyboard.press("Escape");
+  assert.equal(bodies.length, 0);
   await button("保存草稿").click();
   await expect(button("发布")).toBeEnabled();
   assert.equal(bodies.length, 1);

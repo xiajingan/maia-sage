@@ -4,7 +4,7 @@ Vue 3 管理 SPA。US-001 通过 Mud 的 OIDC 授权码与 PKCE 登录，读取�
 
 US-038 / US-006 提供当前个人空间的企微接入、稳定原操作结果与实例联系人页面；官方姓名组件和真实平台验收另行承接。
 
-US-014 提供工作空间 Plugin 版本目录、签名包登记与启用，以及企微工作环境中的只读 Operation。
+工作插件支持多步 Action、资源模板与区域、草稿发布和历史还原，可从任务发布已授权的企微动作并查看逐轮执行记录。原签名包登记与固定任务入口保留。
 
 ## 运行与检查
 
@@ -55,6 +55,6 @@ pnpm check:plugins-browser
 - [认证与会话技术方案](docs/tech/authentication.md)、[终端接入](docs/tech/terminals.md)、[企微接入与联系人](docs/tech/wecom-onboarding.md)
 - [终端安装 Plugin](docs/tech/terminals.md#plugin-安装) · [安装麦芽原型](docs/prototypes/plugin-installation.html)
 - [Action 与 Resource 工作区定义](docs/tech/plugin-catalog.md#工作区-action-与-resource-定义) · [编辑麦芽原型](docs/prototypes/plugin-authoring.html)
-- [Plugin 版本目录与企微 Operation](docs/tech/plugin-catalog.md) · [麦芽交互原型](docs/prototypes/plugins.html)
+- [工作插件与企微 Operation](docs/tech/plugin-catalog.md) · [麦芽交互原型](docs/prototypes/plugins.html)
 - [用例索引](docs/test-cases/index.md)
 - [个人工作空间原型](docs/prototypes/personal-workspace.html)、[终端原型](docs/prototypes/terminals.html)、[企微接入原型](docs/prototypes/wecom-onboarding.html)、[联系人原型](docs/prototypes/contacts.html)可直接打开。`pnpm prototype` 从同一套 token 与布局生成，`pnpm check:prototype` 检查同步。

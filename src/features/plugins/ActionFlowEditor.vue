@@ -12,7 +12,11 @@ import {
   type Step,
 } from "./action-flow";
 import "./work-plugins.css";
-const props = defineProps<{ operations: Operation[]; resources: Resource[] }>();
+const props = defineProps<{
+  operations: Operation[];
+  resources: Resource[];
+  readOnly?: boolean;
+}>();
 const flow = defineModel<Flow>({ required: true });
 const selected = ref("inputs");
 const inspector = useTemplateRef("inspector");
@@ -140,8 +144,7 @@ const candidates = computed(() =>
   props.operations.filter(
     (o) =>
       o.id !== "open_qiwei" &&
-      (nextKind.value !== "loop" ||
-        o.retry === "read_only"),
+      (nextKind.value !== "loop" || o.retry === "read_only"),
   ),
 );
 defineExpose({ focusIssue });
@@ -178,7 +181,7 @@ defineExpose({ focusIssue });
           />
         </button>
       </div>
-      <fieldset v-if="flow.steps.length < 32">
+      <fieldset v-if="!readOnly && flow.steps.length < 32">
         <legend>
           {{
             step
@@ -221,10 +224,11 @@ defineExpose({ focusIssue });
           插入步骤
         </button>
       </fieldset>
-      <small v-else>每个动作最多 32 个步骤。</small>
+      <small v-else-if="!readOnly">每个动作最多 32 个步骤。</small>
     </section>
-    <section
+    <fieldset
       ref="inspector"
+      :disabled="readOnly"
       tabindex="-1"
       class="panel notice flow-column"
       aria-label="参数检查器"
@@ -335,7 +339,10 @@ defineExpose({ focusIssue });
         </fieldset>
       </template>
       <template v-else-if="step">
-        <div class="actions">
+        <div
+          v-if="!readOnly && index > 0"
+          class="actions"
+        >
           <button
             type="button"
             :disabled="index <= 1"
@@ -350,23 +357,20 @@ defineExpose({ focusIssue });
           >
             下移
           </button>
+
+          <button
+            type="button"
+            :disabled="flow.steps.length >= 32"
+            @click="duplicate"
+          >
+            复制步骤
+          </button><button
+            type="button"
+            @click="drop"
+          >
+            删除步骤
+          </button>
         </div>
-        <template v-if="index > 0">
-          <div class="actions">
-            <button
-              type="button"
-              :disabled="flow.steps.length >= 32"
-              @click="duplicate"
-            >
-              复制步骤
-            </button><button
-              type="button"
-              @click="drop"
-            >
-              删除步骤
-            </button>
-          </div>
-        </template>
         <FlowCondition
           v-if="step.kind === 'condition'"
           :key="step.id"
@@ -390,7 +394,7 @@ defineExpose({ focusIssue });
         />
         <h3>输出与下游引用</h3>
         <div
-          v-for="out in produced(step)"
+          v-for="out in produced(step).filter((o) => consumers(o.path).length)"
           :key="out.path"
           class="flow-route"
         >
@@ -405,6 +409,17 @@ defineExpose({ focusIssue });
             → {{ link.id }} · {{ link.field }} ↗
           </button>
         </div>
+        <details v-if="produced(step).some((o) => !consumers(o.path).length)">
+          <summary>其他可用输出</summary>
+          <p
+            v-for="out in produced(step).filter(
+              (o) => !consumers(o.path).length,
+            )"
+            :key="out.path"
+          >
+            <code>{{ out.path }} · {{ out.type }}</code>
+          </p>
+        </details>
       </template>
       <div
         v-if="selected === 'inputs' || selected === 'outputs'"
@@ -425,6 +440,6 @@ defineExpose({ focusIssue });
           {{ selected === "inputs" ? "添加输入" : "添加输出" }}
         </button>
       </div>
-    </section>
+    </fieldset>
   </div>
 </template>

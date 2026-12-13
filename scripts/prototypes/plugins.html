@@ -1,7 +1,8 @@
 <section class="panel notice" aria-label="原型状态">
   <label>预览状态
     <select id="plugin-preview-state">
-      <option value="list">版本列表</option>
+      <option value="work">工作插件</option>
+      <option value="list">签名包与历史版本</option>
       <option value="member">仅使用权</option>
       <option value="empty">空目录</option>
       <option value="loading">加载中</option>
@@ -33,17 +34,23 @@ const statuses = {
   denied: '<p role="alert">当前无权查看此工作空间的插件目录。</p>',
 };
 function render(mode) {
-  if (mode === 'detail') {
+  if (mode === 'work') {
+    view.innerHTML=title('工作插件','<button data-view="list">签名包登记与历史版本</button>')+panel('<div class="resource-row"><div class="resource-identity"><h2>default</h2></div><div class="resource-status"><span class="status-text" data-tone="warning">有草稿</span></div><div class="resource-metadata">default-2026-12-13-19:00:00</div><div class="resource-actions"><button data-view="workDetail">查看插件</button></div></div>');
+  } else if (['workDetail','workResources','workHistory'].includes(mode)) {
+    view.innerHTML=title('default','<button data-view="workHistory">版本历史</button>','<button data-view="work">返回工作插件</button>')+'<div class="actions"><button data-view="workDetail">Action 管理</button><button data-view="workResources">Resource 管理</button></div>'+panel(mode==='workResources'?'<h2>图片模板与识别区域</h2><p>工作台 · 模板图片 · v2</p><p>导航区 · 窗口比例 · v1</p>':mode==='workHistory'?'<h2>版本时间线</h2><p>default-2026-12-13-19:00:00 · 检查工作台 · v2</p><p>default-2026-12-12-18:40:10 · 检查工作台 · v1</p>':'<h2>检查工作台</h2><p>企业微信 · 4 步 · 有草稿</p><button data-view="workEdit">编辑</button>');
+  } else if (mode==='workEdit'){
+    view.innerHTML=title('检查工作台','<button data-view="workHistory">版本时间线</button>','<button data-view="workDetail">返回 default</button>')+panel('<h2>步骤流程</h2><p>Action 输入 · threshold（number）</p><p>01 打开企微 · 企微专属</p><p>02 图像定位 · 最多 3 次 · $input.threshold</p><p>03 条件判断 · $prev.find.output.found</p><p>04 点击 · $prev.find.output.match</p><p>Action 输出 · clicked ← $prev.press.success</p>');
+  } else if (mode === 'detail') {
     const signed = selected.name === pluginName;
     view.innerHTML = title(selected.name + ' · v' + selected.version, signed && !enabled && state.value !== 'member' ? '<button class="primary" id="enable-version">启用此版本</button>' : '', back)
       + panel('<p><span class="status-text" data-tone="' + (!signed || enabled ? 'success' : 'neutral') + '">' + (!signed || enabled ? '已启用' : '未启用') + '</span></p><dl><dt>来源</dt><dd>' + (signed ? 'Maia 官方签名' : '随 Celt 内置') + '</dd><dt>最低 Celt 版本</dt><dd>1.12.0</dd></dl><nav aria-label="版本内容" class="actions"><a href="#operations">Operation</a><a href="#actions">Action</a><a href="#resources">Resource</a></nav>')
       + panel('<h2 id="operations">Operation</h2>' + operations) + panel('<h2 id="actions">Action</h2><p>publish-group-notice · v2</p>') + panel('<h2 id="resources">Resource</h2><p>group-search-region · v1 · 识别区域</p>');
   } else if (mode === 'wecom') {
-    view.innerHTML = title('工作环境') + panel('<h2>企业微信</h2><p>华东公司已完成应用接入。</p>') + panel('<h2>可用 Operation</h2><p>核对当前企微接入可使用的操作定义和适用条件。实际执行资格以终端状态为准。</p>' + operations);
+    view.innerHTML = title('工作环境') + panel('<h2>企业微信</h2><p>华东公司已完成应用接入。</p>') + panel('<h2>可用 Operation</h2><p>核对当前企微接入可使用的操作定义和适用条件。实际执行资格以终端状态为准。</p><h3>通用</h3><p>图像定位 · 点击 · 按键 · 粘贴 · 文字验证</p><h3>企微专属</h3><p>打开企微 · 发送文本（需受控发送）</p>');
   } else {
     const opening = mode === 'register';
     const listMode = opening || mode === 'cancel' ? state.value : mode;
-    view.innerHTML = title('Plugin', ['list', 'empty'].includes(listMode) ? (opening ? register.replace('data-view="register"', 'disabled') : register) : '') +
+    view.innerHTML = title('签名包与历史版本', ['list', 'empty'].includes(listMode) ? (opening ? register.replace('data-view="register"', 'disabled') : register) : '') +
       (opening ? registerForm : '') +
       (statuses[listMode] ? panel(statuses[listMode]) : '<section class="panel plugin-version-list"><ul class="plugin-versions">' + row('wecom-default', 1, '随 Celt 内置', true) + row(pluginName, 2, 'Maia 官方签名', enabled) + '</ul></section>');
   }
@@ -68,5 +75,5 @@ view.onsubmit = event => {
   enabled = false;
   render('detail');
 };
-render('list');
+render('work');
 </script>

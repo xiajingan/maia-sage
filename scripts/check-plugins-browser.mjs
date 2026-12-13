@@ -367,7 +367,7 @@ try {
 
   await page.goto(`${origin}/prototype`);
   await expect(
-    page.getByRole("heading", { name: "Plugin", exact: true }),
+    page.getByRole("heading", { name: "工作插件", exact: true }),
   ).toBeVisible();
   await page.getByLabel("预览状态").selectOption("wecom");
   await expect(
@@ -382,7 +382,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    "TC-SAGE-011、TC-SAGE-012：Chrome 插件目录、版本写入、企微 Operation、窄屏与原型通过",
+    "TC-SAGE-011、TC-SAGE-012、TC-SAGE-017：Chrome 插件目录、版本写入、企微 Operation、窄屏与原型通过",
   );
 } finally {
   await browser?.close();

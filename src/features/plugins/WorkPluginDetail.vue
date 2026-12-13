@@ -20,6 +20,7 @@ import type { Action, Resource, Release, Flow, Detail } from "./action-flow";
 import ActionFlowEditor from "./ActionFlowEditor.vue";
 import WorkResourceEditor from "./WorkResourceEditor.vue";
 import WorkTimeline from "./WorkTimeline.vue";
+import FlowSample from "./FlowSample.vue";
 import WorkExecutions from "./WorkExecutions.vue";
 import "./plugin-authoring.css";
 import "./work-plugins.css";
@@ -75,6 +76,7 @@ const status = computed(() =>
 );
 const locked = computed(() => submitting.value || unknown.value);
 const timeline = ref(false);
+const sampleOpen = ref(false);
 const confirming = ref<
   "discard" | "restore" | "publish" | "leave" | "refresh"
 >();
@@ -147,6 +149,7 @@ async function load() {
 }
 onMounted(load);
 function leave() {
+  sampleOpen.value = false;
   selected.value = undefined;
   resource.value = undefined;
   flow.value = undefined;
@@ -554,14 +557,22 @@ function back() {
             /><small>{{
               selected?.version ? "当前发布 v" + selected.version : "从未发布"
             }}
-              · {{ result.versionLabel ?? pluginId }}</small>
+              · 工作插件 {{ result.versionLabel ?? pluginId }}</small>
           </div>
-          <button
-            v-if="flow && selected?.version && listTasks"
-            @click="records = selected as Action"
-          >
-            执行记录
-          </button>
+          <div class="actions">
+            <button
+              v-if="flow && operations.result.value"
+              @click="sampleOpen = true"
+            >
+              样例演算
+            </button>
+            <button
+              v-if="flow && selected?.version && listTasks"
+              @click="records = selected as Action"
+            >
+              执行记录
+            </button>
+          </div>
         </div>
         <p
           v-if="resource"
@@ -592,7 +603,7 @@ function back() {
           </p>
           <fieldset
             class="work-definition"
-            :disabled="locked || !result.canManage"
+            :disabled="locked || (!!resource && !result.canManage)"
           >
             <ActionFlowEditor
               v-if="flow && operations.result.value"
@@ -600,6 +611,7 @@ function back() {
               ref="actionEditor"
               v-model="flow"
               :operations="operations.result.value.items"
+              :read-only="!result.canManage"
               :resources="resources"
             />
             <WorkResourceEditor
@@ -611,6 +623,18 @@ function back() {
           </fieldset>
         </form>
       </template>
+      <Dialog
+        v-model:visible="sampleOpen"
+        modal
+        class="work-dialog"
+        header="样例演算"
+      >
+        <FlowSample
+          v-if="flow && sampleOpen"
+          :flow="flow"
+          :operations="operations.result.value?.items"
+        />
+      </Dialog>
       <Dialog
         v-model:visible="timeline"
         modal
@@ -698,9 +722,7 @@ function back() {
         </p>
         <p v-else-if="confirming === 'restore'">
           将「{{ from?.name }}」从
-          {{
-            from?.versionLabel
-          }}
+          {{ from?.versionLabel }}
           还原到草稿。覆盖当前动作或资源的草稿及未保存修改，重新发布后生效。
         </p>
         <p v-else-if="confirming === 'discard'">

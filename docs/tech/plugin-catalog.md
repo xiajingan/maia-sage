@@ -1,32 +1,32 @@
-# Plugin 版本目录
+# 工作插件与环境操作
 
-[US-014](../../../docs/product/stories/US-014-登记插件版本并查看其支持的操作.md) 的管理入口位于 Sage 工作空间侧栏「Plugin」。面包屑和浏览器返回带回原目录行。签名清单目前以标识和整数版本定位，例如 `wecom-group-management · v2`。
+Sage 从「工作插件」进入已获准的插件目录。业务边界见 [US-014](../../../docs/product/stories/US-014-登记插件版本并查看其支持的操作.md)、[US-015](../../../docs/product/stories/US-015-定义并发布一个单步动作.md) 和 [US-044](../../../docs/product/stories/US-044-为动作定义多个步骤和输出.md)。页面沿用麦芽主题与共享 PageHeader、ResourceRow、StatusText，确认和历史使用 PrimeVue Dialog。
 
-## 查询与命令
+## 页面与接口
 
-| 入口 | 行为及责任 |
+| 入口 | 事实及行为 |
 | --- | --- |
-| `/workspaces/:workspaceId/plugins` | [目录页](../../src/features/plugins/PluginWorkspace.vue)以生成客户端 `listPlugins` 读当前根目录，显示来源和可用状态。 |
-| `/workspaces/:workspaceId/plugins/:pluginId/versions/:version` | 从同一授权目录解析固定版本，显示最低 Celt 版本、清单摘要、Operation 输入输出以及 Action、Resource 版本清单。 |
-| 登记、启用 | 当前根的管理者可上传官方签发的 JSON 插件包，登记结果打开精确版本。未启用且具备 `canManage` 的版本提供启用。Sage 保留插件包的原 JSON 键供服务端校验。Mud 重新鉴权并负责验签、内容校验、冲突检查及状态。结果未知时先重读目录。 |
-| 工作环境 → 企业微信 → 可用 Operation | [工作环境](../../src/features/wecom/WecomWorkspace.vue)在单个已确认接入下显示；多接入从企业实例详情进入。生成客户端 `listWecomPluginOperations` 绑定根及实例，展开只查看定义、适用应用及来源链接。Celt 版本支持和终端实际执行能力由对应版本详情和终端事实提供。 |
+| `/workspaces/:workspaceId/plugins` | [目录](../../src/features/plugins/WorkDirectory.vue)按游标追加，按插件身份展示当前发布标签和草稿。首次发布前不推测旧版中哪一版是当前发布。 |
+| `/workspaces/:workspaceId/plugins/:pluginId` | [插件详情](../../src/features/plugins/WorkPluginDetail.vue)按需加载。获准用户查看动作、资源和发布历史。管理入口依据 Mud 的 canManage。版本详情可查发布时保存的完整定义。 |
+| 工作环境 → 企业微信 | [操作分组](../../src/features/plugins/WorkOperations.vue)读取已确认接入对应的操作目录。编辑器按动作环境使用同一接口。通用与企微专属操作分别给出用途、输入输出和限制。目录可用性不代表终端就绪。 |
+| 终端 | 已签发版本沿用[安装页面](terminals.md#plugin-安装)，按授权选择设备并查看每台期望与实际版本、失败及重试。 |
+| 任务 | [发布表单](../../src/features/tasks/FixedTasksWorkspace.vue)按工作插件展示已发布的企微动作，独立分页读取动作与执行账号。提交固定插件和动作引用及类型化输入。非发送动作无收件人和消息。 |
+| 执行记录 | [动作记录](../../src/features/plugins/WorkExecutions.vue)按动作 ID 查询可见任务并显示终端与版本。打开[任务详情](../../src/features/tasks/FixedTaskWorkspace.vue)查看执行 ID、动作结果与[逐轮明细](../../src/features/tasks/ExecutionSteps.vue)。按任务权限读取，空结果不推测其他用户是否执行过。 |
 
-[API adapter](../../src/api/mud.ts)使用 Mud 浏览器制品和提供方的运行时 Schema。在当前会话之外禁止发出目录请求。会话、工作空间或企微实例变化取消查询，清空数据并拒绝迟到回调。企微目录失败时，安装信息仍可查看。成功的操作状态来自 Mud 响应。
+[API 适配](../../src/api/mud.ts)消费 Mud 生成 SDK、响应 Schema 和错误 Schema。工作空间和会话由现有控制器提供，切换范围会取消请求并丢弃旧响应。生产授权、版本选择、签发和实际执行结果以服务端为准。
+
+## 草稿、发布与恢复
+
+[命令状态](../../src/features/plugins/work-plugin.ts)分开记录本地输入、已保存草稿和当前发布。提交包含命令 ID、基线版本和草稿修订。重复点击被锁定，结果未知时在本页保持原请求核对。修订冲突保留输入并提示重新读取。确认发布后重新读取当前版本。时间线只读成功发布，上一版按成员过滤。历史还原覆盖所选成员草稿，再次发布才生效。还原当前版本经确认丢弃该草稿及未保存的变更，不触发线上退回。未发布的新成员可删除草稿。
+
+[步骤编辑器](../../src/features/plugins/ActionFlowEditor.vue)在输入、步骤和输出之间展示来源与引用。首步打开企微，按操作元数据编辑常量、输入、前序输出和固定资源。支持插入、复制、移动、删除、多条件分支和只读操作的次数或逐项循环。缺失来源保留原路径并提示。样例演算仅预览单项映射和判断，不调用终端。真实试跑使用已发布动作的任务入口。未开放的模型和发送入口不作为可执行步骤。
+
+[资源编辑器](../../src/features/plugins/WorkResourceEditor.vue)支持 PNG 主图、最多三张变体、替换、移除和窗口区域。浏览器本地解码样图，图片提交应用选区编码，区域提交相对窗口的四项比例。可按数字微调，支持可选企微版本及 DPI。引用提示取当前可见的发布和草稿定义，历史资源版本不可用时保留原引用。
+
+## 兼容入口
+
+「签名包登记与历史版本」进入 `/workspaces/:workspaceId/plugin-versions`，按原授权登记、验签及启用。原固定路径 `/workspaces/:workspaceId/plugins/:pluginId/versions/:version` 和末尾 `/actions`、`/resources` 保留，支持旧版定义和固定发送任务。旧绝对像素区域不自动换算。
 
 ## 验证
 
-- [Plugin 麦芽交互原型](../prototypes/plugins.html)
-- [TC-SAGE-011](../test-cases/TC-SAGE-011.md) 和 [TC-SAGE-012](../test-cases/TC-SAGE-012.md)
-- `pnpm check:plugins-browser` 使用本地 Chrome、生成客户端和合成响应。Mud 的验签及过滤分别在 Mud 路由入口验证。
-
-## 工作区 Action 与 Resource 定义
-
-已启用版本的详情提供「Action 管理」和「Resource 管理」，分别进入固定版本路径下的 `/actions` 与 `/resources`。签名包清单和工作区定义各自保留。当前根成员可创建本人的草稿，保存、发布和派生按服务端单条 `canManage` 与当前修订重新核对。
-
-| 入口 | 实现 |
-| --- | --- |
-| Action | [编辑表单](../../src/features/plugins/ActionAuthoringForm.vue)用固定 Operation 的输入 Schema 展开参数，允许常量、Action 输入映射和已发布 Resource。保存提交资源 ID 和确切版本，摘要由 Mud 核对。输出 Schema 按需展开。 |
-| Resource | [编辑表单](../../src/features/plugins/ResourceAuthoringForm.vue)可编辑识别区域边界或 PNG 模板，并保存企微版本与 DPI。原图通过授权的 `getPluginResourcePreview` 读取，目录只显示版本和元数据。展开「Action 引用」会分页查当前获准的 Action 并匹配确切资源版本。 |
-| 版本恢复 | [目录状态](../../src/features/plugins/plugin-definitions.ts)将写入限定在当前授权根和精确版本。字段错误留在原编辑器，响应未知时只重查本页原版本。已发布定义只读，修改从发布版本派生新的草稿。 |
-
-[工作区定义原型](../prototypes/plugin-authoring.html) · [TC-SAGE-014](../test-cases/TC-SAGE-014.md) · [TC-SAGE-015](../test-cases/TC-SAGE-015.md)
+[插件原型](../prototypes/plugins.html) · [已确认的编辑样稿](../../../docs/iterations/2026-12-plugin-action/prototype/action-editor.html) · [旧版定义原型](../prototypes/plugin-authoring.html) · [TC-SAGE-017](../test-cases/TC-SAGE-017.md)。浏览器检查采用合成响应，真实跨工程联验单独记录。

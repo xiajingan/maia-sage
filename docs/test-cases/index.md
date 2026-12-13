@@ -18,3 +18,4 @@
 | [TC-SAGE-014](TC-SAGE-014.md) | 保存和发布固定 Operation 与 Resource 版本的 Action | P1 | US-014、US-015 |
 | [TC-SAGE-015](TC-SAGE-015.md) | 保存和发布适配企微的区域与 PNG 模板 | P1 | US-014 |
 - [TC-SAGE-016](TC-SAGE-016.md) · 使用已发布版本创建固定任务并恢复原请求。
+- [TC-SAGE-017](TC-SAGE-017.md) · 工作插件动作、资源、时间线及执行记录。
