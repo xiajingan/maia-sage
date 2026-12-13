@@ -240,8 +240,8 @@ async function submitRegistration() {
         (result && selected && !selectedItem) ||
         (result && !selected && !result.items.length)
     "
-    class="panel feature-section notice"
     ref="catalogState"
+    class="panel feature-section notice"
     aria-label="插件目录状态"
     tabindex="-1"
     :aria-busy="busy"

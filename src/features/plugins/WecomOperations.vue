@@ -42,8 +42,8 @@ function retry() {
 
 <template>
   <section
-    class="panel feature-section plugin-operation-section"
     ref="panel"
+    class="panel feature-section plugin-operation-section"
     aria-labelledby="wecom-operations-title"
     tabindex="-1"
     :aria-busy="busy"
