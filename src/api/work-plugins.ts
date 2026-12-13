@@ -1,0 +1,63 @@
+import type * as Client from "maia-mud-client";
+import { ApiFailure } from "../auth/session";
+type Command<Data extends { body: unknown }, Result> = (
+  token: string,
+  pluginId: string,
+  body: Data["body"],
+  signal: AbortSignal,
+) => Promise<Result>;
+export interface WorkApi {
+  list(
+    token: string,
+    workspaceId: string,
+    signal: AbortSignal,
+    cursor?: string,
+  ): Promise<Client.ListWorkPluginsResponse>;
+  operations(
+    token: string,
+    workspaceId: string,
+    signal: AbortSignal,
+    instanceId?: string,
+  ): Promise<Client.ListWorkOperationsResponse>;
+  detail(
+    token: string,
+    workspaceId: string,
+    pluginId: string,
+    signal: AbortSignal,
+    version?: number,
+  ): Promise<Client.GetWorkPluginResponse>;
+  history(
+    token: string,
+    workspaceId: string,
+    pluginId: string,
+    signal: AbortSignal,
+    cursor?: string,
+  ): Promise<Client.ListWorkHistoryResponse>;
+  saveAction: Command<Client.SaveWorkActionData, Client.SaveWorkActionResponse>;
+  saveResource: Command<
+    Client.SaveWorkResourceData,
+    Client.SaveWorkResourceResponse
+  >;
+  publish: Command<
+    Client.PublishWorkMemberData,
+    Client.PublishWorkMemberResponse
+  >;
+  discard: Command<
+    Client.DiscardWorkDraftData,
+    Client.DiscardWorkDraftResponse
+  >;
+  restore: Command<
+    Client.RestoreWorkMemberData,
+    Client.RestoreWorkMemberResponse
+  >;
+}
+export class WorkFailure extends ApiFailure {
+  constructor(status: number, error: Client.SaveWorkActionError) {
+    super(status, error.requestId, error.recovery, error.code);
+    this.fields =
+      error.issues?.map((issue) =>
+        [issue.stepId, issue.field].filter(Boolean).join(" · "),
+      ) ?? [];
+  }
+  readonly fields: string[];
+}

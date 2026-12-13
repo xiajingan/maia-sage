@@ -1,0 +1,266 @@
+import { computed, type Ref } from "vue";
+import type {
+  GetWorkPluginResponse,
+  ListWorkOperationsResponse,
+  ListWorkHistoryResponse,
+} from "maia-mud-client";
+export type Detail = GetWorkPluginResponse;
+export type Action = Detail["actions"][number];
+export type Resource = Detail["resources"][number];
+export type Release = ListWorkHistoryResponse["items"][number];
+export type Flow = Action["definition"];
+export type Operation = ListWorkOperationsResponse["items"][number];
+export type Step = Flow["steps"][number];
+export type MapStep = Exclude<Step, { kind: "condition" }>;
+export type Condition = Extract<Step, { kind: "condition" }>["condition"];
+export type Mapping = MapStep["input_mapping"][string];
+export const scalarTypes = ["string", "integer", "number", "boolean"] as const;
+export function useActionFlow(
+  flow: Ref<Flow>,
+  operations: () => Operation[],
+  resources: () => Resource[],
+) {
+  const operation = (type: string) => operations().find((op) => op.id === type);
+  function move(id: string, offset: number) {
+    const steps = flow.value.steps,
+      i = steps.findIndex((s) => s.id === id);
+    if (i < 0 || !steps[i + offset]) return;
+    steps.splice(i + offset, 0, ...steps.splice(i, 1));
+  }
+  const ids = new Set(flow.value.steps.map((s) => s.id));
+  function fresh(base: string) {
+    let id = base,
+      n = 1;
+    while (ids.has(id)) id = base.slice(0, 40) + "_" + ++n;
+    ids.add(id);
+    return id;
+  }
+  function insert(index: number, kind: Step["kind"], type: string) {
+    if (flow.value.steps.length >= 32 || index < 1) return;
+    const action = operation(type);
+    if (kind !== "condition" && (!action?.available || type === "open_qiwei"))
+      return;
+    const id = fresh(kind === "condition" ? "check" : type);
+    const step: Step =
+      kind === "condition"
+        ? {
+            id,
+            kind,
+            condition: {
+              logic: "and",
+              clauses: [{ source: "", operator: "is_true" }],
+              on_true: { action: "continue" },
+              on_false: { action: "stop_failure" },
+            },
+          }
+        : kind === "loop"
+          ? { id, kind, type, input_mapping: {}, loop: { repeat: 3 } }
+          : { id, kind, type, input_mapping: {} };
+    flow.value.steps.splice(index, 0, step);
+    return step;
+  }
+  function copy(id: string) {
+    const index = flow.value.steps.findIndex((s) => s.id === id);
+    const original = flow.value.steps[index];
+    if (!original || index === 0 || flow.value.steps.length >= 32) return;
+    const step: Step = JSON.parse(JSON.stringify(original));
+    step.id = fresh(id);
+    flow.value.steps.splice(index + 1, 0, step);
+    return step;
+  }
+  function remove(id: string) {
+    const index = flow.value.steps.findIndex((s) => s.id === id);
+    if (index > 0) flow.value.steps.splice(index, 1);
+  }
+  const references = computed(() => {
+    const rows: { id: string; field: string; source: string }[] = [];
+    for (const s of flow.value.steps) {
+      if (s.kind === "condition") {
+        s.condition.clauses.forEach((clause, i) =>
+          rows.push({
+            id: s.id,
+            field: "条件 " + (i + 1),
+            source: clause.source,
+          }),
+        );
+      } else {
+        for (const [field, m] of Object.entries(s.input_mapping))
+          if (m.kind === "ref") rows.push({ id: s.id, field, source: m.value });
+        if (s.kind === "loop" && "for_each" in s.loop)
+          rows.push({ id: s.id, field: "for_each", source: s.loop.for_each });
+      }
+    }
+    for (const [field, out] of Object.entries(flow.value.outputs))
+      rows.push({ id: "outputs", field, source: out.source });
+    return rows;
+  });
+  function consumers(value: string) {
+    return references.value
+      .filter((r) => r.source === value)
+      .map(({ id, field }) => ({ id, field }));
+  }
+  function produced(s: Step) {
+    const prefix = "$prev." + s.id + ".";
+    const fields: Record<string, string> =
+      s.kind === "condition" ? {} : (operation(s.type)?.outputs ?? {});
+    return [
+      { id: s.id, path: prefix + "success", type: "boolean" },
+      ...Object.entries(fields).map(([key, type]) => ({
+        id: s.id,
+        path: prefix + "output." + key,
+        type,
+      })),
+      ...(s.kind === "loop"
+        ? [{ id: s.id, path: prefix + "output.attempts", type: "integer" }]
+        : []),
+    ];
+  }
+  function sources(id: string, type?: string) {
+    const all = Object.entries(flow.value.inputs).map(([name, input]) => ({
+      id: "inputs",
+      path: "$input." + name,
+      type: String(input.type),
+    }));
+    for (const step of flow.value.steps) {
+      if (step.id === id) break;
+      all.push(...produced(step));
+    }
+    return all.filter((s) =>
+      type
+        ? s.type === type || (type === "number" && s.type === "integer")
+        : s.type !== "match",
+    );
+  }
+  const issues = computed(() => {
+    const list: { id: string; field: string; message: string }[] = [];
+    for (const s of flow.value.steps) {
+      if (s.kind === "condition") {
+        const later = flow.value.steps
+          .slice(flow.value.steps.indexOf(s) + 1)
+          .map((t) => t.id);
+        for (const branch of [s.condition.on_true, s.condition.on_false]) {
+          if (
+            branch.action === "skip" &&
+            (!branch.targets?.length ||
+              branch.targets.some((target) => !later.includes(target)))
+          )
+            list.push({
+              id: s.id,
+              field: "跳过步骤",
+              message: "请选择有效的后续步骤",
+            });
+        }
+        s.condition.clauses.forEach((clause, i) => {
+          const source = sources(s.id).find((o) => o.path === clause.source);
+          if (
+            !source ||
+            !operators(source.type).includes(clause.operator) ||
+            (clause.operator === "equals" &&
+              (clause.expected == null || !valid(source.type, clause.expected)))
+          )
+            list.push({
+              id: s.id,
+              field: "条件 " + (i + 1),
+              message: "请核对条件来源、比较方式与期望值",
+            });
+        });
+        continue;
+      }
+      if (s.kind === "loop") {
+        if ("for_each" in s.loop) {
+          if (
+            !sources(s.id, "string").map((o) => o.path).includes(s.loop.for_each) ||
+            !s.loop.item_param ||
+            operation(s.type)?.inputs[s.loop.item_param]?.type !== "string"
+          )
+            list.push({
+              id: s.id,
+              field: "逐项循环",
+              message: "请选择字符串数组来源和接收参数",
+            });
+        } else if (
+          !Number.isInteger(s.loop.repeat) ||
+          !(s.loop.repeat! >= 1 && s.loop.repeat! <= 20)
+        )
+          list.push({
+            id: s.id,
+            field: "循环次数",
+            message: "请输入 1 到 20 的整数",
+          });
+      }
+      const op = operation(s.type);
+      if (!op?.available) {
+        list.push({ id: s.id, field: "操作", message: "操作不可用" });
+        continue;
+      }
+      for (const [field, param] of Object.entries(op.inputs)) {
+        if (
+          s.kind === "loop" &&
+          "for_each" in s.loop &&
+          s.loop.item_param === field
+        )
+          continue;
+        const m = s.input_mapping[field];
+        if (
+          m?.kind === "literal" &&
+          (!valid(param.type, m.value) ||
+            (typeof m.value === "number" &&
+              (m.value < (param.minimum ?? -Infinity) ||
+                m.value > (param.maximum ?? Infinity))))
+        )
+          list.push({ id: s.id, field, message: "请核对常量类型和范围" });
+        if (!m) {
+          if (param.required)
+            list.push({ id: s.id, field, message: "请选择参数来源" });
+          continue;
+        }
+        if (
+          m.kind === "ref" &&
+          !sources(s.id, param.type).some((o) => o.path === m.value)
+        )
+          list.push({
+            id: s.id,
+            field,
+            message: "来源已失效，请选择匹配类型的输入或前序输出",
+          });
+        if (
+          m.kind === "resource" &&
+          !resources().some(
+            (r) =>
+              r.id === m.resourceId &&
+              r.version === m.resourceVersion &&
+              r.definition.content.type === param.type,
+          )
+        )
+          list.push({ id: s.id, field, message: "请核对资源及版本" });
+      }
+    }
+    for (const [field, out] of Object.entries(flow.value.outputs))
+      if (!sources("outputs", out.type).some((o) => o.path === out.source))
+        list.push({ id: "outputs", field, message: "请选择有效的输出来源" });
+    return list;
+  });
+  return {
+    insert,
+    copy,
+    remove,
+    sources,
+    consumers,
+    produced,
+    operation,
+    move,
+    issues,
+  };
+}
+export function operators(type?: string) {
+  return type === "boolean"
+    ? ["is_true", "is_false", "equals"]
+    : type === "string"
+      ? ["is_empty", "equals"]
+      : ["is_zero", "equals"];
+}
+function valid(type: string, value: unknown) {
+  return type === "integer"
+    ? Number.isSafeInteger(value)
+    : type === typeof value;
+}

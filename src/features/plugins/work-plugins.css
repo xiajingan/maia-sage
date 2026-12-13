@@ -1,0 +1,110 @@
+.flow-grid,
+.flow-column,
+.flow-path,
+.flow-column fieldset,
+.flow-column label,
+.work-stack {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-3);
+  align-content: start;
+}
+.flow-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+}
+.flow-column,
+.work-stack {
+  overflow-wrap: anywhere;
+}
+.flow-column :is(h2, h3, p),
+.work-stack :is(h2, h3, p) {
+  margin: 0;
+}
+.flow-column small,
+.work-stack small {
+  display: block;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-normal);
+}
+.flow-bar,
+.flow-route,
+.flow-column label.flow-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.flow-bar,
+.flow-route {
+  justify-content: space-between;
+}
+.flow-route,
+.flow-column fieldset {
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+  padding: var(--space-3);
+  margin: 0;
+}
+.flow-column label {
+  gap: var(--space-1);
+}
+.flow-column :is(input:not([type="checkbox"]), select),
+.work-stack select,
+.work-stack input:not([type="checkbox"]) {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  font: inherit;
+  min-block-size: var(--control-height);
+  border: var(--line-thin) solid var(--color-active-line);
+  border-radius: var(--radius-control);
+  padding: var(--space-2);
+  color: inherit;
+  background: var(--color-surface);
+}
+.flow-path {
+  position: relative;
+}
+.flow-path::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--space-5);
+  inset-inline-start: var(--space-6);
+  border-left: var(--line-thin) solid var(--color-active-line);
+}
+.flow-path button.flow-node {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  text-align: start;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border-color: var(--color-line);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.flow-path button.flow-node[aria-pressed="true"] {
+  border-color: var(--color-action);
+  background: var(--color-soft);
+}
+.flow-node > span:first-child {
+  display: grid;
+  place-items: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-action);
+}
+.flow-node[aria-pressed="true"] > span:first-child {
+  color: var(--color-surface);
+  background: var(--color-action);
+}
+@media (max-width: 68rem) {
+  .flow-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

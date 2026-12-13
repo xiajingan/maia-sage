@@ -1,0 +1,175 @@
+import { ref, watch, onScopeDispose } from "vue";
+import { WorkFailure, type WorkApi } from "../../api/work-plugins";
+import { ApiFailure, type createSessionController } from "../../auth/session";
+import { useWorkspaceRead } from "../../auth/workspace-read";
+import type { Action, Resource, Detail, Release, Flow } from "./action-flow";
+type Member = Action | Resource;
+type Session = Pick<
+  ReturnType<typeof createSessionController>,
+  "state" | "withAccess"
+>;
+type Command =
+  "saveAction" | "saveResource" | "publish" | "discard" | "restore";
+function replace<T extends { id: string }>(list: T[], item: T) {
+  return list.some((r) => r.id === item.id)
+    ? list.map((r) => (r.id === item.id ? item : r))
+    : [...list, item];
+}
+export function useWorkPlugin(
+  session: Session,
+  api: Pick<WorkApi, "detail"> & Partial<WorkApi>,
+  workspaceId: string,
+  pluginId: string,
+) {
+  const page = useWorkspaceRead<Detail>(session, workspaceId);
+  const submitting = ref(false),
+    notice = ref(""),
+    unknown = ref(false);
+  let request: AbortController | undefined;
+  let pending:
+    | ((
+        token: string,
+        signal: AbortSignal,
+      ) => Promise<Member | Detail | Release>)
+    | undefined;
+  function clear() {
+    request?.abort();
+    request = undefined;
+    pending = undefined;
+    submitting.value = false;
+    unknown.value = false;
+    notice.value = "";
+  }
+  watch(() => session.state.session, clear, { flush: "sync" });
+  onScopeDispose(clear);
+  function refresh() {
+    if (submitting.value || unknown.value) return;
+    clear();
+    return page.read((token, signal) =>
+      api.detail(token, workspaceId, pluginId, signal),
+    );
+  }
+  function submit(
+    cmd: Command,
+    member?: Member,
+    definition?: Flow | Resource["definition"],
+    version?: number,
+  ) {
+    const detail = page.result.value;
+    if (
+      !detail?.canManage ||
+      pending ||
+      submitting.value ||
+      session.state.session?.rootWorkspace.id !== workspaceId
+    )
+      return;
+    const base = {
+      workspaceId,
+      commandId: globalThis.crypto.randomUUID(),
+      baseVersion: detail.publishedVersion,
+      editRevision: member?.editRevision ?? 0,
+      id: member?.id,
+    };
+    if (cmd === "saveAction" && definition && "steps" in definition) {
+      const save = api.saveAction;
+      if (!save) return;
+      const body = {
+        ...base,
+        definition: JSON.parse(JSON.stringify(definition)) as Flow,
+      };
+      pending = (token, signal) => save(token, pluginId, body, signal);
+    } else if (
+      cmd === "saveResource" &&
+      definition &&
+      "content" in definition
+    ) {
+      const save = api.saveResource;
+      if (!save) return;
+      const body = {
+        ...base,
+        definition: JSON.parse(
+          JSON.stringify(definition),
+        ) as Resource["definition"],
+      };
+      pending = (token, signal) => save(token, pluginId, body, signal);
+    } else if (member) {
+      const kind: Release["kind"] =
+        "steps" in member.definition ? "action" : "resource";
+      const body = { ...base, id: member.id, kind };
+      if (cmd === "restore" && version && api.restore) {
+        const restore = api.restore;
+        pending = (token, signal) =>
+          restore(token, pluginId, { ...body, memberVersion: version }, signal);
+      } else if (cmd === "discard" || cmd === "publish") {
+        const send = api[cmd];
+        if (send)
+          pending = (token, signal) => send(token, pluginId, body, signal);
+      }
+    }
+    return reconcile();
+  }
+  async function reconcile() {
+    const send = pending,
+      detail = page.result.value;
+    if (
+      !send ||
+      !detail ||
+      submitting.value ||
+      session.state.session?.rootWorkspace.id !== workspaceId
+    )
+      return;
+    submitting.value = true;
+    notice.value = "";
+    request = new globalThis.AbortController();
+    const signal = request.signal;
+    try {
+      const response = await session.withAccess(signal, (token) =>
+        send(token, signal),
+      );
+      if (signal.aborted) return;
+      if (!response) throw new ApiFailure(0);
+      pending = undefined;
+      unknown.value = false;
+      if ("actions" in response) page.result.value = response;
+      else if ("versionLabel" in response) {
+        notice.value = "已发布 " + response.versionLabel;
+        await page.read((token, s) =>
+          api.detail(token, workspaceId, pluginId, s),
+        );
+        if (signal.aborted) return;
+      } else {
+        page.result.value = {
+          ...detail,
+          hasDraft: true,
+          ...("steps" in response.definition
+            ? { actions: replace(detail.actions, response as Action) }
+            : { resources: replace(detail.resources, response as Resource) }),
+        };
+        notice.value = "草稿已保存";
+      }
+      return response;
+    } catch (error) {
+      if (signal.aborted) return;
+      const failure = error instanceof ApiFailure ? error : undefined;
+      if (!failure || failure.status === 0 || failure.status >= 500) {
+        unknown.value = true;
+        notice.value = "提交结果待核实。请使用原请求核对。";
+        return;
+      }
+      pending = undefined;
+      unknown.value = false;
+      if ([401, 403, 404].includes(failure.status)) {
+        page.clear();
+        page.failure.value = "denied";
+      } else if (failure.status === 409)
+        notice.value = "版本或修订已变化。请保留输入，重新读取后核对。";
+      else
+        notice.value =
+          "提交未通过，请检查字段和依赖。" +
+          (failure instanceof WorkFailure ? failure.fields.join("、") : "");
+    } finally {
+      if (!signal.aborted) submitting.value = false;
+    }
+  }
+  return { ...page, refresh, submit, reconcile, unknown, notice, submitting };
+}
