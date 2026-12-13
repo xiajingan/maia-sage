@@ -1057,14 +1057,16 @@ try {
   const testLabel = "给企鹅发送固定测试消息";
   let published = false;
   let waitingReason = "terminal_offline";
-  await page.route(endpoint + "/options", (route) => route.fulfill({ json: {
+  await page.route(endpoint + "/options{,?*}", (route) => route.fulfill({ json: {
     accounts: [{ accountId: "125", label: "彦祖" }],
     types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
+    actions: [{ id: "801", version: 2, name: "已发布的校验发送",
+      inputs: { recipientName: { type: "string", required: true }, text: { type: "string", required: true } } }],
   } }));
   await page.route(endpoint + "/publish", (route) => {
     assert.equal(route.request().headers().authorization, "Bearer browser-fixture");
     sent.push(route.request().postDataJSON());
-    if (sent.length === 1) return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+    if (sent.length === 1 || sent.length === 3) return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
     published = true;
     return route.fulfill({ json: { taskId: "501", todoId: "601" } });
   });
@@ -1098,6 +1100,26 @@ try {
   assert.equal(sent.length, 2);
   assert.deepEqual(sent[0], { accountId: "125", type: "fixed_test_send", requestId: sent[1].requestId });
   assert.equal(firstPreview, `maia 任务实测 #${sent[0].requestId.slice(-6).toUpperCase()}`);
+
+  await button("发布任务").click();
+  await page.getByRole("combobox", { name: "任务类型" }).selectOption("action:801:2");
+  await expect(button("立即执行")).toBeDisabled();
+  await page.getByLabel("recipientName").fill("企鹅");
+  await page.getByLabel("text", { exact: true }).fill("由动作输入提供的合成文本");
+  await button("立即执行").click();
+  await expect(page.getByText("暂未确认发布结果，可继续提交同一请求。")).toBeVisible();
+  assert.equal(await page.evaluate(() => Object.values(sessionStorage).some(value => value.includes("由动作输入提供的合成文本"))), false);
+  await page.reload();
+  await button("发布任务").click();
+  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("action:801:2");
+  await expect(button("继续提交原请求")).toBeDisabled();
+  await page.getByLabel("recipientName").fill("企鹅");
+  await page.getByLabel("text", { exact: true }).fill("由动作输入提供的合成文本");
+  await button("继续提交原请求").click();
+  await expect(page.getByText("任务已发布。", { exact: true })).toBeVisible();
+  assert.deepEqual(sent[2], sent[3]);
+  assert.deepEqual(sent[3].action, { id: "801", version: 2 });
+  assert.deepEqual(sent[3].inputs, { recipientName: "企鹅", text: "由动作输入提供的合成文本" });
   await expect(page.getByRole("table", { name: "任务" })).toContainText("等待终端上线");
   await expect(page.getByRole("table", { name: "任务" })).toContainText("截止");
   await expect(page.getByRole("table", { name: "任务" }).getByRole("columnheader")).toHaveText(["任务名称", "执行账号", "任务状态", "发布时间"]);

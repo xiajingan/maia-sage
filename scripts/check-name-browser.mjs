@@ -1228,7 +1228,7 @@ try {
     taskId: "501", name: "合成任务", type: "fixed_test_send", accountId: "125", status: "queued",
     createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
   }] } }));
-  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks/options", (route) => route.fulfill({ json: {
+  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks/options{,?*}", (route) => route.fulfill({ json: {
     accounts: [{ accountId: "125", label: "合成备用名称" }],
     types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
   } }));

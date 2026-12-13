@@ -17,6 +17,11 @@ import { fixedTaskPath } from "./fixed-task-read";
 type Options = Awaited<ReturnType<FixedTaskApi["getFixedTaskOptions"]>>;
 type TaskPage = Awaited<ReturnType<FixedTaskApi["listFixedTasks"]>>;
 type PublishInput = Parameters<FixedTaskApi["publishFixedTask"]>[1];
+type ActionOption = NonNullable<Options["actions"]>[number];
+type PendingMetadata = Pick<PublishInput, "requestId" | "accountId" | "type"> & {
+  action?: Pick<ActionOption, "id" | "version">;
+};
+type ActionInputs = Record<string, string | number | boolean>;
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
@@ -44,6 +49,8 @@ const selectedAccount = ref("");
 const selectedType = ref("");
 const requestId = ref("");
 const pending = ref<PublishInput>();
+const pendingMetadata = ref<PendingMetadata>();
+const inputValues = ref<ActionInputs>({});
 const publishing = ref(false);
 const publishMessage = ref("");
 const publishedId = ref<string>();
@@ -93,9 +100,24 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   timeStyle: "medium",
 });
 const formatDate = (value: string) => dateFormat.format(new Date(value));
-const taskType = computed(() => options.result.value?.types.find(({ type }) => type === selectedType.value));
+const actionKey = (action: Pick<ActionOption, "id" | "version">) => `action:${action.id}:${action.version}`;
+const action = computed(() => options.result.value?.actions?.find(item => actionKey(item) === selectedType.value));
+const taskType = computed(() => options.result.value?.types.find(
+  ({ type }) => type === (action.value ? "fixed_test_send" : selectedType.value),
+));
+const locked = computed(() => !!pendingMetadata.value);
+const actionInputs = computed(() => Object.entries(action.value?.inputs ?? {}));
+const validInputs = computed(() => actionInputs.value.every(([field, input]) => {
+  const value = inputValues.value[field];
+  if (value === undefined || value === "") return !input.required;
+  if (input.type === "integer") return Number.isSafeInteger(value);
+  if (input.type === "number") return typeof value === "number" && Number.isFinite(value);
+  return typeof value === input.type;
+}));
+watch(selectedType, () => { inputValues.value = {}; }, { flush: "sync" });
 const account = computed(() => options.result.value?.accounts.find(({ accountId }) => accountId === selectedAccount.value));
-const canPublish = computed(() => Boolean(account.value && taskType.value && requestId.value && !publishing.value));
+const canPublish = computed(() => Boolean(account.value && taskType.value && requestId.value &&
+  !publishing.value && (!action.value || pending.value || validInputs.value)));
 const previewText = computed(() => taskType.value && requestId.value
   ? `${taskType.value.text} #${requestId.value.slice(-6).toUpperCase()}`
   : "");
@@ -144,11 +166,19 @@ function loadPending(key: string | undefined) {
         typeof value.requestId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.requestId) &&
         "accountId" in value && typeof value.accountId === "string" && /^[1-9]\d{0,18}$/.test(value.accountId) &&
         "type" in value && value.type === "fixed_test_send")
-      return { requestId: value.requestId, accountId: value.accountId, type: value.type } satisfies PublishInput;
+    {
+      const data: PendingMetadata = { requestId: value.requestId, accountId: value.accountId, type: value.type };
+      if (!("action" in value)) return data;
+      const action = value.action;
+      if (action && typeof action === "object" && "id" in action && typeof action.id === "string" &&
+          /^[1-9]\d{0,18}$/.test(action.id) && "version" in action &&
+          typeof action.version === "number" && Number.isSafeInteger(action.version) && action.version > 0)
+        return { ...data, action: { id: action.id, version: action.version } };
+    }
   } catch { /* Session storage may be disabled. */ }
 }
 
-function savePending(key: string | undefined, input?: PublishInput) {
+function savePending(key: string | undefined, input?: PendingMetadata) {
   if (!key) return;
   try {
     if (input) globalThis.sessionStorage.setItem(key, JSON.stringify(input));
@@ -159,19 +189,25 @@ function savePending(key: string | undefined, input?: PublishInput) {
 async function loadOptions() {
   const get = props.getOptions;
   if (!get) return;
-  await options.read(get);
-  if (!publishOpen.value || pending.value) return;
+  await options.read((token, signal) => get(token, signal, true));
+  if (!publishOpen.value || locked.value) return;
   selectedAccount.value = options.result.value?.accounts[0]?.accountId ?? "";
   selectedType.value = options.result.value?.types[0]?.type ?? "";
 }
 
 async function openPublish() {
   if (publishOpen.value) return;
-  pending.value ??= loadPending(pendingKey());
-  requestId.value = pending.value?.requestId ?? globalThis.crypto.randomUUID();
-  selectedAccount.value = pending.value?.accountId ?? "";
-  selectedType.value = pending.value?.type ?? "";
-  publishMessage.value = pending.value ? "上次发布结果待确认，继续提交将核对原请求。" : "";
+  pendingMetadata.value ??= loadPending(pendingKey());
+  const original = pendingMetadata.value;
+  requestId.value = original?.requestId ?? globalThis.crypto.randomUUID();
+  selectedAccount.value = original?.accountId ?? "";
+  selectedType.value = original?.action ? actionKey(original.action) : original?.type ?? "";
+  if (pending.value && "inputs" in pending.value) inputValues.value = { ...pending.value.inputs };
+  publishMessage.value = original
+    ? original.action && !pending.value
+      ? "上次发布结果待确认。核对任务列表，继续原请求时请重新输入原内容。"
+      : "上次发布结果待确认，继续提交将核对原请求。"
+    : "";
   publishedId.value = undefined;
   publishOpen.value = true;
   await nextTick();
@@ -184,13 +220,21 @@ async function publish() {
   if (!submit || !canPublish.value || taskType.value?.type !== "fixed_test_send") return;
   const key = pendingKey();
   if (!key) return;
-  const input = pending.value ?? {
+  const base = {
     accountId: selectedAccount.value,
     type: taskType.value.type,
     requestId: requestId.value,
   };
+  const selected = action.value;
+  const values = Object.fromEntries(Object.entries(inputValues.value).filter(([, value]) => value !== ""));
+  const input: PublishInput = pending.value ?? (selected
+    ? { ...base, action: { id: selected.id, version: selected.version }, inputs: values }
+    : base);
   pending.value = input;
-  savePending(key, input);
+  const metadata: PendingMetadata = { requestId: input.requestId, accountId: input.accountId, type: input.type,
+    ...(selected && { action: { id: selected.id, version: selected.version } }) };
+  pendingMetadata.value = metadata;
+  savePending(key, metadata);
   publishRequest = new globalThis.AbortController();
   const signal = publishRequest.signal;
   publishing.value = true;
@@ -203,6 +247,8 @@ async function publish() {
       return;
     }
     pending.value = undefined;
+    pendingMetadata.value = undefined;
+    inputValues.value = {};
     savePending(key);
     publishedId.value = result.taskId;
     publishOpen.value = false;
@@ -211,6 +257,13 @@ async function publish() {
     void load();
   } catch (error) {
     if (signal.aborted) return;
+    if (error instanceof ApiFailure && error.status === 400 && "action" in input) {
+      pending.value = undefined;
+      pendingMetadata.value = undefined;
+      savePending(key);
+      publishMessage.value = "动作输入与发布定义不符，请检查字段及当前收件人。";
+      return;
+    }
     publishMessage.value = error instanceof ApiFailure && [403, 404].includes(error.status)
       ? "当前无法使用该账号发布任务。"
       : "暂未确认发布结果，可继续提交同一请求。";
@@ -223,6 +276,8 @@ function clearPublish() {
   publishRequest?.abort();
   publishRequest = undefined;
   pending.value = undefined;
+  pendingMetadata.value = undefined;
+  inputValues.value = {};
   publishing.value = false;
   publishOpen.value = false;
   publishedId.value = undefined;
@@ -309,7 +364,7 @@ onMounted(() => props.returnPosition
         <fieldset
           ref="accountChoices"
           class="account-choices"
-          :disabled="publishing || !!pending"
+          :disabled="publishing || locked"
         >
           <legend>执行账号</legend>
           <label
@@ -336,7 +391,7 @@ onMounted(() => props.returnPosition
         <select
           id="publish-type"
           v-model="selectedType"
-          :disabled="publishing || !!pending"
+          :disabled="publishing || locked"
           required
         >
           <option
@@ -346,7 +401,49 @@ onMounted(() => props.returnPosition
           >
             {{ item.label }}
           </option>
+          <option
+            v-for="item in options.result.value.actions"
+            :key="actionKey(item)"
+            :value="actionKey(item)"
+          >
+            {{ item.name }} · v{{ item.version }}
+          </option>
         </select>
+        <template v-if="action">
+          <template
+            v-for="[field, input] in actionInputs"
+            :key="field"
+          >
+            <label :for="'publish-input-' + field">{{ field }}</label>
+            <select
+              v-if="input.type === 'boolean'"
+              :id="'publish-input-' + field"
+              v-model="inputValues[field]"
+              :disabled="publishing || !!pending"
+              :required="input.required"
+            >
+              <option value="">
+                请选择
+              </option>
+              <option :value="true">
+                是
+              </option>
+              <option :value="false">
+                否
+              </option>
+            </select>
+            <input
+              v-else
+              :id="'publish-input-' + field"
+              v-model="inputValues[field]"
+              :type="input.type === 'string' ? 'text' : 'number'"
+              :step="input.type === 'integer' ? '1' : 'any'"
+              :maxlength="input.type === 'string' ? 1000 : undefined"
+              :disabled="publishing || !!pending"
+              :required="input.required"
+            >
+          </template>
+        </template>
       </div>
       <dl
         v-if="taskType"
@@ -356,7 +453,7 @@ onMounted(() => props.returnPosition
           <dt>收件人</dt>
           <dd>{{ taskType.recipient }}</dd>
         </div>
-        <div>
+        <div v-if="!action">
           <dt>消息</dt>
           <dd>{{ previewText }}</dd>
         </div>
@@ -364,7 +461,7 @@ onMounted(() => props.returnPosition
       <p>终端暂未就绪时，任务会排队至就绪或超过截止时间。</p>
       <div class="actions">
         <Button
-          :label="pending ? '继续提交原请求' : '立即执行'"
+          :label="locked ? '继续提交原请求' : '立即执行'"
           type="submit"
           :disabled="!canPublish"
           :loading="publishing"
