@@ -136,7 +136,7 @@ const bindingReason = computed(() => ({
   binding_host_unverified: "终端无法确认账号绑定页留在企业微信内，请检查应用的打开方式。",
   device_binding_rejected: "终端已停止本轮绑定，请检查终端上的企业微信和智能待办应用。",
   wecom_start_unavailable: "终端无法启动受信任的企业微信，请核对企业微信安装。",
-  interactive_desktop_unavailable: "终端没有可操作的 Windows 桌面，请解锁后重试。",
+  interactive_desktop_unavailable: "终端未能切换到可操作的企业微信窗口。请确认 Windows 已解锁，并在终端空闲时重试。",
   wecom_observation_unavailable: "终端暂时无法判断企业微信的登录状态。",
   exit_session_unverified: "目标终端的企微已登录，尚未进入待扫码状态。",
   wecom_exit_unavailable: "目标终端的企微已登录，尚未进入待扫码状态。",
