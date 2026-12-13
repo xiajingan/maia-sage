@@ -28,6 +28,7 @@ const props = defineProps<{
   workspaceId: string;
   selected?: { id: string; version: number };
   returnPosition?: ListPosition;
+  fromWorkEnvironment?: boolean;
 }>();
 const emit = defineEmits<{
   open: [event: globalThis.MouseEvent, item: { id: string; version: number }];
@@ -60,6 +61,7 @@ const canEnable = computed(
     selectedItem.value.state === "registered",
 );
 const list = useTemplateRef("list");
+const catalogState = useTemplateRef("catalogState");
 const fileInput = useTemplateRef("fileInput");
 const detailsTitleId = "plugins-title";
 const registerAction = useTemplateRef("registerAction");
@@ -73,6 +75,13 @@ const maxBundleBytes = 13 * 1024 * 1024;
 onMounted(() =>
   withPaginationFocus(refresh, () => list.value, props.returnPosition?.itemId),
 );
+function retry() {
+  return withPaginationFocus(
+    refresh,
+    () => catalogState.value ?? list.value ?? globalThis.document.getElementById(detailsTitleId),
+    "plugin-retry",
+  );
+}
 function itemKey(item: { id: string; version: number }) {
   return pluginVersionPath(props.workspaceId, item.id, item.version);
 }
@@ -142,7 +151,7 @@ async function submitRegistration() {
       #breadcrumb
     >
       <Button
-        label="返回 Plugin 列表"
+        :label="fromWorkEnvironment ? '返回工作环境' : '返回 Plugin 列表'"
         text
         @click="emit('back')"
       />
@@ -175,6 +184,7 @@ async function submitRegistration() {
   >
     <form
       :aria-busy="readingFile || submitting"
+      class="plugin-registration-form"
       @submit.prevent="submitRegistration"
     >
       <h2 id="plugin-registration-title">
@@ -231,7 +241,9 @@ async function submitRegistration() {
         (result && !selected && !result.items.length)
     "
     class="panel feature-section notice"
+    ref="catalogState"
     aria-label="插件目录状态"
+    tabindex="-1"
     :aria-busy="busy"
   >
     <div v-if="busy">
@@ -256,7 +268,8 @@ async function submitRegistration() {
       <Button
         label="重试读取"
         outlined
-        @click="refresh"
+        data-list-action="plugin-retry"
+        @click="retry"
       />
     </template>
     <p

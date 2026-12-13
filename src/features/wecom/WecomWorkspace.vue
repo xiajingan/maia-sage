@@ -27,6 +27,7 @@ const props = defineProps<{
   api: WecomApi & Partial<Pick<PluginApi, "listWecomPluginOperations">>;
   session: ReturnType<typeof createSessionController>;
   workspaceId: string;
+  returnOperationId?: string;
   operationId?: string;
   returnPosition?: ListPosition;
 }>();
@@ -34,7 +35,7 @@ const emit = defineEmits<{
   operation: [id: string];
   contacts: [instanceId: string];
   terminals: [event: globalThis.MouseEvent];
-  pluginSource: [event: globalThis.MouseEvent, path: string];
+  pluginSource: [event: globalThis.MouseEvent, path: string, itemId: string];
   instance: [instanceId: string, position?: ListPosition];
 }>();
 const page = createWecomPage({
@@ -258,7 +259,7 @@ onBeforeUnmount(page.dispose);
   <PageHeader
     compact
     title="工作环境"
-    :focus-title="!returnPosition"
+    :focus-title="!returnPosition && !returnOperationId"
   >
     <template
       v-if="inWorkspace && !state.forbidden"
@@ -388,7 +389,8 @@ onBeforeUnmount(page.dispose);
       :session="session"
       :workspace-id="workspaceId"
       :instance-id="currentInstallation.instanceId"
-      @source="(event, path) => emit('pluginSource', event, path)"
+      :return-operation-id="returnOperationId"
+      @source="(event, path, itemId) => emit('pluginSource', event, path, itemId)"
     />
     <section
       v-if="state.instances && (state.instances.items.length > 1 || state.instances.nextCursor || state.instanceCursor)"

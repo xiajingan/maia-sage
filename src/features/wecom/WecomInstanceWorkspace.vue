@@ -15,13 +15,14 @@ const props = defineProps<{
   api: WecomApi & Partial<Pick<PluginApi, "listWecomPluginOperations">>;
   session: ReturnType<typeof createSessionController>;
   workspaceId: string;
+  returnOperationId?: string;
   instanceId: string;
 }>();
 const emit = defineEmits<{
   contacts: [];
   back: [];
   terminals: [event: globalThis.MouseEvent];
-  pluginSource: [event: globalThis.MouseEvent, path: string];
+  pluginSource: [event: globalThis.MouseEvent, path: string, itemId: string];
 }>();
 const page = shallowRef<GetChannelAppInstanceResponse>();
 const loading = ref(false);
@@ -86,7 +87,7 @@ onBeforeUnmount(() => {
 <template>
   <PageHeader
     :title="page ? corporationLabel(page) : `企业微信实例 ${instanceId}`"
-    focus-title
+    :focus-title="!returnOperationId"
   >
     <template #breadcrumb>
       <Button
@@ -156,6 +157,7 @@ onBeforeUnmount(() => {
     :session="session"
     :workspace-id="workspaceId"
     :instance-id="instanceId"
-    @source="(event, path) => emit('pluginSource', event, path)"
+    :return-operation-id="returnOperationId"
+    @source="(event, path, itemId) => emit('pluginSource', event, path, itemId)"
   />
 </template>

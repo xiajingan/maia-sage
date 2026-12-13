@@ -5,11 +5,12 @@ defineProps<{
   operation: PluginOperation;
   source?: string;
   minCeltVersion?: string;
+  initiallyOpen?: boolean;
 }>();
 </script>
 
 <template>
-  <details>
+  <details :open="initiallyOpen">
     <summary>{{ operation.name }} · v{{ operation.version }}</summary>
     <div>
       <p>{{ operation.description }}</p>

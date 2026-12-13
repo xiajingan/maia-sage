@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import Button from "primevue/button";
-import { computed, onMounted } from "vue";
+import { computed, onMounted, useTemplateRef } from "vue";
 import type { PluginApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
+import { withPaginationFocus } from "../../ui/pagination-focus";
 import { pluginVersionPath } from "./plugin-route";
 import { useWecomOperations } from "./wecom-operations";
 import OperationDefinition from "./OperationDefinition.vue";
@@ -13,9 +14,10 @@ const props = defineProps<{
   session: ReturnType<typeof createSessionController>;
   workspaceId: string;
   instanceId: string;
+  returnOperationId?: string;
 }>();
 const emit = defineEmits<{
-  source: [event: globalThis.MouseEvent, path: string];
+  source: [event: globalThis.MouseEvent, path: string, itemId: string];
 }>();
 const { result, busy, failure, refresh } = useWecomOperations(
   props.session,
@@ -25,16 +27,25 @@ const { result, busy, failure, refresh } = useWecomOperations(
 );
 const rows = computed(() => result.value?.items.map(operation => ({
   operation,
+  itemId: `wecom-operation:${operation.pluginId}:${operation.pluginVersion}:${operation.id}:${operation.version}`,
   source: `${operation.pluginId} · v${operation.pluginVersion}`,
   href: pluginVersionPath(props.workspaceId, operation.pluginId, operation.pluginVersion),
 })));
-onMounted(refresh);
+const panel = useTemplateRef("panel");
+onMounted(() => props.returnOperationId
+  ? withPaginationFocus(refresh, () => panel.value, props.returnOperationId)
+  : refresh());
+function retry() {
+  return withPaginationFocus(refresh, () => panel.value, "operation-retry");
+}
 </script>
 
 <template>
   <section
     class="panel feature-section plugin-operation-section"
+    ref="panel"
     aria-labelledby="wecom-operations-title"
+    tabindex="-1"
     :aria-busy="busy"
   >
     <div class="panel-heading">
@@ -65,7 +76,8 @@ onMounted(refresh);
         <Button
           label="重试读取 Operation"
           outlined
-          @click="refresh"
+          data-list-action="operation-retry"
+          @click="retry"
         />
       </template>
       <template v-else-if="result">
@@ -81,17 +93,19 @@ onMounted(refresh);
           </p>
           <ul class="plugin-operations">
             <li
-              v-for="{ operation, source, href } in rows"
-              :key="`${href}:${operation.id}:${operation.version}`"
+              v-for="{ operation, source, href, itemId } in rows"
+              :key="itemId"
             >
               <OperationDefinition
                 :operation="operation"
+                :initially-open="itemId === returnOperationId"
                 :source="source"
               >
                 <a
                   class="action-link"
                   :href="href"
-                  @click="emit('source', $event, href)"
+                  :data-list-action="itemId"
+                  @click="emit('source', $event, href, itemId)"
                 >查看来源版本与 Celt 兼容条件</a>
               </OperationDefinition>
             </li>

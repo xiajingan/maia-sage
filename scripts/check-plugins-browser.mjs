@@ -321,6 +321,7 @@ try {
   pluginMode = "populated";
   await button("重试读取").click();
   await expect(versionLink).toBeVisible();
+  await expect(page.getByRole("region", { name: "Plugin", exact: true })).toBeFocused();
   await expect(button("登记插件版本")).toHaveCount(0);
   await versionLink.click();
   await expect(
@@ -341,6 +342,7 @@ try {
   );
   operationMode = "populated";
   await button("重试读取 Operation").click();
+  await expect(section).toBeFocused();
   await section.getByText(operation.name + " · v1").click();
   await expect(section.getByText(`${signed.id} · v2`)).toBeVisible();
   await expect(section.getByRole("button")).toHaveCount(0);
@@ -359,6 +361,12 @@ try {
     .click();
   await expect(page).toHaveURL(versionUrl);
 
+  await button("返回工作环境").click();
+  await expect(page).toHaveURL(origin + "/workspaces/1/wecom");
+  await expect(
+    section.getByRole("link", { name: "查看来源版本与 Celt 兼容条件" }),
+  ).toBeFocused();
+
   operationMode = "empty";
   await page.goto(`${origin}/workspaces/1/wecom/instances/21`);
   await expect(section.getByRole("status")).toHaveText(
@@ -372,7 +380,7 @@ try {
   await expect(section.getByText(operation.name, { exact: false })).toHaveCount(
     0,
   );
-  assert.deepEqual(operationQueries, ["20", "20", "21", "20"]);
+  assert.deepEqual(operationQueries, ["20", "20", "20", "21", "20"]);
 
   await page.goto(`${origin}/prototype`);
   await expect(

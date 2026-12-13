@@ -82,6 +82,13 @@ const returningList = computed(() => {
   const position = listEntry.value ? positions.get(listEntry.value) : undefined;
   return position?.path === path.value ? position : undefined;
 });
+const sourceOperation = computed(() => {
+  const position = listEntry.value ? positions.get(listEntry.value) : undefined;
+  return position?.itemId.startsWith("wecom-operation:") ? position : undefined;
+});
+const returningOperation = computed(() =>
+  sourceOperation.value?.path === path.value ? sourceOperation.value.itemId : undefined,
+);
 function rememberList(position: ListPosition) {
   const key = listEntry.value && positions.get(listEntry.value)?.path === path.value
     ? listEntry.value : globalThis.crypto.randomUUID();
@@ -100,13 +107,13 @@ function backToList(target: string) {
     globalThis.history.back();
   else navigate(target);
 }
-function followWorkspace(event: globalThis.MouseEvent, target: string) {
+function followWorkspace(event: globalThis.MouseEvent, target: string, operationId?: string) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
     return;
   event.preventDefault();
   if (path.value === target) return;
-  navigate(target);
-  void nextTick(focusMain);
+  navigate(target, operationId ? rememberList({ itemId: operationId }) : undefined);
+  if (!operationId) void nextTick(focusMain);
 }
 function normalizeBusinessUrl() {
   if (
@@ -345,6 +352,7 @@ watch(
           :session="controller"
           :workspace-id="wecomInstanceRoute[1]!"
           :instance-id="wecomInstanceRoute[2]!"
+          :return-operation-id="returningOperation"
           @contacts="contactsPath(wecomInstanceRoute[2]!)"
           @terminals="followWorkspace($event, '/terminals')"
           @back="backToEnvironment"
@@ -357,7 +365,8 @@ watch(
           :session="controller"
           :workspace-id="installRoute[1]!"
           :operation-id="installRoute[2]"
-          :return-position="returningList"
+          :return-position="returningOperation ? undefined : returningList"
+          :return-operation-id="returningOperation"
           @operation="operationPath"
           @contacts="contactsPath"
           @terminals="followWorkspace($event, '/terminals')"
@@ -371,10 +380,11 @@ watch(
           :session="controller"
           :workspace-id="pluginsRoute.workspaceId"
           :selected="pluginsRoute.item"
+          :from-work-environment="Boolean(sourceOperation)"
           :return-position="returningList"
           @open="(event, item) => openPluginVersion(item, event)"
           @registered="openPluginVersion"
-          @back="backToList(pluginsPath())"
+          @back="backToList(sourceOperation?.path ?? pluginsPath())"
         />
         <TerminalWorkspace
           v-else-if="path === '/terminals' && controller.state.session"
