@@ -413,6 +413,7 @@ watch(
           :session="controller"
           :workspace-id="pluginsRoute.workspaceId"
           :plugin-id="pluginsRoute.pluginId"
+          :get-task="api.getFixedTask"
           :list-tasks="api.listFixedTasks"
           @back="backToList(pluginsPath())"
         />

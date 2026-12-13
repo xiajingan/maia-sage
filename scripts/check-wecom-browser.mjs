@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { build } from "vite";
 const outDir = await mkdtemp(join(tmpdir(), "sage-wecom-browser-"));
 const server = createServer(async (request, response) => {
-  if (request.url === "/fixture.js" || request.url === "/fixture.css") {
+  if (/^\/[a-zA-Z0-9_-]+\.(js|css)$/.test(request.url)) {
     response.setHeader(
       "Content-Type",
       request.url.endsWith(".js") ? "text/javascript" : "text/css",
@@ -201,7 +201,7 @@ try {
       });
     if (path.endsWith("/members"))
       return route.fulfill({ json: { items: [], nextCursor: null } });
-    if (path.endsWith("/plugins/operations"))
+    if (path.endsWith("/work-plugins/operations"))
       return route.fulfill({ json: { items: [] } });
     if (path.endsWith("/channel-app-instances")) {
       instanceReads++;

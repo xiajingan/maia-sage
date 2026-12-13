@@ -75,7 +75,7 @@ const server = createServer(async (request, response) => {
     response.end(
       `<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><meta property="csp-nonce" nonce="${nonce}"><link rel="stylesheet" href="/fixture.css"><div id="app"></div><script type="module" src="/fixture.js"></script></html>`,
     );
-  } else if (request.url === "/fixture.js" || request.url === "/fixture.css") {
+  } else if (/^\/[a-zA-Z0-9_-]+\.(js|css)$/.test(request.url)) {
     response.setHeader(
       "Content-Type",
       request.url.endsWith(".js") ? "text/javascript" : "text/css",

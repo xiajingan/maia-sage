@@ -170,10 +170,11 @@ function apply() {
       required
       maxlength="128"
     ></label>
+    <small>当前执行环境只支持企业微信 5.0.16.6016 和 96 DPI。两项均可留空。</small>
     <div class="authoring-bounds">
       <label>企微版本<input
         v-model="resource.applicationVersion"
-        placeholder="例如 4.1.30.6022"
+        placeholder="5.0.16.6016"
         pattern="[0-9]{1,5}(\.[0-9]{1,5}){3}"
         @change="
           !resource.applicationVersion && delete resource.applicationVersion

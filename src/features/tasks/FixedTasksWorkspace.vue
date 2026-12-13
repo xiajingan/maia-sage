@@ -72,6 +72,7 @@ const pendingMetadata = ref<PendingMetadata>();
 const inputValues = ref<ActionInputs>({});
 const publishing = ref(false);
 const publishMessage = ref("");
+const refreshOffered=ref(false);
 const publishedId = ref<string>();
 const accountChoices = useTemplateRef("accountChoices");
 const taskRows = useTemplateRef("taskRows");
@@ -265,8 +266,28 @@ async function loadOptions() {
   inputValues.value=flow.value?flowDefaults(flow.value):{};
 }
 
+async function refreshChoices(){
+  const prior=flow.value, accountId=selectedAccount.value, values={...inputValues.value}
+  await loadOptions()
+  if(!publishOpen.value||options.failure.value||!options.result.value)return
+  refreshOffered.value=false
+  publishMessage.value="已刷新发布选项。请核对执行账号、版本和参数后再提交。"
+  if(!prior)return
+  const next=flows.value.find(item=>item.id===prior.id&&item.pluginId===prior.pluginId)
+  selectedType.value=next?flowKey(next):""
+  if(!next){
+    selectedAccount.value=""
+    publishMessage.value="原动作不在当前选项中，请重新选择。"
+    return
+  }
+  selectedAccount.value=accounts.value.some(item=>item.accountId===accountId)?accountId:""
+  for(const [name,value] of Object.entries(values)){
+    if(next.inputs[name]?.type===prior.inputs[name]?.type&&next.inputs[name])inputValues.value[name]=value
+  }
+}
 async function openPublish() {
   if (publishOpen.value) return;
+  refreshOffered.value=false
   pendingMetadata.value ??= loadPending(pendingKey());
   const original = pendingMetadata.value;
   requestId.value = original?.requestId ?? globalThis.crypto.randomUUID();
@@ -309,6 +330,7 @@ async function publish() {
   savePending(key, metadata);
   publishRequest = new globalThis.AbortController();
   const signal = publishRequest.signal;
+  refreshOffered.value=false
   publishing.value = true;
   publishMessage.value = "";
   try {
@@ -329,14 +351,16 @@ async function publish() {
     void load();
   } catch (error) {
     if (signal.aborted) return;
-    if (error instanceof ApiFailure && "action" in input &&
-        (error.status === 400 || error.code === "INCOMPATIBLE")) {
+    if (error instanceof ApiFailure && error.code!=="RESULT_UNKNOWN" &&
+        ([400,403,404,409,422].includes(error.status) || error.code === "INCOMPATIBLE")) {
       pending.value = undefined;
       pendingMetadata.value = undefined;
       savePending(key);
-      publishMessage.value = error.code === "INCOMPATIBLE"
+      requestId.value=globalThis.crypto.randomUUID()
+      refreshOffered.value=true
+      publishMessage.value = [403,404].includes(error.status)?"当前无法使用该账号发布任务。":error.code === "INCOMPATIBLE"
         ? "当前终端缺少此动作所需的 Plugin 版本。可更换动作或账号，或先更新终端。"
-        : flow.value?"动作输入或版本不符，请核对动作定义。":"动作输入与发布定义不符，请检查字段及当前收件人。";
+        : error.status===409?"发布版本或请求发生冲突。已保留本次输入，请刷新发布选项后核对。":flow.value?"动作输入或版本不符，请核对动作定义。":"动作输入与发布定义不符，请检查字段及当前收件人。";
       return;
     }
     publishMessage.value = error instanceof ApiFailure && [403, 404].includes(error.status)
@@ -627,6 +651,13 @@ onMounted(() => props.returnPosition
         />
       </div>
     </form>
+    <button
+      v-if="refreshOffered&&!options.busy.value"
+      type="button"
+      @click="refreshChoices"
+    >
+      刷新发布选项
+    </button>
     <p
       v-if="publishMessage"
       role="status"

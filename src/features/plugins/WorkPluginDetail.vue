@@ -15,6 +15,7 @@ import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { WorkApi } from "../../api/work-plugins";
 import type { FixedTaskApi } from "../../api/mud";
+import { readPinnedResources } from "./pinned-resources";
 import { useWorkPlugin } from "./work-plugin";
 import type { Action, Resource, Release, Flow, Detail } from "./action-flow";
 import ActionFlowEditor from "./ActionFlowEditor.vue";
@@ -29,6 +30,7 @@ const props = defineProps<{
   pluginId: string;
   session: ReturnType<typeof createSessionController>;
   api: WorkApi;
+  getTask?: FixedTaskApi["getFixedTask"];
   listTasks?: FixedTaskApi["listFixedTasks"];
 }>();
 const emit = defineEmits<{ back: [] }>();
@@ -101,12 +103,63 @@ const dependencies = computed(() => {
       }
   return Array.from(refs.values());
 });
-const resources = computed(
+const resourcePicker = ref(false);
+const olderResources = shallowRef<Resource[]>([]);
+const pins = useWorkspaceRead<Resource[]>(session, workspaceId);
+const currentResources = computed(
   () =>
     live.result.value?.resources ??
     result.value?.resources.filter((r) => !r.hasDraft) ??
     [],
 );
+const resources = computed(() => {
+  const versions = new Map<string, Resource>();
+  for (const item of [
+    ...currentResources.value,
+    ...(pins.result.value ?? []),
+    ...olderResources.value,
+  ])
+    versions.set(item.id + ":" + item.version, item);
+  return Array.from(versions.values());
+});
+function loadPins() {
+  pins.clear();
+  const item = selected.value;
+  if (!item || !("steps" in item.definition) || live.busy.value) return;
+  const definition = item.definition;
+  return pins.read((token, signal) =>
+    readPinnedResources(
+      api,
+      workspaceId,
+      pluginId,
+      definition,
+      currentResources.value,
+      token,
+      signal,
+    ),
+  );
+}
+watch([selected, live.busy, live.result], loadPins);
+async function pickResource(item: Release) {
+  if (preview.busy.value) return;
+  await showVersion(item);
+  const choice = preview.result.value;
+  if (!choice || !("content" in choice.definition) || !resourcePicker.value)
+    return;
+  if (
+    !resources.value.some(
+      (r) => r.id === choice.id && r.version === choice.version,
+    )
+  )
+    olderResources.value = [...olderResources.value, choice as Resource];
+  notice.value =
+    choice.definition.name +
+    " · v" +
+    choice.version +
+    " 已加入资源选项，请在步骤中选择。";
+  timeline.value = false;
+  preview.clear();
+}
 function references(id: string, actions: Action[]) {
   return actions
     .filter((action) =>
@@ -150,6 +203,9 @@ async function load() {
 onMounted(load);
 function leave() {
   sampleOpen.value = false;
+  resourcePicker.value = false;
+  olderResources.value = [];
+  pins.clear();
   selected.value = undefined;
   resource.value = undefined;
   flow.value = undefined;
@@ -166,6 +222,15 @@ watch(
     from.value = undefined;
   },
   { flush: "sync" },
+);
+watch(
+  [history.failure, preview.failure, live.failure, pins.failure],
+  (reasons) => {
+    if (reasons.includes("denied")) {
+      olderResources.value = [];
+      pins.clear();
+    }
+  },
 );
 watch(failure, (reason) => {
   if (reason === "denied") {
@@ -232,7 +297,8 @@ async function loadHistory() {
     return { ...page, items: [...(prev?.items ?? []), ...page.items] };
   }, !!prev);
 }
-function showTimeline() {
+function showTimeline(picker = false) {
+  resourcePicker.value = picker;
   timeline.value = true;
   preview.clear();
   history.clear();
@@ -364,7 +430,7 @@ function back() {
       <button
         v-if="!draft || selected?.version"
         :disabled="locked"
-        @click="showTimeline"
+        @click="showTimeline()"
       >
         {{ draft ? "版本时间线" : "版本历史" }}
       </button>
@@ -379,7 +445,12 @@ function back() {
         <button
           form="work-definition"
           type="submit"
-          :disabled="locked || !dirty || (!!flow && !operations.result.value)"
+          :disabled="
+            locked ||
+              !dirty ||
+              (!!flow &&
+                (!operations.result.value || pins.busy.value || live.busy.value))
+          "
         >
           保存草稿
         </button>
@@ -561,6 +632,13 @@ function back() {
           </div>
           <div class="actions">
             <button
+              v-if="flow && result.canManage"
+              :disabled="locked"
+              @click="showTimeline(true)"
+            >
+              历史资源
+            </button>
+            <button
               v-if="flow && operations.result.value"
               @click="sampleOpen = true"
             >
@@ -579,6 +657,20 @@ function back() {
           class="muted"
         >
           可见动作引用 · {{ usedBy.join("、") || "暂无" }}
+        </p>
+        <p
+          v-if="flow && pins.busy.value"
+          aria-live="polite"
+        >
+          正在核对固定资源版本…
+        </p>
+        <p
+          v-if="flow && pins.failure.value"
+          role="alert"
+        >
+          固定资源版本暂时无法读取。<button @click="loadPins">
+            重新核对
+          </button>
         </p>
         <form
           id="work-definition"
@@ -640,9 +732,11 @@ function back() {
         modal
         class="work-dialog"
         :header="
-          selected
-            ? selected.definition.name + ' · 版本时间线'
-            : pluginId + ' · 版本历史'
+          resourcePicker
+            ? '选择历史资源'
+            : selected
+              ? selected.definition.name + ' · 版本时间线'
+              : pluginId + ' · 版本历史'
         "
       >
         <p
@@ -662,11 +756,13 @@ function back() {
         <WorkTimeline
           v-if="history.result.value"
           :items="history.result.value.items"
-          :member="selected"
+          :member="resourcePicker ? undefined : selected"
+          :resource-picker="resourcePicker"
           :can-manage="result.canManage"
           :dirty="dirty"
           :more="!!history.result.value.nextCursor"
           :busy="history.busy.value || preview.busy.value"
+          @pick="pickResource"
           @load="loadHistory"
           @discard="confirming = 'discard'"
           @restore="askRestore"
@@ -771,6 +867,7 @@ function back() {
           :workspace-id="workspaceId"
           :session="session"
           :list="listTasks"
+          :get-task="getTask"
         />
       </Dialog>
     </template>

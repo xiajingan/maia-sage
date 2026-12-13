@@ -503,3 +503,122 @@ test("样例演算只预览选择的映射和分支，缺失的前序值不会�
   expect(html).toContain("等待样例值");
   expect(html).not.toContain("结束 · 失败");
 });
+test("发布历史可单独查看资源版本，核对当前版本以外的资源时不混入动作历史", async () => {
+  const base = {
+    version: 7,
+    versionLabel: detail.versionLabel,
+    modifiedAt: published.modifiedAt,
+    publishedAt: published.modifiedAt,
+  };
+  const html = await renderToString(
+    h(WorkTimeline, {
+      items: [
+        {
+          ...base,
+          id: "9",
+          kind: "action",
+          memberVersion: 2,
+          name: "检查工作台",
+        },
+        {
+          ...base,
+          id: "6",
+          kind: "resource",
+          memberVersion: 1,
+          version: 6,
+          name: "导航区",
+        },
+      ],
+      canManage: true,
+      dirty: false,
+      resourcePicker: true,
+    }),
+  );
+  expect(html).toContain("导航区");
+  expect(html).not.toContain("检查工作台");
+  expect(html).toContain("选择此版本");
+});
+import { readPinnedResources } from "../src/features/plugins/pinned-resources";
+test("资源已升级，重开动作时从下一页历史精确补回固定资源，重复引用只读一次", async () => {
+  const flow = sample();
+  const step = flow.steps[1]!;
+  if (step.kind === "condition") throw Error("缺操作");
+  step.input_mapping.resource = {
+    kind: "resource",
+    resourceId: "91",
+    resourceVersion: 1,
+  };
+  flow.steps.push({ ...step, id: "again" });
+  const historical = {
+    id: "91",
+    version: 1,
+    hasDraft: false,
+    editRevision: 0,
+    modifiedAt: published.modifiedAt,
+    definition: {
+      name: "工作台原图",
+      content: { type: "image" as const, png: "YWJj" },
+    },
+  };
+  const page = {
+    items: [{ version: 7, id: "91", kind: "resource", memberVersion: 2 }],
+    nextCursor: "7",
+  };
+  const api = {
+    history: vi
+      .fn()
+      .mockResolvedValueOnce(page)
+      .mockResolvedValueOnce({
+        items: [{ version: 6, id: "91", kind: "resource", memberVersion: 1 }],
+        nextCursor: null,
+      }),
+    detail: vi
+      .fn()
+      .mockResolvedValue({
+        ...detail,
+        publishedVersion: 6,
+        resources: [historical],
+      }),
+  };
+  const signal = new AbortController().signal;
+  const pins = await readPinnedResources(
+    api,
+    "1",
+    "default",
+    flow,
+    [{ ...historical, version: 2 }],
+    "token",
+    signal,
+  );
+  expect(pins).toEqual([historical]);
+  expect(api.detail).toHaveBeenCalledTimes(1);
+  expect(api.detail).toHaveBeenCalledWith("token", "1", "default", signal, 6);
+  expect(step.input_mapping.resource.resourceVersion).toBe(1);
+});
+import { ApiFailure } from "../src/auth/session";
+test("服务明确拒绝 UNAVAILABLE 后解除锁定，RESULT_UNKNOWN 保留原命令核查", async () => {
+  const scope = effectScope();
+  const saveAction = vi
+    .fn()
+    .mockRejectedValueOnce(
+      new ApiFailure(503, undefined, undefined, "UNAVAILABLE"),
+    )
+    .mockRejectedValueOnce(
+      new ApiFailure(503, undefined, undefined, "RESULT_UNKNOWN"),
+    );
+  const page = scope.run(() =>
+    useWorkPlugin(
+      session(),
+      { detail: vi.fn().mockResolvedValue(detail), saveAction },
+      "1",
+      "default",
+    ),
+  )!;
+  await page.refresh();
+  await page.submit("saveAction", published, sample());
+  expect(page.unknown.value).toBe(false);
+  expect(page.notice.value).toContain("暂不可用");
+  await page.submit("saveAction", published, sample());
+  expect(page.unknown.value).toBe(true);
+  scope.stop();
+});

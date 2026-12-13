@@ -113,7 +113,7 @@ const server = createServer(
     cert: await readFile(join(outDir, "cert")),
   },
   async (request, response) => {
-    if (request.url === "/fixture.js" || request.url === "/fixture.css") {
+    if (/^\/[a-zA-Z0-9_-]+\.(js|css)$/.test(request.url)) {
       response.setHeader(
         "Content-Type",
         request.url.endsWith(".js") ? "text/javascript" : "text/css",

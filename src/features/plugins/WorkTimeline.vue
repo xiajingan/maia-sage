@@ -7,16 +7,19 @@ const props = defineProps<{
   canManage: boolean;
   dirty: boolean;
   more?: boolean;
+  resourcePicker?: boolean;
   busy?: boolean;
 }>();
 const emit = defineEmits<{
   restore: [release: Release];
+  pick: [release: Release];
   discard: [];
   preview: [release: Release];
   load: [];
 }>();
 const visible = computed(() =>
   props.items
+    .filter((item) => !props.resourcePicker || item.kind === "resource")
     .filter(
       (item) =>
         !props.member ||
@@ -88,6 +91,14 @@ const format = new Intl.DateTimeFormat("zh-CN", {
           @click="emit('preview', release)"
         >
           查看内容
+        </button>
+        <button
+          v-if="resourcePicker"
+          type="button"
+          :disabled="busy"
+          @click="emit('pick', release)"
+        >
+          选择此版本
         </button>
         <button
           v-if="member && release.memberVersion !== member.version && canManage"

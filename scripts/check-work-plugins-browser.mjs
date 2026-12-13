@@ -64,6 +64,7 @@ const detail = {
   resources: [
     {
       ...resource,
+      version: 2,
       definition: { name: "工作台", content: { type: "image", png } },
     },
     {
@@ -101,7 +102,40 @@ export async function checkWork(page, origin) {
         return route.fulfill({ json: { items: [common, environment, click] } });
       }
       if (path === "/default/history")
-        return route.fulfill({ json: { items: history, nextCursor: null } });
+        return route.fulfill({
+          json: {
+            items: [
+              ...history,
+              {
+                version: 6,
+                versionLabel: "default-2026-12-12-19:00:00",
+                modifiedAt,
+                publishedAt: modifiedAt,
+                id: "91",
+                memberVersion: 1,
+                kind: "resource",
+                name: "工作台原图",
+              },
+            ],
+            nextCursor: null,
+          },
+        });
+      if (path === "/default/versions/6")
+        return route.fulfill({
+          json: {
+            ...detail,
+            publishedVersion: 6,
+            resources: [
+              {
+                ...resource,
+                definition: {
+                  name: "工作台原图",
+                  content: { type: "image", png },
+                },
+              },
+            ],
+          },
+        });
       if (path === "/default" || path.startsWith("/default/versions/"))
         return route.fulfill({ json: detail });
     }
@@ -195,6 +229,9 @@ export async function checkWork(page, origin) {
   await field("选择操作").selectOption("cv_locate");
   await button("插入步骤").click();
   await field("提前退出").selectOption("found");
+  await button("历史资源").click();
+  await button("选择此版本").click();
+  await expect(main.getByRole("status")).toContainText("工作台原图");
   await field("图片模板来源").selectOption("91/1");
   await field("识别区域来源").selectOption("92/1");
   await field("最低置信度来源").selectOption("$input.threshold");
@@ -244,15 +281,35 @@ export async function checkWork(page, origin) {
     await expect(main.getByRole("status")).toContainText("已发布 default-");
   };
   await publish();
+  await page.reload();
+  await button("编辑 检查工作台").click();
+  await node(/图像定位/).click();
+  await expect(field("图片模板来源")).toHaveValue("91/1");
+  await expect(field("图片模板来源").locator("option:checked")).toHaveText(
+    "工作台原图 · v1",
+  );
+  await node(/Action 输入/).click();
+  await field("动作名称").fill("检查工作台新版");
   await field("默认值").fill("0.92");
   await button("保存草稿").click();
   await expect(button("发布")).toBeEnabled();
+  assert.equal(
+    bodies.at(-1).definition.steps[1].input_mapping.resource.resourceVersion,
+    1,
+  );
   await publish();
   await button("版本时间线").click();
   await button("还原上一版").click();
   await button("确认还原").click();
   await expect(main.getByRole("status")).toContainText("历史版本已还原");
   assert.equal(bodies.at(-1).memberVersion, 1);
+  await field("默认值").fill("0.93");
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.equal(
+    bodies.at(-1).definition.steps[1].input_mapping.resource.resourceVersion,
+    1,
+  );
   await button("版本时间线").click();
   await button("还原当前版本").click();
   await page
@@ -278,19 +335,35 @@ export async function checkWork(page, origin) {
   const image = {
     name: "sample.png",
     mimeType: "image/png",
-    buffer: Buffer.from(png, "base64"),
+    buffer: Buffer.from(
+      await page.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 200;
+        canvas.height = 100;
+        return canvas.toDataURL("image/png").split(",")[1];
+      }),
+      "base64",
+    ),
   };
   await page.locator('input[type="file"]').setInputFiles(image);
   await expect(page.getByAltText("窗口样图")).toBeVisible();
+  const sampleWindow = page.getByAltText("窗口样图");
+  await sampleWindow.scrollIntoViewIfNeeded();
+  const box = await sampleWindow.boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 80, box.y + 80);
+  await page.mouse.up();
+  await expect(field("宽度比例")).toHaveValue("0.3");
   await field("宽度比例").fill("0.5");
   await button("保存草稿").click();
   await expect(button("发布")).toBeEnabled();
   assert.deepEqual(bodies.at(-1).definition.content, {
     type: "region",
-    x_ratio: 0,
-    y_ratio: 0,
+    x_ratio: 0.1,
+    y_ratio: 0.2,
     w_ratio: 0.5,
-    h_ratio: 1,
+    h_ratio: 0.6,
   });
   await button("返回 default").click();
   await button("新建图片模板").click();
@@ -303,7 +376,7 @@ export async function checkWork(page, origin) {
   await button("保存草稿").click();
   await expect(button("发布")).toBeEnabled();
   assert.equal(bodies.at(-1).definition.content.variants.length, 1);
-  let sent;
+  let sent, rejected;
   const fixed = {
     id: "101",
     version: 2,
@@ -340,6 +413,19 @@ export async function checkWork(page, origin) {
       });
     }
     if (path === "publish") {
+      if (!rejected) {
+        rejected = req.postDataJSON();
+        fixed.pluginVersion = 10;
+        return route.fulfill({
+          status: 409,
+          json: {
+            code: "CONFLICT",
+            requestId: "obsolete",
+            message: "旧版本",
+            recovery: "refresh",
+          },
+        });
+      }
       sent = req.postDataJSON();
       return route.fulfill({ json: { taskId: "222", todoId: "444" } });
     }
@@ -400,14 +486,30 @@ export async function checkWork(page, origin) {
   await expect(page.getByRole("radio")).toBeChecked();
   await expect(page.getByText("收件人")).toHaveCount(0);
   await expect(field("置信度")).toHaveValue("0.92");
+  await field("置信度").fill("0.95");
+  await button("立即执行").click();
+  await expect(page.getByRole("combobox", { name: "任务类型" })).toBeEnabled();
+  await expect(field("置信度")).toHaveValue("0.95");
+  assert.equal(
+    await page.evaluate(() =>
+      Object.keys(sessionStorage).some((k) =>
+        k.startsWith("sage.fixed-tasks.pending."),
+      ),
+    ),
+    false,
+  );
+  await button("刷新发布选项").click();
+  await expect(page.getByText(/企业微信 · default v10/)).toBeVisible();
+  await expect(field("置信度")).toHaveValue("0.95");
   await button("立即执行").click();
   await expect(page.getByText("任务已发布。", { exact: true })).toBeVisible();
+  assert.notEqual(rejected.requestId, sent.requestId);
   assert.deepEqual(sent, {
     requestId: sent.requestId,
     accountId: "333",
     action: fixed,
     type: "action_flow",
-    inputs: { threshold: 0.92 },
+    inputs: { threshold: 0.95 },
   });
   await page.getByRole("link", { name: "查看已发布任务" }).click();
   await expect(main).toContainText("第 2 轮");
@@ -418,6 +520,10 @@ export async function checkWork(page, origin) {
     .getByRole("button", { name: "执行记录" })
     .click();
   await expect(page.getByRole("dialog")).toContainText("终端 402");
+  await expect(page.getByRole("dialog")).toContainText("最近任务");
+  await expect(page.getByRole("dialog")).toContainText("创建于");
+  await expect(page.getByRole("dialog")).toContainText("动作结果 · 部分完成");
+  await expect(page.getByRole("dialog")).toContainText("执行于");
   await page.unroute(/\/api\/mud\/v1\/work-plugins/);
   page.setDefaultTimeout(30000);
 }

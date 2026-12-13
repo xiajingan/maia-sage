@@ -151,14 +151,21 @@ export function useWorkPlugin(
     } catch (error) {
       if (signal.aborted) return;
       const failure = error instanceof ApiFailure ? error : undefined;
-      if (!failure || failure.status === 0 || failure.status >= 500) {
+      if (
+        !failure ||
+        failure.status === 0 ||
+        failure.code === "RESULT_UNKNOWN" ||
+        (failure.status >= 500 && failure.code !== "UNAVAILABLE")
+      ) {
         unknown.value = true;
         notice.value = "提交结果待核实。请使用原请求核对。";
         return;
       }
       pending = undefined;
       unknown.value = false;
-      if ([401, 403, 404].includes(failure.status)) {
+      if (failure.code === "UNAVAILABLE")
+        notice.value = "服务暂不可用，本次提交未生效。可继续编辑，稍后再试。";
+      else if ([401, 403, 404].includes(failure.status)) {
         page.clear();
         page.failure.value = "denied";
       } else if (failure.status === 409)
