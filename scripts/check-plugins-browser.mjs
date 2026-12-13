@@ -5,12 +5,13 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
+import {checkWork,common,environment} from "./check-work-plugins-browser.mjs"
 import { checkPluginAuthoring } from "./check-plugin-authoring-browser.mjs";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-plugins-browser-"));
 const server = createServer(async (request, response) => {
   const path = request.url;
-  if (path === "/fixture.js" || path === "/fixture.css") {
+  if (/^\/[a-zA-Z0-9_-]+\.(js|css)$/.test(path)) {
     response.setHeader(
       "Content-Type",
       path.endsWith(".js") ? "text/javascript" : "text/css",
@@ -212,7 +213,8 @@ try {
       return route.fulfill({
         json: { ...instance, instanceId: routePath.slice(-2) },
       });
-    if (routePath === "/plugins/operations") {
+    if(routePath==="/work-plugins")return route.fulfill({json:{items:[],nextCursor:null}})
+    if (routePath === "/work-plugins/operations") {
       assert.equal(request.method(), "GET");
       assert.equal(url.searchParams.get("workspaceId"), "1");
       operationQueries.push(url.searchParams.get("instanceId"));
@@ -225,13 +227,7 @@ try {
           items:
             operationMode === "empty"
               ? []
-              : [
-                  {
-                    ...operation,
-                    pluginId: signed.id,
-                    pluginVersion: signed.version,
-                  },
-                ],
+              : [common,environment],
         },
       });
     }
@@ -239,8 +235,8 @@ try {
   });
 
   const button = (name) => page.getByRole("button", { name, exact: true });
-  const catalogUrl = `${origin}/workspaces/1/plugins`;
-  const versionUrl = `${catalogUrl}/${signed.id}/versions/2`;
+  const catalogUrl = `${origin}/workspaces/1/plugin-versions`;
+  const versionUrl = `${origin}/workspaces/1/plugins/${signed.id}/versions/2`;
   const versionLink = page.getByRole("link", {
     name: `查看版本 ${signed.id} · v2`,
   });
@@ -251,12 +247,15 @@ try {
       buffer: Buffer.from(contents),
     });
 
+  await checkWork(page,origin)
+
   // TC-SAGE-011
   await page.goto(origin);
   await page
     .getByRole("navigation", { name: "工作空间" })
-    .getByRole("link", { name: "Plugin", exact: true })
+    .getByRole("link", { name: "工作插件", exact: true })
     .click();
+  await page.getByRole("link",{name:"签名包登记与历史版本"}).click();
   await expect(
     page.getByText("当前工作空间暂无可查看的插件版本。"),
   ).toBeVisible();
@@ -305,7 +304,7 @@ try {
   ).toBeVisible();
   await button("启用此版本").click();
   await expect(page.getByText("已启用", { exact: true })).toBeVisible();
-  await button("返回 Plugin 列表").click();
+  await button("返回签名包列表").click();
   await expect(versionLink).toBeFocused();
   await expect(page.getByText("随 Celt 内置")).toBeVisible();
   await button("登记插件版本").click();
@@ -322,7 +321,7 @@ try {
   pluginMode = "populated";
   await button("重试读取").click();
   await expect(versionLink).toBeVisible();
-  await expect(page.getByRole("region", { name: "Plugin", exact: true })).toBeFocused();
+  await expect(page.getByRole("region", { name: "签名包与历史版本", exact: true })).toBeFocused();
   await expect(button("登记插件版本")).toHaveCount(0);
   await versionLink.click();
   await expect(
@@ -331,7 +330,7 @@ try {
   await expect(button("启用此版本")).toHaveCount(0);
   await page.goto(`${origin}/workspaces/3/plugins`);
   await expect(page.getByRole("alert")).toHaveText(
-    "当前无权查看此工作空间的插件目录。",
+    "当前无权查看工作插件。",
   );
 
   // TC-SAGE-012
@@ -344,30 +343,13 @@ try {
   operationMode = "populated";
   await button("重试读取 Operation").click();
   await expect(section).toBeFocused();
-  await section.getByText(operation.name + " · v1").click();
-  await expect(section.getByText(`${signed.id} · v2`)).toBeVisible();
-  await expect(section.getByRole("button")).toHaveCount(0);
-  await page.setViewportSize({ width: 360, height: 760 });
-  await page.evaluate(() => {
-    document.documentElement.style.fontSize = "125%";
-  });
-  await section.getByText("输入与输出", { exact: true }).click();
-  await expect(section.getByText(/"confirmed"/)).toBeVisible();
-  assert.equal(
-    await page.evaluate(() => document.documentElement.scrollWidth),
-    360,
-  );
-  await section
-    .getByRole("link", { name: "查看来源版本与 Celt 兼容条件" })
-    .click();
-  await expect(page).toHaveURL(versionUrl);
-
-  await button("返回工作环境").click();
-  await expect(page).toHaveURL(origin + "/workspaces/1/wecom");
-  await expect(
-    section.getByRole("link", { name: "查看来源版本与 Celt 兼容条件" }),
-  ).toBeFocused();
-
+  await section.getByText("图像定位 · v1").click()
+  await expect(section.getByText("通用",{exact:true})).toBeVisible()
+  await expect(section.getByText("企微专属",{exact:true})).toBeVisible()
+  await page.setViewportSize({width:360,height:760})
+  await page.evaluate(()=>document.documentElement.style.fontSize="125%")
+  await expect(section.getByText("match · match")).toBeVisible()
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),360)
   operationMode = "empty";
   await page.goto(`${origin}/workspaces/1/wecom/instances/21`);
   await expect(section.getByRole("status")).toHaveText(
@@ -381,7 +363,7 @@ try {
   await expect(section.getByText(operation.name, { exact: false })).toHaveCount(
     0,
   );
-  assert.deepEqual(operationQueries, ["20", "20", "20", "21", "20"]);
+  assert.deepEqual(operationQueries, ["20", "20", "21", "20"]);
 
   await page.goto(`${origin}/prototype`);
   await expect(

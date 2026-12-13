@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ExecutionSteps from "./ExecutionSteps.vue"
 import Button from "primevue/button";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
@@ -227,6 +228,11 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
               </dd>
             </div>
           </dl>
+          <ExecutionSteps
+            v-if="result.execution.steps||result.execution.actionStatus"
+            :status="result.execution.actionStatus"
+            :steps="result.execution.steps"
+          />
         </section>
         <p v-else>
           暂无执行记录。

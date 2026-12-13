@@ -112,7 +112,7 @@ function toggleLoop(event: globalThis.Event) {
       <label>数组来源<select v-model="step.loop.for_each">
         <option value="">请选择</option>
         <option
-          v-for="item in sources(step.id, 'string')"
+          v-for="item in sources(step.id, 'string').filter(o=>o.id==='inputs')"
           :key="item.path"
         >
           {{ item.path }}

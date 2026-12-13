@@ -153,17 +153,16 @@ async function submitRegistration() {
 
 <template>
   <PageHeader
-    :title="area === 'actions' ? 'Action 管理' : area === 'resources' ? 'Resource 管理' : selected ? title(selected) : 'Plugin'"
+    :title="area === 'actions' ? 'Action 管理' : area === 'resources' ? 'Resource 管理' : selected ? title(selected) : '签名包与历史版本'"
     :description="area && selected ? title(selected) : undefined"
     :focus-title="Boolean(selected)"
     :title-id="detailsTitleId"
   >
     <template
-      v-if="selected"
       #breadcrumb
     >
       <Button
-        :label="area ? '返回 Plugin 版本' : fromWorkEnvironment ? '返回工作环境' : '返回 Plugin 列表'"
+        :label="!selected?'返回工作插件':area ? '返回 Plugin 版本' : fromWorkEnvironment ? '返回工作环境' : '返回签名包列表'"
         text
         @click="emit('back')"
       />

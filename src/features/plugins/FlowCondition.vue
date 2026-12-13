@@ -93,6 +93,7 @@ function reset(clause: Condition["clauses"][number], changed = false) {
       </select>
       <input
         v-else
+        :key="clause.source"
         v-model="clause.expected"
         :type="source(clause.source)?.type === 'string' ? 'text' : 'number'"
         step="any"

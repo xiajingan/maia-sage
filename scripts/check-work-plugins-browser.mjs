@@ -1,0 +1,415 @@
+import assert from "node:assert/strict";
+import { expect } from "@playwright/test";
+export const common = {
+  id: "cv_locate",
+  version: 1,
+  scope: "common",
+  name: "图像定位",
+  available: true,
+  risk: "read",
+  evidence: "template",
+  retry: "read_only",
+  inputs: {
+    resource: { type: "image", required: true },
+    region: { type: "region", required: true },
+    confidence: { type: "number", required: true, minimum: 0.8, maximum: 1 },
+  },
+  outputs: {
+    found: "boolean",
+    match: "match",
+    confidence: "number",
+    verified: "boolean",
+  },
+};
+export const environment = {
+  id: "open_qiwei",
+  version: 1,
+  scope: "environment",
+  environment: "wecom",
+  name: "打开企微",
+  available: true,
+  risk: "focus",
+  evidence: "foreground",
+  retry: "never",
+  inputs: {},
+  outputs: {},
+};
+const click = {
+  ...environment,
+  id: "click",
+  name: "点击",
+  scope: "common",
+  inputs: { match: { type: "match", required: true } },
+};
+const plugin = {
+  id: "default",
+  publishedVersion: 7,
+  versionLabel: "default-2026-12-13-19:00:00",
+  hasDraft: false,
+  canManage: true,
+};
+const modifiedAt = "2026-12-13T11:00:00Z";
+const png =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const resource = {
+  id: "91",
+  version: 1,
+  editRevision: 0,
+  hasDraft: false,
+  modifiedAt,
+};
+const detail = {
+  ...plugin,
+  actions: [],
+  resources: [
+    {
+      ...resource,
+      definition: { name: "工作台", content: { type: "image", png } },
+    },
+    {
+      ...resource,
+      id: "92",
+      definition: {
+        name: "导航区",
+        content: {
+          type: "region",
+          x_ratio: 0,
+          y_ratio: 0,
+          w_ratio: 0.3,
+          h_ratio: 1,
+        },
+      },
+    },
+  ],
+};
+export async function checkWork(page, origin) {
+  const bodies = [];
+  const history = [];
+  let current;
+
+  await page.route(/\/api\/mud\/v1\/work-plugins/, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname.replace("/api/mud/v1/work-plugins", "");
+    assert.equal(req.headers().authorization, "Bearer browser-fixture");
+    if (req.method() === "GET") {
+      assert.equal(url.searchParams.get("workspaceId"), "1");
+      if (!path)
+        return route.fulfill({ json: { items: [plugin], nextCursor: null } });
+      if (path === "/operations") {
+        assert.equal(url.searchParams.get("environment"), "wecom");
+        return route.fulfill({ json: { items: [common, environment, click] } });
+      }
+      if (path === "/default/history")
+        return route.fulfill({ json: { items: history, nextCursor: null } });
+      if (path === "/default" || path.startsWith("/default/versions/"))
+        return route.fulfill({ json: detail });
+    }
+    const body = req.postDataJSON();
+    bodies.push(body);
+    if (path.endsWith("/actions/save")) {
+      const next = {
+        id: "101",
+        version: current?.version ?? null,
+        editRevision: body.editRevision + 1,
+        hasDraft: true,
+        modifiedAt,
+        definition: body.definition,
+      };
+      detail.actions = [next];
+      return route.fulfill({ json: next });
+    }
+    if (path.endsWith("/resources/save")) {
+      const next = {
+        ...resource,
+        id: "93",
+        version: null,
+        hasDraft: true,
+        editRevision: 1,
+        definition: body.definition,
+      };
+      detail.resources.push(next);
+      return route.fulfill({ json: next });
+    }
+    if (path.endsWith("/publish")) {
+      const version = ++detail.publishedVersion;
+      current = {
+        ...detail.actions[0],
+        version: history.length + 1,
+        hasDraft: false,
+        editRevision: 0,
+      };
+      detail.actions = [current];
+      detail.versionLabel = "default-2026-12-13-19:00:0" + current.version;
+      history.unshift({
+        id: current.id,
+        name: current.definition.name,
+        kind: "action",
+        version,
+        versionLabel: detail.versionLabel,
+        memberVersion: current.version,
+        modifiedAt,
+        publishedAt: modifiedAt,
+      });
+      return route.fulfill({ json: history[0] });
+    }
+    if (path.endsWith("/restore")) {
+      detail.actions = [
+        {
+          ...current,
+          hasDraft: true,
+          editRevision: 1,
+          restoredFrom: body.memberVersion,
+        },
+      ];
+      return route.fulfill({ json: detail });
+    }
+    if (path.endsWith("/discard")) {
+      detail.actions = [current];
+      return route.fulfill({ json: detail });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  const directory = origin + "/workspaces/1/plugins";
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const field = (name) =>
+    page
+      .getByLabel(name, { exact: true })
+      .or(page.getByRole("combobox", { name, exact: true }));
+  const node = (pattern) =>
+    page
+      .getByRole("region", { name: "步骤流程" })
+      .getByRole("button", { name: pattern });
+  const main = page.locator("main");
+  page.setDefaultTimeout(2500);
+  await page.goto(directory);
+  await expect(main.getByRole("heading", { name: "default" })).toHaveCount(1);
+  await main.getByRole("link", { name: "查看工作插件 default" }).click();
+  await button("新建 Action").click();
+  await field("动作名称").fill("检查工作台");
+  await field("新字段标识").fill("threshold");
+  await button("添加输入").click();
+  await field("类型").selectOption("number");
+  await field("默认值").fill("0.9");
+  await field("步骤类型").selectOption("loop");
+  await field("选择操作").selectOption("cv_locate");
+  await button("插入步骤").click();
+  await field("提前退出").selectOption("found");
+  await field("图片模板来源").selectOption("91/1");
+  await field("识别区域来源").selectOption("92/1");
+  await field("最低置信度来源").selectOption("$input.threshold");
+  await field("步骤类型").selectOption("condition");
+  await button("插入步骤").click();
+  await field("判断来源").selectOption("$prev.cv_locate.output.found");
+  await field("步骤类型").selectOption("operation");
+  await field("选择操作").selectOption("click");
+  await button("插入步骤").click();
+  await field("点击位置来源").selectOption("$prev.cv_locate.output.match");
+  await node(/Action 输出/).click();
+  await field("新字段标识").fill("clicked");
+  await button("添加输出").click();
+  await field("返回来源").selectOption("$prev.click.success");
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.equal(bodies.length, 1);
+  const saved = bodies[0].definition;
+  assert.equal(saved.inputs.threshold.default, 0.9);
+  assert.equal(
+    saved.steps[1].input_mapping.confidence.value,
+    "$input.threshold",
+  );
+  assert.deepEqual(saved.steps[1].loop, { repeat: 3, until: "found" });
+  assert.equal(
+    saved.steps[2].condition.clauses[0].source,
+    "$prev.cv_locate.output.found",
+  );
+  assert.equal(saved.outputs.clicked.source, "$prev.click.success");
+  await node(/Action 输入/).click();
+  await field("默认值").fill("0.91");
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.equal(bodies[1].editRevision, 1);
+  assert.equal(bodies[1].baseVersion, 7);
+  const publish = async () => {
+    await button("发布").click();
+    await button("确认发布").click();
+    await expect(main.getByRole("status")).toContainText("已发布 default-");
+  };
+  await publish();
+  await field("默认值").fill("0.92");
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  await publish();
+  await button("版本时间线").click();
+  await button("还原上一版").click();
+  await button("确认还原").click();
+  await expect(main.getByRole("status")).toContainText("历史版本已还原");
+  assert.equal(bodies.at(-1).memberVersion, 1);
+  await button("版本时间线").click();
+  await button("还原当前版本").click();
+  await page
+    .getByRole("dialog", { name: "确认变更" })
+    .getByRole("button", { name: "取消", exact: true })
+    .click();
+  await button("还原当前版本").click();
+  await button("确认丢弃").click();
+  await expect(main.getByRole("status")).toContainText("已丢弃");
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = "125%"));
+  await node(/图像定位/).click();
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    360,
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = ""));
+  await button("返回 default").click();
+  await button("Resource 管理").click();
+  await button("新建识别区域").click();
+  await field("资源名称").fill("窗口位置");
+  const image = {
+    name: "sample.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(png, "base64"),
+  };
+  await page.locator('input[type="file"]').setInputFiles(image);
+  await expect(page.getByAltText("窗口样图")).toBeVisible();
+  await field("宽度比例").fill("0.5");
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.deepEqual(bodies.at(-1).definition.content, {
+    type: "region",
+    x_ratio: 0,
+    y_ratio: 0,
+    w_ratio: 0.5,
+    h_ratio: 1,
+  });
+  await button("返回 default").click();
+  await button("新建图片模板").click();
+  await field("资源名称").fill("模板");
+  await page.locator('input[type="file"]').setInputFiles(image);
+  await button("应用选区").click();
+  await expect(page.getByAltText("主图")).toBeVisible();
+  await page.locator('input[type="file"]').setInputFiles(image);
+  await button("应用选区").click();
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.equal(bodies.at(-1).definition.content.variants.length, 1);
+  let sent;
+  const fixed = {
+    id: "101",
+    version: 2,
+    pluginId: "default",
+    pluginVersion: 9,
+  };
+  await page.route(/\/api\/mud\/v1\/fixed-tasks/, (route) => {
+    const req = route.request(),
+      url = new URL(req.url());
+    const path = url.pathname.split("/").at(-1);
+    if (path === "options") {
+      assert.equal(url.searchParams.get("actionFlows"), "true");
+      return route.fulfill({
+        json: {
+          types: [],
+          accounts: [],
+          flows: [
+            {
+              ...fixed,
+              name: "检查工作台",
+              environment: "wecom",
+              inputs: {
+                threshold: {
+                  type: "number",
+                  required: true,
+                  default: 0.92,
+                  label: "置信度",
+                },
+              },
+            },
+          ],
+          flowAccounts: [{ accountId: "333", label: "工作账号" }],
+        },
+      });
+    }
+    if (path === "publish") {
+      sent = req.postDataJSON();
+      return route.fulfill({ json: { taskId: "222", todoId: "444" } });
+    }
+    if (path === "222")
+      return route.fulfill({
+        json: {
+          taskId: "222",
+          status: "failed",
+          publishedAction: { id: "101", version: 2 },
+          todo: { todoId: "444", status: "failed", reason: null },
+          execution: {
+            executionId: "498",
+            status: "failed",
+            startedAt: modifiedAt,
+            actionStatus: "partial",
+            steps: [
+              {
+                stepId: "cv_locate",
+                iteration: 1,
+                durationMs: 10,
+                status: "success",
+              },
+              {
+                stepId: "cv_locate",
+                iteration: 2,
+                durationMs: 80,
+                status: "failed",
+                reason: "FOCUS_LOST",
+              },
+            ],
+          },
+        },
+      });
+    return route.fulfill({
+      json: {
+        totalCount: sent ? 1 : 0,
+        needsAttentionCount: 0,
+        items: sent
+          ? [
+              {
+                taskId: "222",
+                name: "检查工作台",
+                type: "action_flow",
+                publishedAction: fixed,
+                accountId: "333",
+                terminalId: "402",
+                status: "failed",
+                createdAt: modifiedAt,
+                expiresAt: "2026-12-13T11:10:00Z",
+              },
+            ]
+          : [],
+      },
+    });
+  });
+  await page.goto(origin + "/workspaces/1/fixed-tasks");
+  await button("发布任务").click();
+  await expect(page.getByRole("radio")).toBeChecked();
+  await expect(page.getByText("收件人")).toHaveCount(0);
+  await expect(field("置信度")).toHaveValue("0.92");
+  await button("立即执行").click();
+  await expect(page.getByText("任务已发布。", { exact: true })).toBeVisible();
+  assert.deepEqual(sent, {
+    requestId: sent.requestId,
+    accountId: "333",
+    action: fixed,
+    type: "action_flow",
+    inputs: { threshold: 0.92 },
+  });
+  await page.getByRole("link", { name: "查看已发布任务" }).click();
+  await expect(main).toContainText("第 2 轮");
+  await expect(main).toContainText("部分完成");
+  await page.goto(directory + "/default");
+  await page
+    .getByRole("region", { name: "动作列表" })
+    .getByRole("button", { name: "执行记录" })
+    .click();
+  await expect(page.getByRole("dialog")).toContainText("终端 402");
+  await page.unroute(/\/api\/mud\/v1\/work-plugins/);
+  page.setDefaultTimeout(30000);
+}

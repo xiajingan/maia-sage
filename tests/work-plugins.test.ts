@@ -134,10 +134,15 @@ test("插入判断后复制循环，跳过目标须在后续；复制不共享�
     { source: "$prev.find.output.found", operator: "is_true" },
   ];
   branch.condition.on_false = { action: "skip", targets: ["press"] };
+  expect(editor.issues.value).toContainEqual(
+    expect.objectContaining({ id: "outputs", field: "clicked" }),
+  );
+  flow.value.outputs.clicked!.source = "$prev.check.output.condition_met";
   expect(editor.issues.value).toEqual([]);
   const copy = editor.copy("find")!;
   expect(copy.id).not.toEqual("find");
-  if (copy.kind !== "loop") throw Error("需复制循环");
+  if (copy.kind !== "loop" || !("repeat" in copy.loop))
+    throw Error("需复制循环");
   copy.loop.repeat = 5;
   expect(flow.value.steps[1]).toEqual(sample().steps[1]);
   editor.remove("press");
@@ -308,4 +313,123 @@ test("时间线仅展示所选动作，上一版跳过其他动作，当前发�
   expect(html).toContain("还原上一版");
   expect(html).toContain("还原当前版本");
   expect(html).toContain("default-2026-11-30-09:00:00");
+});
+import WorkResourceEditor from "../src/features/plugins/WorkResourceEditor.vue";
+test("图片模板主图、变体可预览并替换，区域使用窗口比例", async () => {
+  const content = { type: "image" as const, png: "YWJj", variants: ["ZGVm"] };
+  const html = await renderToString(
+    h(WorkResourceEditor, { modelValue: { name: "工作台", content } }),
+  );
+  expect(html).toContain("data:image/png;base64,YWJj");
+  expect(html).toContain("data:image/png;base64,ZGVm");
+  expect(html).toContain("替换");
+  const region = await renderToString(
+    h(WorkResourceEditor, {
+      modelValue: {
+        name: "导航区",
+        content: {
+          type: "region",
+          x_ratio: 0.1,
+          y_ratio: 0,
+          w_ratio: 0.45,
+          h_ratio: 1,
+        },
+      },
+    }),
+  );
+  expect(region).toContain("0.45");
+  expect(region).toContain("窗口样图");
+});
+import { pluginRoute } from "../src/features/plugins/plugin-route";
+test("插件详情以身份寻址，保留老签名版本的直接链接", () => {
+  expect(pluginRoute("/workspaces/1/plugins/default")).toMatchObject({
+    workspaceId: "1",
+    pluginId: "default",
+  });
+  expect(pluginRoute("/workspaces/1/plugins/default/versions/5")?.item).toEqual(
+    { id: "default", version: 5 },
+  );
+  expect(pluginRoute("/workspaces/1/plugin-versions")?.legacy).toBe(true);
+});
+import WorkOperations from "../src/features/plugins/WorkOperations.vue";
+test("企业微信操作目录按通用和企微专属分组，不要求操作来源插件版本", async () => {
+  const html = await renderToString(
+    h(WorkOperations, {
+      items: [
+        ...operations,
+        {
+          ...operations[0]!,
+          id: "llm_recognize",
+          name: "AI 验证",
+          available: false,
+          reason: "MODEL_UNAVAILABLE",
+        },
+      ],
+    }),
+  );
+  expect(html).toMatch(/通用[\s\S]*模板定位[\s\S]*企微专属[\s\S]*打开企业微信/);
+  expect(html).toContain("暂不可用");
+  expect(html).not.toContain("查看来源版本");
+});
+import ExecutionSteps from "../src/features/tasks/ExecutionSteps.vue";
+test("执行详情按轮次呈现部分完成与未知状态，展示安全原因", async () => {
+  const html = await renderToString(
+    h(ExecutionSteps, {
+      status: "partial",
+      steps: [
+        { stepId: "find", iteration: 1, durationMs: 100, status: "success" },
+        {
+          stepId: "find",
+          iteration: 2,
+          durationMs: 20,
+          status: "unknown",
+          reason: "FOCUS_LOST",
+        },
+      ],
+    }),
+  );
+  expect(html).toContain("部分完成");
+  expect(html).toContain("第 2 轮");
+  expect(html).toContain("结果待核实");
+  expect(html).toContain("FOCUS_LOST");
+});
+import {
+  flowCommand,
+  flowDefaults,
+} from "../src/features/tasks/action-flow-task";
+test("非发送动作使用独立授权账号、类型化默认值和固定插件引用", () => {
+  const flow = {
+    id: "12",
+    version: 2,
+    name: "检查工作台",
+    pluginId: "default",
+    pluginVersion: 8,
+    environment: "wecom" as const,
+    inputs: sample().inputs,
+  };
+  const inputs = flowDefaults(flow);
+  expect(inputs).toEqual({ threshold: 0.9 });
+  expect(flowCommand(flow, "7000000000000000123", "test", inputs)).toEqual({
+    type: "action_flow",
+    accountId: "7000000000000000123",
+    requestId: "test",
+    action: { id: "12", version: 2, pluginId: "default", pluginVersion: 8 },
+    inputs: { threshold: 0.9 },
+  });
+});
+test("映射排除没有默认值的可选输入和可能跳过的步骤，允许读取明确的判断结果", () => {
+  const flow = ref(sample());
+  const editor = useActionFlow(
+    flow,
+    () => operations,
+    () => [],
+  );
+  flow.value.inputs.optional = { type: "boolean", required: false };
+  const step = editor.insert(2, "condition", "")!;
+  if (step.kind !== "condition") throw Error("缺判断");
+  step.condition.on_true = { action: "skip", targets: ["press"] };
+  const paths = editor.sources("outputs", "boolean").map((x) => x.path);
+  expect(paths).toContain("$prev.check.output.condition_met");
+  expect(paths).not.toContain("$input.optional");
+  expect(paths).not.toContain("$prev.press.success");
 });

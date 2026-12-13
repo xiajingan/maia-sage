@@ -108,3 +108,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.work-definition{border:0;padding:0;margin:0;min-inline-size:0}
+.work-dialog{width:min(var(--reading-width),calc(100vw - var(--space-6)));overflow-wrap:anywhere}
+.work-dialog pre{white-space:pre-wrap}

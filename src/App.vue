@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { clearNameReturn } from "./features/contacts/name-context";
-import { ref, watch, onBeforeUnmount, computed, nextTick } from "vue";
+import { defineAsyncComponent,ref, watch, onBeforeUnmount, computed, nextTick } from "vue";
 import type { PluginAuthoringApi } from "./api/plugin-authoring";
 import type { createSessionController } from "./auth/session";
 import type {
@@ -26,8 +26,10 @@ import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
 import FixedTasksWorkspace from "./features/tasks/FixedTasksWorkspace.vue";
 import { fixedTaskPath, fixedTasksPath } from "./features/tasks/fixed-task-read";
 import type { ListPosition } from "./ui/pagination-focus";
+import WorkDirectory from "./features/plugins/WorkDirectory.vue"
+const WorkPluginDetail=defineAsyncComponent(()=>import("./features/plugins/WorkPluginDetail.vue"))
 import PluginWorkspace from "./features/plugins/PluginWorkspace.vue";
-import { pluginCatalogPath, pluginRoute, pluginVersionPath, type PluginAuthoringArea } from "./features/plugins/plugin-route";
+import { pluginArchivePath,pluginCatalogPath, pluginRoute, pluginVersionPath, type PluginAuthoringArea } from "./features/plugins/plugin-route";
 import BrandMark from "./ui/BrandMark.vue";
 import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
@@ -179,7 +181,7 @@ function openPluginDefinitions(event: globalThis.MouseEvent, target: string) {
 function backFromPlugin() {
   const route = pluginsRoute.value;
   if (!route?.area || !route.item) {
-    backToList(sourceOperation.value?.path ?? pluginsPath());
+    backToList(sourceOperation.value?.path ?? (route?.item ? pluginArchivePath(route.workspaceId) : pluginsPath()));
     return;
   }
   if (globalThis.history.state?.sagePluginParent) globalThis.history.back();
@@ -324,9 +326,9 @@ watch(
           <li v-if="pluginApi">
             <a
               :href="pluginsPath()"
-              :aria-current="pluginsRoute?.item ? 'location' : pluginsRoute ? 'page' : undefined"
+              :aria-current="pluginsRoute?.item || pluginsRoute?.pluginId || pluginsRoute?.legacy ? 'location' : pluginsRoute ? 'page' : undefined"
               @click="followWorkspace($event, pluginsPath())"
-            >Plugin</a>
+            >工作插件</a>
             <ul v-if="pluginsRoute?.item">
               <li><span aria-current="page">{{ pluginsRoute.area === "actions" ? "Action 管理" : pluginsRoute.area === "resources" ? "Resource 管理" : "版本详情" }}</span></li>
             </ul>
@@ -403,6 +405,25 @@ watch(
           @terminals="followWorkspace($event, '/terminals')"
           @instance="instancePath"
           @plugin-source="followWorkspace"
+        />
+        <WorkPluginDetail
+          v-else-if="pluginsRoute?.pluginId && api?.work && controller.state.session"
+          :key="path"
+          :api="api.work"
+          :session="controller"
+          :workspace-id="pluginsRoute.workspaceId"
+          :plugin-id="pluginsRoute.pluginId"
+          :list-tasks="api.listFixedTasks"
+          @back="backToList(pluginsPath())"
+        />
+        <WorkDirectory
+          v-else-if="pluginsRoute && !pluginsRoute.legacy && !pluginsRoute.item && api?.work && controller.state.session"
+          :key="path"
+          :api="api.work"
+          :session="controller"
+          :workspace-id="pluginsRoute.workspaceId"
+          :return-id="returningList?.itemId"
+          @open="(event,target)=>followWorkspace(event,target,target)"
         />
         <PluginWorkspace
           v-else-if="pluginsRoute && pluginApi && controller.state.session"

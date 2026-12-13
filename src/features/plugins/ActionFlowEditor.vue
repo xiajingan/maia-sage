@@ -141,9 +141,7 @@ const candidates = computed(() =>
     (o) =>
       o.id !== "open_qiwei" &&
       (nextKind.value !== "loop" ||
-        ["cv_contain", "cv_locate", "ocr_verify", "llm_recognize"].includes(
-          o.id,
-        )),
+        o.retry === "read_only"),
   ),
 );
 defineExpose({ focusIssue });
@@ -282,6 +280,7 @@ defineExpose({ focusIssue });
           </select>
             <input
               v-else
+              :key="input.type"
               v-model="input.default"
               :type="input.type === 'string' ? 'text' : 'number'"
               :step="input.type === 'integer' ? 1 : 'any'"

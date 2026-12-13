@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {flowDefaults,flowCommand,type FlowOption} from "./action-flow-task"
 import ListToolbar from "../../ui/ListToolbar.vue";
 import ListSearch from "../../ui/ListSearch.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
@@ -20,6 +21,7 @@ type PublishInput = Parameters<FixedTaskApi["publishFixedTask"]>[1];
 type ActionOption = NonNullable<Options["actions"]>[number];
 type PendingMetadata = Pick<PublishInput, "requestId" | "accountId" | "type"> & {
   action?: Pick<ActionOption, "id" | "version">;
+  plugin?: Pick<FlowOption,"pluginId"|"pluginVersion">;
 };
 type ActionInputs = Record<string, string | number | boolean>;
 
@@ -36,6 +38,17 @@ const emit = defineEmits<{ openTask: [taskId: string, cursor?: string, filters?:
 const tasks = useWorkspaceRead<TaskPage>(props.controller, props.workspaceId);
 const options = useWorkspaceRead<Options>(props.controller, props.workspaceId);
 const actionPage = useWorkspaceRead<Options>(props.controller, props.workspaceId);
+const flowPage=useWorkspaceRead<Options>(props.controller,props.workspaceId)
+const flowAccountPage=useWorkspaceRead<Options>(props.controller,props.workspaceId)
+const extraFlows=ref<FlowOption[]>([])
+const extraAccounts=ref<Options["accounts"]>([])
+const flows=computed(()=>[...(options.result.value?.flows??[]),...extraFlows.value])
+const flowCursor=computed(()=>(flowPage.result.value??options.result.value)?.nextFlowCursor)
+const flowAccountCursor=computed(()=>(flowAccountPage.result.value??options.result.value)?.nextFlowAccountCursor)
+const flowKey=(item:Pick<FlowOption,"id"|"version"|"pluginId"|"pluginVersion">)=>`flow:${item.pluginId}:${item.pluginVersion}:${item.id}:${item.version}`
+const flow=computed(()=>flows.value.find(item=>flowKey(item)===selectedType.value))
+const flowSelected=computed(()=>selectedType.value.startsWith("flow:"))
+const accounts=computed(()=>flowSelected.value?[...options.result.value?.flowAccounts??[],...extraAccounts.value]:options.result.value?.accounts??[])
 const extraActions = ref<ActionOption[]>([]);
 const moreActionsCursor = computed(() =>
   (actionPage.result.value ?? options.result.value)?.nextActionCursor,
@@ -65,7 +78,7 @@ const taskRows = useTemplateRef("taskRows");
 const taskList = useTemplateRef("taskList");
 const publishedAccountIds = computed(() => tasks.result.value?.items.map((item) => item.accountId) ?? []);
 const optionAccountIds = computed(() => publishOpen.value
-  ? options.result.value?.accounts.map((item) => item.accountId) ?? [] : []);
+  ? accounts.value.map((item) => item.accountId) : []);
 const names = useWorkAccountNames(
   props.controller,
   () => props.getNameConfig,
@@ -100,7 +113,7 @@ const waitingLabel = {
   terminal_not_ready: "等待终端具备执行条件",
   retry_wait: "准备执行时中断，等待自动重试",
 };
-const typeLabel = { fixed_test_send: "固定测试发送", send_message: "发送文本消息" };
+const typeLabel = { action_flow:"工作插件动作", fixed_test_send: "固定测试发送", send_message: "发送文本消息" };
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "medium",
   timeStyle: "medium",
@@ -111,8 +124,8 @@ const actionChoices = computed(() => [
   ...(options.result.value?.actions ?? []),
   ...extraActions.value,
 ]);
-const action = computed(() => actionChoices.value.find(item => actionKey(item) === selectedType.value));
-const taskType = computed(() => options.result.value?.types.find(
+const action = computed(() => flow.value??actionChoices.value.find(item => actionKey(item) === selectedType.value));
+const taskType = computed(() => flowSelected.value?undefined:options.result.value?.types.find(
   ({ type }) => type === (action.value ? "fixed_test_send" : selectedType.value),
 ));
 const locked = computed(() => !!pendingMetadata.value);
@@ -124,9 +137,13 @@ const validInputs = computed(() => actionInputs.value.every(([field, input]) => 
   if (input.type === "number") return typeof value === "number" && Number.isFinite(value);
   return typeof value === input.type;
 }));
-watch(selectedType, () => { inputValues.value = {}; }, { flush: "sync" });
-const account = computed(() => options.result.value?.accounts.find(({ accountId }) => accountId === selectedAccount.value));
-const canPublish = computed(() => Boolean(account.value && taskType.value && requestId.value &&
+watch(selectedType, () => {
+  if(locked.value)return
+  inputValues.value = flow.value?flowDefaults(flow.value):{};
+  if(!accounts.value.some(item=>item.accountId===selectedAccount.value))selectedAccount.value=accounts.value[0]?.accountId??""
+}, { flush: "sync" });
+const account = computed(() => accounts.value.find(({ accountId }) => accountId === selectedAccount.value));
+const canPublish = computed(() => Boolean(account.value && (taskType.value||flow.value) && requestId.value &&
   !publishing.value && (!action.value || pending.value || validInputs.value)));
 const previewText = computed(() => taskType.value && requestId.value
   ? `${taskType.value.text} #${requestId.value.slice(-6).toUpperCase()}`
@@ -175,10 +192,14 @@ function loadPending(key: string | undefined) {
     if (value && typeof value === "object" && "requestId" in value &&
         typeof value.requestId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.requestId) &&
         "accountId" in value && typeof value.accountId === "string" && /^[1-9]\d{0,18}$/.test(value.accountId) &&
-        "type" in value && value.type === "fixed_test_send")
+        "type" in value && (value.type === "fixed_test_send"||value.type==="action_flow"))
     {
       const data: PendingMetadata = { requestId: value.requestId, accountId: value.accountId, type: value.type };
-      if (!("action" in value)) return data;
+      if (value.type==="action_flow"){
+        if(!("plugin" in value)||!value.plugin||typeof value.plugin!=="object"||!("pluginId" in value.plugin)||!("pluginVersion" in value.plugin)||typeof value.plugin.pluginId!=="string"||typeof value.plugin.pluginVersion!=="number"||!Number.isSafeInteger(value.plugin.pluginVersion))return
+        data.plugin={pluginId:value.plugin.pluginId,pluginVersion:value.plugin.pluginVersion}
+      }
+      if (!("action" in value)) return data.type==="action_flow"?undefined:data;
       const action = value.action;
       if (action && typeof action === "object" && "id" in action && typeof action.id === "string" &&
           /^[1-9]\d{0,18}$/.test(action.id) && "version" in action &&
@@ -214,15 +235,34 @@ async function loadMoreActions() {
   }
 }
 
+function clearFlows(){
+ flowPage.clear()
+ flowAccountPage.clear()
+ extraFlows.value=[]
+ extraAccounts.value=[]
+}
+async function loadFlows(accountPage=false){
+ const cursor=accountPage?flowAccountCursor.value:flowCursor.value
+ const page=accountPage?flowAccountPage:flowPage
+ const get=props.getOptions
+ if(!get||!cursor||page.busy.value)return
+ await page.read((token,signal)=>get(token,signal,true,undefined,accountPage?undefined:cursor,accountPage?cursor:undefined),true)
+ if(page.failure.value==="denied"){clearFlows();options.clear();options.failure.value="denied";return}
+ if(page.failure.value||!page.result.value)return
+ if(accountPage)extraAccounts.value.push(...(page.result.value.flowAccounts??[]).filter(item=>!accounts.value.some(a=>a.accountId===item.accountId)))
+ else extraFlows.value.push(...(page.result.value.flows??[]).filter(item=>!flows.value.some(a=>flowKey(a)===flowKey(item))))
+}
 async function loadOptions() {
   const get = props.getOptions;
   if (!get) return;
   actionPage.clear();
+  clearFlows()
   extraActions.value = [];
   await options.read((token, signal) => get(token, signal, true));
   if (!publishOpen.value || locked.value) return;
-  selectedAccount.value = options.result.value?.accounts[0]?.accountId ?? "";
-  selectedType.value = options.result.value?.types[0]?.type ?? "";
+  selectedType.value = options.result.value?.accounts.length&&options.result.value.types.length?options.result.value.types[0]!.type:flows.value[0]?flowKey(flows.value[0]):"";
+  selectedAccount.value = accounts.value[0]?.accountId ?? "";
+  inputValues.value=flow.value?flowDefaults(flow.value):{};
 }
 
 async function openPublish() {
@@ -231,7 +271,8 @@ async function openPublish() {
   const original = pendingMetadata.value;
   requestId.value = original?.requestId ?? globalThis.crypto.randomUUID();
   selectedAccount.value = original?.accountId ?? "";
-  selectedType.value = original?.action ? actionKey(original.action) : original?.type ?? "";
+  selectedType.value = original?.action ? original.plugin?flowKey({...original.action,...original.plugin}):actionKey(original.action) : original?.type ?? "";
+  if(!pending.value)inputValues.value={}
   if (pending.value && "inputs" in pending.value) inputValues.value = { ...pending.value.inputs };
   publishMessage.value = original
     ? original.action && !pending.value
@@ -247,21 +288,22 @@ async function openPublish() {
 
 async function publish() {
   const submit = props.publishTask;
-  if (!submit || !canPublish.value || taskType.value?.type !== "fixed_test_send") return;
+  if (!submit || !canPublish.value || (!flow.value&&taskType.value?.type !== "fixed_test_send")) return;
   const key = pendingKey();
   if (!key) return;
   const base = {
     accountId: selectedAccount.value,
-    type: taskType.value.type,
+    type: "fixed_test_send" as const,
     requestId: requestId.value,
   };
   const selected = action.value;
   const values = Object.fromEntries(Object.entries(inputValues.value).filter(([, value]) => value !== ""));
-  const input: PublishInput = pending.value ?? (selected
+  const input: PublishInput = pending.value ?? (flow.value?flowCommand(flow.value,base.accountId,base.requestId,values):selected
     ? { ...base, action: { id: selected.id, version: selected.version }, inputs: values }
     : base);
   pending.value = input;
   const metadata: PendingMetadata = { requestId: input.requestId, accountId: input.accountId, type: input.type,
+    ...(flow.value&&{plugin:{pluginId:flow.value.pluginId,pluginVersion:flow.value.pluginVersion}}),
     ...(selected && { action: { id: selected.id, version: selected.version } }) };
   pendingMetadata.value = metadata;
   savePending(key, metadata);
@@ -294,7 +336,7 @@ async function publish() {
       savePending(key);
       publishMessage.value = error.code === "INCOMPATIBLE"
         ? "当前终端缺少此动作所需的 Plugin 版本。可更换动作或账号，或先更新终端。"
-        : "动作输入与发布定义不符，请检查字段及当前收件人。";
+        : flow.value?"动作输入或版本不符，请核对动作定义。":"动作输入与发布定义不符，请检查字段及当前收件人。";
       return;
     }
     publishMessage.value = error instanceof ApiFailure && [403, 404].includes(error.status)
@@ -308,6 +350,7 @@ async function publish() {
 function clearPublish() {
   publishRequest?.abort();
   actionPage.clear();
+  clearFlows()
   extraActions.value = [];
   publishRequest = undefined;
   pending.value = undefined;
@@ -379,7 +422,7 @@ onMounted(() => props.returnPosition
         />
       </div>
     </template>
-    <template v-else-if="!options.result.value?.accounts.length || !options.result.value?.types.length">
+    <template v-else-if="!options.result.value||!flows.length&&!flowCursor&&(!options.result.value.accounts.length||!options.result.value.types.length)">
       <p>当前没有可用的绑定账号和任务类型。</p>
       <div>
         <Button
@@ -402,8 +445,11 @@ onMounted(() => props.returnPosition
           :disabled="publishing || locked"
         >
           <legend>执行账号</legend>
+          <p v-if="!accounts.length">
+            暂无可用执行账号。
+          </p>
           <label
-            v-for="item in options.result.value.accounts"
+            v-for="item in accounts"
             :key="item.accountId"
             class="account-choice"
           >
@@ -422,6 +468,20 @@ onMounted(() => props.returnPosition
             />
           </label>
         </fieldset>
+        <button
+          v-if="flowSelected&&flowAccountCursor"
+          type="button"
+          :disabled="flowAccountPage.busy.value||publishing"
+          @click="loadFlows(true)"
+        >
+          加载更多执行账号
+        </button>
+        <p
+          v-if="flowAccountPage.failure.value"
+          role="alert"
+        >
+          账号读取失败，请重试。
+        </p>
         <label for="publish-type">任务类型</label>
         <select
           id="publish-type"
@@ -430,6 +490,18 @@ onMounted(() => props.returnPosition
           :disabled="publishing || locked"
           required
         >
+          <optgroup
+            v-if="flows.length"
+            label="工作插件 · 企业微信"
+          >
+            <option
+              v-for="item in flows"
+              :key="flowKey(item)"
+              :value="flowKey(item)"
+            >
+              {{ item.pluginId }} · {{ item.name }} · v{{ item.version }}
+            </option>
+          </optgroup>
           <option
             v-for="item in options.result.value.types"
             :key="item.type"
@@ -445,6 +517,23 @@ onMounted(() => props.returnPosition
             {{ item.name }} · v{{ item.version }}
           </option>
         </select>
+        <button
+          v-if="flowCursor"
+          type="button"
+          :disabled="flowPage.busy.value||publishing"
+          @click="loadFlows()"
+        >
+          加载更多工作插件动作
+        </button>
+        <p
+          v-if="flowPage.failure.value"
+          role="alert"
+        >
+          工作插件动作读取失败，请重试。
+        </p>
+        <p v-if="flow">
+          企业微信 · {{ flow.pluginId }} v{{ flow.pluginVersion }} · {{ flow.name }} v{{ flow.version }}
+        </p>
         <Button
           v-if="moreActionsCursor"
           label="加载更多已发布动作"
@@ -465,7 +554,7 @@ onMounted(() => props.returnPosition
           v-else-if="pendingMetadata?.action && !action"
           role="status"
         >
-          {{ moreActionsCursor ? "请加载更多动作以找回原版本。" : "原动作版本当前不可选，请核对任务列表。" }}
+          {{ (flowSelected?flowCursor:moreActionsCursor) ? "请加载更多动作以找回原版本。" : "原动作版本当前不可选，请核对任务列表。" }}
         </p>
         <template v-if="action">
           <template
@@ -516,7 +605,12 @@ onMounted(() => props.returnPosition
           <dd>{{ previewText }}</dd>
         </div>
       </dl>
-      <p>终端暂未就绪时，任务会排队至就绪或超过截止时间。</p>
+      <p v-if="flow">
+        按以上账号和固定版本执行。请先核对终端上的插件安装状态。
+      </p>
+      <p v-else>
+        终端暂未就绪时，任务会排队至就绪或超过截止时间。
+      </p>
       <div class="actions">
         <Button
           :label="locked ? '继续提交原请求' : '立即执行'"

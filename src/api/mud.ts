@@ -1,5 +1,7 @@
 import {
   createClient,
+  listWorkPlugins,listWorkOperations,listWorkHistory,getWorkPlugin,getWorkRelease,
+  saveWorkAction,saveWorkResource,publishWorkMember,discardWorkDraft,restoreWorkMember,
   listPlugins,
   listPluginActionVersions,
   createPluginActionDraft,
@@ -20,11 +22,9 @@ import {
   type ListPluginInstallationsResponse,
   registerPlugin,
   enablePluginVersion,
-  listWecomPluginOperations,
   type ListPluginsResponse,
   type RegisterPluginResponse,
   type EnablePluginVersionResponse,
-  type ListWecomPluginOperationsResponse,
   getWecomInstallRecoverySource,
   createWecomInstallRecovery,
   getWecomInstallRecovery,
@@ -149,6 +149,8 @@ import {
   type ListMembersResponse,
 } from "maia-mud-client";
 import {
+  WorkErrorSchema,WorkPluginListSchema,WorkOperationsSchema,WorkPluginDetailSchema,WorkHistorySchema,
+  WorkActionSchema,WorkResourceSchema,WorkReleaseSchema,
   PluginCatalogSchema,
   PluginActionVersionSchema,
   PluginResourceVersionSchema,
@@ -162,7 +164,6 @@ import {
   PluginBundleSchema,
   PluginErrorViewSchema,
   PluginCatalogItemSchema,
-  WecomPluginOperationsSchema,
   NameContextViewSchema,
   NameComponentConfigSchema,
   BoundNameComponentConfigSchema,
@@ -207,6 +208,7 @@ import {
   WecomAccountBindViewSchema,
 } from "maia-mud-client/schemas";
 import { Check } from "typebox/value";
+import {WorkFailure,type WorkApi} from "./work-plugins"
 import { PluginDefinitionFailure, type PluginAuthoringApi, type PluginDefinitionScope } from "./plugin-authoring";
 import { Type, type Static, type TSchema } from "typebox";
 import {
@@ -456,7 +458,7 @@ export interface TerminalBindingApi {
   ): Promise<CompleteTerminalBindingPageResponse>;
 }
 export interface FixedTaskApi {
-  getFixedTaskOptions(token: string, signal: AbortSignal, configured?: true, actionCursor?: string): Promise<GetFixedTaskOptionsResponse>;
+  getFixedTaskOptions(token: string, signal: AbortSignal, configured?: true, actionCursor?: string,flowCursor?:string,flowAccountCursor?:string): Promise<GetFixedTaskOptionsResponse>;
   publishFixedTask(token: string, body: PublishFixedTaskData["body"], signal: AbortSignal): Promise<PublishFixedTaskResponse>;
   listFixedTasks(token: string, query: NonNullable<ListFixedTasksData["query"]>, signal: AbortSignal): Promise<ListFixedTasksResponse & { totalCount: number; needsAttentionCount: number }>;
   listAffectedFixedTasks(
@@ -565,10 +567,11 @@ export type PluginCatalogItem = ListPluginsResponse["items"][number];
 export type PluginOperation = PluginCatalogItem["operations"][number];
 
 export interface PluginApi {
+  work:WorkApi;
   listPlugins(token: string, workspaceId: string, signal: AbortSignal): Promise<ListPluginsResponse>;
   registerPlugin(token: string, workspaceId: string, bundleText: string, signal: AbortSignal): Promise<RegisterPluginResponse>;
   enablePluginVersion(token: string, workspaceId: string, pluginId: string, version: number, signal: AbortSignal): Promise<EnablePluginVersionResponse>;
-  listWecomPluginOperations(token: string, workspaceId: string, instanceId: string, signal: AbortSignal): Promise<ListWecomPluginOperationsResponse>;
+  listWecomPluginOperations(token: string, workspaceId: string, instanceId: string, signal: AbortSignal): ReturnType<WorkApi["operations"]>;
 }
 
 export interface PluginInstallationApi {
@@ -664,7 +667,36 @@ export function createMudApi(
     const payload: unknown = await response.json().catch(() => undefined);
     return read<WecomExitOperation>({ response, data: payload, error: payload }, wecomExitOperationSchema);
   }
+  function workOptions(token:string,signal:AbortSignal) {
+    return {client,auth:token,cache:"no-store" as const,credentials:"same-origin" as const,signal:requestSignal(signal)}
+  }
+  async function workRead<T>(request:Promise<{data?:unknown;error?:unknown;response?:Response}>,schema:TSchema):Promise<T>{
+    const result=await request
+    if(!result.response?.ok&&Check(WorkErrorSchema,result.error))throw new WorkFailure(result.response?.status??0,result.error)
+    return read<T>(result,schema)
+  }
+  const work:WorkApi={
+    list(token,workspaceId,signal,cursor){
+      return workRead(listWorkPlugins({...workOptions(token,signal),query:{workspaceId,cursor}}),WorkPluginListSchema)
+    },
+    operations(token,workspaceId,signal,instanceId){
+      return workRead(listWorkOperations({...workOptions(token,signal),query:{workspaceId,environment:"wecom",instanceId}}),WorkOperationsSchema)
+    },
+    detail(token,workspaceId,pluginId,signal,version){
+      const options={...workOptions(token,signal),query:{workspaceId}}
+      return workRead(version?getWorkRelease({...options,path:{pluginId,version}}):getWorkPlugin({...options,path:{pluginId}}),WorkPluginDetailSchema)
+    },
+    history(token,workspaceId,pluginId,signal,cursor){
+      return workRead(listWorkHistory({...workOptions(token,signal),path:{pluginId},query:{workspaceId,cursor}}),WorkHistorySchema)
+    },
+    saveAction(token,pluginId,body,signal){return workRead(saveWorkAction({...workOptions(token,signal),path:{pluginId},body}),WorkActionSchema)},
+    saveResource(token,pluginId,body,signal){return workRead(saveWorkResource({...workOptions(token,signal),path:{pluginId},body}),WorkResourceSchema)},
+    publish(token,pluginId,body,signal){return workRead(publishWorkMember({...workOptions(token,signal),path:{pluginId},body}),WorkReleaseSchema)},
+    restore(token,pluginId,body,signal){return workRead(restoreWorkMember({...workOptions(token,signal),path:{pluginId},body}),WorkPluginDetailSchema)},
+    discard(token,pluginId,body,signal){return workRead(discardWorkDraft({...workOptions(token,signal),path:{pluginId},body}),WorkPluginDetailSchema)},
+  }
   return {
+    work,
     actions: {
       list(token, scope, cursor, signal) {
         return authoringRead(listPluginActionVersions({
@@ -813,19 +845,8 @@ export function createMudApi(
         PluginErrorViewSchema,
       );
     },
-    async listWecomPluginOperations(token, workspaceId, instanceId, signal) {
-      return read<ListWecomPluginOperationsResponse>(
-        await listWecomPluginOperations({
-          client,
-          auth: token,
-          query: { workspaceId, instanceId },
-          cache: "no-store",
-          credentials: "same-origin",
-          signal: requestSignal(signal),
-        }),
-        WecomPluginOperationsSchema,
-        PluginErrorViewSchema,
-      );
+    async listWecomPluginOperations(token,workspaceId,instanceId,signal){
+      return work.operations(token,workspaceId,signal,instanceId)
     },
     createWecomExit(token, terminalId, input, signal) {
       return wecomExitRequest(token, terminalId, signal, undefined, undefined, input);
@@ -1222,10 +1243,10 @@ export function createMudApi(
         TerminalErrorViewSchema,
       );
     },
-    async getFixedTaskOptions(token, signal, configured, actionCursor) {
+    async getFixedTaskOptions(token, signal, configured, actionCursor,flowCursor,flowAccountCursor) {
       return read<GetFixedTaskOptionsResponse>(await getFixedTaskOptions({
         client, auth: token, cache: "no-store", signal: requestSignal(signal),
-        ...(configured && { query: { fixedDefinitions: "true", actionCursor } }),
+        ...(configured && { query: { fixedDefinitions: "true", actionCursor,actionFlows:"true",flowCursor,flowAccountCursor } }),
       }), FixedTaskOptionsSchema);
     },
     async publishFixedTask(token, body, signal) {

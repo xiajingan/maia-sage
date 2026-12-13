@@ -102,9 +102,13 @@ export function useActionFlow(
   function produced(s: Step) {
     const prefix = "$prev." + s.id + ".";
     const fields: Record<string, string> =
-      s.kind === "condition" ? {} : (operation(s.type)?.outputs ?? {});
+      s.kind === "condition"
+        ? { condition_met: "boolean" }
+        : (operation(s.type)?.outputs ?? {});
     return [
       { id: s.id, path: prefix + "success", type: "boolean" },
+      { id: s.id, path: prefix + "status", type: "string" },
+      { id: s.id, path: prefix + "duration_ms", type: "integer" },
       ...Object.entries(fields).map(([key, type]) => ({
         id: s.id,
         path: prefix + "output." + key,
@@ -116,14 +120,28 @@ export function useActionFlow(
     ];
   }
   function sources(id: string, type?: string) {
-    const all = Object.entries(flow.value.inputs).map(([name, input]) => ({
-      id: "inputs",
-      path: "$input." + name,
-      type: String(input.type),
-    }));
+    const all = Object.entries(flow.value.inputs)
+      .filter(([, input]) => input.required || input.default !== undefined)
+      .map(([name, input]) => ({
+        id: "inputs",
+        path: "$input." + name,
+        type: String(input.type),
+      }));
+    const skipped = new Set<string>();
     for (const step of flow.value.steps) {
       if (step.id === id) break;
+      if (skipped.has(step.id)) continue;
       all.push(...produced(step));
+      if (step.kind === "condition") {
+        const branches = [step.condition.on_true, step.condition.on_false];
+        for (const branch of branches)
+          for (const target of branch.targets ?? []) skipped.add(target);
+        if (
+          id === "outputs" &&
+          branches.some((b) => b.action === "stop_success")
+        )
+          break;
+      }
     }
     return all.filter((s) =>
       type
@@ -169,7 +187,10 @@ export function useActionFlow(
       if (s.kind === "loop") {
         if ("for_each" in s.loop) {
           if (
-            !sources(s.id, "string").map((o) => o.path).includes(s.loop.for_each) ||
+            !sources(s.id, "string")
+              .filter((o) => o.id === "inputs")
+              .map((o) => o.path)
+              .includes(s.loop.for_each) ||
             !s.loop.item_param ||
             operation(s.type)?.inputs[s.loop.item_param]?.type !== "string"
           )

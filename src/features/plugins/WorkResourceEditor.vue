@@ -1,0 +1,344 @@
+<script setup lang="ts">
+import { computed, ref, useTemplateRef } from "vue";
+import type { Resource } from "./action-flow";
+const resource = defineModel<Resource["definition"]>({ required: true });
+const prefix = "data:image/png;base64,";
+const error = ref(""),
+  sample = ref(""),
+  busy = ref(false);
+const image = useTemplateRef("image");
+const position = ref(-1);
+const crop = ref({ x_ratio: 0, y_ratio: 0, w_ratio: 1, h_ratio: 1 });
+const box = computed(() =>
+  resource.value.content.type === "region"
+    ? resource.value.content
+    : crop.value,
+);
+const coords = {
+  x_ratio: "左侧",
+  y_ratio: "顶部",
+  w_ratio: "宽度",
+  h_ratio: "高度",
+};
+const variants = computed(() =>
+  resource.value.content.type === "image"
+    ? [
+        resource.value.content.png,
+        ...(resource.value.content.variants ?? []),
+      ].filter(Boolean)
+    : [],
+);
+const valid = computed(() => {
+  const { x_ratio: x, y_ratio: y, w_ratio: w, h_ratio: h } = box.value;
+  return (
+    [x, y, w, h].every(Number.isFinite) &&
+    x >= 0 &&
+    y >= 0 &&
+    w > 0 &&
+    h > 0 &&
+    x + w <= 1 &&
+    y + h <= 1
+  );
+});
+const style = computed(() => ({
+  left: box.value.x_ratio * 100 + "%",
+  top: box.value.y_ratio * 100 + "%",
+  width: box.value.w_ratio * 100 + "%",
+  height: box.value.h_ratio * 100 + "%",
+}));
+function verify() {
+  if (busy.value) {
+    error.value = "正在检查图片，请稍候。";
+    return false;
+  }
+  if (
+    resource.value.content.type === "image" &&
+    (!variants.value.length || sample.value)
+  ) {
+    error.value = "请先应用选区，或取消本次裁剪。";
+    return false;
+  }
+  if (!valid.value) {
+    error.value = "选区超出窗口，宽度和高度必须大于零。";
+    return false;
+  }
+  return true;
+}
+defineExpose({ verify });
+async function read(event: globalThis.Event) {
+  const input = event.target as globalThis.HTMLInputElement;
+  const file = input.files?.item(0);
+  if (!file || busy.value) return;
+  input.value = "";
+  error.value = "";
+  sample.value = "";
+  busy.value = true;
+  try {
+    if (file.type !== "image/png" || file.size > 12 * 1024 * 1024)
+      throw new Error();
+    const bytes = new DataView(await file.slice(0, 24).arrayBuffer());
+    if (
+      bytes.getUint32(0) !== 0x89504e47 ||
+      bytes.getUint32(4) !== 0x0d0a1a0a ||
+      bytes.getUint32(16) * bytes.getUint32(20) > 24000000
+    )
+      throw new Error();
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new globalThis.FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    const decoded = new globalThis.Image();
+    decoded.src = url;
+    await decoded.decode();
+    sample.value = url;
+    crop.value = { x_ratio: 0, y_ratio: 0, w_ratio: 1, h_ratio: 1 };
+  } catch {
+    error.value = "无法读取 PNG。请使用不超过 12 MiB、2400 万像素的窗口样图。";
+  } finally {
+    busy.value = false;
+  }
+}
+let first: { x: number; y: number } | undefined;
+function point(e: globalThis.PointerEvent) {
+  const rect = image.value!.getBoundingClientRect();
+  const clamp = (n: number) => Math.max(0, Math.min(1, n));
+  return {
+    x: clamp((e.clientX - rect.left) / rect.width),
+    y: clamp((e.clientY - rect.top) / rect.height),
+  };
+}
+function start(e: globalThis.PointerEvent) {
+  if (e.button !== 0 || !e.isPrimary) return;
+  image.value!.setPointerCapture(e.pointerId);
+  first = point(e);
+}
+function drag(e: globalThis.PointerEvent) {
+  if (!first || !e.isPrimary) return;
+  const end = point(e);
+  const round = (n: number) => Math.round(n * 100000) / 100000;
+  Object.assign(box.value, {
+    x_ratio: round(Math.min(first.x, end.x)),
+    y_ratio: round(Math.min(first.y, end.y)),
+    w_ratio: round(Math.abs(first.x - end.x)),
+    h_ratio: round(Math.abs(first.y - end.y)),
+  });
+  error.value = "";
+}
+function update(pictures: string[]) {
+  if (resource.value.content.type !== "image") return;
+  const [png, ...more] = pictures;
+  resource.value.content = {
+    type: "image",
+    png: png ?? "",
+    ...(more.length ? { variants: more } : {}),
+  };
+  position.value = -1;
+  sample.value = "";
+  error.value = "";
+}
+function apply() {
+  const img = image.value;
+  if (!img || !valid.value) return;
+  const b = box.value,
+    w = img.naturalWidth,
+    h = img.naturalHeight;
+  const canvas = globalThis.document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * b.w_ratio));
+  canvas.height = Math.max(1, Math.round(h * b.h_ratio));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    error.value = "浏览器无法裁剪，请重新选择。";
+    return;
+  }
+  ctx.drawImage(img, -Math.round(w * b.x_ratio), -Math.round(h * b.y_ratio));
+  const png = canvas.toDataURL("image/png").slice(prefix.length);
+  if (!png || png.length > 4 * Math.ceil((2 * 1024 * 1024) / 3)) {
+    error.value = "选区图片超过 2 MiB，请缩小选区。";
+    return;
+  }
+  const next = [...variants.value];
+  next[position.value < 0 ? next.length : position.value] = png;
+  update(next);
+}
+</script>
+<template>
+  <div class="flow-column panel notice">
+    <label>资源名称<input
+      v-model.trim="resource.name"
+      required
+      maxlength="128"
+    ></label>
+    <div class="authoring-bounds">
+      <label>企微版本<input
+        v-model="resource.applicationVersion"
+        placeholder="例如 4.1.30.6022"
+        pattern="[0-9]{1,5}(\.[0-9]{1,5}){3}"
+        @change="
+          !resource.applicationVersion && delete resource.applicationVersion
+        "
+      ></label>
+      <label>DPI<input
+        v-model.number="resource.dpi"
+        type="number"
+        min="48"
+        max="768"
+        @change="!resource.dpi && delete resource.dpi"
+      ></label>
+    </div>
+    <template v-if="resource.content.type === 'image'">
+      <h3>图片模板 · {{ variants.length }} / 4</h3>
+      <div
+        v-for="(png, i) in variants"
+        :key="i"
+        class="flow-route"
+      >
+        <img
+          class="template-preview"
+          :src="prefix + png"
+          :alt="i ? '变体 ' + i : '主图'"
+        >
+        <div class="actions">
+          <button
+            type="button"
+            :aria-pressed="position === i"
+            @click="position = i"
+          >
+            替换{{ i ? "变体 " + i : "主图" }}
+          </button><button
+            type="button"
+            @click="update(variants.filter((_, n) => n !== i))"
+          >
+            移除
+          </button>
+        </div>
+      </div>
+      <button
+        v-if="variants.length < 4"
+        type="button"
+        :aria-pressed="position === -1"
+        @click="position = -1"
+      >
+        追加图片
+      </button>
+    </template>
+    <template
+      v-if="
+        resource.content.type === 'region' ||
+          variants.length < 4 ||
+          position >= 0
+      "
+    >
+      <label>{{
+        resource.content.type === "region"
+          ? "窗口样图"
+          : position < 0
+            ? "选择新图片"
+            : "选择替换图片"
+      }}（PNG）<input
+        type="file"
+        accept="image/png"
+        :disabled="busy"
+        @change="read"
+      ></label>
+      <small>在窗口样图上拖动框选，或输入比例微调。{{
+        resource.content.type === "region"
+          ? "仅保存区域比例。"
+          : "仅保存应用的选区，单张最多 2 MiB。"
+      }}</small>
+    </template>
+    <div
+      v-if="sample"
+      class="sample"
+    >
+      <img
+        ref="image"
+        :src="sample"
+        alt="窗口样图"
+        draggable="false"
+        @pointerdown.prevent="start"
+        @pointermove="drag"
+        @pointerup="first = undefined"
+        @pointercancel="first = undefined"
+      >
+      <div
+        v-if="valid"
+        class="crop-box"
+        :style="style"
+      />
+    </div>
+    <div
+      v-if="sample || resource.content.type === 'region'"
+      class="authoring-bounds"
+    >
+      <label
+        v-for="(label, key) in coords"
+        :key="key"
+      >{{ label }}比例<input
+        v-model.number="box[key]"
+        type="number"
+        step="any"
+        min="0"
+        max="1"
+        required
+        @input="error = ''"
+      ></label>
+    </div>
+    <div
+      v-if="sample && resource.content.type === 'image'"
+      class="actions"
+    >
+      <button
+        type="button"
+        :disabled="!valid"
+        @click="apply"
+      >
+        应用选区
+      </button>
+      <button
+        type="button"
+        @click="
+          sample = '';
+          error = '';
+        "
+      >
+        取消裁剪
+      </button>
+    </div>
+    <p
+      v-if="error || !valid"
+      role="alert"
+      class="authoring-issue"
+    >
+      {{ error || "请检查选区边界和宽高。" }}
+    </p>
+  </div>
+</template>
+<style scoped>
+.sample {
+  position: relative;
+  max-width: 100%;
+  width: fit-content;
+  overflow: hidden;
+}
+.sample img {
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  max-width: 100%;
+}
+.crop-box {
+  position: absolute;
+  pointer-events: none;
+  border: var(--focus-width) solid var(--color-focus);
+  outline: var(--line-thin) solid var(--color-surface);
+  outline-offset: calc(-1 * var(--focus-width));
+  background: color-mix(in srgb, var(--color-focus) 15%, transparent);
+}
+.template-preview {
+  max-width: 100%;
+  max-height: var(--workspace-sidebar-width);
+}
+</style>
