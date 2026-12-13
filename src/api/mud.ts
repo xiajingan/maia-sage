@@ -1,5 +1,13 @@
 import {
   createClient,
+  listPlugins,
+  registerPlugin,
+  enablePluginVersion,
+  listWecomPluginOperations,
+  type ListPluginsResponse,
+  type RegisterPluginResponse,
+  type EnablePluginVersionResponse,
+  type ListWecomPluginOperationsResponse,
   getWecomInstallRecoverySource,
   createWecomInstallRecovery,
   getWecomInstallRecovery,
@@ -124,6 +132,11 @@ import {
   type ListMembersResponse,
 } from "maia-mud-client";
 import {
+  PluginCatalogSchema,
+  PluginBundleSchema,
+  PluginErrorViewSchema,
+  PluginCatalogItemSchema,
+  WecomPluginOperationsSchema,
   NameContextViewSchema,
   NameComponentConfigSchema,
   BoundNameComponentConfigSchema,
@@ -521,14 +534,28 @@ export interface WecomExitApi {
   cancelWecomExit(token: string, terminalId: string, operationId: string, signal: AbortSignal): Promise<WecomExitOperation>;
 }
 
+export type PluginCatalogItem = ListPluginsResponse["items"][number];
+export type PluginOperation = PluginCatalogItem["operations"][number];
+
+export interface PluginApi {
+  listPlugins(token: string, workspaceId: string, signal: AbortSignal): Promise<ListPluginsResponse>;
+  registerPlugin(token: string, workspaceId: string, bundleText: string, signal: AbortSignal): Promise<RegisterPluginResponse>;
+  enablePluginVersion(token: string, workspaceId: string, pluginId: string, version: number, signal: AbortSignal): Promise<EnablePluginVersionResponse>;
+  listWecomPluginOperations(token: string, workspaceId: string, instanceId: string, signal: AbortSignal): Promise<ListWecomPluginOperationsResponse>;
+}
+
+type MudErrorSchema =
+  | typeof ErrorViewSchema
+  | typeof TerminalErrorViewSchema
+  | typeof PluginErrorViewSchema;
+
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & TaskExecutionApi & WecomExitApi {
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & TaskExecutionApi & WecomExitApi & PluginApi {
   const client = createClient({ baseUrl });
   function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
-    errorSchema = ErrorViewSchema as
-      typeof ErrorViewSchema | typeof TerminalErrorViewSchema,
+    errorSchema: MudErrorSchema = ErrorViewSchema,
   ) {
     if (!result.response?.ok) {
       const error = result.error;
@@ -551,7 +578,7 @@ export function createMudApi(
   function read<T>(
     result: { data?: unknown; error?: unknown; response?: Response },
     schema: TSchema,
-    errorSchema?: typeof ErrorViewSchema | typeof TerminalErrorViewSchema,
+    errorSchema?: MudErrorSchema,
   ): T {
     requireOk(result, errorSchema);
     if (!Check(schema, result.data)) throw new ApiFailure(0);
@@ -579,6 +606,72 @@ export function createMudApi(
     return read<WecomExitOperation>({ response, data: payload, error: payload }, wecomExitOperationSchema);
   }
   return {
+    async listPlugins(token, workspaceId, signal) {
+      return read<ListPluginsResponse>(
+        await listPlugins({
+          client,
+          auth: token,
+          query: { workspaceId },
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: requestSignal(signal),
+        }),
+        PluginCatalogSchema,
+        PluginErrorViewSchema,
+      );
+    },
+    async registerPlugin(token, workspaceId, bundleText, signal) {
+      let bundle: unknown;
+      try {
+        bundle = JSON.parse(bundleText);
+      } catch {
+        throw new ApiFailure(400);
+      }
+      if (!Check(PluginBundleSchema, bundle)) throw new ApiFailure(400);
+      return read<RegisterPluginResponse>(
+        await registerPlugin({
+          client,
+          auth: token,
+          body: { workspaceId, bundle },
+          // Preserve original JSON keys so Mud can reject duplicates.
+          bodySerializer: () => `{"workspaceId":${JSON.stringify(workspaceId)},"bundle":${bundleText}}`,
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: requestSignal(signal),
+        }),
+        PluginCatalogItemSchema,
+        PluginErrorViewSchema,
+      );
+    },
+    async enablePluginVersion(token, workspaceId, pluginId, version, signal) {
+      return read<EnablePluginVersionResponse>(
+        await enablePluginVersion({
+          client,
+          auth: token,
+          path: { pluginId, version },
+          body: { workspaceId },
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: requestSignal(signal),
+        }),
+        PluginCatalogItemSchema,
+        PluginErrorViewSchema,
+      );
+    },
+    async listWecomPluginOperations(token, workspaceId, instanceId, signal) {
+      return read<ListWecomPluginOperationsResponse>(
+        await listWecomPluginOperations({
+          client,
+          auth: token,
+          query: { workspaceId, instanceId },
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: requestSignal(signal),
+        }),
+        WecomPluginOperationsSchema,
+        PluginErrorViewSchema,
+      );
+    },
     createWecomExit(token, terminalId, input, signal) {
       return wecomExitRequest(token, terminalId, signal, undefined, undefined, input);
     },

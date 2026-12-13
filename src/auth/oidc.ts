@@ -2,6 +2,7 @@ import { Check } from "typebox/value";
 import { InstallViewSchema } from "maia-mud-client/schemas";
 import { OidcClient, WebStorageStateStore } from "oidc-client-ts";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { pluginRoute } from "../features/plugins/plugin-route";
 import type { RuntimeConfig } from "../config";
 import type { Oidc } from "./session";
 export async function verifyIdentity(
@@ -34,7 +35,7 @@ export function businessReturnPath(
   try {
     const url = new URL(value, origin);
     if (url.origin !== origin || url.search || url.hash) return;
-    if (["/", "/home", "/terminals"].includes(url.pathname))
+    if (["/", "/home", "/terminals"].includes(url.pathname) || pluginRoute(url.pathname))
       return url.pathname;
     const route =
       /^\/workspaces\/([^/]+)\/(?:wecom(?:\/(?:install-operations|instances)\/([^/]+))?|channel-app-instances\/([^/]+)\/contacts|fixed-tasks(?:\/([^/]+))?|accounts(?:\/([^/]+)\/readiness)?)$/.exec(

@@ -11,6 +11,7 @@ import type {
   AccountResourceApi,
   TerminalAccessApi,
   WecomExitApi,
+  PluginApi,
 } from "./api/mud";
 import WecomWorkspace from "./features/wecom/WecomWorkspace.vue";
 import WecomInstanceWorkspace from "./features/wecom/WecomInstanceWorkspace.vue";
@@ -23,12 +24,14 @@ import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
 import FixedTasksWorkspace from "./features/tasks/FixedTasksWorkspace.vue";
 import { fixedTaskPath, fixedTasksPath } from "./features/tasks/fixed-task-read";
 import type { ListPosition } from "./ui/pagination-focus";
+import PluginWorkspace from "./features/plugins/PluginWorkspace.vue";
+import { pluginCatalogPath, pluginRoute, pluginVersionPath } from "./features/plugins/plugin-route";
 import BrandMark from "./ui/BrandMark.vue";
 import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & PluginApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(
@@ -36,6 +39,12 @@ const path = ref(
     ? "/"
     : globalThis.location.pathname,
 );
+const pluginsRoute = computed(() => pluginRoute(path.value));
+const pluginApi = computed(() => props.api?.listPlugins ? {
+  listPlugins: props.api.listPlugins,
+  registerPlugin: props.api.registerPlugin,
+  enablePluginVersion: props.api.enablePluginVersion,
+} : undefined);
 const appHome = computed(() => path.value === "/" || path.value === "/home");
 const contactsRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/channel-app-instances\/([1-9]\d*)\/contacts$/.exec(
@@ -103,7 +112,7 @@ function normalizeBusinessUrl() {
   if (
     (path.value === "/terminals" || contactsRoute.value ||
       installRoute.value ||
-      wecomInstanceRoute.value ||
+      wecomInstanceRoute.value || pluginsRoute.value ||
       fixedTaskRoute.value || fixedTasksRoute.value || accountRoute.value || accountsRoute.value) &&
     (globalThis.location.search || globalThis.location.hash)
   )
@@ -128,6 +137,19 @@ onBeforeUnmount(() => {
   if (typeof globalThis.window !== "undefined")
     globalThis.window.removeEventListener("hashchange", onPopState);
 });
+function pluginsPath() {
+  const id = props.controller?.state.session?.rootWorkspace.id;
+  return id ? pluginCatalogPath(id) : "/";
+}
+function openPluginVersion(item: { id: string; version: number }, event?: globalThis.MouseEvent) {
+  if (event && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey))
+    return;
+  event?.preventDefault();
+  const route = pluginsRoute.value;
+  if (!route) return;
+  const target = pluginVersionPath(route.workspaceId, item.id, item.version);
+  navigate(target, !route.item ? rememberList({ itemId: target }) : undefined);
+}
 function wecomPath() {
   return `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/wecom`;
 }
@@ -261,6 +283,16 @@ watch(
               <li><span aria-current="page">任务详情</span></li>
             </ul>
           </li>
+          <li v-if="pluginApi">
+            <a
+              :href="pluginsPath()"
+              :aria-current="pluginsRoute?.item ? 'location' : pluginsRoute ? 'page' : undefined"
+              @click="followWorkspace($event, pluginsPath())"
+            >Plugin</a>
+            <ul v-if="pluginsRoute?.item">
+              <li><span aria-current="page">版本详情</span></li>
+            </ul>
+          </li>
           <li v-if="api">
             <a
               :href="wecomPath()"
@@ -316,6 +348,7 @@ watch(
           @contacts="contactsPath(wecomInstanceRoute[2]!)"
           @terminals="followWorkspace($event, '/terminals')"
           @back="backToEnvironment"
+          @plugin-source="followWorkspace"
         />
         <WecomWorkspace
           v-else-if="installRoute && api && controller.state.session"
@@ -329,6 +362,19 @@ watch(
           @contacts="contactsPath"
           @terminals="followWorkspace($event, '/terminals')"
           @instance="instancePath"
+          @plugin-source="followWorkspace"
+        />
+        <PluginWorkspace
+          v-else-if="pluginsRoute && pluginApi && controller.state.session"
+          :key="path"
+          :api="pluginApi"
+          :session="controller"
+          :workspace-id="pluginsRoute.workspaceId"
+          :selected="pluginsRoute.item"
+          :return-position="returningList"
+          @open="(event, item) => openPluginVersion(item, event)"
+          @registered="openPluginVersion"
+          @back="backToList(pluginsPath())"
         />
         <TerminalWorkspace
           v-else-if="path === '/terminals' && controller.state.session"

@@ -321,3 +321,12 @@ test("无响应的OIDC发现请求十秒内取消，不导航或无限等待", a
     vi.unstubAllGlobals();
   }
 });
+
+// TC-SAGE-011
+test("登录恢复保留固定 Plugin 版本路径并拒绝无效版本", () => {
+  const version = "/workspaces/1/plugins/wecom-group-management/versions/2";
+  expect(businessReturnPath("/workspaces/1/plugins", config.apiBaseUrl)).toBe("/workspaces/1/plugins");
+  expect(businessReturnPath(version, config.apiBaseUrl)).toBe(version);
+  expect(businessReturnPath(version.replace("/2", "/2147483648"), config.apiBaseUrl)).toBeUndefined();
+  expect(businessReturnPath(version.replace("wecom-group-management", "%2F"), config.apiBaseUrl)).toBeUndefined();
+});

@@ -186,6 +186,10 @@ export function createSessionController({
         return;
       }
       state.session = session;
+      if (session.membership.role !== "manager") {
+        state.phase = "ready";
+        return;
+      }
       try {
         const members = await api.members(
           auth.accessToken,

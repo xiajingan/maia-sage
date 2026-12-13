@@ -11,7 +11,10 @@ defineEmits<{ reload: [] }>();
     compact
     title="空间概览"
   >
-    <template #actions>
+    <template
+      v-if="state.session?.membership.role !== 'member'"
+      #actions
+    >
       <Button
         :label="state.phase === 'degraded' ? '重新读取成员' : '刷新成员'"
         severity="secondary"
@@ -23,6 +26,14 @@ defineEmits<{ reload: [] }>();
     </template>
   </PageHeader>
   <section
+    v-if="state.session?.membership.role === 'member'"
+    class="panel notice"
+    aria-label="当前成员"
+  >
+    <p>{{ state.session.user.loginName }} · 成员</p>
+  </section>
+  <section
+    v-else
     class="panel members-panel"
     aria-labelledby="members-title"
     :aria-busy="state.phase === 'loading'"

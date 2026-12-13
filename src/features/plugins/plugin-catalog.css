@@ -1,0 +1,39 @@
+.plugin-versions,
+.plugin-operations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plugin-operations > li + li {
+  margin-block-start: var(--space-3);
+}
+.plugin-operations details > div {
+  padding-inline-start: var(--space-3);
+}
+.plugin-operations pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.plugin-version-list,
+.plugin-operation-section,
+.plugin-manifest {
+  overflow-wrap: anywhere;
+}
+
+.plugin-version-list {
+  container-type: inline-size;
+}
+.plugin-version-list .resource-identity h2 {
+  margin: 0;
+  font-size: var(--text-section);
+}
+.plugin-registration-form {
+  display: grid;
+  gap: var(--space-3);
+}
+.plugin-registration-form :is(p, h2) {
+  margin: 0;
+}
+.plugin-registration-form input {
+  max-inline-size: 100%;
+}

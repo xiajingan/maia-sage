@@ -1,22 +1,28 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import { onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
-import type { WecomApi } from "../../api/mud";
+import type { PluginApi, WecomApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import type { GetChannelAppInstanceResponse } from "maia-mud-client";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
-import { corporationLabel } from "./corporation-label";
+import { corporationLabel, hasConfirmedWecomInstallation } from "./corporation-label";
+import WecomOperations from "../plugins/WecomOperations.vue";
 import WecomInstallationFacts from "./WecomInstallationFacts.vue";
 import { installationStatus } from "./wecom-status";
 
 const props = defineProps<{
-  api: WecomApi;
+  api: WecomApi & Partial<Pick<PluginApi, "listWecomPluginOperations">>;
   session: ReturnType<typeof createSessionController>;
   workspaceId: string;
   instanceId: string;
 }>();
-defineEmits<{ contacts: []; back: []; terminals: [event: globalThis.MouseEvent] }>();
+const emit = defineEmits<{
+  contacts: [];
+  back: [];
+  terminals: [event: globalThis.MouseEvent];
+  pluginSource: [event: globalThis.MouseEvent, path: string];
+}>();
 const page = shallowRef<GetChannelAppInstanceResponse>();
 const loading = ref(false);
 const message = ref("");
@@ -143,4 +149,13 @@ onBeforeUnmount(() => {
       </template>
     </div>
   </section>
+  <WecomOperations
+    v-if="page && hasConfirmedWecomInstallation(page) && !loading && !message && api.listWecomPluginOperations"
+    :key="page.instanceId + ':' + page.authorizationVersion + ':' + page.scopeVersion"
+    :list="api.listWecomPluginOperations"
+    :session="session"
+    :workspace-id="workspaceId"
+    :instance-id="instanceId"
+    @source="(event, path) => emit('pluginSource', event, path)"
+  />
 </template>

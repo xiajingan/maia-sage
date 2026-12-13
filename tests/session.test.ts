@@ -728,3 +728,17 @@ test.each(["concurrent", "abort", "logout", "switch", "dispose"])(
     if (outcome === "switch") expect(c.state.phase).toBe("ready");
   },
 );
+
+// TC-SAGE-011
+test("成员登录后保持可读取当前工作空间，跳过需要管理权限的成员目录", async () => {
+  const a = api();
+  a.session.mockResolvedValue({ ...facts, membership: { role: "member" } });
+  a.members.mockRejectedValue(new ApiFailure(403));
+  const c = createSessionController({ oidc: oidc(), api: a });
+  await c.callback("callback");
+  expect(c.state.phase).toBe("ready");
+  expect(c.state.session?.membership.role).toBe("member");
+  expect(a.members).not.toHaveBeenCalled();
+  const result = await c.withAccess(new AbortController().signal, async token => token);
+  expect(result).toBe(credentials.accessToken);
+});

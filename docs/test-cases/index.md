@@ -12,3 +12,5 @@
 | [TC-SAGE-008](TC-SAGE-008.md) | 终端工作台、需处理筛选及键盘操作         | P1     | US-098、US-099         |
 | [TC-SAGE-009](TC-SAGE-009.md) | 工作台页面与独立入口共用导航和状态       | P1     | US-098、US-099         |
 | [TC-SAGE-010](TC-SAGE-010.md) | 移动任务执行、单聊宿主与终端可见队列     | P0     | US-099 AC-09～11       |
+| [TC-SAGE-011](TC-SAGE-011.md) | 登记并启用获准的 Plugin 版本 | P1 | US-014 |
+| [TC-SAGE-012](TC-SAGE-012.md) | 按已确认的企业微信实例查看可用 Operation | P1 | US-014 |

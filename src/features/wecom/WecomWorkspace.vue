@@ -10,7 +10,7 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
-import type { WecomApi } from "../../api/mud";
+import type { PluginApi, WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import ListToolbar from "../../ui/ListToolbar.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
@@ -20,10 +20,11 @@ import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { createWecomPage } from "./wecom-page";
 import { corporationLabel, hasConfirmedWecomInstallation } from "./corporation-label";
+import WecomOperations from "../plugins/WecomOperations.vue";
 import WecomInstallationFacts from "./WecomInstallationFacts.vue";
 import { installationStatus } from "./wecom-status";
 const props = defineProps<{
-  api: WecomApi;
+  api: WecomApi & Partial<Pick<PluginApi, "listWecomPluginOperations">>;
   session: ReturnType<typeof createSessionController>;
   workspaceId: string;
   operationId?: string;
@@ -33,6 +34,7 @@ const emit = defineEmits<{
   operation: [id: string];
   contacts: [instanceId: string];
   terminals: [event: globalThis.MouseEvent];
+  pluginSource: [event: globalThis.MouseEvent, path: string];
   instance: [instanceId: string, position?: ListPosition];
 }>();
 const page = createWecomPage({
@@ -376,6 +378,18 @@ onBeforeUnmount(page.dispose);
         </p>
       </div>
     </section>
+    <WecomOperations
+      v-if="
+        !operationId && currentInstallation && hasConfirmedWecomInstallation(currentInstallation) &&
+          !state.listBusy && !state.listError && api.listWecomPluginOperations
+      "
+      :key="currentInstallation.instanceId + ':' + currentInstallation.authorizationVersion + ':' + currentInstallation.scopeVersion"
+      :list="api.listWecomPluginOperations"
+      :session="session"
+      :workspace-id="workspaceId"
+      :instance-id="currentInstallation.instanceId"
+      @source="(event, path) => emit('pluginSource', event, path)"
+    />
     <section
       v-if="state.instances && (state.instances.items.length > 1 || state.instances.nextCursor || state.instanceCursor)"
       ref="instanceList"

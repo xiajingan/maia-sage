@@ -201,6 +201,8 @@ try {
       });
     if (path.endsWith("/members"))
       return route.fulfill({ json: { items: [], nextCursor: null } });
+    if (path.endsWith("/plugins/operations"))
+      return route.fulfill({ json: { items: [] } });
     if (path.endsWith("/channel-app-instances")) {
       instanceReads++;
       assert.equal(req.headers()["x-maia-wecom-binding"], "1");

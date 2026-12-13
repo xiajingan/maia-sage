@@ -4,6 +4,8 @@ Vue 3 管理 SPA。US-001 通过 Mud 的 OIDC 授权码与 PKCE 登录，读取�
 
 US-038 / US-006 提供当前个人空间的企微接入、稳定原操作结果与实例联系人页面；官方姓名组件和真实平台验收另行承接。
 
+US-014 提供工作空间 Plugin 版本目录、签名包登记与启用，以及企微工作环境中的只读 Operation。
+
 ## 运行与检查
 
 采用总仓精确基线 Node 24.21.0 / pnpm 12.5.1。依赖与制品摘要锁定；安装 `pnpm install --frozen-lockfile`。
@@ -34,6 +36,7 @@ pnpm check:browser
 pnpm check:terminal-browser
 pnpm check:task-execution
 pnpm check:wecom-browser
+pnpm check:plugins-browser
 ```
 
 `preview`使用同样的进程配置接口，复用已构建 dist。独立 E2E 可设置 SAGE_PORT=16443、独立 SAGE_PUBLIC_CONFIG 和 SAGE_MUD_TARGET=http://127.0.0.1:11600。公开文件提供 issuer、clientId、redirectUri、apiBaseUrl、version 以及按需启用的企微姓名和草稿配置；URL 必须与进程公开 HTTPS 同源。[草稿版本配置](docs/tech/workspace-ui.md#企微任务执行页)
@@ -50,5 +53,6 @@ pnpm check:wecom-browser
 
 - [本工程架构](ARCHITECTURE.md)、[总仓规则](../PROJECT_RULES.md)、[工程规则](PROJECT_RULES.md)
 - [认证与会话技术方案](docs/tech/authentication.md)、[终端接入](docs/tech/terminals.md)、[企微接入与联系人](docs/tech/wecom-onboarding.md)
+- [Plugin 版本目录与企微 Operation](docs/tech/plugin-catalog.md) · [麦芽交互原型](docs/prototypes/plugins.html)
 - [用例索引](docs/test-cases/index.md)
 - [个人工作空间原型](docs/prototypes/personal-workspace.html)、[终端原型](docs/prototypes/terminals.html)、[企微接入原型](docs/prototypes/wecom-onboarding.html)、[联系人原型](docs/prototypes/contacts.html)可直接打开。`pnpm prototype` 从同一套 token 与布局生成，`pnpm check:prototype` 检查同步。

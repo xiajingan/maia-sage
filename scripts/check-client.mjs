@@ -4,7 +4,7 @@ const lock = readFileSync(
   new URL("../pnpm-lock.yaml", import.meta.url),
   "utf8",
 );
-const current = "0.38.0";
+const current = "0.41.0";
 for (const [version, sha256, sha512] of [
   [
     "0.5.0",
@@ -54,6 +54,7 @@ for (const [version, sha256, sha512] of [
   ["0.36.0", "cf38a760a4fab998bfb299623bc99f61b17bfeabe0b48248c95a25fdafe9df6a", "9fe72120012ad536b9f079b30069fb964e7db585cac30b7b36502f303cde138859b2897af2986a58857a381b6193d83e7437c6f7506bfee4e37be70e221733d7"],
   ["0.37.0", "72319a48e89046d9d8ec9fc28ce01823de39cca9aa0dd4e1b237ec0402b907e4", "ff9c513de1e85d3f7cc20d36f0f681108934b0f9e44f8f9c7bb02180ddd3b3e975a9cf61a5a3e29afa7902fbc5e7ba4d71e0ae1b1e6a1a701ff23871ce510cd3"],
   ["0.38.0", "7c461456a58943d24ad25196dc50ba0dfdffd2781f0dab7e7bb4aca957005589", "1fffcecdaca3869f2acf9ffdc4026977ae505f622a76d4cb1dfdda0c9c245e22de210f862d5e666c3d0cfe33d1cfb9f3440707c5da3e50ddb7b01dbff6f7beb9"],
+  ["0.41.0", "93e1f0ff2136ff2c08b868e2bbe9314f2420c82d79b8ffb48a6af598589c0dd1", "a9fb8254381c64c378dfc9fa64855bf31199c951adf1d3a5fffbb08792130d56b9cfbbc85d93d56b6715142841400853f0f6f12394e980297faded515210cc68"],
 ]) {
   const data = readFileSync(
     new URL(`../vendor/maia-mud-client-${version}.tgz`, import.meta.url),
@@ -79,6 +80,10 @@ const client = await import("maia-mud-client");
 for (const key of [
   "createClient",
   "getSession",
+  "listPlugins",
+  "registerPlugin",
+  "enablePluginVersion",
+  "listWecomPluginOperations",
   "listMembers",
   "logout",
   "downloadTerminalInstaller",
@@ -134,6 +139,13 @@ for (const key of [
   if (typeof client[key] !== "function") throw new Error("client导出缺失");
 const schemas = await import("maia-mud-client/schemas");
 for (const key of [
+  "PluginErrorViewSchema",
+  "PluginBundleSchema",
+  "PluginWorkspaceSchema",
+  "PluginVersionParamsSchema",
+  "PluginCatalogItemSchema",
+  "PluginCatalogSchema",
+  "WecomPluginOperationsSchema",
   "BoundNameComponentConfigSchema",
   "TerminalBindingNameConfigSchema",
   "ContactDepartmentPageSchema",
@@ -173,5 +185,5 @@ for (const key of [
 ])
   if (!schemas[key]) throw new Error("client Schema导出缺失");
 console.log(
-  `maia-mud-client@${current} SHA256/SHA512、锁完整性、接入管理、绑定与执行状态 SDK/Schema 校验通过`,
+  `maia-mud-client@${current} SHA256/SHA512、锁完整性、接入管理、绑定、执行状态与 Plugin SDK/Schema 校验通过`,
 );

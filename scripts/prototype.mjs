@@ -6,7 +6,7 @@ const tokens = readFileSync(new URL("src/styles/tokens.css", root), "utf8");
 const css = readFileSync(new URL("src/styles/workspace.css", root), "utf8");
 const brand = '<span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span>';
 const sidebar = (active) => '<aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间">' +
-  [["personal-workspace.html", "空间概览"], ["terminals.html", "终端"], ["accounts.html", "账号"], ["wecom-onboarding.html", "工作环境"], ["fixed-tasks.html", "任务"]]
+  [["personal-workspace.html", "空间概览"], ["terminals.html", "终端"], ["accounts.html", "账号"], ["wecom-onboarding.html", "工作环境"], ["fixed-tasks.html", "任务"], ["plugins.html", "Plugin"]]
     .map(([href, label], index) => '<a href="' + href + '"' + (index === active ? ' aria-current="page"' : '') + '>' + label + '</a>')
     .join("") + '</nav></aside>';
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 个人工作空间 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */\n${tokens}\n${css}</style></head><body>
@@ -422,7 +422,14 @@ const executionContent = readFileSync(new URL("scripts/prototypes/task-execution
 const taskPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务 · Maia 原型</title><style>${tokens}
 ${css}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(4)}<main>${taskContent}</main></div></body></html>`;
 
+const pluginContent = readFileSync(new URL("scripts/prototypes/plugins.html", root), "utf8");
+const pluginStyles = readFileSync(new URL("src/features/plugins/plugin-catalog.css", root), "utf8");
+const pluginPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plugin · Maia 原型</title><style>${tokens}
+${css}
+${pluginStyles}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(5)}<main id="main" tabindex="-1">${pluginContent}</main></div></body></html>`;
+
 for (const [name, content] of [
+  ["plugins", pluginPrototype],
   ["task-execution", `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务执行</title><style>${tokens}\n${css}\n${mobileStyles}</style><body>${executionContent}</body></html>`],
   ["fixed-tasks", taskPrototype],
   ["personal-workspace", html],

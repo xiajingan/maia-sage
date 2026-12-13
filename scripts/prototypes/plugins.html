@@ -1,0 +1,72 @@
+<section class="panel notice" aria-label="原型状态">
+  <label>预览状态
+    <select id="plugin-preview-state">
+      <option value="list">版本列表</option>
+      <option value="member">仅使用权</option>
+      <option value="empty">空目录</option>
+      <option value="loading">加载中</option>
+      <option value="unavailable">读取失败</option>
+      <option value="denied">无权读取</option>
+      <option value="wecom">可用 Operation</option>
+    </select>
+  </label>
+</section>
+<div id="plugin-preview"></div>
+<script>
+const state = document.querySelector('#plugin-preview-state');
+const view = document.querySelector('#plugin-preview');
+const pluginName = 'wecom-group-management';
+const operation = '<details><summary>发布群公告 · v1</summary><div><p>在获准的企业微信群发布公告。</p><p>来源版本 ' + pluginName + ' v2 · 适用应用 企业微信</p><details><summary>输入与输出</summary><pre>输入：群标识、公告正文\n输出：公告发布状态</pre></details></div></details>';
+const operations = '<ul class="plugin-operations"><li>' + operation + '</li><li><details><summary>核对群成员搜索结果与指定部门的成员列表 · v1</summary><p>适用应用 企业微信</p></details></li></ul>';
+const title = (name, actions = '', back = '') => '<header class="page-header">' + back + '<div class="page-header-row"><h1 tabindex="-1">' + name + '</h1><div class="page-actions">' + actions + '</div></div></header>';
+const panel = content => '<section class="panel feature-section notice">' + content + '</section>';
+const register = '<button class="primary" data-view="register">登记插件版本</button>';
+const registerForm = '<section class="panel feature-section notice"><form id="register-version" class="plugin-registration-form"><h2>登记插件版本</h2><p>选择由 Maia 官方签发的 JSON 插件包。</p><label for="prototype-package">签名插件包</label><input id="prototype-package" type="file" accept=".json,application/json" required><div class="actions"><button type="button" data-view="cancel">取消</button><button class="primary">登记</button></div></form></section>';
+const row = (name, version, source, enabled) => '<li class="resource-row"><div class="resource-identity"><h2>' + name + ' · v' + version + '</h2></div><div class="resource-status"><span class="status-text" data-tone="' + (enabled ? 'success' : 'neutral') + '">' + (enabled ? '已启用' : '未启用') + '</span></div><div class="resource-metadata">' + source + '</div><div class="resource-actions"><button data-view="detail" data-name="' + name + '" data-version="' + version + '">查看版本</button></div></li>';
+const back = '<div class="page-breadcrumb"><button data-view="list">返回 Plugin 列表</button></div>';
+let selected;
+let enabled = false;
+const statuses = {
+  empty: '<p>当前工作空间暂无可查看的插件版本。</p>',
+  loading: '<p role="status">正在读取插件目录…</p><div class="skeleton" aria-hidden="true"></div>',
+  unavailable: '<p role="alert">暂时无法读取插件目录。</p><button data-view="list">重试读取</button>',
+  denied: '<p role="alert">当前无权查看此工作空间的插件目录。</p>',
+};
+function render(mode) {
+  if (mode === 'detail') {
+    const signed = selected.name === pluginName;
+    view.innerHTML = title(selected.name + ' · v' + selected.version, signed && !enabled && state.value !== 'member' ? '<button class="primary" id="enable-version">启用此版本</button>' : '', back)
+      + panel('<p><span class="status-text" data-tone="' + (!signed || enabled ? 'success' : 'neutral') + '">' + (!signed || enabled ? '已启用' : '未启用') + '</span></p><dl><dt>来源</dt><dd>' + (signed ? 'Maia 官方签名' : '随 Celt 内置') + '</dd><dt>最低 Celt 版本</dt><dd>1.12.0</dd></dl><nav aria-label="版本内容" class="actions"><a href="#operations">Operation</a><a href="#actions">Action</a><a href="#resources">Resource</a></nav>')
+      + panel('<h2 id="operations">Operation</h2>' + operations) + panel('<h2 id="actions">Action</h2><p>publish-group-notice · v2</p>') + panel('<h2 id="resources">Resource</h2><p>group-search-region · v1 · 识别区域</p>');
+  } else if (mode === 'wecom') {
+    view.innerHTML = title('工作环境') + panel('<h2>企业微信</h2><p>华东公司已完成应用接入。</p>') + panel('<h2>可用 Operation</h2><p>核对当前企微接入可使用的操作定义和适用条件。实际执行资格以终端状态为准。</p>' + operations);
+  } else {
+    const opening = mode === 'register';
+    const listMode = opening || mode === 'cancel' ? state.value : mode;
+    view.innerHTML = title('Plugin', ['list', 'empty'].includes(listMode) ? (opening ? register.replace('data-view="register"', 'disabled') : register) : '') +
+      (opening ? registerForm : '') +
+      (statuses[listMode] ? panel(statuses[listMode]) : '<section class="panel plugin-version-list"><ul class="plugin-versions">' + row('wecom-default', 1, '随 Celt 内置', true) + row(pluginName, 2, 'Maia 官方签名', enabled) + '</ul></section>');
+  }
+}
+state.onchange = () => render(state.value);
+view.onclick = event => {
+  if (event.target.id === 'enable-version') {
+    enabled = true;
+    render('detail');
+  }
+  if (!event.target.dataset.view) return;
+  if (event.target.dataset.name) selected = event.target.dataset;
+  render(event.target.dataset.view === 'list' && state.value === 'member' ? 'member' : event.target.dataset.view);
+  if (event.target.dataset.view === 'list' && selected) view.querySelector('[data-name="' + selected.name + '"]')?.focus();
+  else if (event.target.dataset.view === 'register') view.querySelector('#prototype-package').focus();
+  else if (event.target.dataset.view === 'cancel') view.querySelector('[data-view="register"]').focus();
+  else view.querySelector('h1').focus();
+};
+view.onsubmit = event => {
+  event.preventDefault();
+  selected = { name: pluginName, version: 2 };
+  enabled = false;
+  render('detail');
+};
+render('list');
+</script>
