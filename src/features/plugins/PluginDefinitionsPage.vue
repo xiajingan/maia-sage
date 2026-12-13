@@ -30,8 +30,8 @@ defineSlots<{
     fork: () => void;
   }): unknown;
 }>();
-const { items, cursor, result, failure, busy, editing, submitting, unknown, issueList, message, canCreate,
-  open, close, check, refresh, save, publish, fork } = usePluginDefinitions(
+const { items, cursor, result, failure, busy, editing, submitting, unknown, issueList, message, canCreate, canReplay,
+  open, close, check, refresh, replay, save, publish, fork } = usePluginDefinitions(
     props.session, props.api, props.scope, props.enabled,
 );
 const list = useTemplateRef("list");
@@ -51,6 +51,9 @@ function closeForm() {
 }
 function resetFocus(read: () => Promise<void>) {
   return withPaginationFocus(read, () => list.value, "definition-retry");
+}
+function recoverForm(action: () => Promise<void> | undefined) {
+  return withPaginationFocus(action, () => form.value ?? list.value, "definition-retry");
 }
 onMounted(() => void refresh());
 </script>
@@ -181,14 +184,26 @@ onMounted(() => void refresh());
         {{ field }}：{{ issueLabel(code) }}
       </li>
     </ul>
-    <button
-      v-if="unknown"
-      type="button"
-      :disabled="busy"
-      @click="check"
+    <div
+      v-if="unknown || failure === 'unavailable'"
+      class="actions"
     >
-      核对当前版本
-    </button>
+      <button
+        type="button"
+        data-list-action="definition-retry"
+        :disabled="busy || submitting"
+        @click="recoverForm(check)"
+      >
+        {{ unknown ? "核对当前版本" : "重新读取版本" }}
+      </button>
+      <button
+        v-if="canReplay"
+        type="button"
+        @click="recoverForm(replay)"
+      >
+        重试原操作
+      </button>
+    </div>
     <slot
       name="editor"
       :draft="editing"

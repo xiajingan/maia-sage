@@ -59,6 +59,11 @@ export async function checkPluginAuthoring({ page, origin }) {
   let role = "manager";
   let deny = false;
   let unknownSave = false;
+  let conflictSave = false;
+  let interruptedSave = false;
+  let interruptedFork = false;
+  let interruptedPublish = false;
+  let unknownCreate = false;
   const png =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/jF8AAAAASUVORK5CYII=";
   const fault = (code, issues) => ({
@@ -129,10 +134,18 @@ export async function checkPluginAuthoring({ page, origin }) {
         created.content = { type: "image", width: 1, height: 1 };
       }
       rows.push(created);
+      if (unknownCreate) {
+        unknownCreate = false;
+        return route.fulfill({ status: 503, json: fault("RESULT_UNKNOWN") });
+      }
       return route.fulfill({ status: 201, json: created });
     }
     assert(item);
     if (intent === "draft") {
+      if (interruptedFork) {
+        interruptedFork = false;
+        return route.fulfill({ status: 503, json: fault("RESULT_UNKNOWN") });
+      }
       const forked = {
         ...item,
         version: item.version + 1,
@@ -152,10 +165,22 @@ export async function checkPluginAuthoring({ page, origin }) {
             { field: "bindings.recipient", code: "required" },
           ]),
         });
+      if (interruptedPublish) {
+        interruptedPublish = false;
+        return route.fulfill({ status: 503, json: fault("RESULT_UNKNOWN") });
+      }
       Object.assign(item, { state: "published", digest: "2".repeat(64) });
       return route.fulfill({ json: item });
     }
     assert.equal(req.method(), "PUT");
+    if (conflictSave) {
+      conflictSave = false;
+      return route.fulfill({ status: 409, json: fault("CONFLICT") });
+    }
+    if (interruptedSave) {
+      interruptedSave = false;
+      return route.fulfill({ status: 503, json: fault("RESULT_UNKNOWN") });
+    }
     Object.assign(item, body.definition, {
       editRevision: item.editRevision + 1,
     });
@@ -191,10 +216,15 @@ export async function checkPluginAuthoring({ page, origin }) {
     type: "region",
     bounds: [10, 20, 140, 80],
   });
+  interruptedFork = true;
   await button("派生新草稿").click();
+  await expect(button("重试原操作")).toBeEnabled();
+  const originalFork = bodies.at(-1);
+  await button("重试原操作").click();
   await expect(
     page.getByRole("heading", { name: "搜索框区域 · v2" }),
   ).toBeVisible();
+  assert.deepEqual(bodies.at(-1), originalFork);
   await page.getByLabel("左", { exact: true }).fill("15");
   await button("保存草稿").click();
   await expect(page.getByText("草稿已保存。")).toBeVisible();
@@ -253,6 +283,7 @@ export async function checkPluginAuthoring({ page, origin }) {
   await expect(page.getByLabel("动作名称")).toHaveValue("核对单聊草稿");
   await page.getByLabel("联系人值来源").selectOption("input");
   await page.getByLabel("联系人输入标识").fill("contactName");
+  await page.getByLabel("联系人输入显示名称").fill("联系人名称");
   unknownSave = true;
   await button("保存草稿").click();
   await expect(
@@ -268,22 +299,49 @@ export async function checkPluginAuthoring({ page, origin }) {
   await button("返回列表").click();
   await button("查看 核对单聊草稿 · v1").click();
   await expect(page.getByLabel("联系人输入标识")).toHaveValue("contactName");
+  await expect(page.getByLabel("联系人输入显示名称")).toHaveValue("联系人名称");
   await expect(picker).toHaveValue("90:1");
   assert.deepEqual(actions[0].bindings.region, {
     kind: "resource",
     resourceId: "90",
     resourceVersion: 1,
   });
+  interruptedPublish = true;
   await button("发布版本").click();
+  await expect(button("重试原操作")).toBeEnabled();
+  const originalPublish = bodies.at(-1);
+  await button("重试原操作").click();
   await expect(page.getByText("已发布 v1", { exact: true })).toBeVisible();
+  assert.deepEqual(bodies.at(-1), originalPublish);
   await button("派生新草稿").click();
   await expect(
     page.getByRole("heading", { name: "核对单聊草稿 · v2" }),
   ).toBeVisible();
   await page.getByLabel("阈值常量").fill("5");
+  conflictSave = true;
   await button("保存草稿").click();
+  await expect(page.getByText("版本已变化，请核对最新内容后继续。")).toBeVisible();
+  await expect(button("保存草稿")).toBeEnabled();
+  await expect(page.getByLabel("阈值常量")).toHaveValue("5");
+  interruptedSave = true;
+  await button("保存草稿").click();
+  await expect(button("重试原操作")).toBeEnabled();
+  const originalSave = bodies.at(-1);
+  await button("重试原操作").click();
   await expect(page.getByText("草稿已保存。")).toBeVisible();
+  assert.deepEqual(bodies.at(-1), originalSave);
   assert.equal(actions[0].bindings.threshold.value, 3);
+
+  await button("返回列表").click();
+  await button("新建草稿").click();
+  await page.getByLabel("动作名称").fill("待核对动作");
+  await page.getByLabel("Operation", { exact: true }).selectOption("verify-draft:1");
+  unknownCreate = true;
+  await button("保存草稿").click();
+  await expect(page.getByText("已读取目录，请人工核对草稿是否已建立。")).toBeVisible();
+  await expect(button("查看 待核对动作 · v1")).toBeVisible();
+  await expect(button("重试原操作")).toHaveCount(0);
+  assert.equal(bodies.filter((command) => command.body.definition?.name === "待核对动作").length, 1);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.evaluate(() => {
     document.documentElement.style.fontSize = "150%";

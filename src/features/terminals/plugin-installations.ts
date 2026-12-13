@@ -19,6 +19,7 @@ type Progress = Awaited<ReturnType<InstallApi["listPluginInstallations"]>>;
 type Command = Parameters<InstallApi["installPluginVersion"]>[4];
 type UnknownCommand = { command: Command; observed: Set<string> };
 const maxTargets = InstallPluginVersionSchema.properties.terminalIds.maxItems;
+const reconciliationPageLimit = 8;
 
 export function ownsPluginInstallTarget(terminal?: Target) {
   return (
@@ -47,6 +48,7 @@ export function usePluginInstallations(
   const message = ref("");
   const submitting = ref(false);
   const unresolved = shallowRef(new Map<string, UnknownCommand>());
+  const replayReady = ref(false);
   const statusCursor = ref<string>();
   let activeCommand: AbortController | undefined;
   let poll: ReturnType<typeof setTimeout> | undefined;
@@ -73,17 +75,20 @@ export function usePluginInstallations(
             ]) ?? []),
       ),
   );
-  const canWrite = computed(() =>
+  const writeAllowed = computed(() =>
     Boolean(
       api &&
       selected.value &&
       progress.result.value &&
       !progress.failure.value &&
       !submitting.value &&
-      !unknown.value &&
       terminalListCurrent() &&
       controller.state.session?.rootWorkspace.id === workspaceId,
     ),
+  );
+  const canWrite = computed(() => writeAllowed.value && !unknown.value);
+  const canReplay = computed(() =>
+    writeAllowed.value && !progress.busy.value && replayReady.value && Boolean(unknown.value),
   );
 
   function clearVersion() {
@@ -94,6 +99,7 @@ export function usePluginInstallations(
     statusCursor.value = undefined;
     selected.value = undefined;
     submitting.value = false;
+    replayReady.value = false;
     targets.value = [];
     message.value = "";
   }
@@ -152,13 +158,17 @@ export function usePluginInstallations(
         observed.add(id);
     }
     if (observed.size !== command.terminalIds.length) return;
-    const next = new Map(unresolved.value);
-    next.delete(key(version));
-    unresolved.value = next;
+    clearUnknown(version);
     targets.value = targets.value.filter(
       (item) => !observed.has(item.terminalId),
     );
     message.value = "已核对本次提交，请查看逐台安装状态。";
+  }
+  function clearUnknown(version: PluginCatalogItem) {
+    const next = new Map(unresolved.value);
+    next.delete(key(version));
+    unresolved.value = next;
+    replayReady.value = false;
   }
   async function refresh(target: string | null = statusCursor.value ?? null) {
     const version = selected.value;
@@ -189,6 +199,21 @@ export function usePluginInstallations(
       );
     }
     schedule();
+  }
+  async function check() {
+    const version = selected.value;
+    const pending = unknown.value;
+    if (!version || !pending || progress.busy.value) return;
+    let cursor: string | null = null;
+    const visited = new Set<string>();
+    for (let page = 0; page < reconciliationPageLimit; page++) {
+      await refresh(cursor);
+      if (version !== selected.value || pending !== unknown.value || progress.failure.value) return;
+      cursor = progress.result.value?.nextCursor ?? null;
+      if (!cursor || visited.has(cursor)) break;
+      visited.add(cursor);
+    }
+    replayReady.value = true;
   }
   function schedule() {
     clearTimeout(poll);
@@ -224,12 +249,12 @@ export function usePluginInstallations(
       targets.value = [...targets.value, terminal];
     }
   }
-  async function write(command: Command) {
+  async function write(command: Command, replay = false) {
     const version = selected.value;
     if (
       !api ||
       !version ||
-      !canWrite.value ||
+      !(replay ? canReplay.value : canWrite.value) ||
       progress.busy.value ||
       !command.terminalIds.length
     )
@@ -267,24 +292,28 @@ export function usePluginInstallations(
         items: Array.from(entries.values()),
         nextCursor: progress.result.value?.nextCursor ?? null,
       };
+      if (replay) clearUnknown(version);
       targets.value = [];
       message.value = "已提交，请查看逐台安装状态。";
       schedule();
     } catch (error) {
       if (signal.aborted) return;
-      const status = error instanceof ApiFailure ? error.status : 0;
-      if (status === 403 || status === 404) {
+      const failure = error instanceof ApiFailure ? error : undefined;
+      if (failure?.code === "RETRYABLE") {
+        message.value = "当前安装请求有冲突，可以重试原操作。";
+      } else if (failure?.status === 403 || failure?.status === 404) {
+        if (replay) clearUnknown(version);
         targets.value = [];
         message.value = "当前无法为这批终端安排安装，请核对权限。";
-      } else if (status === 409) {
+      } else if (failure?.status === 409) {
+        if (replay) clearUnknown(version);
         message.value = "安装条件或状态已变化，请核对逐台状态。";
-      } else if (status === 400) {
+      } else if (failure?.status === 400) {
+        if (replay) clearUnknown(version);
         message.value = "本次安装请求不符合要求，请重新核对终端。";
       } else {
-        unresolved.value = new Map(unresolved.value).set(key(version), {
-          command,
-          observed: new Set(),
-        });
+        if (!replay) unresolved.value = new Map(unresolved.value).set(key(version), { command, observed: new Set() });
+        replayReady.value = false;
         message.value = "提交结果待核对，请刷新原安装状态。";
       }
       await refresh();
@@ -297,6 +326,10 @@ export function usePluginInstallations(
   }
   function submit() {
     return write({ terminalIds: targets.value.map((item) => item.terminalId) });
+  }
+  function replay() {
+    const pending = unknown.value;
+    if (pending) return write(pending.command, true);
   }
   function retry(terminalId: string) {
     const previous = installations.value.get(terminalId);
@@ -322,6 +355,7 @@ export function usePluginInstallations(
     submitting,
     unknown,
     canWrite,
+    canReplay,
     maxTargets,
     catalog,
     progress,
@@ -330,11 +364,13 @@ export function usePluginInstallations(
     close,
     choose,
     refresh,
+    check,
     observe,
     remove,
     toggle,
     submit,
     retry,
+    replay,
   };
 }
 

@@ -128,7 +128,9 @@ export async function checkPluginInstallation({ page, origin, sample }) {
       case "/api/mud/v1/plugins/wecom-enterprise/versions/2/install":
         assert.equal(req.method(), "POST");
         posts.push(req.postDataJSON());
-        if (posts.length === 1) {
+        if (posts.length === 1 || posts.length === 4)
+          return route.fulfill({ status: 503, json: failure("RETRYABLE") });
+        if (posts.length === 2) {
           firstPage = [failed, previous];
           secondPage = [waitingConnection, waitingClient];
           return route.fulfill({
@@ -174,6 +176,9 @@ export async function checkPluginInstallation({ page, origin, sample }) {
   ).toHaveCount(3);
 
   await button("安排安装").click();
+  await expect(progress.getByText("当前安装请求有冲突，可以重试原操作。")).toBeVisible();
+  await expect(button("安排安装")).toBeEnabled();
+  await button("安排安装").click();
   await expect(progress.getByText("插件资产完整性校验失败")).toBeVisible();
   await expect(progress.getByText("等待上线后安装")).toBeVisible();
   await expect(
@@ -181,6 +186,7 @@ export async function checkPluginInstallation({ page, origin, sample }) {
   ).toBeVisible();
   await expect(progress.getByText("Celt 2.1.0")).toBeVisible();
   assert.deepEqual(posts, [
+    { workspaceId: "1", terminalIds: ["101", "103", "104"] },
     { workspaceId: "1", terminalIds: ["101", "103", "104"] },
   ]);
   const retry = button("重新安装 徐汇店前台营业终端");
@@ -196,13 +202,26 @@ export async function checkPluginInstallation({ page, origin, sample }) {
     terminalIds: ["101"],
     retryInstallationIds: ["301"],
   });
-  assert.equal(posts.length, 2);
+  assert.equal(posts.length, 3);
+  await expect(button("重试原安装提交")).toBeEnabled();
+  await button("重试原安装提交").click();
+  await expect(progress.getByText("当前安装请求有冲突，可以重试原操作。")).toBeVisible();
+  assert.deepEqual(posts[3], posts[2]);
 
+  firstPage = [
+    installation("101", "401", "pending", {
+      reason: "waiting_execution",
+      actualPluginVersion: 1,
+    }),
+    previous,
+  ];
+  await button("核对本次安装提交").click();
+  await expect(progress.getByText("等待当前执行结束", { exact: true })).toBeVisible();
   firstPage = [
     installation("101", "401", "installing", { actualPluginVersion: 1 }),
     previous,
   ];
-  await button("核对本次安装提交").click();
+  await button("刷新安装状态").click();
   await expect(progress.getByText("安装中", { exact: true })).toBeVisible();
   await expect(
     progress.getByText("已核对本次提交，请查看逐台安装状态。"),

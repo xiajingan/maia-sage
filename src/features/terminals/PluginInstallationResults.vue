@@ -7,7 +7,7 @@ import { withPaginationFocus } from "../../ui/pagination-focus";
 import { ownsPluginInstallTarget, type PluginInstallationsPanelState } from "./plugin-installations";
 
 const props = defineProps<{ panel: PluginInstallationsPanelState }>();
-const { selected, installations, terminals, progress, statusCursor, canWrite, submitting, message, unknown } = props.panel;
+const { selected, installations, terminals, progress, statusCursor, canWrite, canReplay, submitting, message, unknown } = props.panel;
 const { result, busy, failure } = progress;
 const panelElement = useTemplateRef("panelElement");
 type Installation = NonNullable<typeof result.value>["items"][number];
@@ -22,6 +22,7 @@ const reasonLabels: Record<string, string> = {
   action_invalid: "动作定义无效",
   storage_full: "终端存储空间不足",
   storage_invalid: "终端无法写入插件存储",
+  bundle_incomplete: "插件制品下载不完整",
   bundle_too_large: "插件包超过终端限制",
   reference_mismatch: "插件包与期望版本不匹配",
   version_conflict: "版本与终端已保留的制品冲突",
@@ -34,8 +35,11 @@ function label(item: Installation) {
     case "installing": return { label: "安装中", tone: "info" } as const;
     case "waiting_client": return { label: "等待 Celt 升级", tone: "warning" } as const;
     case "failed": return { label: "安装失败", tone: "danger" } as const;
-    case "pending": return { label: terminals.value.get(item.terminalId)?.connection === "offline" ?
-      "等待上线后安装" : "等待终端领取", tone: "info" } as const;
+    case "pending": {
+      if (item.reason === "waiting_execution") return { label: "等待当前执行结束", tone: "info" } as const;
+      const offline = terminals.value.get(item.terminalId)?.connection === "offline";
+      return { label: offline ? "等待上线后安装" : "等待终端领取", tone: "info" } as const;
+    }
   }
 }
 function terminalName(id: string) {
@@ -54,10 +58,13 @@ function retry(terminalId: string) {
 }
 function refresh(cursor?: string | null) {
   return withPaginationFocus(
-    () => props.panel.refresh(cursor),
+    () => cursor === undefined && unknown.value ? props.panel.check() : props.panel.refresh(cursor),
     () => panelElement.value,
     cursor === undefined ? "plugin-refresh" : undefined,
   );
+}
+function replay() {
+  return withPaginationFocus(props.panel.replay, () => panelElement.value, "plugin-refresh");
 }
 </script>
 
@@ -84,6 +91,13 @@ function refresh(cursor?: string | null) {
         @click="refresh()"
       >
         {{ unknown ? "核对本次安装提交" : "刷新安装状态" }}
+      </button>
+      <button
+        v-if="canReplay"
+        type="button"
+        @click="replay"
+      >
+        重试原安装提交
       </button>
     </div>
     <p
