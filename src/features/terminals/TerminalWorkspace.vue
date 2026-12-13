@@ -39,6 +39,7 @@ import TerminalUnbindDialog from "./TerminalUnbindDialog.vue";
 import TerminalWecomExitDialog from "./TerminalWecomExitDialog.vue";
 import { createWecomExitPage } from "./wecom-exit";
 import { createReloginRecovery, type ReloginRecovery } from "./relogin-recovery";
+import { readBindingDialog, saveBindingDialog, type BindingDialogRecovery } from "./binding-dialog-recovery";
 import { terminalAccessState, terminalListStatus } from "./terminal-list-status";
 import "./terminal-list.css";
 
@@ -195,6 +196,15 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
 });
 const bindingTerminalId = ref<string>();
 const bindingRelogin = ref<TerminalRelogin & { instanceId: string }>();
+const bindingRecovery = ref<BindingDialogRecovery>();
+const bindingStorageKey = computed(() => {
+  const session = props.controller.state.session;
+  return session ? `sage.binding-dialog.pending.${session.rootWorkspace.id}.${session.user.id}` : undefined;
+});
+function recordBindingRecovery(recovery?: BindingDialogRecovery) {
+  const key = bindingStorageKey.value;
+  if (key) saveBindingDialog(key, recovery && { ...recovery, cursor: cursor.value });
+}
 let bindingTrigger: globalThis.HTMLButtonElement | undefined;
 function reloginTarget(terminal: GetTerminalResponse) {
   const binding = terminal.binding;
@@ -339,6 +349,7 @@ watch(
   () => {
     bindingTerminalId.value = undefined;
     bindingRelogin.value = undefined;
+    bindingRecovery.value = undefined;
     affectedTerminalId.value = undefined;
     revokeTarget.value = undefined;
     unbindTarget.value = undefined;
@@ -363,14 +374,17 @@ watch(affectedTerminal, (terminal) => {
   if (!terminal && affectedTerminalId.value) closeAffected();
 });
 function closeBinding() {
+  if (!bindingRelogin.value) recordBindingRecovery();
   bindingTerminalId.value = undefined;
   bindingRelogin.value = undefined;
+  bindingRecovery.value = undefined;
   restoreRowFocus(bindingTrigger);
   bindingTrigger = undefined;
 }
 function openBinding(terminalId: string, event: globalThis.MouseEvent, relogin?: TerminalRelogin & { instanceId: string }) {
   if (event.currentTarget instanceof globalThis.HTMLButtonElement) bindingTrigger = event.currentTarget;
   bindingRelogin.value = relogin;
+  bindingRecovery.value = undefined;
   bindingTerminalId.value = terminalId;
 }
 function openRelogin(terminal: GetTerminalResponse, event: globalThis.MouseEvent) {
@@ -402,6 +416,13 @@ const revokeCurrent = computed(() =>
 watch(result, (page) => {
   const id = revokeTarget.value?.terminalId;
   if (id && !page?.items.some((terminal) => terminal.terminalId === id)) closeRevoke();
+  const key = bindingStorageKey.value;
+  if (!key || !page || bindingTerminalId.value) return;
+  const saved = readBindingDialog(key);
+  if (saved && page.items.some((terminal) => terminal.terminalId === saved.terminalId && !revoked(terminal))) {
+    bindingRecovery.value = saved;
+    bindingTerminalId.value = saved.terminalId;
+  }
 });
 
 function rowActions(terminal: GetTerminalResponse) {
@@ -514,7 +535,11 @@ function closeDialog() {
   dialog.value?.close();
 }
 
-onMounted(() => void refresh());
+onMounted(() => {
+  const key = bindingStorageKey.value;
+  const saved = key ? readBindingDialog(key) : undefined;
+  void refresh(saved?.cursor);
+});
 onBeforeUnmount(() => {
   exit.clear();
   dispose();
@@ -822,6 +847,7 @@ onBeforeUnmount(() => {
     :terminal="bindingTerminal"
     :relogin="bindingRelogin"
     :recovery="currentReloginRecovery"
+    :binding-recovery="bindingRecovery"
     :can-verify-existing="current && canVerifyExistingLogin(bindingTerminal)"
     :cleanup-available="!!exitRequests && current && !exit.has(bindingTerminal.terminalId)"
     :api="bindingApi"
@@ -832,6 +858,7 @@ onBeforeUnmount(() => {
     @open-account="emit('openAccount', $event)"
     @bound="refreshAfterChange"
     @recovery="recordRelogin"
+    @binding-recovery="recordBindingRecovery"
     @cleanup="openReloginCleanup"
     @close="closeBinding"
   />

@@ -797,6 +797,10 @@ try {
   await expect.poll(() => bindingReads).toBe(1);
   await expect(loginQr).toBeVisible();
   await expect(bindingDialog).toContainText("请在手机企业微信中选择「青禾科技」后扫码。");
+  await page.reload();
+  await expect(bindingDialog).toBeVisible();
+  await expect(loginQr).toBeVisible();
+  assert.equal(bindingIssues.length, 1);
   await expect(bindingDialog).not.toContainText("已绑定企微账号");
   await page.clock.fastForward(7000);
   await expect(loginQr).toHaveCount(0);
@@ -926,6 +930,8 @@ try {
   await expect(bindingDialog).not.toContainText("已绑定企微账号");
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
   await page.unroute("**/api/mud/v1/terminals/101/binding-operations");
+  const versionDetails = card("103").getByRole("button", { name: "详情" });
+  if (await versionDetails.getAttribute("aria-expanded") === "false") await versionDetails.click();
   await expect(card("103")).toContainText("最低 Celt 版本为 0.2.0");
   await expect(card("104").getByText("待确认", { exact: true })).toBeVisible();
   assert(

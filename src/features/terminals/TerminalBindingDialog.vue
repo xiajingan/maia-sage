@@ -15,6 +15,7 @@ import type {
 import type { AccountResourceApi, NameApi, TerminalBindingApi, TerminalRelogin, WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { createBindingPage } from "./binding-page";
+import type { BindingDialogRecovery } from "./binding-dialog-recovery";
 import type { ReloginRecovery } from "./relogin-recovery";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
 import TerminalBoundName from "./TerminalBoundName.vue";
@@ -25,6 +26,7 @@ const props = defineProps<{
   terminal: ListTerminalsResponse["items"][number];
   relogin?: TerminalRelogin & { instanceId: string };
   recovery?: ReloginRecovery;
+  bindingRecovery?: BindingDialogRecovery;
   cleanupAvailable?: boolean;
   canVerifyExisting?: boolean;
   getBoundName?: NameApi["getTerminalBindingNameConfig"];
@@ -36,6 +38,7 @@ const emit = defineEmits<{
   openAccount: [accountId: string];
   bound: [];
   recovery: [recovery?: ReloginRecovery];
+  bindingRecovery: [recovery?: BindingDialogRecovery];
   cleanup: [operationId: string, event: globalThis.MouseEvent];
 }>();
 const dialog = useTemplateRef("dialog");
@@ -93,7 +96,10 @@ watch([operation, denied], ([round, denied]) => {
         operationId: round.operationId, expiresAt: round.expiresAt,
         ...(round.verifyExisting && { verifyExisting: true }) });
     } else if (round || denied) emit("recovery");
-  }
+  } else if (round?.phase === "awaiting_member") {
+    const { terminalId, instanceId, operationId, expiresAt } = round;
+    emit("bindingRecovery", { terminalId, instanceId, operationId, expiresAt });
+  } else if (round || denied) emit("bindingRecovery");
   if (round?.phase === "completed") emit("bound");
 });
 function enterpriseName(name?: string) {
@@ -184,7 +190,7 @@ async function loadInstances(cursor?: string) {
       initialListPending = false;
       if (selectable.value.length === 1 && !cursor && result.nextCursor === null) {
         selected.value = selectable.value[0]!.instanceId;
-        if (firstList && props.terminal.connection === "online")
+        if (firstList && !props.bindingRecovery && props.terminal.connection === "online")
           void issue(selected.value);
       }
     }
@@ -201,7 +207,10 @@ onMounted(() => {
     void loadReloginEnterprise(props.relogin.instanceId);
     if (props.recovery) void resume(props.relogin.instanceId, props.recovery.operationId, props.recovery.verifyExisting);
     else void issue(props.relogin.instanceId);
-  } else void loadInstances();
+  } else {
+    if (props.bindingRecovery) void resume(props.bindingRecovery.instanceId, props.bindingRecovery.operationId);
+    void loadInstances();
+  }
 });
 onBeforeUnmount(() => {
   lifetime.abort();
@@ -343,7 +352,6 @@ onBeforeUnmount(() => {
         </p>
         <div class="terminal-actions">
           <button
-            v-if="message || operation.safeReason"
             :disabled="busy"
             @click="query()"
           >
@@ -475,7 +483,7 @@ onBeforeUnmount(() => {
               </option>
             </select>
             <button
-                    class="primary"
+              class="primary"
               type="submit"
               :disabled="!selected"
             >
