@@ -436,8 +436,16 @@ ${terminalListStyles}
 ${pluginStyles}
 ${installationStyles}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(1)}<main id="main" tabindex="-1">${installationContent}</main></div></body></html>`;
 
+const authoringContent = readFileSync(new URL("scripts/prototypes/plugin-authoring.html", root), "utf8");
+const authoringStyles = readFileSync(new URL("src/features/plugins/plugin-authoring.css", root), "utf8");
+const authoringPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Action 与 Resource · Maia 原型</title><style>${tokens}
+${css}
+${pluginStyles}
+${authoringStyles}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(5)}<main id="main" tabindex="-1">${authoringContent}</main></div></body></html>`;
+
 for (const [name, content] of [
   ["plugins", pluginPrototype],
+  ["plugin-authoring", authoringPrototype],
   ["plugin-installation", installationPrototype],
   ["task-execution", `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务执行</title><style>${tokens}\n${css}\n${mobileStyles}</style><body>${executionContent}</body></html>`],
   ["fixed-tasks", taskPrototype],

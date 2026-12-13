@@ -4,6 +4,8 @@ import {
   PluginWorkspaceSchema,
 } from "maia-mud-client/schemas";
 
+export type PluginAuthoringArea = "actions" | "resources";
+
 export const pluginCatalogPath = (workspaceId: string) =>
   `/workspaces/${workspaceId}/plugins`;
 
@@ -17,7 +19,7 @@ export function pluginVersionPath(
 
 export function pluginRoute(path: string) {
   const match =
-    /^\/workspaces\/([1-9]\d*)\/plugins(?:\/([^/]+)\/versions\/([1-9]\d*))?$/.exec(
+    /^\/workspaces\/([1-9]\d*)\/plugins(?:\/([^/]+)\/versions\/([1-9]\d*)(?:\/(actions|resources))?)?$/.exec(
       path,
     );
   const workspaceId = match?.[1];
@@ -27,6 +29,7 @@ export function pluginRoute(path: string) {
   if (Check(PluginVersionParamsSchema, params)) {
     return {
       workspaceId,
+      area: match[4] === "actions" || match[4] === "resources" ? match[4] as PluginAuthoringArea : undefined,
       item: { id: params.pluginId, version: params.version },
     };
   }

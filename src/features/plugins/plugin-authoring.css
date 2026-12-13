@@ -1,0 +1,36 @@
+.authoring-form,
+.authoring-fields,
+.authoring-form fieldset {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+.authoring-form fieldset {
+  margin: 0;
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+.authoring-form :is(input, select, textarea) {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  font: inherit;
+}
+.authoring-form textarea {
+  resize: vertical;
+}
+.authoring-bounds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-3);
+}
+.authoring-bounds label {
+  display: grid;
+}
+.authoring-form img {
+  max-inline-size: 100%;
+  max-block-size: 16rem;
+  object-fit: contain;
+}
+.authoring-form :is(p, h2, h3) { margin: 0; overflow-wrap: anywhere; }
+.authoring-issue { color: var(--color-danger); }
+.authoring-form pre { white-space: pre-wrap; overflow-wrap: anywhere; }

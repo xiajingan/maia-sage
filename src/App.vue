@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { clearNameReturn } from "./features/contacts/name-context";
 import { ref, watch, onBeforeUnmount, computed, nextTick } from "vue";
+import type { PluginAuthoringApi } from "./api/plugin-authoring";
 import type { createSessionController } from "./auth/session";
 import type {
   WecomApi,
@@ -26,13 +27,13 @@ import FixedTasksWorkspace from "./features/tasks/FixedTasksWorkspace.vue";
 import { fixedTaskPath, fixedTasksPath } from "./features/tasks/fixed-task-read";
 import type { ListPosition } from "./ui/pagination-focus";
 import PluginWorkspace from "./features/plugins/PluginWorkspace.vue";
-import { pluginCatalogPath, pluginRoute, pluginVersionPath } from "./features/plugins/plugin-route";
+import { pluginCatalogPath, pluginRoute, pluginVersionPath, type PluginAuthoringArea } from "./features/plugins/plugin-route";
 import BrandMark from "./ui/BrandMark.vue";
 import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & PluginApi & PluginInstallationApi>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & PluginApi & PluginInstallationApi & PluginAuthoringApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(
@@ -41,6 +42,11 @@ const path = ref(
     : globalThis.location.pathname,
 );
 const pluginsRoute = computed(() => pluginRoute(path.value));
+const authoringApi = computed(() => {
+  const { actions, resources, previewResource } = props.api ?? {};
+  return actions && resources && previewResource ? { actions, resources, previewResource } : undefined;
+});
+const returningDefinition = ref<PluginAuthoringArea>();
 const pluginApi = computed(() => props.api?.listPlugins ? {
   listPlugins: props.api.listPlugins,
   registerPlugin: props.api.registerPlugin,
@@ -127,6 +133,11 @@ function normalizeBusinessUrl() {
     globalThis.history.replaceState(globalThis.history.state, "", globalThis.location.pathname);
 }
 function onPopState() {
+  const route = pluginsRoute.value;
+  if (route?.area && route.item &&
+    globalThis.location.pathname === pluginVersionPath(route.workspaceId, route.item.id, route.item.version))
+    returningDefinition.value = route.area;
+  else returningDefinition.value = undefined;
   listEntry.value = globalThis.history.state?.sageListEntry;
   path.value = globalThis.location.pathname;
   normalizeBusinessUrl();
@@ -157,6 +168,25 @@ function openPluginVersion(item: { id: string; version: number }, event?: global
   if (!route) return;
   const target = pluginVersionPath(route.workspaceId, item.id, item.version);
   navigate(target, !route.item ? rememberList({ itemId: target }) : undefined);
+}
+function openPluginDefinitions(event: globalThis.MouseEvent, target: string) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  returningDefinition.value = undefined;
+  navigate(target, listEntry.value);
+  globalThis.history.replaceState({ ...globalThis.history.state, sagePluginParent: true }, "");
+}
+function backFromPlugin() {
+  const route = pluginsRoute.value;
+  if (!route?.area || !route.item) {
+    backToList(sourceOperation.value?.path ?? pluginsPath());
+    return;
+  }
+  if (globalThis.history.state?.sagePluginParent) globalThis.history.back();
+  else {
+    returningDefinition.value = route.area;
+    navigate(pluginVersionPath(route.workspaceId, route.item.id, route.item.version), listEntry.value);
+  }
 }
 function wecomPath() {
   return `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/wecom`;
@@ -298,7 +328,7 @@ watch(
               @click="followWorkspace($event, pluginsPath())"
             >Plugin</a>
             <ul v-if="pluginsRoute?.item">
-              <li><span aria-current="page">版本详情</span></li>
+              <li><span aria-current="page">{{ pluginsRoute.area === "actions" ? "Action 管理" : pluginsRoute.area === "resources" ? "Resource 管理" : "版本详情" }}</span></li>
             </ul>
           </li>
           <li v-if="api">
@@ -381,11 +411,15 @@ watch(
           :session="controller"
           :workspace-id="pluginsRoute.workspaceId"
           :selected="pluginsRoute.item"
+          :area="pluginsRoute.area"
+          :authoring-api="authoringApi"
+          :returning-definition="returningDefinition"
           :from-work-environment="Boolean(sourceOperation)"
           :return-position="returningList"
           @open="(event, item) => openPluginVersion(item, event)"
           @registered="openPluginVersion"
-          @back="backToList(sourceOperation?.path ?? pluginsPath())"
+          @open-definitions="openPluginDefinitions"
+          @back="backFromPlugin"
         />
         <TerminalWorkspace
           v-else-if="path === '/terminals' && controller.state.session"

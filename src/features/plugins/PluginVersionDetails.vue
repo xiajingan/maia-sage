@@ -1,9 +1,17 @@
 <script setup lang="ts">
+import { onMounted } from "vue";
+import type { PluginAuthoringArea } from "./plugin-route";
 import type { PluginCatalogItem } from "../../api/mud";
 import OperationDefinition from "./OperationDefinition.vue";
 import StatusText from "../../ui/StatusText.vue";
 
-defineProps<{ item: PluginCatalogItem }>();
+const props = defineProps<{ item: PluginCatalogItem; managementBase?: string; returningDefinition?: PluginAuthoringArea }>();
+const emit = defineEmits<{ openDefinitions: [event: globalThis.MouseEvent, target: string] }>();
+onMounted(() => {
+  const document = globalThis.document;
+  if (props.returningDefinition && (document.activeElement === document.body || document.activeElement?.id === "plugins-title"))
+    document.getElementById("plugin-manage-" + props.returningDefinition)?.focus();
+});
 
 function focusSection(id: string) {
   globalThis.document.getElementById(id)?.focus();
@@ -96,6 +104,13 @@ function focusSection(id: string) {
     >
       Action
     </h2>
+    <a
+      v-if="managementBase"
+      id="plugin-manage-actions"
+      class="action-link"
+      :href="managementBase + '/actions'"
+      @click="emit('openDefinitions', $event, managementBase + '/actions')"
+    >Action 管理</a>
     <ul v-if="item.actions.length">
       <li
         v-for="action in item.actions"
@@ -118,6 +133,13 @@ function focusSection(id: string) {
     >
       Resource
     </h2>
+    <a
+      v-if="managementBase"
+      id="plugin-manage-resources"
+      class="action-link"
+      :href="managementBase + '/resources'"
+      @click="emit('openDefinitions', $event, managementBase + '/resources')"
+    >Resource 管理</a>
     <ul v-if="item.resources.length">
       <li
         v-for="resource in item.resources"

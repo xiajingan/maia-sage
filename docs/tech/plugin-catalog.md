@@ -18,3 +18,15 @@
 - [Plugin 麦芽交互原型](../prototypes/plugins.html)
 - [TC-SAGE-011](../test-cases/TC-SAGE-011.md) 和 [TC-SAGE-012](../test-cases/TC-SAGE-012.md)
 - `pnpm check:plugins-browser` 使用本地 Chrome、生成客户端和合成响应。Mud 的验签及过滤分别在 Mud 路由入口验证。
+
+## 工作区 Action 与 Resource 定义
+
+已启用版本的详情提供「Action 管理」和「Resource 管理」，分别进入固定版本路径下的 `/actions` 与 `/resources`。签名包清单和工作区定义各自保留。当前根成员可创建本人的草稿，保存、发布和派生按服务端单条 `canManage` 与当前修订重新核对。
+
+| 入口 | 实现 |
+| --- | --- |
+| Action | [编辑表单](../../src/features/plugins/ActionAuthoringForm.vue)用固定 Operation 的输入 Schema 展开参数，允许常量、Action 输入映射和已发布 Resource。保存提交资源 ID 和确切版本，摘要由 Mud 核对。输出 Schema 按需展开。 |
+| Resource | [编辑表单](../../src/features/plugins/ResourceAuthoringForm.vue)可编辑识别区域边界或 PNG 模板，并保存企微版本与 DPI。原图通过授权的 `getPluginResourcePreview` 读取，目录只显示版本和元数据。展开「Action 引用」会分页查当前获准的 Action 并匹配确切资源版本。 |
+| 版本恢复 | [目录状态](../../src/features/plugins/plugin-definitions.ts)将写入限定在当前授权根和精确版本。字段错误留在原编辑器，响应未知时只重查本页原版本。已发布定义只读，修改从发布版本派生新的草稿。 |
+
+[工作区定义原型](../prototypes/plugin-authoring.html) · [TC-SAGE-014](../test-cases/TC-SAGE-014.md) · [TC-SAGE-015](../test-cases/TC-SAGE-015.md)

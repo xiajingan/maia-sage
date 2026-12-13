@@ -1,6 +1,18 @@
 import {
   createClient,
   listPlugins,
+  listPluginActionVersions,
+  createPluginActionDraft,
+  forkPluginActionDraft,
+  updatePluginActionDraft,
+  publishPluginActionVersion,
+  listPluginResourceVersions,
+  createPluginResourceDraft,
+  forkPluginResourceDraft,
+  updatePluginResourceDraft,
+  publishPluginResourceVersion,
+  getPluginResourcePreview,
+
   listPluginInstallations,
   installPluginVersion,
   type InstallPluginVersionData,
@@ -138,6 +150,13 @@ import {
 } from "maia-mud-client";
 import {
   PluginCatalogSchema,
+  PluginActionVersionSchema,
+  PluginResourceVersionSchema,
+  PluginActionVersionsSchema,
+  PluginResourceVersionsSchema,
+  PluginAuthoringErrorViewSchema,
+  PluginResourcePreviewSchema,
+
   PluginInstallationPageSchema,
   PluginInstallationsSchema,
   PluginBundleSchema,
@@ -188,6 +207,7 @@ import {
   WecomAccountBindViewSchema,
 } from "maia-mud-client/schemas";
 import { Check } from "typebox/value";
+import { PluginDefinitionFailure, type PluginAuthoringApi, type PluginDefinitionScope } from "./plugin-authoring";
 import { Type, type Static, type TSchema } from "typebox";
 import {
   ApiFailure,
@@ -436,7 +456,7 @@ export interface TerminalBindingApi {
   ): Promise<CompleteTerminalBindingPageResponse>;
 }
 export interface FixedTaskApi {
-  getFixedTaskOptions(token: string, signal: AbortSignal): Promise<GetFixedTaskOptionsResponse>;
+  getFixedTaskOptions(token: string, signal: AbortSignal, configured?: true): Promise<GetFixedTaskOptionsResponse>;
   publishFixedTask(token: string, body: PublishFixedTaskData["body"], signal: AbortSignal): Promise<PublishFixedTaskResponse>;
   listFixedTasks(token: string, query: NonNullable<ListFixedTasksData["query"]>, signal: AbortSignal): Promise<ListFixedTasksResponse & { totalCount: number; needsAttentionCount: number }>;
   listAffectedFixedTasks(
@@ -569,7 +589,7 @@ type MudErrorSchema =
 
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & TaskExecutionApi & WecomExitApi & PluginApi & PluginInstallationApi {
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & TaskExecutionApi & WecomExitApi & PluginApi & PluginInstallationApi & PluginAuthoringApi {
   const client = createClient({ baseUrl });
   function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -602,6 +622,27 @@ export function createMudApi(
     if (!Check(schema, result.data)) throw new ApiFailure(0);
     return result.data as T;
   }
+  function authoringOptions(token: string, scope: PluginDefinitionScope, signal: AbortSignal) {
+    return {
+      client,
+      auth: token,
+      path: { pluginId: scope.pluginId, version: scope.version },
+      cache: "no-store" as const,
+      credentials: "same-origin" as const,
+      signal: requestSignal(signal),
+    };
+  }
+  async function authoringRead<T>(
+    request: Promise<{ data?: unknown; error?: unknown; response?: Response }>,
+    schema: TSchema,
+  ): Promise<T> {
+    const result = await request;
+    if (!result.response?.ok && Check(PluginAuthoringErrorViewSchema, result.error)) {
+      const error = result.error;
+      throw new PluginDefinitionFailure(result.response?.status ?? 0, error.requestId, error.recovery, error.code, error.issues ?? []);
+    }
+    return read<T>(result, schema);
+  }
   async function wecomExitRequest(token: string, terminalId: string, signal: AbortSignal,
     operationId?: string, action?: "confirm" | "cancel", body?: object,
   ) {
@@ -624,6 +665,72 @@ export function createMudApi(
     return read<WecomExitOperation>({ response, data: payload, error: payload }, wecomExitOperationSchema);
   }
   return {
+    actions: {
+      list(token, scope, cursor, signal) {
+        return authoringRead(listPluginActionVersions({
+          ...authoringOptions(token, scope, signal), query: { workspaceId: scope.workspaceId, cursor },
+        }), PluginActionVersionsSchema);
+      },
+      create(token, scope, definition, signal) {
+        return authoringRead(createPluginActionDraft({
+          ...authoringOptions(token, scope, signal), body: { workspaceId: scope.workspaceId, definition },
+        }), PluginActionVersionSchema);
+      },
+      update(token, scope, id, revision, editRevision, definition, signal) {
+        const opts = authoringOptions(token, scope, signal);
+        return authoringRead(updatePluginActionDraft({
+          ...opts, path: { ...opts.path, id, revision }, body: { workspaceId: scope.workspaceId, editRevision, definition },
+        }), PluginActionVersionSchema);
+      },
+      fork(token, scope, id, revision, signal) {
+        const opts = authoringOptions(token, scope, signal);
+        return authoringRead(forkPluginActionDraft({
+          ...opts, path: { ...opts.path, id, revision }, body: { workspaceId: scope.workspaceId },
+        }), PluginActionVersionSchema);
+      },
+      publish(token, scope, id, revision, editRevision, signal) {
+        const opts = authoringOptions(token, scope, signal);
+        return authoringRead(publishPluginActionVersion({
+          ...opts, path: { ...opts.path, id, revision }, body: { workspaceId: scope.workspaceId, editRevision },
+        }), PluginActionVersionSchema);
+      },
+    },
+    resources: {
+      list(token, scope, cursor, signal) {
+        return authoringRead(listPluginResourceVersions({
+          ...authoringOptions(token, scope, signal), query: { workspaceId: scope.workspaceId, cursor },
+        }), PluginResourceVersionsSchema);
+      },
+      create(token, scope, definition, signal) {
+        return authoringRead(createPluginResourceDraft({
+          ...authoringOptions(token, scope, signal), body: { workspaceId: scope.workspaceId, definition },
+        }), PluginResourceVersionSchema);
+      },
+      update(token, scope, id, revision, editRevision, definition, signal) {
+        const opts = authoringOptions(token, scope, signal);
+        return authoringRead(updatePluginResourceDraft({
+          ...opts, path: { ...opts.path, id, revision }, body: { workspaceId: scope.workspaceId, editRevision, definition },
+        }), PluginResourceVersionSchema);
+      },
+      fork(token, scope, id, revision, signal) {
+        const opts = authoringOptions(token, scope, signal);
+        return authoringRead(forkPluginResourceDraft({
+          ...opts, path: { ...opts.path, id, revision }, body: { workspaceId: scope.workspaceId },
+        }), PluginResourceVersionSchema);
+      },
+      publish(token, scope, id, revision, editRevision, signal) {
+        const opts = authoringOptions(token, scope, signal);
+        return authoringRead(publishPluginResourceVersion({
+          ...opts, path: { ...opts.path, id, revision }, body: { workspaceId: scope.workspaceId, editRevision },
+        }), PluginResourceVersionSchema);
+      },
+    },
+    previewResource(token, scope, id, revision, signal) {
+      const opts = authoringOptions(token, scope, signal);
+      return authoringRead(getPluginResourcePreview({
+        ...opts, path: { ...opts.path, id, revision }, query: { workspaceId: scope.workspaceId },
+      }), PluginResourcePreviewSchema);
+    },
     async listPluginInstallations(token, workspaceId, pluginId, version, cursor, signal) {
       return read<ListPluginInstallationsResponse>(
         await listPluginInstallations({
@@ -1115,9 +1222,10 @@ export function createMudApi(
         TerminalErrorViewSchema,
       );
     },
-    async getFixedTaskOptions(token, signal) {
+    async getFixedTaskOptions(token, signal, configured) {
       return read<GetFixedTaskOptionsResponse>(await getFixedTaskOptions({
         client, auth: token, cache: "no-store", signal: requestSignal(signal),
+        ...(configured && { query: { fixedDefinitions: "true" } }),
       }), FixedTaskOptionsSchema);
     },
     async publishFixedTask(token, body, signal) {

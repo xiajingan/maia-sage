@@ -15,3 +15,5 @@
 | [TC-SAGE-011](TC-SAGE-011.md) | 登记并启用获准的 Plugin 版本 | P1 | US-014 |
 | [TC-SAGE-012](TC-SAGE-012.md) | 按已确认的企业微信实例查看可用 Operation | P1 | US-014 |
 | [TC-SAGE-013](TC-SAGE-013.md) | 选择终端安装指定 Plugin 版本并逐台核对状态 | P1 | US-077 |
+| [TC-SAGE-014](TC-SAGE-014.md) | 保存和发布固定 Operation 与 Resource 版本的 Action | P1 | US-014、US-015 |
+| [TC-SAGE-015](TC-SAGE-015.md) | 保存和发布适配企微的区域与 PNG 模板 | P1 | US-014 |

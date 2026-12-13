@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
+import { checkPluginAuthoring } from "./check-plugin-authoring-browser.mjs";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-plugins-browser-"));
 const server = createServer(async (request, response) => {
@@ -390,6 +391,13 @@ try {
   await expect(
     page.getByRole("heading", { name: "可用 Operation" }),
   ).toBeVisible();
+  const authoringPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  authoringPage.on("pageerror", exception => errors.push(exception.message));
+  try {
+    await checkPluginAuthoring({ page: authoringPage, origin });
+  } finally {
+    await authoringPage.close();
+  }
   assert.deepEqual(errors, []);
   console.log(
     "TC-SAGE-011、TC-SAGE-012：Chrome 插件目录、版本写入、企微 Operation、窄屏与原型通过",

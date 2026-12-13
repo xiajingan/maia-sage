@@ -54,6 +54,7 @@ pnpm check:plugins-browser
 - [本工程架构](ARCHITECTURE.md)、[总仓规则](../PROJECT_RULES.md)、[工程规则](PROJECT_RULES.md)
 - [认证与会话技术方案](docs/tech/authentication.md)、[终端接入](docs/tech/terminals.md)、[企微接入与联系人](docs/tech/wecom-onboarding.md)
 - [终端安装 Plugin](docs/tech/terminals.md#plugin-安装) · [安装麦芽原型](docs/prototypes/plugin-installation.html)
+- [Action 与 Resource 工作区定义](docs/tech/plugin-catalog.md#工作区-action-与-resource-定义) · [编辑麦芽原型](docs/prototypes/plugin-authoring.html)
 - [Plugin 版本目录与企微 Operation](docs/tech/plugin-catalog.md) · [麦芽交互原型](docs/prototypes/plugins.html)
 - [用例索引](docs/test-cases/index.md)
 - [个人工作空间原型](docs/prototypes/personal-workspace.html)、[终端原型](docs/prototypes/terminals.html)、[企微接入原型](docs/prototypes/wecom-onboarding.html)、[联系人原型](docs/prototypes/contacts.html)可直接打开。`pnpm prototype` 从同一套 token 与布局生成，`pnpm check:prototype` 检查同步。

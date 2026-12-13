@@ -8,6 +8,7 @@ import {
   shallowRef,
   useTemplateRef,
 } from "vue";
+import type { PluginAuthoringApi } from "../../api/plugin-authoring";
 import type { PluginApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import PageHeader from "../../ui/PageHeader.vue";
@@ -18,7 +19,8 @@ import {
   withPaginationFocus,
 } from "../../ui/pagination-focus";
 import { usePluginCatalog } from "./plugin-catalog";
-import { pluginVersionPath } from "./plugin-route";
+import { pluginVersionPath, type PluginAuthoringArea } from "./plugin-route";
+import PluginAuthoringWorkspace from "./PluginAuthoringWorkspace.vue";
 import PluginVersionDetails from "./PluginVersionDetails.vue";
 import "./plugin-catalog.css";
 
@@ -29,11 +31,15 @@ const props = defineProps<{
   selected?: { id: string; version: number };
   returnPosition?: ListPosition;
   fromWorkEnvironment?: boolean;
+  area?: PluginAuthoringArea;
+  authoringApi?: PluginAuthoringApi;
+  returningDefinition?: PluginAuthoringArea;
 }>();
 const emit = defineEmits<{
   open: [event: globalThis.MouseEvent, item: { id: string; version: number }];
   registered: [item: { id: string; version: number }];
   back: [];
+  openDefinitions: [event: globalThis.MouseEvent, target: string];
 }>();
 const {
   result,
@@ -55,7 +61,7 @@ const selectedItem = computed(() => {
 });
 const canEnable = computed(
   () =>
-    props.api.enablePluginVersion &&
+    !props.area && props.api.enablePluginVersion &&
     canRegister.value &&
     selectedItem.value?.canManage &&
     selectedItem.value.state === "registered",
@@ -142,7 +148,8 @@ async function submitRegistration() {
 
 <template>
   <PageHeader
-    :title="selected ? title(selected) : 'Plugin'"
+    :title="area === 'actions' ? 'Action 管理' : area === 'resources' ? 'Resource 管理' : selected ? title(selected) : 'Plugin'"
+    :description="area && selected ? title(selected) : undefined"
     :focus-title="Boolean(selected)"
     :title-id="detailsTitleId"
   >
@@ -151,7 +158,7 @@ async function submitRegistration() {
       #breadcrumb
     >
       <Button
-        :label="fromWorkEnvironment ? '返回工作环境' : '返回 Plugin 列表'"
+        :label="area ? '返回 Plugin 版本' : fromWorkEnvironment ? '返回工作环境' : '返回 Plugin 列表'"
         text
         @click="emit('back')"
       />
@@ -285,9 +292,20 @@ async function submitRegistration() {
       当前工作空间暂无可查看的插件版本。
     </p>
   </section>
-  <PluginVersionDetails
-    v-if="!busy && selectedItem"
+  <PluginAuthoringWorkspace
+    v-if="!busy && selectedItem && area && authoringApi"
+    :area="area"
     :item="selectedItem"
+    :workspace-id="workspaceId"
+    :session="session"
+    :api="authoringApi"
+  />
+  <PluginVersionDetails
+    v-else-if="!busy && selectedItem"
+    :item="selectedItem"
+    :management-base="authoringApi && selectedItem.state === 'enabled' ? itemKey(selectedItem) : undefined"
+    :returning-definition="returningDefinition"
+    @open-definitions="(event, target) => emit('openDefinitions', event, target)"
   />
   <section
     v-else-if="!busy && !selected && result?.items.length"
