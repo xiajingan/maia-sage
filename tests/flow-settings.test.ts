@@ -335,6 +335,7 @@ test("点击延迟与图像位置的有效时间一起校验", () => {
   const editor = useActionFlow(
     flow,
     (): Operation[] => [
+      read,
       { ...read, id: "cv_locate", inputs: {}, outputs: { match: "match" } },
       {
         ...read,
@@ -354,4 +355,9 @@ test("点击延迟与图像位置的有效时间一起校验", () => {
   );
   (flow.value.steps[1] as MapStep).pre_wait_ms = 200;
   expect(editor.issues.value).toEqual([]);
+  flow.value.steps.splice(1,0,{
+    id:"ocr",kind:"operation",type:"ocr_verify",post_wait_ms:1000,
+    input_mapping:{expect:{kind:"literal",value:"工作台"}},
+  });
+  expect(editor.issues.value).toContainEqual(expect.objectContaining({id:"press",message:expect.stringContaining("3 秒")}));
 });

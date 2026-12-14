@@ -401,10 +401,19 @@ export function useActionFlow(
           const origin = flow.value.steps.find(
             (item) => m.value === "$prev." + item.id + ".output.match",
           );
+          // A match is observed during the last locate iteration. Include
+          // intervening waits, never the locate's own pre-wait or the click's post-wait.
+          const between = origin ? flow.value.steps.slice(flow.value.steps.indexOf(origin) + 1, flow.value.steps.indexOf(s)) : [];
+          const delay = between.reduce((ms, item) => {
+            if (item.kind === "condition") return ms;
+            const rounds = item.kind === "loop" && "repeat" in item.loop ? (item.loop.repeat ?? 1) : 1;
+            return ms + rounds * ((item.pre_wait_ms ?? item.pre_wait_max_ms ?? 0)
+              + (item.post_wait_ms ?? item.post_wait_max_ms ?? 0));
+          }, 0);
           if (
             origin &&
             origin.kind !== "condition" &&
-            (origin.post_wait_ms ?? origin.post_wait_max_ms ?? 0) +
+            delay + (origin.post_wait_ms ?? origin.post_wait_max_ms ?? 0) +
               (s.pre_wait_ms ?? s.pre_wait_max_ms ?? 0) >=
               3000
           )
