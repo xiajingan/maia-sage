@@ -317,7 +317,7 @@ export async function checkCatalog(page, origin) {
   await button("保存草稿").click();
   await expect(button("发布")).toBeEnabled();
   assert.equal(calls.at(-1).move.resources[0].targetId, "96");
-  await button("返回插件动作").click();
+  await link("插件动作").click();
   await expect(field("搜索动作名称")).toHaveValue("检查");
   await expect(link("编辑 检查工作台")).toBeFocused();
   await expect(main).toContainText("拟移至 service");

@@ -984,3 +984,67 @@ test("TC-SAGE-017 区分内置 v5 实际运行分支和编辑模板", async () =
   expect(html).toContain("v1 / v2");
   expect(html).toContain("编辑模板");
 });
+test("TC-SAGE-017 复制资源升级后精确取回随动作发布的 v1，跳过无关快照", async () => {
+  const flow = sample();
+  const step = flow.steps[1]!;
+  if (step.kind === "condition") throw new Error();
+  step.input_mapping.resource = {
+    kind: "resource",
+    resourceId: "776",
+    resourceVersion: 1,
+  };
+  const copy = {
+    id: "776",
+    version: 1,
+    editRevision: 0,
+    modifiedAt: published.modifiedAt,
+    hasDraft: false,
+    definition: {
+      name: "工作台",
+      content: { type: "image" as const, png: "abc" },
+    },
+  };
+  const api = {
+    history: vi.fn().mockResolvedValue({
+      items: [
+        { kind: "resource", id: "776", memberVersion: 2, version: 5 },
+        {
+          kind: "action",
+          id: "320",
+          memberVersion: 1,
+          version: 4,
+          resources: [{ id: "778", version: 1 }],
+        },
+        {
+          kind: "action",
+          id: "9",
+          memberVersion: 2,
+          version: 3,
+          resources: [{ id: "776", version: 1 }],
+        },
+      ],
+      nextCursor: null,
+    }),
+    detail: vi
+      .fn()
+      .mockResolvedValue({
+        ...detail,
+        id: "ops",
+        publishedVersion: 3,
+        resources: [copy],
+      }),
+  };
+  const signal = new AbortController().signal;
+  const fixed = await readPinnedResources(
+    api,
+    "1",
+    "ops",
+    flow,
+    [{ ...copy, version: 2 }],
+    "token",
+    signal,
+  );
+  expect(fixed).toEqual([copy]);
+  expect(api.detail).toHaveBeenCalledTimes(1);
+  expect(api.detail).toHaveBeenCalledWith("token", "1", "ops", signal, 3);
+});

@@ -137,6 +137,13 @@ function followWorkspace(event: globalThis.MouseEvent, target: string, operation
   event.preventDefault();
   if (path.value === target) return;
   const proceed=()=>{
+    const route=pluginsRoute.value
+    if(route?.member&&route.section&&target===sectionPath(route.workspaceId,route.section)){
+      // The sidebar survives navigation. Release its focus for row restoration.
+      globalThis.document.querySelector<globalThis.HTMLElement>(".workspace-nav a:focus")?.blur()
+      returnWork()
+      return
+    }
     navigate(target, operationId ? rememberList({ itemId: operationId }) : undefined);
     if (!operationId) void nextTick(focusMain);
   }
@@ -352,10 +359,15 @@ watch(
               @click="followWorkspace($event, pluginsPath())"
             >工作插件</a>
             <ul v-if="api?.work">
-              <li v-for="(label,section) in sections" :key="section">
-                <a :href="sectionPath(controller.state.session.rootWorkspace.id,section)"
-                   :aria-current="pluginsRoute?.section===section?(pluginsRoute.member?'location':'page'):undefined"
-                   @click="followWorkspace($event,sectionPath(controller.state.session.rootWorkspace.id,section))">{{label}}</a>
+              <li
+                v-for="(label,section) in sections"
+                :key="section"
+              >
+                <a
+                  :href="sectionPath(controller.state.session.rootWorkspace.id,section)"
+                  :aria-current="pluginsRoute?.section===section?(pluginsRoute.member?'location':'page'):undefined"
+                  @click="followWorkspace($event,sectionPath(controller.state.session.rootWorkspace.id,section))"
+                >{{ label }}</a>
               </li>
             </ul>
             <ul v-if="pluginsRoute?.item">
@@ -447,7 +459,9 @@ watch(
           :plugin-id="pluginsRoute.pluginId"
           :get-task="api.getFixedTask"
           :list-tasks="api.listFixedTasks"
-          @back="returnWork" @replace="replaceWork" @open="followWorkspace"
+          @back="returnWork"
+          @replace="replaceWork"
+          @open="followWorkspace"
         />
         <WorkDirectory
           v-else-if="pluginsRoute && !pluginsRoute.legacy && !pluginsRoute.item && api?.work && controller.state.session"

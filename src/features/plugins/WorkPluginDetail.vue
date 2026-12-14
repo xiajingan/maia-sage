@@ -542,22 +542,22 @@ async function confirm() {
     await submit(cmd, selected.value, undefined, from.value?.memberVersion),
   );
 }
-async function save() {
+async function save(leaveAfter = false) {
   if (!draft.value || locked.value || !dirty.value || unavailable.value) return;
   if (flow.value && (!actionEditor.value || actionEditor.value.focusIssue())) {
     notice.value = "请先修正标记的步骤或字段。";
     return;
   }
   if (resource.value && !resourceEditor.value?.verify()) return;
-  await complete(
-    await submit(
-      flow.value ? "saveAction" : "saveResource",
-      selected.value,
-      draft.value,
-      undefined,
-      move.value,
-    ),
+  const saved = await submit(
+    flow.value ? "saveAction" : "saveResource",
+    selected.value,
+    draft.value,
+    undefined,
+    move.value,
   );
+  if (saved && leaveAfter) finishLeave();
+  else await complete(saved);
 }
 let resume: (() => void) | undefined;
 function guard(proceed: () => void) {
@@ -575,8 +575,7 @@ function finishLeave() {
 }
 async function saveAndLeave() {
   confirming.value = undefined;
-  await save();
-  if (!dirty.value && selected.value) finishLeave();
+  await save(true);
 }
 function back() {
   if (!guard(() => emit("back"))) emit("back");
@@ -943,7 +942,7 @@ defineExpose({ guard });
         </p>
         <form
           id="work-definition"
-          @submit.prevent="save"
+          @submit.prevent="save()"
         >
           <p
             v-if="flow && operations.failure.value"

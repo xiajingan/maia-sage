@@ -20,6 +20,7 @@ import {
 import type { WorkApi } from "../../api/work-plugins";
 import type { FixedTaskApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
+import { ApiFailure } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import {
   pluginArchivePath,
@@ -107,19 +108,22 @@ function load(next?: string) {
   cursor.value = next;
   members.clear();
   records.value = undefined;
-  return members.read((token, signal) =>
-    api.members(
-      token,
-      {
-        workspaceId,
-        kind: actions ? "action" : "resource",
-        search: search.value.trim() || undefined,
-        ...filters.value,
-        cursor: next,
-      },
-      signal,
-    ),
-  );
+  return members.read(async (token, signal) => {
+    const query = {
+      workspaceId,
+      kind: actions ? ("action" as const) : ("resource" as const),
+      search: search.value.trim() || undefined,
+      ...filters.value,
+    };
+    try {
+      return await api.members(token, {...query, cursor:next}, signal);
+    } catch(error) {
+      if (signal.aborted || !next || !(error instanceof ApiFailure) || error.status!==409) throw error;
+      cursor.value=undefined;
+      notice.value="列表已变化，已按原筛选返回第一页。";
+      return api.members(token, query, signal);
+    }
+  });
 }
 function page(next?: string) {
   return withPaginationFocus(

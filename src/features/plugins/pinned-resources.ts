@@ -45,11 +45,15 @@ export async function readPinnedResources(
       cursor,
     );
     for (const release of releases.items) {
-      if (
-        release.kind !== "resource" ||
-        !missing.has(release.id + ":" + release.memberVersion)
-      )
-        continue;
+      // The first published copy can be part of an action release.
+      const direct =
+        release.kind === "resource" &&
+        !release.targetPluginId &&
+        missing.has(release.id + ":" + release.memberVersion);
+      const included = release.resources?.some(({ id, version }) =>
+        missing.has(id + ":" + version),
+      );
+      if (!direct && !included) continue;
       signal.throwIfAborted();
       const snapshot = await api.detail(
         token,
