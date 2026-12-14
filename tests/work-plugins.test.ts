@@ -657,7 +657,8 @@ test("TC-SAGE-017 共用一个操作表头，未接入不列出专属组，兼�
     }),
   );
   expect(html.match(/<thead>/g)).toHaveLength(1);
-  expect(html.match(/模板定位/g)).toHaveLength(1);
+  expect(html.match(/模板定位 · v1/g)).toHaveLength(1);
+  expect(html.match(/查看模板定位详情/g)).toHaveLength(1);
   expect(html).not.toContain("企微专属");
   expect(html).not.toContain("发送消息");
 });
@@ -807,7 +808,7 @@ test("TC-SAGE-017 内置动作只提供受控等待，不能复制、重排或�
     h(ActionFlowEditor, { modelValue: flow, operations: [], resources: [] }),
   );
   expect(html).toContain("定位目标会话");
-  expect(html).toContain("等待时间（秒）");
+  expect(html).toContain("核验超时（秒）");
   expect(html).not.toContain("插入步骤");
   expect(html).not.toContain("复制步骤");
   const editor = useActionFlow(

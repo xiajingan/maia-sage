@@ -353,7 +353,12 @@ try {
   await expect(section.getByText("企微专属",{exact:true})).toBeVisible()
   await page.setViewportSize({width:360,height:760})
   await page.evaluate(()=>document.documentElement.style.fontSize="125%")
-  await expect(section.getByText("match · match")).toBeVisible()
+  const detail = section.getByRole("dialog", {name:/图像定位/})
+  await expect(detail.getByText("$prev.step_id.output.match")).toBeVisible()
+  await expect(detail.getByText("0.8 至 1", {exact:false})).toBeVisible()
+  assert.equal(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth),true)
+  await detail.getByRole("button",{name:"关闭"}).click()
+  await expect(detail).toHaveCount(0)
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),360)
   operationMode = "empty";
   await page.goto(`${origin}/workspaces/1/wecom/instances/21`);

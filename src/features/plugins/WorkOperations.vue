@@ -1,39 +1,56 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import StatusText from "../../ui/StatusText.vue";
 import ListToolbar from "../../ui/ListToolbar.vue";
-import { fieldName, typeName, publicOperations } from "./work-labels";
+import { fieldName, publicOperations } from "./work-labels";
 import type { Operation } from "./action-flow";
+import WorkOperationDetail from "./WorkOperationDetail.vue";
 import "./work-table.css";
+import "./work-operations.css";
+
 const props = defineProps<{ items: Operation[] }>();
 const search = defineModel<string>({ default: "" });
-const descriptions: Record<string, string> = {
-  open_qiwei: "核验当前账号的企业微信窗口",
-  cv_locate: "在指定区域内定位模板并返回匹配框",
-  cv_contain: "检查指定区域内是否出现模板",
-  click: "在已核验的匹配位置点击",
-  key_input: "向受控搜索框输入指定按键",
-  paste: "在受控搜索框粘贴文本",
-  ocr_verify: "识别区域文字并核对期望值",
-  llm_recognize: "使用已批准的模型核对区域内容",
-};
+const selected = ref("");
+const key = (op: Operation) =>
+  [op.scope, op.environment, op.id, op.version].join("/");
+const items = computed(() => publicOperations(props.items));
+const current = computed(() =>
+  items.value.find((op) => key(op) === selected.value),
+);
+watch(current, (op) => {
+  if (!op) selected.value = "";
+});
+function groupName(op: Operation) {
+  if (op.scope === "common") return "通用";
+  return !op.environment || op.environment === "wecom"
+    ? "企微专属"
+    : (op.environment ?? "工作环境") + "专属";
+}
+function help(op: Operation) {
+  return op.description || op.category || "查看操作详情了解参数与执行要求。";
+}
+function fields(op: Operation, side: "inputs" | "outputs") {
+  return Object.keys(op[side]).map((k) =>
+    side === "outputs" && k === "confidence" ? "匹配分数" : fieldName(k),
+  );
+}
 const groups = computed(() => {
   const map = new Map<string, Operation[]>([["通用", []]]);
   const keyword = search.value.trim().toLowerCase();
-  for (const op of publicOperations(props.items)) {
-    if (
-      ![op.name, op.id, descriptions[op.id]]
-        .join(" ")
-        .toLowerCase()
-        .includes(keyword)
-    )
-      continue;
-    const name =
-      op.scope === "common"
-        ? "通用"
-        : !op.environment || op.environment === "wecom"
-          ? "企微专属"
-          : op.environment + "专属";
+  for (const op of items.value) {
+    const name = groupName(op);
+    const terms = [
+      op.name,
+      op.id,
+      name,
+      op.category,
+      help(op),
+      ...Object.keys(op.inputs),
+      ...Object.keys(op.outputs),
+      ...fields(op, "inputs"),
+      ...fields(op, "outputs"),
+    ];
+    if (!terms.join(" ").toLowerCase().includes(keyword)) continue;
     if (!map.has(name)) map.set(name, []);
     map.get(name)!.push(op);
   }
@@ -49,7 +66,7 @@ const groups = computed(() => {
   />
   <table
     v-if="groups.length"
-    class="work-table"
+    class="work-table operation-index"
     aria-label="可用操作"
   >
     <thead>
@@ -58,16 +75,19 @@ const groups = computed(() => {
           操作名称
         </th>
         <th scope="col">
-          用途
+          使用说明
         </th>
         <th scope="col">
-          输入
+          输入参数
         </th>
         <th scope="col">
-          输出
+          输出结果
         </th>
         <th scope="col">
           状态
+        </th>
+        <th scope="col">
+          详情
         </th>
       </tr>
     </thead>
@@ -75,65 +95,68 @@ const groups = computed(() => {
       v-for="[name, ops] in groups"
       :key="name"
     >
-      <tr>
+      <tr class="operation-band">
         <th
           scope="rowgroup"
-          colspan="5"
+          colspan="6"
         >
-          <strong>{{ name }}</strong> · {{ ops.length }} 项
+          <div>
+            <strong>{{ name }}</strong><span>{{ ops.length }} 项</span>
+            <small>{{
+              name === "通用"
+                ? "可以在不同工作环境的动作中使用"
+                : "仅在已接入且有查看权限的工作环境中提供"
+            }}</small>
+          </div>
         </th>
       </tr>
       <tr
         v-for="op in ops"
-        :key="op.id + ':' + op.version"
+        :key="key(op)"
       >
         <td data-key="操作名称">
-          <details>
-            <summary>{{ op.name }} · v{{ op.version }}</summary>
-            <small>{{
-              op.retry === "read_only" ? "可重试只读检查" : "不自动重试"
-            }}
-              ·
-              {{
-                op.scope === "common" ? "通用操作" : "仅限已获准的工作环境"
-              }}</small>
-            <small
-              v-for="(input, k) of op.inputs"
-              :key="k"
-            >{{ fieldName(k) }} · {{ typeName(input.type) }} ·
-              {{ input.required ? "必填" : "可选" }}
-              {{ input.enum?.join(" / ") }}
-              {{
-                input.minimum !== undefined
-                  ? " · " + input.minimum + " 至 " + input.maximum
-                  : ""
-              }}</small>
-            <small
-              v-for="(type, k) of op.outputs"
-              :key="k"
-            >{{ k }} · {{ type }}</small>
-          </details>
+          <button
+            class="text-action"
+            type="button"
+            aria-haspopup="dialog"
+            @click="selected = key(op)"
+          >
+            {{ op.name }} · v{{ op.version }}
+          </button>
+          <small>{{ op.category ?? op.id }}</small>
         </td>
-        <td data-key="用途">
-          {{ descriptions[op.id] ?? op.name }}
+        <td data-key="使用说明">
+          {{ help(op) }}
         </td>
-        <td data-key="输入">
-          {{ Object.keys(op.inputs).map(fieldName).join("、") || "无需填写" }}
+        <td data-key="输入参数">
+          {{ fields(op, "inputs").join("、") || "无需填写" }}
         </td>
-        <td data-key="输出">
-          {{ Object.keys(op.outputs).map(fieldName).join("、") || "执行状态" }}
+        <td data-key="输出结果">
+          {{ fields(op, "outputs").join("、") || "执行状态" }}
         </td>
         <td data-key="状态">
           <div>
             <StatusText
               :label="op.available ? '可选' : '暂不可用'"
               :tone="op.available ? 'success' : 'warning'"
-            /><small v-if="!op.available">{{
-              op.id === "llm_recognize"
+            />
+            <small v-if="!op.available">{{
+              op.reason === "MODEL_UNAVAILABLE"
                 ? "未配置可用的识别模型"
                 : "当前环境未开放"
             }}</small>
           </div>
+        </td>
+        <td data-key="详情">
+          <button
+            class="text-action"
+            type="button"
+            aria-haspopup="dialog"
+            :aria-label="'查看' + op.name + '详情'"
+            @click="selected = key(op)"
+          >
+            详情 →
+          </button>
         </td>
       </tr>
     </tbody>
@@ -144,4 +167,10 @@ const groups = computed(() => {
   >
     {{ search ? "没有匹配项，请调整搜索。" : "暂无可见操作。" }}
   </p>
+  <WorkOperationDetail
+    v-if="current"
+    :op="current"
+    :scope="groupName(current)"
+    @close="selected = ''"
+  />
 </template>

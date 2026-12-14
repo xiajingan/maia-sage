@@ -117,7 +117,10 @@ export async function checkCatalog(page, origin) {
         ]),
         regular,
       ],
-      [image, region],
+      [image, region, {
+        ...member("4", {...image.definition, name: "工作台入口"}),
+        builtinSource: { file: "workbench_nav.png", uses: [{actionId:"2",stepIds:["open_workbench"]}] },
+      }],
       8,
     ),
     catalog("service", [], [{ ...image, id: "96" }], 3),
@@ -143,7 +146,10 @@ export async function checkCatalog(page, origin) {
     if (request.method() === "GET") {
       if (!path) return send({ items: plugins.map(summary), nextCursor: null });
       if (path === "/operations")
-        return send({ items: connected ? [common, environment] : [common] });
+        return send({ items: connected ? [{...common, category: "图像识别",
+          description: "在指定区域查找图片模板，返回可供点击的匹配位置。",
+          inputDescriptions: {confidence:"接受匹配所需的最低分数。数值越大，要求越严格。"},
+          outputDescriptions: {match:"匹配框的位置与尺寸，可传给点击操作。"}}, environment] : [common] });
       if (path === "/members") {
         const actions = q.get("kind") === "action";
         const items = plugins.flatMap((plugin) => {
@@ -159,7 +165,7 @@ export async function checkCatalog(page, origin) {
                 name: definition.name,
                 versionLabel: plugin.versionLabel,
                 publishedVersion: plugin.publishedVersion,
-                canManage: allowed,
+                canManage: allowed && !meta.builtinSource,
               };
               if (actions)
                 return {
@@ -180,7 +186,7 @@ export async function checkCatalog(page, origin) {
                 ...(type === "region"
                   ? { region: box }
                   : { thumbnail: png, variantCount: 1 }),
-                references:
+                references: meta.builtinSource ? [{id:"2",name:"绑定企微账号"}] :
                   plugin.id === "default"
                     ? [{ id: "101", name: "检查工作台" }]
                     : [],
@@ -337,8 +343,14 @@ export async function checkCatalog(page, origin) {
   await link("编辑 发送企微消息").click();
   await expect(main.getByRole("combobox", { name: "所属插件" })).toHaveCount(0);
   await main.getByRole("button", { name: /单次提交/ }).click();
-  await field("等待时间（秒）").fill("20");
+  await field("核验超时（秒）").fill("20");
   await field("提交前再次核验").check();
+  await field("步骤名称").fill("核验后单次提交");
+  await main.getByRole("combobox", {name:"执行前等待", exact:true}).selectOption("fixed");
+  await field("执行前等待时长（毫秒）").fill("200");
+  await main.getByRole("combobox", {name:"执行后等待", exact:true}).selectOption("random");
+  await field("执行后等待下限（毫秒）").fill("100");
+  await field("执行后等待上限（毫秒）").fill("350");
   await capture("builtin");
   await page.setViewportSize({ width: 360, height: 800 });
   await main
@@ -349,7 +361,12 @@ export async function checkCatalog(page, origin) {
   await button("返回插件动作").click();
   await button("保存后离开").click();
   await expect(link("编辑 发送企微消息")).toBeFocused();
-  assert.deepEqual(calls.at(-1).definition.steps[4].input_mapping, {
+  const submitted = calls.at(-1).definition.steps[4];
+  assert.equal(submitted.name, "核验后单次提交");
+  assert.equal(submitted.pre_wait_ms, 200);
+  assert.equal(submitted.post_wait_min_ms, 100);
+  assert.equal(submitted.post_wait_max_ms, 350);
+  assert.deepEqual(submitted.input_mapping, {
     wait_seconds: { kind: "literal", value: 20 },
     recheck: { kind: "literal", value: true },
   });
@@ -383,6 +400,13 @@ export async function checkCatalog(page, origin) {
   await link("插件资源").click();
   await button("预览 工作台图标").first().waitFor();
   await capture("resources");
+  await link("查看 工作台入口").click();
+  const builtinInfo = main.getByRole("region", {name:"内置资源详情"});
+  await expect(builtinInfo).toContainText("workbench_nav.png");
+  await expect(builtinInfo).toContainText("打开工作台");
+  await expect(builtinInfo.getByRole("link", {name:"绑定企微账号"})).toBeVisible();
+  await expect(button("保存草稿")).toHaveCount(0);
+  await link("插件资源").click();
   await button("预览 工作台图标").first().click();
   await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -478,12 +502,27 @@ export async function checkCatalog(page, origin) {
   await link("可用操作").click();
   await button("放弃离开").click();
   await expect(main.getByText("打开企微 · v1")).toBeVisible();
+  await field("搜索操作名称").fill("匹配分数");
+  const inspect = button("查看图像定位详情");
+  await inspect.click();
+  await capture("operation-detail");
+  const detail = page.getByRole("dialog", { name: /图像定位/ });
+  await expect(detail).toContainText("要求越严格");
+  await expect(detail).toContainText("匹配框的位置与尺寸");
+  await expect(detail).toContainText("$prev.step_id.output.match");
+  await expect(detail).toContainText("$prev.step_id.status");
+  await page.keyboard.press("Escape");
+  await expect(inspect).toBeFocused();
+  await expect(field("搜索操作名称")).toHaveValue("匹配分数");
   await field("搜索操作名称").fill("打开企微");
+  await button("查看打开企微详情").click();
+  await expect(page.getByRole("dialog")).toContainText("无需填写参数");
   connected = false;
   await page.evaluate(() =>
     globalThis.dispatchEvent(new globalThis.Event("focus")),
   );
   await expect(main).toContainText("没有匹配项");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(field("搜索操作名称")).toHaveValue("打开企微");
   await button("刷新操作").click();
   await expect(field("搜索操作名称")).toHaveValue("打开企微");
