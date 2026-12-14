@@ -15,6 +15,7 @@ import FlowMappings from "./FlowMappings.vue";
 import StatusText from "../../ui/StatusText.vue";
 import {
   canonicalPath,
+  timeoutValue,
   useActionFlow,
   scalarTypes,
   type Flow,
@@ -100,6 +101,23 @@ const wait = computed(() =>
     : undefined,
 );
 
+function setTimeoutSource(value: string) {
+  const s = step.value;
+  if (s?.kind !== "operation" || !protectedInfo.value) return;
+  if (value === "literal") {
+    s.input_mapping.wait_seconds = {kind:"literal", value:timeoutValue(flow.value, s) ?? 5};
+    return;
+  }
+  if (value === "share") {
+    const seconds = timeoutValue(flow.value,s);
+    if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > 20) return;
+    let n = 1;
+    while (Object.hasOwn(flow.value.inputs, "wait_" + n)) n++;
+    flow.value.inputs["wait_" + n] = {type:"integer",required:false,default:seconds,label:"核验超时 " + n};
+    value = "$input.wait_" + n;
+  }
+  s.input_mapping.wait_seconds = {kind:"ref",value};
+}
 function caption(id: string) {
   if (id === "inputs") return "动作输入";
   if (id === "outputs") return "动作输出";
@@ -143,7 +161,8 @@ const nodes = computed(() => [
     name: "Action 输入",
     tag: "任务参数",
     summary:
-      protectedInfo.value?.input ||
+      (protectedInfo.value && protectedInfo.value.input +
+        (Object.keys(flow.value.inputs).length ? " · 共享参数 " + Object.keys(flow.value.inputs).length + " 项" : "")) ||
       Object.entries(flow.value.inputs)
         .map(([k, v]) => (v.label || fieldName(k)) + " · " + typeName(v.type))
         .join("、") ||
@@ -165,9 +184,9 @@ const nodes = computed(() => [
             : "企微专属",
     summary:
       protectedInfo.value &&
-      s.kind === "operation" &&
-      s.input_mapping.wait_seconds?.kind === "literal"
-        ? "核验超时 " + s.input_mapping.wait_seconds.value + " 秒"
+      s.kind === "operation"
+        ? "核验超时 " + (timeoutValue(flow.value,s) ?? "—") + " 秒" +
+          (s.input_mapping.wait_seconds?.kind === "ref" ? " · " + describe(s.input_mapping.wait_seconds.value) : "")
         : s.kind === "condition"
           ? "是 → " +
             branch(s.condition.on_true.action) +
@@ -470,17 +489,97 @@ defineExpose({ focusIssue });
         <p v-else-if="selected === 'outputs'">
           业务输出 · {{ protectedInfo.output }}
         </p>
-        <label
-          v-else-if="wait?.kind === 'literal'"
+        <fieldset
+          v-else-if="wait"
           data-field="wait_seconds"
-        >核验超时（秒）<input
-          v-model.number="wait.value"
-          type="number"
-          step="1"
-          min="1"
-          max="20"
-          required
-        ></label>
+        >
+          <legend>参数映射</legend>
+          <label>核验超时来源
+            <select
+              :value="wait.kind === 'ref' ? canonicalPath(wait.value) : 'literal'"
+              @change="setTimeoutSource(($event.target as HTMLSelectElement).value)"
+            >
+              <option value="literal">仅此步骤 · 固定值</option>
+              <optgroup
+                v-if="Object.keys(flow.inputs).length"
+                label="动作输入"
+              >
+                <option
+                  v-for="(param, key) in flow.inputs"
+                  :key="key"
+                  :value="'$input.' + key"
+                >
+                  {{ param.label || key }} · {{ key }} · {{ param.default }} 秒
+                </option>
+              </optgroup>
+            </select>
+          </label>
+          <template v-if="wait.kind === 'literal'">
+            <label>核验超时（秒）<input
+              v-model.number="wait.value"
+              type="number"
+              step="1"
+              min="1"
+              max="20"
+              required
+            ></label>
+            <button
+              type="button"
+              :disabled="Object.keys(flow.inputs).length >= 32 ||
+                typeof wait.value !== 'number' || !Number.isInteger(wait.value) || wait.value < 1 || wait.value > 20"
+              @click="setTimeoutSource('share')"
+            >
+              提取为动作参数
+            </button>
+            <small>提取后，其他步骤可选择同一个超时参数。</small>
+          </template>
+          <button
+            v-else-if="wait.kind === 'ref'"
+            type="button"
+            class="text-action"
+            @click="select('inputs')"
+          >
+            编辑共享参数 · {{ describe(wait.value) }} ↗
+          </button>
+        </fieldset>
+        <template v-if="selected === 'inputs'">
+          <small>核验超时参数随动作版本保存。修改值会影响引用它的全部步骤。</small>
+          <fieldset
+            v-for="(input, key) in flow.inputs"
+            :key="key"
+            :data-field="key"
+          >
+            <legend>{{ key }} · 整数</legend>
+            <label>参数名称<input
+              v-model.trim="input.label"
+              maxlength="128"
+              required
+            ></label>
+            <label>共享超时（秒）<input
+              v-model.number="input.default"
+              type="number"
+              min="1"
+              max="20"
+              required
+            ></label>
+            <button
+              v-for="link in consumers('$input.' + key)"
+              :key="link.id"
+              type="button"
+              class="text-action"
+              @click="select(link.id)"
+            >
+              {{ caption(link.id) }} · {{ nodes.find(n=>n.id===link.id)?.name }} ↗
+            </button>
+            <button
+              v-if="!consumers('$input.' + key).length"
+              type="button"
+              @click="delete flow.inputs[key]"
+            >
+              移除参数
+            </button>
+          </fieldset>
+        </template>
         <template v-if="step?.kind === 'operation' && rechecks[step.type]">
           <label class="flow-check"><input
             v-model="recheck"
@@ -492,7 +591,7 @@ defineExpose({ focusIssue });
         </template>
         <div
           v-if="usedResources?.length"
-          class="flow-route"
+          class="flow-route builtin-source-links"
         >
           <strong>内置资源</strong>
           <a
@@ -501,7 +600,8 @@ defineExpose({ focusIssue });
             :href="resourcePath?.(r.id)"
             target="_blank"
             rel="noopener"
-          >{{ r.definition.name }}（新窗口查看）</a>
+            :aria-label="r.definition.name + '（新窗口查看）'"
+          >{{ r.definition.name }} ↗</a>
         </div>
         <small v-if="step">每个核验环节最多等待 1 至 20 秒，条件满足即可继续。多次核验分别计时。需要额外停顿时，请设置执行前或执行后等待。</small>
         <StepSettings

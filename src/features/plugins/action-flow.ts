@@ -34,6 +34,15 @@ function validLiteral(param: Parameter, value: unknown) {
     );
   return true;
 }
+export function timeoutValue(flow: Flow, step: MapStep) {
+  const binding = step.input_mapping.wait_seconds;
+  if (binding?.kind === "literal") return binding.value;
+  if (binding?.kind !== "ref") return;
+  const path = canonicalPath(binding.value);
+  if (path.startsWith("$input.wait_"))
+    return flow.inputs[path.slice(7)]?.default;
+}
+
 export function useActionFlow(
   flow: Ref<Flow>,
   operations: () => Operation[],
@@ -260,7 +269,20 @@ export function useActionFlow(
         message: "请填写动作名称。",
       });
     for (const [field, input] of Object.entries(flow.value.inputs)) {
-      if (input.default !== undefined && !valid(input.type, input.default))
+      if (
+        flow.value.builtin &&
+        (typeof input.default !== "number" ||
+          !Number.isInteger(input.default) ||
+          input.default < 1 ||
+          input.default > 20 ||
+          (input.label !== undefined && !input.label.trim()))
+      )
+        list.push({
+          id: "inputs",
+          field,
+          message: "请输入参数名称和 1 到 20 秒的整数",
+        });
+      else if (input.default !== undefined && !valid(input.type, input.default))
         list.push({ id: "inputs", field, message: "默认值与输入类型不匹配" });
     }
     for (const s of flow.value.steps) {
@@ -330,13 +352,12 @@ export function useActionFlow(
           });
       }
       if (flow.value.builtin) {
-        const wait = s.input_mapping.wait_seconds;
+        const wait = timeoutValue(flow.value, s);
         if (
-          wait?.kind !== "literal" ||
-          typeof wait.value !== "number" ||
-          !Number.isInteger(wait.value) ||
-          wait.value < 1 ||
-          wait.value > 20
+          typeof wait !== "number" ||
+          !Number.isInteger(wait) ||
+          wait < 1 ||
+          wait > 20
         )
           list.push({
             id: s.id,
@@ -376,6 +397,24 @@ export function useActionFlow(
             field,
             message: "来源已失效，请选择匹配类型的输入或前序输出",
           });
+        if (param.type === "match" && m.kind === "ref" && s.type === "click") {
+          const origin = flow.value.steps.find(
+            (item) => m.value === "$prev." + item.id + ".output.match",
+          );
+          if (
+            origin &&
+            origin.kind !== "condition" &&
+            (origin.post_wait_ms ?? origin.post_wait_max_ms ?? 0) +
+              (s.pre_wait_ms ?? s.pre_wait_max_ms ?? 0) >=
+              3000
+          )
+            list.push({
+              id: s.id,
+              field,
+              message:
+                "匹配位置仅在 3 秒内有效，请缩短定位后的等待与点击前的等待，或重新定位。",
+            });
+        }
         if (
           s.kind === "loop" &&
           m.kind === "ref" &&

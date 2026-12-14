@@ -151,3 +151,7 @@
     position: static;
   }
 }
+
+.operation-cards article:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}

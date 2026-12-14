@@ -305,3 +305,53 @@ test("内置资源可按动作与步骤核对，排除普通映射与跨插件�
     [],
   );
 });
+
+test("点击延迟与图像位置的有效时间一起校验", () => {
+  const flow = ref<Flow>({
+    name: "位置时效",
+    environment: "wecom",
+    inputs: {},
+    outputs: {},
+    steps: [
+      {
+        id: "find",
+        kind: "operation",
+        type: "cv_locate",
+        input_mapping: {},
+        post_wait_min_ms: 500,
+        post_wait_max_ms: 2000,
+      },
+      {
+        id: "press",
+        kind: "operation",
+        type: "click",
+        input_mapping: {
+          match: { kind: "ref", value: "$prev.find.output.match" },
+        },
+        pre_wait_ms: 1000,
+      },
+    ],
+  });
+  const editor = useActionFlow(
+    flow,
+    (): Operation[] => [
+      { ...read, id: "cv_locate", inputs: {}, outputs: { match: "match" } },
+      {
+        ...read,
+        id: "click",
+        inputs: { match: { type: "match", required: true } },
+        outputs: {},
+        retry: "never",
+      },
+    ],
+    () => [],
+  );
+  expect(editor.issues.value).toContainEqual(
+    expect.objectContaining({
+      id: "press",
+      message: expect.stringContaining("3 秒"),
+    }),
+  );
+  (flow.value.steps[1] as MapStep).pre_wait_ms = 200;
+  expect(editor.issues.value).toEqual([]);
+});

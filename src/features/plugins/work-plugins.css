@@ -224,3 +224,18 @@ fieldset.flow-column {
 .flow-column code {
   font-size: var(--text-small);
 }
+
+.builtin-source-links {
+  justify-content: start;
+}
+.builtin-source-links strong {
+  flex-basis: 100%;
+}
+.builtin-source-links a,
+.flow-route a {
+  color: var(--color-action);
+  min-height: var(--touch-target);
+  display: inline-flex;
+  align-items: center;
+  padding-inline-end: var(--space-3);
+}
