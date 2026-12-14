@@ -783,7 +783,7 @@ test("TC-SAGE-017 移动按已用的固定资源去重，排除类型和适配�
   const matches = moveDependencies(
     flow,
     [source],
-    [other, { ...source, id: "93" }],
+    [other, { ...source, id: "93" }, { ...source, id: "94", pendingFor: "9" }],
   );
   expect(matches).toHaveLength(1);
   expect(matches[0]?.options.map((x) => x.id)).toEqual(["93"]);
@@ -1025,14 +1025,12 @@ test("TC-SAGE-017 复制资源升级后精确取回随动作发布的 v1，跳�
       ],
       nextCursor: null,
     }),
-    detail: vi
-      .fn()
-      .mockResolvedValue({
-        ...detail,
-        id: "ops",
-        publishedVersion: 3,
-        resources: [copy],
-      }),
+    detail: vi.fn().mockResolvedValue({
+      ...detail,
+      id: "ops",
+      publishedVersion: 3,
+      resources: [copy],
+    }),
   };
   const signal = new AbortController().signal;
   const fixed = await readPinnedResources(
@@ -1047,4 +1045,65 @@ test("TC-SAGE-017 复制资源升级后精确取回随动作发布的 v1，跳�
   expect(fixed).toEqual([copy]);
   expect(api.detail).toHaveBeenCalledTimes(1);
   expect(api.detail).toHaveBeenCalledWith("token", "1", "ops", signal, 3);
+});
+
+test("TC-SAGE-017 资源副本的首次发布来自动作，后续快照去重且不沿用动作迁移信息", async () => {
+  const member = {
+    ...published,
+    id: "91",
+    version: 2,
+    definition: {
+      name: "新版模板",
+      content: { type: "image" as const, png: "ab" },
+    },
+  };
+  const carried = {
+    id: "101",
+    kind: "action" as const,
+    name: "移动的动作",
+    version: 1,
+    memberVersion: 4,
+    versionLabel: "ops-首次复制",
+    modifiedAt: published.modifiedAt,
+    publishedAt: published.modifiedAt,
+    sourcePluginId: "default",
+    sourceVersion: 17,
+    resources: [
+      { id: "91", version: 1 },
+      { id: "92", version: 1 },
+    ],
+  };
+  const current = {
+    id: "91",
+    kind: "resource" as const,
+    name: "新版模板",
+    version: 3,
+    memberVersion: 2,
+    versionLabel: "ops-直接发布",
+    modifiedAt: published.modifiedAt,
+    publishedAt: published.modifiedAt,
+    resources: [{ id: "91", version: 2 }],
+  };
+  const items = [
+    current,
+    { ...carried, version: 2, versionLabel: "ops-重复快照" },
+    carried,
+  ];
+  const html = await renderToString(
+    h(WorkTimeline, { member, items, dirty: false, canManage: true }),
+  );
+  expect(html).toContain("ops-首次复制");
+  expect(html).not.toContain("ops-重复快照");
+  expect(html).not.toContain("default");
+  expect(html.match(/查看内容/g)).toHaveLength(2);
+  expect(html).toContain("还原到草稿");
+  const picker = await renderToString(
+    h(WorkTimeline, {
+      items,
+      dirty: false,
+      resourcePicker: true,
+      canManage: true,
+    }),
+  );
+  expect(picker.match(/选择此版本/g)).toHaveLength(3);
 });

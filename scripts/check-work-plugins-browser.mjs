@@ -287,7 +287,9 @@ export async function checkWork(page, origin) {
   await field("提前退出").selectOption("found");
   await button("历史资源").click();
   await button("选择此版本").click();
-  await expect(main.getByRole("status")).toContainText("工作台原图");
+  await expect(
+    main.getByRole("status").filter({ hasText: "工作台原图" }),
+  ).toBeVisible();
   await field("图片模板来源").selectOption("91/1");
   await field("识别区域来源").selectOption("92/1");
   await field("最低置信度来源").selectOption("$input.threshold");
@@ -336,7 +338,9 @@ export async function checkWork(page, origin) {
   const publish = async () => {
     await button("发布").click();
     await button("确认发布").click();
-    await expect(main.getByRole("status")).toContainText("已发布 default-");
+    await expect(
+      main.getByRole("status").filter({ hasText: "已发布 default-" }),
+    ).toBeVisible();
   };
   await publish();
   await page.reload();
@@ -367,7 +371,9 @@ export async function checkWork(page, origin) {
   await button("版本时间线").click();
   await button("还原上一版").click();
   await button("确认还原").click();
-  await expect(main.getByRole("status")).toContainText("历史版本已还原");
+  await expect(
+    main.getByRole("status").filter({ hasText: "历史版本已还原" }),
+  ).toBeVisible();
   assert.equal(bodies.at(-1).memberVersion, 1);
   await field("默认值").fill("0.93");
   await button("保存草稿").click();
@@ -384,7 +390,9 @@ export async function checkWork(page, origin) {
     .click();
   await button("还原当前版本").click();
   await button("确认丢弃").click();
-  await expect(main.getByRole("status")).toContainText("已丢弃");
+  await expect(
+    main.getByRole("status").filter({ hasText: "已丢弃" }),
+  ).toBeVisible();
   await page.setViewportSize({ width: 360, height: 760 });
   await page.evaluate(() => (document.documentElement.style.fontSize = "125%"));
   await node(/图像定位/).click();

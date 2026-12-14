@@ -189,6 +189,43 @@ export async function checkCatalog(page, origin) {
         });
         return send({ items, nextCursor: null });
       }
+      if (path === "/drafts/history") {
+        const copied = {
+          id: "103",
+          version: 1,
+          versionLabel: "drafts-首次复制",
+          modifiedAt,
+          publishedAt: modifiedAt,
+          memberVersion: 1,
+          kind: "action",
+          name: "检查私有副本",
+          resources: [{ id: "111", version: 1 }],
+        };
+        return send(
+          q.has("cursor")
+            ? { items: [copied], nextCursor: null }
+            : {
+                items: [
+                  {
+                    ...copied,
+                    id: "111",
+                    kind: "resource",
+                    memberVersion: 2,
+                    name: "新版图标",
+                    version: 3,
+                    versionLabel: "drafts-更新",
+                    resources: [{ id: "111", version: 2 }],
+                  },
+                  { ...copied, version: 2, versionLabel: "drafts-重复快照" },
+                ],
+                nextCursor: "2",
+              },
+        );
+      }
+      if (path === "/drafts/versions/1")
+        return send(
+          catalog("drafts", [], [{ ...image, id: "111", version: 1 }], 1),
+        );
       const plugin = plugins.find((p) => p.id === path.split("/")[1]);
       assert.ok(plugin, path);
       return send({ ...plugin, canManage: allowed });
@@ -209,6 +246,15 @@ export async function checkCatalog(page, origin) {
         move: body.move,
       });
       return send(action);
+    }
+    if (path === "/drafts/restore") {
+      source.resources[0] = {
+        ...source.resources[0],
+        definition: image.definition,
+        hasDraft: true,
+        editRevision: 1,
+      };
+      return send(source);
     }
     if (path === "/drafts/publish") {
       assert.equal(body.id, "103");
@@ -393,12 +439,37 @@ export async function checkCatalog(page, origin) {
   await button("发布").click();
   await button("确认发布").click();
   await expect(main).toContainText("已发布 drafts-");
+  plugins.at(-1).publishedVersion = 3;
+  copies[0] = {
+    ...copies[0],
+    version: 2,
+    definition: { ...image.definition, name: "新版图标" },
+  };
+  await page.goto(origin + "/workspaces/1/plugin-resources/drafts/111");
+  await button("版本时间线").click();
+  await button("加载更早版本").click();
+  await expect(button("还原上一版")).toBeEnabled();
+  await expect(page.getByText("drafts-重复快照")).toHaveCount(0);
+  await button("查看内容").last().click();
+  await expect(
+    page.getByRole("heading", { name: "工作台图标 · v1" }),
+  ).toBeVisible();
+  await button("还原上一版").click();
+  await button("确认还原").click();
+  await expect(
+    main.getByRole("status").filter({ hasText: "历史版本已还原" }),
+  ).toBeVisible();
+  assert.equal(calls.at(-1).memberVersion, 1);
+  assert.equal(calls.at(-1).id, "111");
+  assert.equal(calls.at(-1).kind, "resource");
   await link("插件动作").click();
   await link("新建动作").click();
   await field("动作名称").fill("保留未保存输入");
   await expect(page.getByRole("option", { name: "打开企微" })).toHaveCount(1);
   connected = false;
-  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+  await page.evaluate(() =>
+    globalThis.dispatchEvent(new globalThis.Event("focus")),
+  );
   await expect(page.getByRole("option", { name: "打开企微" })).toHaveCount(0);
   await expect(field("动作名称")).toHaveValue("保留未保存输入");
   connected = true;
@@ -407,8 +478,16 @@ export async function checkCatalog(page, origin) {
   await link("可用操作").click();
   await button("放弃离开").click();
   await expect(main.getByText("打开企微 · v1")).toBeVisible();
+  await field("搜索操作名称").fill("打开企微");
   connected = false;
+  await page.evaluate(() =>
+    globalThis.dispatchEvent(new globalThis.Event("focus")),
+  );
+  await expect(main).toContainText("没有匹配项");
+  await expect(field("搜索操作名称")).toHaveValue("打开企微");
   await button("刷新操作").click();
+  await expect(field("搜索操作名称")).toHaveValue("打开企微");
+  await field("搜索操作名称").fill("");
   await expect(main.getByText("企微专属")).toHaveCount(0);
   await expect(main.getByText("通用", { exact: true })).toBeVisible();
   allowed = false;

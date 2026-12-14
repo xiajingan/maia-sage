@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import StatusText from "../../ui/StatusText.vue";
 import ListToolbar from "../../ui/ListToolbar.vue";
 import { fieldName, typeName, publicOperations } from "./work-labels";
 import type { Operation } from "./action-flow";
 import "./work-table.css";
 const props = defineProps<{ items: Operation[] }>();
-const search = ref("");
+const search = defineModel<string>({ default: "" });
 const descriptions: Record<string, string> = {
   open_qiwei: "核验当前账号的企业微信窗口",
   cv_locate: "在指定区域内定位模板并返回匹配框",

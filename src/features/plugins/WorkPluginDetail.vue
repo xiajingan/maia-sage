@@ -387,11 +387,13 @@ async function loadHistory() {
     if (signal.aborted) throw new Error();
     let items = page.items;
     if (member) {
-      items = items.filter(
-        (item) => item.id === member.id && !item.targetPluginId,
-      );
+      const kind = "steps" in member.definition ? "action" : "resource";
+      const ownRelease = (item: Release) =>
+        item.kind === kind && item.id === member.id && !item.targetPluginId;
+      // Resource history needs adjacent snapshots, even on unrelated releases.
+      if (kind === "action") items = items.filter(ownRelease);
       const migration = items.find(
-        (item) => item.sourcePluginId && item.sourceVersion,
+        (item) => ownRelease(item) && item.sourcePluginId && item.sourceVersion,
       );
       if (migration) {
         origin.value = {
@@ -442,12 +444,12 @@ function showTimeline(picker = false) {
   history.clear();
   void loadHistory();
 }
-function showVersion(item: Release) {
+function showVersion(item: Release & { snapshot?: Release }) {
   return preview.read(async (token, signal) => {
     const detail = await api.detail(
       token,
       workspaceId,
-      item.targetPluginId ?? historyOwners.get(item) ?? pluginId,
+      item.targetPluginId ?? historyOwners.get(item.snapshot ?? item) ?? pluginId,
       signal,
       item.targetVersion ?? item.version,
     );

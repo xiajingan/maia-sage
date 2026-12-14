@@ -17,20 +17,59 @@ const emit = defineEmits<{
   preview: [release: Release];
   load: [];
 }>();
-const visible = computed(() =>
-  props.items
-    .filter((item) => !props.resourcePicker || item.kind === "resource")
+// History is newest first. Only the oldest snapshot carrying a copy marks
+// its publication. Wait for the following page at a cursor boundary.
+function resourceHistory() {
+  const rows = new Map<string, Release & { snapshot?: Release }>();
+  for (const [index, item] of props.items.entries()) {
+    if (item.kind === "resource") {
+      if (!item.targetPluginId)
+        rows.set(item.id + ":" + item.memberVersion, item);
+      continue;
+    }
+    const older = props.items[index + 1];
+    if (!older && props.more) continue;
+    for (const ref of item.resources ?? []) {
+      const key = ref.id + ":" + ref.version;
+      if (
+        rows.has(key) ||
+        older?.resources?.some(
+          (previous) =>
+            previous.id === ref.id && previous.version === ref.version,
+        )
+      )
+        continue;
+      rows.set(key, {
+        kind: "resource",
+        id: ref.id,
+        memberVersion: ref.version,
+        name: "资源 " + ref.id + "（随动作发布）",
+        version: item.version,
+        versionLabel: item.versionLabel,
+        modifiedAt: item.modifiedAt,
+        publishedAt: item.publishedAt,
+        snapshot: item,
+      });
+    }
+  }
+  return Array.from(rows.values());
+}
+const visible = computed(() => {
+  const member = props.member;
+  const resources =
+    props.resourcePicker || (member && "content" in member.definition);
+  const rows = resources ? resourceHistory() : props.items;
+  return rows
     .filter(
       (item) =>
-        !props.member ||
-        (item.id === props.member.id &&
-          item.kind ===
-            ("steps" in props.member.definition ? "action" : "resource")),
+        !member ||
+        (item.id === member.id &&
+          item.kind === (resources ? "resource" : "action")),
     )
     .sort((a, b) =>
-      props.member ? b.memberVersion - a.memberVersion : b.version - a.version,
-    ),
-);
+      member ? b.memberVersion - a.memberVersion : b.version - a.version,
+    );
+});
 const previous = computed(() =>
   visible.value.find(
     (item) => item.memberVersion < (props.member?.version ?? 0),

@@ -32,7 +32,8 @@ export function moveDependencies(
         item.id === pin.resourceId && item.version === pin.resourceVersion,
     )?.definition;
     const options = targets.filter(
-      ({ definition: target, version, hasDraft }) =>
+      ({ definition: target, version, hasDraft, pendingFor }) =>
+        !pendingFor &&
         !hasDraft &&
         version &&
         definition?.content.type === target.content.type &&

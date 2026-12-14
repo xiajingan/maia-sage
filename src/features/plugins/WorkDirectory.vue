@@ -148,6 +148,7 @@ watch(
   () => session.state.session,
   () => {
     records.value = undefined;
+    search.value = "";
     notice.value = "";
   },
   { flush: "sync" },
@@ -355,6 +356,7 @@ watch(directory.result, async (value) => {
     <template v-if="section === 'operations'">
       <WorkOperations
         v-if="ops.result.value"
+        v-model="search"
         :items="ops.result.value.items"
       />
     </template>
