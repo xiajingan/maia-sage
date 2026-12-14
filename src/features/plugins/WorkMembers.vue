@@ -107,7 +107,11 @@ function fields(row: Row, key: "inputs" | "outputs") {
                 fill="var(--color-action)"
               />
             </svg>
-          </button><span v-else>无预览</span>
+          </button><a
+            v-else-if="row.builtinSource"
+            :href="path(row)"
+            @click="emit('open', $event, path(row))"
+          >查看原图</a><span v-else>无预览</span>
         </td>
         <td data-key="名称">
           <div>
@@ -115,7 +119,7 @@ function fields(row: Row, key: "inputs" | "outputs") {
               {{
                 row.baseline.branches.map((b) => "v" + b.version).join(" / ")
               }}
-              · 编辑模板</small><small v-else>{{ row.version ? "v" + row.version : "从未发布"
+              · 编辑模板</small><small v-else-if="row.builtinSource">内置资源 · 只读</small><small v-else>{{ row.version ? "v" + row.version : "从未发布"
             }}{{ row.builtin ? " · 内置" : "" }}</small>
             <StatusText
               v-if="row.hasDraft"
@@ -199,11 +203,14 @@ function fields(row: Row, key: "inputs" | "outputs") {
         </template>
         <td data-key="操作">
           <a
-            :aria-label="(row.canManage ? '编辑 ' : '查看 ') + row.name"
+            :aria-label="
+              (row.canManage && !row.builtinSource ? '编辑 ' : '查看 ') +
+                row.name
+            "
             :href="path(row)"
             :data-list-action="path(row)"
             @click="emit('open', $event, path(row))"
-          >{{ row.canManage ? "编辑" : "查看" }}</a>
+          >{{ row.canManage && !row.builtinSource ? "编辑" : "查看" }}</a>
         </td>
       </tr>
     </tbody>
@@ -215,6 +222,7 @@ function fields(row: Row, key: "inputs" | "outputs") {
     class="work-dialog"
     @update:visible="preview = undefined"
   >
+    <small v-if="preview?.builtinSource">内置资源 · {{ preview.builtinSource.file }}</small>
     <img
       v-if="preview?.thumbnail"
       class="work-preview"

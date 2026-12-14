@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { operators, type Condition, type useActionFlow } from "./action-flow";
+import FlowSourceOptions from "./FlowSourceOptions.vue";
+import {
+  canonicalPath,
+  operators,
+  type Condition,
+  type useActionFlow,
+} from "./action-flow";
 const props = defineProps<{
   describe?: (path: string) => string;
   options: ReturnType<ReturnType<typeof useActionFlow>["sources"]>;
@@ -24,7 +30,7 @@ const names: Record<string, string> = {
   stop_skipped: "结束 · 跳过",
 };
 function source(path: string) {
-  return props.options.find((o) => o.path === path);
+  return props.options.find((o) => o.path === canonicalPath(path));
 }
 function reset(clause: Condition["clauses"][number], changed = false) {
   const type = source(clause.source)?.type;
@@ -50,20 +56,11 @@ function reset(clause: Condition["clauses"][number], changed = false) {
       @change="reset(clause, true)"
     >
       <option value="">请选择</option>
-      <option
-        v-for="o in options"
-        :key="o.path"
-        :value="o.path"
-      >
-        {{ describe?.(o.path) ?? o.path }} · {{ o.type }}
-      </option>
-      <option
-        v-if="clause.source && !source(clause.source)"
-        disabled
-      >
-        {{ clause.source }}
-      </option>
-    </select></label>
+      <FlowSourceOptions
+        :options="options"
+        :describe="describe"
+        :selected="clause.source"
+      /></select></label>
     <button
       v-if="source(clause.source)"
       type="button"

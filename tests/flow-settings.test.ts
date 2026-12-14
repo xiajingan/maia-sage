@@ -1,0 +1,307 @@
+import { test, expect } from "vitest";
+import { ref, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import {
+  type Flow,
+  type MapStep,
+  type Operation,
+  type Resource,
+  useActionFlow,
+} from "../src/features/plugins/action-flow";
+import {
+  changeWait,
+  directions,
+  settingIssues,
+  timingSummary,
+} from "../src/features/plugins/step-settings";
+import { availableResources } from "../src/features/plugins/pinned-resources";
+import { moveDependencies } from "../src/features/plugins/work-move";
+import FlowMappings from "../src/features/plugins/FlowMappings.vue";
+import ActionFlowEditor from "../src/features/plugins/ActionFlowEditor.vue";
+import BuiltinResourceView from "../src/features/plugins/BuiltinResourceView.vue";
+
+const read: Operation = {
+  id: "ocr_verify",
+  version: 1,
+  name: "文字验证",
+  scope: "common",
+  available: true,
+  risk: "read",
+  retry: "read_only",
+  evidence: "template",
+  inputs: {
+    expect: { type: "string", required: true },
+    confidence: { type: "number", required: false, minimum: 0, maximum: 1 },
+  },
+  inputDescriptions: { expect: "待比对文字" },
+  outputs: { verified: "boolean" },
+};
+function inspection() {
+  const flow = ref<Flow>({
+    name: "检查",
+    environment: "wecom",
+    inputs: {
+      query: { type: "string", required: true },
+      words: { type: "string", required: true },
+      enabled: { type: "boolean", required: false, default: false },
+    },
+    steps: [
+      {
+        id: "verify",
+        kind: "operation",
+        type: read.id,
+        input_mapping: {
+          expect: { kind: "ref", value: "$params.query" },
+          confidence: { kind: "literal", value: 0.8 },
+        },
+      },
+      {
+        id: "list",
+        kind: "loop",
+        type: read.id,
+        loop: { for_each: "$params.words" },
+        input_mapping: {
+          expect: { kind: "ref", value: "$loop.item" },
+          confidence: { kind: "ref", value: "$loop.index" },
+        },
+      },
+      {
+        id: "check",
+        kind: "condition",
+        condition: {
+          logic: "and",
+          clauses: [{ source: "$params.enabled", operator: "is_true" }],
+          on_true: { action: "continue" },
+          on_false: { action: "stop_failure" },
+        },
+      },
+    ],
+    outputs: { value: { type: "string", source: "$params.query" } },
+  });
+  const editor = useActionFlow(
+    flow,
+    () => [read],
+    () => [],
+  );
+  const first = flow.value.steps[0]!;
+  const each = flow.value.steps[1]!;
+  if (first.kind !== "operation" || each.kind !== "loop") throw Error();
+  return { flow, editor, first, each };
+}
+
+test("动作输入别名贯穿操作、逐项来源、判断与输出，回填保留原路径且不重复列出", async () => {
+  const { editor, first, flow } = inspection();
+  expect(editor.issues.value).toEqual([]);
+  expect(editor.consumers("$input.query")).toEqual([
+    { id: "verify", field: "expect" },
+    { id: "outputs", field: "value" },
+  ]);
+  const html = await renderToString(
+    h(FlowMappings, {
+      modelValue: first,
+      op: read,
+      resources: [],
+      sources: editor.sources,
+    }),
+  );
+  expect(html).toContain("$params.query");
+  expect(html).not.toContain('option value="$input.query"');
+  expect(html).toContain("待比对文字");
+  expect(html).not.toContain("来源不可用");
+  delete flow.value.inputs.enabled!.default;
+  expect(editor.issues.value.map((i) => i.field)).toEqual(["条件 1"]);
+});
+
+test("循环变量只在当前循环映射可选，逐项接收参数与显式映射不能重叠", () => {
+  const { editor, first, each } = inspection();
+  expect(editor.sources("list", "integer")).toContainEqual(
+    expect.objectContaining({ path: "$loop.index" }),
+  );
+  expect(editor.sources("list", "string")).toContainEqual(
+    expect.objectContaining({ path: "$loop.item" }),
+  );
+  for (const id of ["verify", "check", "outputs"])
+    expect(
+      editor.sources(id, "string").some((o) => o.path.startsWith("$loop.")),
+    ).toBe(false);
+  each.loop = { for_each: "$input.words", item_param: "expect" };
+  expect(editor.issues.value.map((i) => i.field)).toEqual(["逐项循环"]);
+  delete each.input_mapping.expect;
+  expect(editor.issues.value).toEqual([]);
+  each.loop = { repeat: 2 };
+  each.input_mapping.expect = { kind: "ref", value: "$loop.item" };
+  first.input_mapping.confidence = { kind: "ref", value: "$loop.index" };
+  expect(editor.issues.value.map((i) => i.field)).toEqual([
+    "confidence",
+    "expect",
+  ]);
+});
+
+test("序号从 0 开始，检查首轮和已知轮数的上界", () => {
+  const { flow } = inspection();
+  const issues = (minimum: number, maximum: number) =>
+    useActionFlow(
+      flow,
+      () => [
+        {
+          ...read,
+          inputs: {
+            ...read.inputs,
+            confidence: { type: "number", required: false, minimum, maximum },
+          },
+        },
+      ],
+      () => [],
+    ).issues.value;
+  expect(issues(0.8, 1)[0]?.message).toContain("从 0 开始");
+  const loop = flow.value.steps[1]!;
+  if (loop.kind !== "loop") throw Error();
+  loop.loop = { repeat: 3 };
+  loop.input_mapping.expect = { kind: "ref", value: "$input.query" };
+  expect(issues(0, 1)[0]?.message).toContain("超过最大值");
+  expect(issues(0, 2)).toEqual([]);
+});
+
+test("复用仅复制有效的兼容前序输入，不能跨循环、引用失效源或违反目标范围", () => {
+  const { editor, flow } = inspection();
+  const names = () =>
+    editor.reusableInputs("check", read.inputs.expect!).map((x) => x.key);
+  expect(names()).toEqual(["copy:verify:expect"]);
+  expect(
+    editor.reusableInputs("check", read.inputs.confidence!).map((x) => x.key),
+  ).toEqual(["copy:verify:confidence"]);
+  expect(
+    editor.reusableInputs("check", {
+      ...read.inputs.confidence!,
+      maximum: 0.7,
+    }),
+  ).toEqual([]);
+  delete flow.value.inputs.query;
+  expect(names()).toEqual([]);
+});
+
+test("固定和随机等待切换时移除旧字段，零和上限有效，禁止区间冲突及缺失", () => {
+  const { each, editor } = inspection();
+  each.pre_wait_ms = 0;
+  each.post_wait_ms = 10000;
+  changeWait(each, directions[0], "random");
+  expect(each).not.toHaveProperty("pre_wait_ms");
+  expect(each.pre_wait_min_ms).toBe(0);
+  expect(each.pre_wait_max_ms).toBe(0);
+  expect(editor.issues.value).toEqual([]);
+  each.pre_wait_ms = 200;
+  expect(editor.issues.value.map((i) => i.field)).toEqual(["执行前等待"]);
+  delete each.pre_wait_ms;
+  delete each.pre_wait_min_ms;
+  expect(editor.issues.value.map((i) => i.field)).toEqual(["执行前等待"]);
+  changeWait(each, directions[0], "fixed");
+  expect(each).not.toHaveProperty("pre_wait_max_ms");
+  each.pre_wait_ms = 10001;
+  each.post_wait_ms = 1.5;
+  expect(editor.issues.value.map((i) => i.field)).toEqual([
+    "执行前等待",
+    "执行后等待",
+  ]);
+  for (const d of directions) changeWait(each, d, "none");
+  expect(timingSummary(each)).toBe("");
+});
+
+test("步骤说明不可越界，重试成对且仅限普通只读操作", () => {
+  const { first, editor, flow } = inspection();
+  first.retry_count = 1;
+  expect(editor.issues.value.map((i) => i.field)).toEqual(["失败重试"]);
+  first.retry_interval_ms = 100;
+  expect(editor.issues.value).toEqual([]);
+  expect(settingIssues({ ...first, retry_count: 4 }, true)).toHaveLength(1);
+  expect(settingIssues({ ...first, retry_interval_ms: 99 }, true)).toHaveLength(
+    1,
+  );
+  expect(
+    settingIssues({ ...first, retry_interval_ms: 5001 }, true),
+  ).toHaveLength(1);
+  expect(
+    settingIssues(
+      {
+        ...first,
+        name: " ",
+        group: "a".repeat(65),
+        description: "b".repeat(513),
+      },
+      true,
+    ),
+  ).toHaveLength(3);
+  expect(settingIssues(first, false)[0]?.field).toBe("失败重试");
+  flow.value.builtin = "bind";
+  expect(editor.canRetry(first)).toBe(false);
+});
+
+test("内置资源可按动作与步骤核对，排除普通映射与跨插件替换", async () => {
+  const source = {
+    file: "images/search.png",
+    uses: [{ actionId: "100", stepIds: ["open"] }],
+  };
+  const resource: Resource = {
+    id: "12",
+    version: 1,
+    editRevision: 0,
+    hasDraft: false,
+    modifiedAt: "2026-12-13T00:00:00Z",
+    definition: { name: "搜索按钮", content: { type: "image", png: "aQ==" } },
+    builtinSource: source,
+  };
+  const step: MapStep = {
+    id: "open",
+    kind: "operation",
+    type: "open_qiwei",
+    input_mapping: { wait_seconds: { kind: "literal", value: 5 } },
+  };
+  const flow: Flow = {
+    name: "绑定",
+    environment: "wecom",
+    builtin: "bind",
+    inputs: {},
+    outputs: {},
+    steps: [step],
+  };
+  const html = await renderToString(
+    h(ActionFlowEditor, {
+      modelValue: flow,
+      resources: [],
+      operations: [],
+      stepResources: [resource],
+      actionId: "100",
+      resourcePath: (id) => "/resources/" + id,
+    }),
+  );
+  expect(html).toContain('href="/resources/12"');
+  expect(html).toContain("搜索按钮");
+  expect(html).not.toContain("失败重试");
+  const detail = await renderToString(
+    h(BuiltinResourceView, {
+      workspaceId: "1",
+      pluginId: "default",
+      actions: [],
+      source,
+      definition: resource.definition,
+    }),
+  );
+  expect(detail).toContain("搜索按钮 主图");
+  expect(detail).toContain("images/search.png");
+  expect(availableResources([resource], [resource])).toEqual([]);
+  const regular = { ...resource, id: "13", builtinSource: undefined };
+  const copied: Flow = {
+    ...flow,
+    builtin: undefined,
+    steps: [
+      {
+        ...step,
+        input_mapping: {
+          resource: { kind: "resource", resourceId: "13", resourceVersion: 1 },
+        },
+      },
+    ],
+  };
+  expect(moveDependencies(copied, [regular], [resource])[0]?.options).toEqual(
+    [],
+  );
+});

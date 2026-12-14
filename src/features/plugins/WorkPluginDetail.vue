@@ -12,6 +12,7 @@ import Dialog from "primevue/dialog";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { useWorkDirectory } from "./work-directory";
+import BuiltinResourceView from "./BuiltinResourceView.vue";
 import { useMemberMove, adaptation } from "./work-move";
 import { sectionPath, sections, type Section } from "./plugin-route";
 import { publicOperations, protectedFlows } from "./work-labels";
@@ -100,6 +101,11 @@ const area = props.section === "resources" ? "resources" : "actions";
 const directory = useWorkDirectory(session, workspaceId, api, !!props.member);
 const missing = ref(false);
 const baseline = ref("");
+const builtinResource = computed(() =>
+  selected.value && "builtinSource" in selected.value
+    ? selected.value.builtinSource
+    : undefined,
+);
 const builtin = computed(() => flow.value?.builtin);
 const source = computed(() =>
   builtin.value ? (selected.value as Action | undefined)?.baseline : undefined,
@@ -195,6 +201,7 @@ const unavailable = computed(
     !!referenceBlock.value ||
     !!(
       flow.value &&
+      !builtin.value &&
       (!operations.result.value ||
         operations.busy.value ||
         pins.busy.value ||
@@ -225,6 +232,7 @@ async function pickResource(item: Release) {
   const choice = preview.result.value;
   if (!choice || !("content" in choice.definition) || !resourcePicker.value)
     return;
+  if ("builtinSource" in choice && choice.builtinSource) return;
   if (
     !resources.value.some(
       (r) => r.id === choice.id && r.version === choice.version,
@@ -277,7 +285,7 @@ function loadOperations() {
   );
 }
 function recheck() {
-  if (flow.value && result.value && !submitting.value && !unknown.value)
+  if (flow.value && !builtin.value && result.value && !submitting.value && !unknown.value)
     void loadOperations();
 }
 onMounted(() => globalThis.window.addEventListener("focus", recheck));
@@ -293,7 +301,8 @@ async function load() {
     !!(item && "content" in item.definition && (item as Resource).pendingFor) ||
     (!item && (!member.startsWith("new") || !result.value.canManage));
   if (missing.value) return;
-  void loadPublished();
+  if (!item || !("builtinSource" in item) || !item.builtinSource)
+    void loadPublished();
   edit(item, member === "new-image" ? "image" : "region");
 }
 onMounted(load);
@@ -351,7 +360,7 @@ function edit(item?: Member, kind?: "image" | "region") {
             outputs: {},
             steps: [],
           };
-    void loadOperations();
+    if (!builtin.value) void loadOperations();
   } else
     resource.value =
       def && "content" in def
@@ -449,7 +458,9 @@ function showVersion(item: Release & { snapshot?: Release }) {
     const detail = await api.detail(
       token,
       workspaceId,
-      item.targetPluginId ?? historyOwners.get(item.snapshot ?? item) ?? pluginId,
+      item.targetPluginId ??
+        historyOwners.get(item.snapshot ?? item) ??
+        pluginId,
       signal,
       item.targetVersion ?? item.version,
     );
@@ -545,7 +556,14 @@ async function confirm() {
   );
 }
 async function save(leaveAfter = false) {
-  if (!draft.value || locked.value || !dirty.value || unavailable.value) return;
+  if (
+    builtinResource.value ||
+    !draft.value ||
+    locked.value ||
+    !dirty.value ||
+    unavailable.value
+  )
+    return;
   if (flow.value && (!actionEditor.value || actionEditor.value.focusIssue())) {
     notice.value = "请先修正标记的步骤或字段。";
     return;
@@ -621,13 +639,13 @@ defineExpose({ guard });
         #actions
       >
         <button
-          v-if="!draft || selected?.version"
+          v-if="!builtinResource && (!draft || selected?.version)"
           :disabled="locked"
           @click="showTimeline()"
         >
           {{ draft ? "版本时间线" : "版本历史" }}
         </button>
-        <template v-if="draft && result.canManage">
+        <template v-if="draft && result.canManage && !builtinResource">
           <button
             v-if="selected?.hasDraft && !selected.version"
             :disabled="locked"
@@ -769,7 +787,7 @@ defineExpose({ guard });
       </div>
       <template v-else>
         <div class="flow-bar">
-          <label v-if="result.canManage && !builtin">所属插件
+          <label v-if="result.canManage && !builtin && !builtinResource">所属插件
             <select
               v-model="owner"
               :disabled="locked"
@@ -794,6 +812,7 @@ defineExpose({ guard });
           <button
             v-if="
               !builtin &&
+                !builtinResource &&
                 (directory.result.value?.nextCursor || directory.failure.value)
             "
             :disabled="directory.busy.value"
@@ -832,7 +851,7 @@ defineExpose({ guard });
             内置 v{{ source.pluginVersion }} ·
             {{
               source.template
-                ? "编辑模板的初始等待为 5 秒，原版运行参数按分支确定。"
+                ? "编辑模板的初始核验超时为 5 秒，原版运行参数按分支确定。"
                 : "查看原版运行分支"
             }}
           </summary>
@@ -923,7 +942,7 @@ defineExpose({ guard });
           </template>
         </section>
         <p
-          v-if="resource"
+          v-if="resource && !builtinResource"
           class="muted"
         >
           可见动作引用 · {{ usedBy.join("、") || "暂无" }}
@@ -942,7 +961,17 @@ defineExpose({ guard });
             重新核对
           </button>
         </p>
+        <BuiltinResourceView
+          v-if="resource && builtinResource"
+          :definition="resource"
+          :source="builtinResource"
+          :actions="result.actions"
+          :workspace-id="workspaceId"
+          :plugin-id="pluginId"
+          @open="(event, path) => emit('open', event, path)"
+        />
         <form
+          v-else
           id="work-definition"
           @submit.prevent="save()"
         >
@@ -981,6 +1010,11 @@ defineExpose({ guard });
               "
               :read-only="!result.canManage"
               :resources="resources"
+              :step-resources="builtin ? result.resources : undefined"
+              :resource-path="
+                (id) => sectionPath(workspaceId, 'resources', pluginId, id)
+              "
+              :action-id="selected?.id"
             />
             <WorkResourceEditor
               v-if="resource"
@@ -1034,7 +1068,7 @@ defineExpose({ guard });
           :items="history.result.value.items"
           :member="resourcePicker ? undefined : selected"
           :resource-picker="resourcePicker"
-          :can-manage="result.canManage"
+          :can-manage="result.canManage && !builtinResource"
           :dirty="dirty"
           :more="!!history.result.value.nextCursor || !!origin"
           :busy="history.busy.value || preview.busy.value"

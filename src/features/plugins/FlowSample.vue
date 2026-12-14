@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from "vue";
 import {
+  canonicalPath,
   useActionFlow,
   type Flow,
   type Operation,
@@ -21,7 +22,7 @@ const fields = computed(() => {
   for (const step of props.flow.steps) {
     if (step.kind !== "condition") continue;
     for (const clause of step.condition.clauses) {
-      if (!clause.source || entries.has(clause.source)) continue;
+      if (!clause.source || entries.has(canonicalPath(clause.source))) continue;
       const type = sources(step.id).find((o) => o.path === clause.source)?.type;
       if (type) entries.set(clause.source, { type });
     }
@@ -29,7 +30,8 @@ const fields = computed(() => {
   return entries;
 });
 function read(path: string) {
-  return values.value[path] ?? fields.value.get(path)?.fallback;
+  const key = canonicalPath(path);
+  return values.value[key] ?? fields.value.get(key)?.fallback;
 }
 function branch(condition: Condition) {
   const tests = condition.clauses.map((c) => {

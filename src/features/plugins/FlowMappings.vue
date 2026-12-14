@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import FlowDefault from "./FlowDefault.vue";
+import FlowSourceOptions from "./FlowSourceOptions.vue";
+import { canonicalPath, compatible } from "./action-flow";
+import { typeName, fieldName } from "./work-labels";
 import type {
+  Flow,
   MapStep,
   Operation,
   Resource,
   useActionFlow,
 } from "./action-flow";
 const step = defineModel<MapStep>({ required: true });
+const inputs = defineModel<Flow["inputs"]>("inputs", { default: () => ({}) });
 const props = defineProps<{
   op: Operation;
   describe?: (value: string) => string;
   resources: Resource[];
+  reusableInputs?: ReturnType<typeof useActionFlow>["reusableInputs"];
   sources: ReturnType<typeof useActionFlow>["sources"];
 }>();
 const emit = defineEmits<{ select: [id: string] }>();
@@ -27,10 +34,18 @@ const fields = computed(() =>
   Object.entries(props.op.inputs).map(([name, param]) => {
     const value = step.value.input_mapping[name];
     const available = props.resources.filter(
-      (r) => !!r.version && r.definition.content.type === param.type,
+      (r) =>
+        !r.builtinSource &&
+        !!r.version &&
+        r.definition.content.type === param.type,
     );
     const options = props.sources(step.value.id, param.type);
+    const optional = Object.entries(inputs.value).filter(
+      ([, input]) => !input.required && compatible(param.type, input.type),
+    );
     return {
+      reusable: props.reusableInputs?.(step.value.id, param) ?? [],
+      optional,
       name,
       param,
       value,
@@ -38,7 +53,7 @@ const fields = computed(() =>
       options,
       source:
         value?.kind === "ref"
-          ? options.find((o) => o.path === value.value)
+          ? options.find((o) => o.path === canonicalPath(value.value))
           : undefined,
       resource:
         value?.kind === "resource"
@@ -65,8 +80,17 @@ const elements = computed(() =>
 function choose(name: string, event: globalThis.Event) {
   const key = (event.target as globalThis.HTMLSelectElement).value;
   const param = props.op.inputs[name]!;
-  const resource = props.resources.find((r) => r.id + "/" + r.version === key);
+  const resource = props.resources.find(
+    (r) => !r.builtinSource && r.id + "/" + r.version === key,
+  );
   const map = step.value.input_mapping;
+  if (key.startsWith("copy:")) {
+    const entry = props
+      .reusableInputs?.(step.value.id, param)
+      .find((item) => item.key === key);
+    if (entry) map[name] = { ...entry.mapping };
+    return;
+  }
   if (!key) delete map[name];
   else if (key === "literal")
     map[name] = {
@@ -112,25 +136,31 @@ function toggleLoop(event: globalThis.Event) {
     <template v-if="'for_each' in step.loop">
       <label>数组来源<select v-model="step.loop.for_each">
         <option value="">请选择</option>
-        <option
-          v-for="item in sources(step.id, 'string').filter(
-            (o) => o.id === 'inputs',
-          )"
-          :key="item.path"
-        >
-          {{ item.path }}
-        </option>
-      </select></label>
+        <FlowSourceOptions
+          :options="
+            sources(step.id, 'string').filter((o) => o.id === 'inputs')
+          "
+          :describe="describe"
+          :selected="step.loop.for_each"
+        /></select></label>
       <small>使用包含 1 至 20 个字符串的 JSON 数组。</small>
       <label>接收参数<select
         v-model="step.loop.item_param"
-        @change="delete step.input_mapping[step.loop.item_param!]"
+        @change="
+          step.loop.item_param &&
+            delete step.input_mapping[step.loop.item_param]
+        "
       >
+        <option :value="undefined">自行映射当前项</option>
         <option
           v-for="name in elements"
           :key="name"
-        >{{ name }}</option>
+          :value="name"
+        >
+          {{ labels[name] ?? name }}
+        </option>
       </select></label>
+      <small v-if="!step.loop.item_param">请在下方至少一个文本参数中选择「当前循环 · 当前项」。</small>
     </template>
     <label v-else>最多循环次数<input
       v-model.number="step.loop.repeat"
@@ -154,6 +184,13 @@ function toggleLoop(event: globalThis.Event) {
     </select></label>
   </fieldset>
   <h3>输入参数</h3>
+  <small v-if="fields.length">只列出类型匹配的动作输入和可用的前序结果。<button
+    type="button"
+    class="text-action"
+    @click="emit('select', 'inputs')"
+  >
+    管理动作输入 ↗
+  </button></small>
   <p
     v-if="!fields.length"
     class="muted"
@@ -164,6 +201,8 @@ function toggleLoop(event: globalThis.Event) {
     v-for="{
       name,
       param,
+      optional,
+      reusable,
       value,
       available,
       options,
@@ -182,9 +221,12 @@ function toggleLoop(event: globalThis.Event) {
       :data-field="name"
     >
       <legend>
-        {{ labels[name] ?? name }} · {{ param.type
+        {{ labels[name] ?? name }} · {{ typeName(param.type)
         }}{{ param.required ? "（必填）" : "" }}
       </legend>
+      <small v-if="op.inputDescriptions?.[name]">{{
+        op.inputDescriptions[name]
+      }}</small>
       <label>{{ labels[name] ?? name }}来源
         <select
           :value="selected"
@@ -198,20 +240,54 @@ function toggleLoop(event: globalThis.Event) {
           >
             常量
           </option>
-          <option
-            v-for="r in available"
-            :key="r.id + '/' + r.version"
-            :value="r.id + '/' + r.version"
+          <optgroup
+            v-if="available.length"
+            label="插件资源"
           >
-            {{ r.definition.name }} · v{{ r.version
-            }}{{ r.pendingFor ? "（待发布副本）" : "" }}
-          </option>
-          <option
-            v-for="o in options"
-            :key="o.path"
-            :value="o.path"
+            <option
+              v-for="r in available"
+              :key="r.id + '/' + r.version"
+              :value="r.id + '/' + r.version"
+            >
+              {{ r.definition.name }} · v{{ r.version
+              }}{{ r.pendingFor ? "（待发布副本）" : "" }}
+            </option>
+          </optgroup>
+          <FlowSourceOptions
+            :options="options"
+            :describe="describe"
+            :selected="value?.kind === 'ref' ? value.value : undefined"
+          />
+          <optgroup
+            v-if="reusable.length"
+            label="复用前序步骤的输入（复制映射）"
           >
-            {{ describe?.(o.path) ?? o.path }} · {{ o.type }}
+            <option
+              v-for="entry in reusable"
+              :key="entry.key"
+              :value="entry.key"
+            >
+              {{ entry.label }} ·
+              {{
+                entry.mapping.kind === "ref"
+                  ? (describe?.(entry.mapping.value) ?? entry.mapping.value)
+                  : entry.mapping.kind === "literal"
+                    ? "常量"
+                    : "资源"
+              }}
+            </option>
+          </optgroup>
+          <option
+            v-for="[key, input] in optional.filter(
+              ([key, i]) =>
+                i.default === undefined &&
+                canonicalPath(selected) !== '$input.' + key,
+            )"
+            :key="key"
+            disabled
+            :value="'$input.' + key"
+          >
+            动作输入 · {{ input.label || fieldName(key) }}（可选，需设置默认值）
           </option>
           <option
             v-if="value?.kind === 'resource' && !resource"
@@ -220,15 +296,19 @@ function toggleLoop(event: globalThis.Event) {
           >
             {{ value.resourceId }} · v{{ value.resourceVersion }}（不可用）
           </option>
-          <option
-            v-if="value?.kind === 'ref' && !source"
-            :value="selected"
-            disabled
-          >
-            {{ value.value }}（不可用）
-          </option>
         </select>
       </label>
+      <details v-if="optional.length">
+        <summary>设置可选输入默认值</summary>
+        <small>可选输入需要默认值才能引用。这里的修改会应用到整个动作。</small>
+        <FlowDefault
+          v-for="[key, input] in optional"
+          :key="key"
+          :model-value="input"
+          :label="(input.label || fieldName(key)) + ' 默认值'"
+        />
+      </details>
+      <small v-if="param.type === 'match' && !options.length">请先添加可返回匹配位置的定位步骤，且不要在前序条件中跳过该步骤。</small>
       <small
         v-if="['image', 'region'].includes(param.type) && !available.length"
       >请先在插件资源中发布相应资源。</small>
@@ -262,7 +342,7 @@ function toggleLoop(event: globalThis.Event) {
         </label>
       </template>
       <button
-        v-if="source"
+        v-if="source && !source.path.startsWith('$loop.')"
         type="button"
         class="text-action"
         @click="emit('select', source.id)"
@@ -271,7 +351,7 @@ function toggleLoop(event: globalThis.Event) {
       </button>
       <details v-if="source">
         <summary>技术路径</summary>
-        <code>{{ source.path }}</code>
+        <code>{{ value?.kind === "ref" ? value.value : source.path }}</code>
       </details>
     </fieldset>
   </template>

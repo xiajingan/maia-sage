@@ -1,3 +1,5 @@
+import { fieldName } from "./work-labels";
+import { settingIssues } from "./step-settings";
 import { computed, type Ref } from "vue";
 import type {
   GetWorkPluginResponse,
@@ -15,6 +17,23 @@ export type MapStep = Exclude<Step, { kind: "condition" }>;
 export type Condition = Extract<Step, { kind: "condition" }>["condition"];
 export type Mapping = MapStep["input_mapping"][string];
 export const scalarTypes = ["string", "integer", "number", "boolean"] as const;
+export function canonicalPath(value: string) {
+  return value.replace(/^\$params\./, "$input.");
+}
+export function compatible(expected: string, actual: string) {
+  return actual === expected || (expected === "number" && actual === "integer");
+}
+type Parameter = Operation["inputs"][string];
+function validLiteral(param: Parameter, value: unknown) {
+  if (!valid(param.type, value)) return false;
+  if (param.enum && !param.enum.some((item) => item === value)) return false;
+  if (typeof value === "number")
+    return (
+      value >= (param.minimum ?? -Infinity) &&
+      value <= (param.maximum ?? Infinity)
+    );
+  return true;
+}
 export function useActionFlow(
   flow: Ref<Flow>,
   operations: () => Operation[],
@@ -110,7 +129,7 @@ export function useActionFlow(
   });
   function consumers(value: string) {
     return references.value
-      .filter((r) => r.source === value)
+      .filter((r) => canonicalPath(r.source) === canonicalPath(value))
       .map(({ id, field }) => ({ id, field }));
   }
   function produced(s: Step) {
@@ -141,6 +160,12 @@ export function useActionFlow(
         path: "$input." + name,
         type: String(input.type),
       }));
+    const step = flow.value.steps.find((s) => s.id === id);
+    if (step?.kind === "loop" && type) {
+      all.push({ id, path: "$loop.index", type: "integer" });
+      if ("for_each" in step.loop)
+        all.push({ id, path: "$loop.item", type: "string" });
+    }
     const skipped = new Set<string>();
     for (const step of flow.value.steps) {
       if (step.id === id) break;
@@ -158,9 +183,66 @@ export function useActionFlow(
       }
     }
     return all.filter((s) =>
-      type
-        ? s.type === type || (type === "number" && s.type === "integer")
-        : s.type !== "match",
+      type ? compatible(type, s.type) : s.type !== "match",
+    );
+  }
+  function reusableInputs(id: string, param: Parameter) {
+    const items: { key: string; label: string; mapping: Mapping }[] = [];
+    const options = sources(id, param.type);
+    for (const [i, step] of flow.value.steps.entries()) {
+      if (step.id === id) break;
+      if (step.kind === "condition") continue;
+      const op = operation(step.type);
+      if (!op?.available) continue;
+      for (const [key, mapping] of Object.entries(step.input_mapping)) {
+        const source = op.inputs[key];
+        if (!source || !compatible(param.type, source.type)) continue;
+        if (mapping.kind === "ref") {
+          const path = canonicalPath(mapping.value);
+          if (
+            path.startsWith("$loop.") ||
+            !options.some((o) => o.path === path) ||
+            !sources(step.id, source.type).some((o) => o.path === path)
+          )
+            continue;
+        }
+        if (
+          mapping.kind === "literal" &&
+          (!validLiteral(source, mapping.value) ||
+            !validLiteral(param, mapping.value))
+        )
+          continue;
+        if (
+          mapping.kind === "resource" &&
+          !resources().some(
+            (r) =>
+              !r.builtinSource &&
+              r.id === mapping.resourceId &&
+              r.version === mapping.resourceVersion &&
+              r.definition.content.type === param.type,
+          )
+        )
+          continue;
+        items.push({
+          key: "copy:" + step.id + ":" + key,
+          label:
+            "第 " +
+            (i + 1) +
+            " 步 · " +
+            (step.name || op.name) +
+            " · " +
+            fieldName(key),
+          mapping,
+        });
+      }
+    }
+    return items;
+  }
+  function canRetry(step: Step) {
+    return (
+      !flow.value.builtin &&
+      step.kind !== "condition" &&
+      operation(step.type)?.retry === "read_only"
     );
   }
   const issues = computed(() => {
@@ -177,7 +259,12 @@ export function useActionFlow(
         field: "动作名称",
         message: "请填写动作名称。",
       });
+    for (const [field, input] of Object.entries(flow.value.inputs)) {
+      if (input.default !== undefined && !valid(input.type, input.default))
+        list.push({ id: "inputs", field, message: "默认值与输入类型不匹配" });
+    }
     for (const s of flow.value.steps) {
+      list.push(...settingIssues(s, canRetry(s)));
       if (s.kind === "condition") {
         const later = flow.value.steps
           .slice(flow.value.steps.indexOf(s) + 1)
@@ -195,7 +282,9 @@ export function useActionFlow(
             });
         }
         s.condition.clauses.forEach((clause, i) => {
-          const source = sources(s.id).find((o) => o.path === clause.source);
+          const source = sources(s.id).find(
+            (o) => o.path === canonicalPath(clause.source),
+          );
           if (
             !source ||
             !operators(source.type).includes(clause.operator) ||
@@ -216,14 +305,19 @@ export function useActionFlow(
             !sources(s.id, "string")
               .filter((o) => o.id === "inputs")
               .map((o) => o.path)
-              .includes(s.loop.for_each) ||
-            !s.loop.item_param ||
-            operation(s.type)?.inputs[s.loop.item_param]?.type !== "string"
+              .includes(canonicalPath(s.loop.for_each)) ||
+            (s.loop.item_param
+              ? operation(s.type)?.inputs[s.loop.item_param]?.type !==
+                  "string" || !!s.input_mapping[s.loop.item_param]
+              : !Object.values(s.input_mapping).some(
+                  (m) => m.kind === "ref" && m.value === "$loop.item",
+                ))
           )
             list.push({
               id: s.id,
               field: "逐项循环",
-              message: "请选择字符串数组来源和接收参数",
+              message:
+                "请选择字符串数组来源，并选择接收参数或将当前项映射到文本参数",
             });
         } else if (
           !Number.isInteger(s.loop.repeat) ||
@@ -264,13 +358,7 @@ export function useActionFlow(
         )
           continue;
         const m = s.input_mapping[field];
-        if (
-          m?.kind === "literal" &&
-          (!valid(param.type, m.value) ||
-            (typeof m.value === "number" &&
-              (m.value < (param.minimum ?? -Infinity) ||
-                m.value > (param.maximum ?? Infinity))))
-        )
+        if (m?.kind === "literal" && !validLiteral(param, m.value))
           list.push({ id: s.id, field, message: "请核对常量类型和范围" });
         if (!m) {
           if (param.required)
@@ -279,7 +367,9 @@ export function useActionFlow(
         }
         if (
           m.kind === "ref" &&
-          !sources(s.id, param.type).some((o) => o.path === m.value)
+          !sources(s.id, param.type).some(
+            (o) => o.path === canonicalPath(m.value),
+          )
         )
           list.push({
             id: s.id,
@@ -287,9 +377,38 @@ export function useActionFlow(
             message: "来源已失效，请选择匹配类型的输入或前序输出",
           });
         if (
+          s.kind === "loop" &&
+          m.kind === "ref" &&
+          m.value === "$loop.index"
+        ) {
+          if ((param.minimum ?? 0) > 0)
+            list.push({
+              id: s.id,
+              field,
+              message:
+                "循环序号从 0 开始，低于最小值 " +
+                param.minimum +
+                "，请改选其他来源",
+            });
+          else if (
+            "repeat" in s.loop &&
+            param.maximum !== undefined &&
+            s.loop.repeat! - 1 > param.maximum
+          )
+            list.push({
+              id: s.id,
+              field,
+              message:
+                "循环序号可能超过最大值 " +
+                param.maximum +
+                "，请减少循环次数或改选其他来源",
+            });
+        }
+        if (
           m.kind === "resource" &&
           !resources().some(
             (r) =>
+              !r.builtinSource &&
               r.id === m.resourceId &&
               r.version === m.resourceVersion &&
               r.definition.content.type === param.type,
@@ -299,11 +418,17 @@ export function useActionFlow(
       }
     }
     for (const [field, out] of Object.entries(flow.value.outputs))
-      if (!sources("outputs", out.type).some((o) => o.path === out.source))
+      if (
+        !sources("outputs", out.type).some(
+          (o) => o.path === canonicalPath(out.source),
+        )
+      )
         list.push({ id: "outputs", field, message: "请选择有效的输出来源" });
     return list;
   });
   return {
+    canRetry,
+    reusableInputs,
     insert,
     copy,
     remove,

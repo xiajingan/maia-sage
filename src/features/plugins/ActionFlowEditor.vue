@@ -7,9 +7,14 @@ import {
   typeName,
 } from "./work-labels";
 import FlowCondition from "./FlowCondition.vue";
+import FlowDefault from "./FlowDefault.vue";
+import FlowSourceOptions from "./FlowSourceOptions.vue";
+import StepSettings from "./StepSettings.vue";
+import { timingSummary } from "./step-settings";
 import FlowMappings from "./FlowMappings.vue";
 import StatusText from "../../ui/StatusText.vue";
 import {
+  canonicalPath,
   useActionFlow,
   scalarTypes,
   type Flow,
@@ -21,6 +26,9 @@ import "./work-plugins.css";
 const props = defineProps<{
   operations: Operation[];
   resources: Resource[];
+  stepResources?: Resource[];
+  resourcePath?: (id: string) => string;
+  actionId?: string;
   readOnly?: boolean;
 }>();
 const flow = defineModel<Flow>({ required: true });
@@ -32,6 +40,8 @@ const selected = ref(
 );
 const inspector = useTemplateRef("inspector");
 const {
+  canRetry,
+  reusableInputs,
   sources,
   consumers,
   produced,
@@ -50,12 +60,25 @@ const index = computed(() =>
   flow.value.steps.findIndex((s) => s.id === selected.value),
 );
 const step = computed(() => flow.value.steps[index.value]);
-const title = (s: Step) =>
+const operationName = (s: Step) =>
   s.kind === "condition"
     ? "条件判断"
     : flow.value.builtin
       ? (protectedTitles[s.type] ?? s.type)
       : (operation(s.type)?.name ?? s.type);
+const title = (s: Step) => s.name || operationName(s);
+function outputDescription(s: Step, path: string) {
+  if (s.kind === "condition" || !path.includes(".output.")) return;
+  return operation(s.type)?.outputDescriptions?.[path.split(".").at(-1)!];
+}
+const usedResources = computed(() =>
+  props.stepResources?.filter((r) =>
+    r.builtinSource?.uses.some(
+      (use) =>
+        use.actionId === props.actionId && use.stepIds.includes(selected.value),
+    ),
+  ),
+);
 const rechecks: Record<string, string> = {
   press_enter: "当前会话与完整草稿",
   submit_account_binding_code: "绑定表单内容与提交目标",
@@ -86,9 +109,20 @@ function caption(id: string) {
 function describe(path: string) {
   const [, id] = path.split(".");
   if (!id) return "待选择来源";
-  if (path.startsWith("$input."))
-    return "动作输入 · " + (flow.value.inputs[id]?.label || fieldName(id));
-  return caption(id) + " · " + fieldName(path.split(".").at(-1)!);
+  if (canonicalPath(path).startsWith("$input.")) {
+    const input = flow.value.inputs[id];
+    const label = input?.label || fieldName(id);
+    return "动作输入 · " + label + (label === id ? "" : "（" + id + "）");
+  }
+  if (path.startsWith("$loop."))
+    return id === "item" ? "当前循环 · 当前项" : "当前循环 · 序号（从 0 开始）";
+  const prior = flow.value.steps.find((s) => s.id === id);
+  return (
+    caption(id) +
+    " · " +
+    (path.endsWith(".output.confidence") ? "匹配分数" : fieldName(path.split(".").at(-1)!)) +
+    (prior ? "（" + title(prior) + "）" : "")
+  );
 }
 function branch(action: string) {
   return (
@@ -104,6 +138,7 @@ function branch(action: string) {
 const nodes = computed(() => [
   {
     id: "inputs",
+    timing: "",
     num: "入",
     name: "Action 输入",
     tag: "任务参数",
@@ -117,7 +152,8 @@ const nodes = computed(() => [
   ...flow.value.steps.map((s, i) => ({
     id: s.id,
     num: String(i + 1).padStart(2, "0"),
-    name: title(s),
+    name: s.group ? s.group + " / " + title(s) : title(s),
+    timing: timingSummary(s),
     tag: protectedInfo.value
       ? "受保护"
       : s.kind === "condition"
@@ -131,7 +167,7 @@ const nodes = computed(() => [
       protectedInfo.value &&
       s.kind === "operation" &&
       s.input_mapping.wait_seconds?.kind === "literal"
-        ? "等待 " + s.input_mapping.wait_seconds.value + " 秒"
+        ? "核验超时 " + s.input_mapping.wait_seconds.value + " 秒"
         : s.kind === "condition"
           ? "是 → " +
             branch(s.condition.on_true.action) +
@@ -165,6 +201,7 @@ const nodes = computed(() => [
   })),
   {
     id: "outputs",
+    timing: "",
     num: "出",
     name: "Action 输出",
     tag: "返回结果",
@@ -284,7 +321,9 @@ defineExpose({ focusIssue });
     >
       <div class="flow-bar">
         <h2>步骤流程</h2>
-        <small>选择节点查看参数传递</small>
+        <small>{{
+          readOnly ? "选择节点查看参数传递" : "选择步骤编辑参数与等待时间"
+        }}</small>
       </div>
       <div class="flow-path">
         <template
@@ -298,7 +337,7 @@ defineExpose({ focusIssue });
             :aria-pressed="node.id === selected"
             @click="select(node.id)"
           >
-            <span>{{ node.num }}</span><span><strong>{{ node.name }}</strong><small>{{ node.summary }}</small></span>
+            <span>{{ node.num }}</span><span><strong>{{ node.name }}</strong><small>{{ node.summary }}</small><small v-if="node.timing">{{ node.timing }}</small></span>
             <StatusText
               :label="
                 displayed.some((i) => i.id === node.id) ? '待修正' : node.tag
@@ -399,7 +438,7 @@ defineExpose({ focusIssue });
     >
       <div class="flow-bar">
         <h2>{{ nodes.find((n) => n.id === selected)?.name }}</h2>
-        <small v-if="step">{{ caption(step.id) }} · {{ nodes[index + 1]?.tag }}</small>
+        <small v-if="step">{{ caption(step.id) }} · {{ nodes[index + 1]?.tag }}{{ step.name ? " · " + operationName(step) : "" }}</small>
       </div>
       <p
         v-for="issue in displayed.filter((i) => i.id === selected)"
@@ -409,14 +448,32 @@ defineExpose({ focusIssue });
       >
         {{ fieldName(issue.field) }} · {{ issue.message }}
       </p>
+      <p
+        v-if="
+          step &&
+            !protectedInfo &&
+            step.kind !== 'condition' &&
+            operation(step.type)?.description
+        "
+      >
+        {{ operation(step.type)?.description }}
+      </p>
       <template v-if="protectedInfo">
+        <label>动作名称<input
+          v-model.trim="flow.name"
+          required
+          maxlength="128"
+        ></label>
         <p v-if="selected === 'inputs'">
           可信输入 · {{ protectedInfo.input }}
         </p>
         <p v-else-if="selected === 'outputs'">
           业务输出 · {{ protectedInfo.output }}
         </p>
-        <label v-else-if="wait?.kind === 'literal'">等待时间（秒）<input
+        <label
+          v-else-if="wait?.kind === 'literal'"
+          data-field="wait_seconds"
+        >核验超时（秒）<input
           v-model.number="wait.value"
           type="number"
           step="1"
@@ -433,9 +490,30 @@ defineExpose({ focusIssue });
             rechecks[step.type]
           }}，不一致时立即停止。关闭后仍保留必需校验。</small>
         </template>
-        <small>每步可单独调整 1 到 20 秒。可信输入和结果由{{
+        <div
+          v-if="usedResources?.length"
+          class="flow-route"
+        >
+          <strong>内置资源</strong>
+          <a
+            v-for="r in usedResources"
+            :key="r.id"
+            :href="resourcePath?.(r.id)"
+            target="_blank"
+            rel="noopener"
+          >{{ r.definition.name }}（新窗口查看）</a>
+        </div>
+        <small v-if="step">每个核验环节最多等待 1 至 20 秒，条件满足即可继续。多次核验分别计时。需要额外停顿时，请设置执行前或执行后等待。</small>
+        <StepSettings
+          v-if="step"
+          :key="step.id"
+          :model-value="step"
+          :can-retry="false"
+          :operation-name="operationName(step)"
+        />
+        <small>可信输入和结果由{{
           protectedInfo.entry
-        }}提供。</small>
+        }}提供，步骤顺序和必需核验固定。</small>
       </template>
       <template v-else-if="selected === 'inputs'">
         <label>动作名称<input
@@ -448,6 +526,7 @@ defineExpose({ focusIssue });
         <fieldset
           v-for="(input, key) in flow.inputs"
           :key="key"
+          :data-field="key"
         >
           <legend>{{ key }}</legend>
           <label>显示名称<input v-model="input.label"></label>
@@ -466,22 +545,8 @@ defineExpose({ focusIssue });
             v-model="input.required"
             type="checkbox"
           >必填</label>
-          <label>默认值<select
-            v-if="input.type === 'boolean'"
-            v-model="input.default"
-          >
-            <option :value="undefined">不设置</option>
-            <option :value="true">是</option>
-            <option :value="false">否</option>
-          </select>
-            <input
-              v-else
-              :key="input.type"
-              v-model="input.default"
-              :type="input.type === 'string' ? 'text' : 'number'"
-              :step="input.type === 'integer' ? 1 : 'any'"
-              @change="input.default === '' && delete input.default"
-            ></label>
+          <FlowDefault :model-value="input" />
+          <small v-if="!input.required && input.default === undefined">此输入可选。请填写默认值或设为必填，才能在步骤和输出中引用。</small>
           <button
             v-for="link in consumers('$input.' + key)"
             :key="link.id + link.field"
@@ -510,27 +575,26 @@ defineExpose({ focusIssue });
             v-model="out.source"
             @change="
               out.type =
-                (sources('outputs').find((s) => s.path === out.source)
-                  ?.type as typeof out.type) ?? out.type
+                (sources('outputs').find(
+                  (s) => s.path === canonicalPath(out.source),
+                )?.type as typeof out.type) ?? out.type
             "
           >
             <option value="">选择输入或步骤输出</option>
-            <option
-              v-for="source in sources('outputs')"
-              :key="source.path"
-              :value="source.path"
-            >
-              {{ describe(source.path) }} · {{ typeName(source.type) }}
-            </option>
-          </select></label>
+            <FlowSourceOptions
+              :options="sources('outputs')"
+              :describe="describe"
+              :selected="out.source"
+            /></select></label>
           <template v-if="out.source">
             <button
               type="button"
               class="text-action"
               @click="
                 select(
-                  sources('outputs').find((s) => s.path === out.source)?.id ??
-                    'inputs',
+                  sources('outputs').find(
+                    (s) => s.path === canonicalPath(out.source),
+                  )?.id ?? 'inputs',
                 )
               "
             >
@@ -598,12 +662,20 @@ defineExpose({ focusIssue });
         <FlowMappings
           v-else-if="operation(step.type)"
           :key="step.id"
+          v-model:inputs="flow.inputs"
           :model-value="step"
           :op="operation(step.type)!"
           :resources="resources"
           :sources="sources"
+          :reusable-inputs="reusableInputs"
           :describe="describe"
           @select="select"
+        />
+        <StepSettings
+          :key="'settings:'+step.id"
+          :model-value="step"
+          :can-retry="canRetry(step)"
+          :operation-name="operationName(step)"
         />
         <h3>输出与下游引用</h3>
         <div
@@ -611,7 +683,10 @@ defineExpose({ focusIssue });
           :key="out.path"
           class="flow-route"
         >
-          <span>{{ describe(out.path) }} · {{ typeName(out.type) }}</span>
+          <span>{{ describe(out.path) }} · {{ typeName(out.type)
+          }}<small v-if="outputDescription(step, out.path)">{{
+            outputDescription(step, out.path)
+          }}</small></span>
           <details>
             <summary>技术路径</summary>
             <code>{{ out.path }}</code>
@@ -634,7 +709,10 @@ defineExpose({ focusIssue });
             )"
             :key="out.path"
           >
-            <span>{{ describe(out.path) }} · {{ typeName(out.type) }}</span>
+            <span>{{ describe(out.path) }} · {{ typeName(out.type)
+            }}<small v-if="outputDescription(step, out.path)">{{
+              outputDescription(step, out.path)
+            }}</small></span>
             <details>
               <summary>技术路径</summary>
               <code>{{ out.path }}</code>

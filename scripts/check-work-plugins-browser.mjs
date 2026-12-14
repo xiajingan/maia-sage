@@ -279,7 +279,7 @@ export async function checkWork(page, origin) {
   await field("新字段标识").fill("threshold");
   await button("添加输入").click();
   await field("类型").selectOption("number");
-  await field("默认值").fill("0.9");
+  await field("必填").uncheck();
   await button("在第 1 步后插入").click();
   await field("步骤类型").selectOption("loop");
   await field("选择操作").selectOption("cv_locate");
@@ -292,7 +292,44 @@ export async function checkWork(page, origin) {
   ).toBeVisible();
   await field("图片模板来源").selectOption("91/1");
   await field("识别区域来源").selectOption("92/1");
-  await field("最低置信度来源").selectOption("$input.threshold");
+  const confidence = field("最低置信度来源");
+  await expect(
+    confidence.locator('option[value="$input.threshold"]'),
+  ).toHaveJSProperty("disabled", true);
+  await main.getByText("设置可选输入默认值").click();
+  await field("最低置信度 默认值").fill("0.9");
+  await expect(
+    confidence.locator('optgroup[label="动作输入"] option'),
+  ).toHaveCount(1);
+  await confidence.selectOption("$loop.index");
+  await expect(
+    main
+      .getByRole("alert")
+      .filter({ hasText: "循环序号从 0 开始，低于最小值 0.8" }),
+  ).toBeVisible();
+  await button("保存草稿").click();
+  assert.equal(bodies.length, 0);
+  await confidence.selectOption("$input.threshold");
+  await field("步骤名称").fill("清空此项");
+  await field("步骤名称").clear();
+  await field("步骤分组").fill("工作台");
+  await field("步骤说明").fill("定位工作台区域");
+  await field("执行前等待").selectOption("fixed");
+  await field("执行前等待时长（毫秒）").fill("300");
+  await field("执行后等待").selectOption("random");
+  await field("执行后等待下限（毫秒）").fill("100");
+  await expect(main.getByText(/下限不能大于上限/)).toBeVisible();
+  await field("执行后等待上限（毫秒）").fill("250");
+  await field("失败重试").check();
+  await field("重试次数").fill("2");
+  await field("重试间隔（毫秒）").fill("800");
+  await button("复制步骤").click();
+  await confidence.selectOption("literal");
+  await confidence.selectOption("copy:cv_locate:confidence");
+  await expect(confidence).toHaveValue("$input.threshold");
+  await field("图片模板来源").selectOption("copy:cv_locate:resource");
+  await expect(field("图片模板来源")).toHaveValue("91/1");
+  await button("删除步骤").click();
   await button("在第 2 步后插入").click();
   await field("步骤类型").selectOption("condition");
   await button("插入步骤").click();
@@ -319,6 +356,15 @@ export async function checkWork(page, origin) {
   assert.equal(bodies.length, 1);
   const saved = bodies[0].definition;
   assert.equal(saved.inputs.threshold.default, 0.9);
+  assert.equal(saved.inputs.threshold.required, false);
+  assert.equal(saved.steps[1].name, undefined);
+  assert.equal(saved.steps[1].group, "工作台");
+  assert.equal(saved.steps[1].description, "定位工作台区域");
+  assert.equal(saved.steps[1].pre_wait_ms, 300);
+  assert.equal(saved.steps[1].post_wait_min_ms, 100);
+  assert.equal(saved.steps[1].post_wait_max_ms, 250);
+  assert.equal(saved.steps[1].retry_count, 2);
+  assert.equal(saved.steps[1].retry_interval_ms, 800);
   assert.equal(
     saved.steps[1].input_mapping.confidence.value,
     "$input.threshold",
@@ -345,12 +391,17 @@ export async function checkWork(page, origin) {
   await publish();
   await page.reload();
   await expect(field("动作名称")).toHaveValue("检查工作台");
-  await node(/图像定位/).click();
+  await node(/^02 工作台 \/ 图像定位/).click();
   await expect(field("图片模板来源")).toHaveValue("91/1");
+  await expect(confidence).toHaveValue("$input.threshold");
+  await expect(field("步骤分组")).toHaveValue("工作台");
+  await expect(field("执行前等待时长（毫秒）")).toHaveValue("300");
+  await expect(field("执行后等待下限（毫秒）")).toHaveValue("100");
+  await expect(field("重试次数")).toHaveValue("2");
   await page.evaluate(() => globalThis.scrollTo(0, 0));
   await capture("flow");
   await page.setViewportSize({ width: 360, height: 800 });
-  await node(/图像定位/).evaluate((el) =>
+  await node(/^02 工作台 \/ 图像定位/).evaluate((el) =>
     el.scrollIntoView({ block: "start" }),
   );
   await capture("flow360");
@@ -395,7 +446,7 @@ export async function checkWork(page, origin) {
   ).toBeVisible();
   await page.setViewportSize({ width: 360, height: 760 });
   await page.evaluate(() => (document.documentElement.style.fontSize = "125%"));
-  await node(/图像定位/).click();
+  await node(/^02 工作台 \/ 图像定位/).click();
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth),
     360,
