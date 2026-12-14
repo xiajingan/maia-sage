@@ -1,6 +1,17 @@
 import type { WorkApi } from "../../api/work-plugins";
 import type { Flow, Resource } from "./action-flow";
 
+export function availableResources(
+  resources: Resource[],
+  published: Resource[] | undefined,
+  actionId?: string,
+) {
+  return [
+    ...(published ?? resources.filter((item) => !item.hasDraft)),
+    ...resources.filter((item) => !!actionId && item.pendingFor === actionId),
+  ];
+}
+
 // At most 32 pages of 32 releases. Older versions remain accessible from
 // the paged history picker. Each fetched snapshot can satisfy several pins.
 const pageBudget = 32;

@@ -39,7 +39,7 @@ test("离开企微实例取消查询，迟到结果和失权不会展示为可�
   )!;
   const pending = first.refresh();
   firstScope.stop();
-  expect((list.mock.calls[0]?.[3] as AbortSignal).aborted).toBe(true);
+  expect((list.mock.calls[0]?.[2] as AbortSignal).aborted).toBe(true);
   const second = secondScope.run(() =>
     useWecomOperations(controller, list, "1", "21"),
   )!;
@@ -49,7 +49,7 @@ test("离开企微实例取消查询，迟到结果和失权不会展示为可�
   expect(first.result.value).toBeUndefined();
   expect(second.result.value).toBeUndefined();
   expect(second.failure.value).toBe("denied");
-  expect(list.mock.calls.map((call) => call.slice(1, 3))).toEqual([
+  expect(list.mock.calls.map((call) => [call[1],call[3]])).toEqual([
     ["1", "20"],
     ["1", "21"],
   ]);

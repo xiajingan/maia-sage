@@ -19,7 +19,58 @@ export function pluginVersionPath(
 
 export const pluginArchivePath = (workspaceId: string) =>
   `/workspaces/${workspaceId}/plugin-versions`;
+export const sections = {
+  actions: "插件动作",
+  resources: "插件资源",
+  operations: "可用操作",
+} as const;
+export type Section = keyof typeof sections;
+export const sectionPath = (
+  workspaceId: string,
+  section: Section,
+  pluginId?: string,
+  member?: string,
+) =>
+  "/workspaces/" +
+  workspaceId +
+  "/plugin-" +
+  section +
+  (pluginId ? "/" + encodeURIComponent(pluginId) : "") +
+  (member ? "/" + member : "");
 export function pluginRoute(path: string) {
+  const sub =
+    /^\/workspaces\/([1-9]\d*)\/plugin-(actions|resources|operations)(?:\/([^/]+)(?:\/(new|new-image|new-region|[1-9]\d{0,18}))?)?$/.exec(
+      path,
+    );
+  if (sub?.[1] && Check(PluginWorkspaceSchema, { workspaceId: sub[1] })) {
+    const [, workspaceId, area, plugin, member] = sub;
+    const section = area as Section;
+    if (
+      section === "operations" &&
+      plugin === "instances" &&
+      member &&
+      Check(PluginWorkspaceSchema, { workspaceId: member })
+    )
+      return { workspaceId: workspaceId!, section, instanceId: member };
+    if (
+      plugin &&
+      (section === "operations" ||
+        !Check(PluginVersionParamsSchema.properties.pluginId, plugin))
+    )
+      return;
+    if (
+      member?.startsWith("new") &&
+      (member === "new") !== (section === "actions")
+    )
+      return;
+    return {
+      workspaceId: workspaceId!,
+      section,
+      filter: member ? undefined : plugin,
+      pluginId: member ? plugin : undefined,
+      member,
+    };
+  }
   const work =
     /^\/workspaces\/([1-9]\d*)\/(?:plugin-versions|plugins\/([^/]+))$/.exec(
       path,

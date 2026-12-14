@@ -1,4 +1,4 @@
-import type { PluginApi } from "../../api/mud";
+import type { WorkApi } from "../../api/work-plugins";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { createSessionController } from "../../auth/session";
 
@@ -7,9 +7,9 @@ export function useWecomOperations(
     ReturnType<typeof createSessionController>,
     "state" | "withAccess"
   >,
-  list: PluginApi["listWecomPluginOperations"],
+  list: WorkApi["operations"],
   workspaceId: string,
-  instanceId: string,
+  instanceId?: string,
 ) {
   const directory = useWorkspaceRead<Awaited<ReturnType<typeof list>>>(
     controller,
@@ -19,7 +19,7 @@ export function useWecomOperations(
     ...directory,
     refresh: () =>
       directory.read((token, signal) =>
-        list(token, workspaceId, instanceId, signal),
+        list(token, workspaceId, signal, instanceId),
       ),
   };
 }

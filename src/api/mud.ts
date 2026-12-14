@@ -1,6 +1,6 @@
 import {
   createClient,
-  listWorkPlugins,listWorkOperations,listWorkHistory,getWorkPlugin,getWorkRelease,
+  createWorkPlugin,listWorkMembers,listWorkPlugins,listWorkOperations,listWorkHistory,getWorkPlugin,getWorkRelease,
   saveWorkAction,saveWorkResource,publishWorkMember,discardWorkDraft,restoreWorkMember,
   listPlugins,
   listPluginActionVersions,
@@ -149,7 +149,7 @@ import {
   type ListMembersResponse,
 } from "maia-mud-client";
 import {
-  WorkErrorSchema,WorkPluginListSchema,WorkOperationsSchema,WorkPluginDetailSchema,WorkHistorySchema,
+  WorkErrorSchema,WorkMemberListSchema,WorkPluginListSchema,WorkOperationsSchema,WorkPluginDetailSchema,WorkHistorySchema,
   WorkActionSchema,WorkResourceSchema,WorkReleaseSchema,
   PluginCatalogSchema,
   PluginActionVersionSchema,
@@ -676,11 +676,13 @@ export function createMudApi(
     return read<T>(result,schema)
   }
   const work:WorkApi={
+    create(token,body,signal){return workRead(createWorkPlugin({...workOptions(token,signal),body}),WorkPluginDetailSchema)},
+    members(token,query,signal){return workRead(listWorkMembers({...workOptions(token,signal),query}),WorkMemberListSchema)},
     list(token,workspaceId,signal,cursor){
       return workRead(listWorkPlugins({...workOptions(token,signal),query:{workspaceId,cursor}}),WorkPluginListSchema)
     },
     operations(token,workspaceId,signal,instanceId){
-      return workRead(listWorkOperations({...workOptions(token,signal),query:{workspaceId,environment:"wecom",instanceId}}),WorkOperationsSchema)
+      return workRead(listWorkOperations({...workOptions(token,signal),query:{workspaceId,instanceId}}),WorkOperationsSchema)
     },
     detail(token,workspaceId,pluginId,signal,version){
       const options={...workOptions(token,signal),query:{workspaceId}}

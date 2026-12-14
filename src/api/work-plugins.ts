@@ -7,6 +7,16 @@ type Command<Data extends { body: unknown }, Result> = (
   signal: AbortSignal,
 ) => Promise<Result>;
 export interface WorkApi {
+  create(
+    token: string,
+    body: Client.CreateWorkPluginData["body"],
+    signal: AbortSignal,
+  ): Promise<Client.CreateWorkPluginResponse>;
+  members(
+    token: string,
+    query: Client.ListWorkMembersData["query"],
+    signal: AbortSignal,
+  ): Promise<Client.ListWorkMembersResponse>;
   list(
     token: string,
     workspaceId: string,

@@ -64,7 +64,13 @@ function verify() {
   }
   return true;
 }
-defineExpose({ verify });
+defineExpose({
+  verify,
+  pending: computed(
+    () =>
+      busy.value || (!!sample.value && resource.value.content.type === "image"),
+  ),
+});
 async function read(event: globalThis.Event) {
   const input = event.target as globalThis.HTMLInputElement;
   const file = input.files?.item(0);

@@ -22,6 +22,7 @@ export function useActionFlow(
 ) {
   const operation = (type: string) => operations().find((op) => op.id === type);
   function move(id: string, offset: number) {
+    if (flow.value.builtin) return;
     const steps = flow.value.steps,
       i = steps.findIndex((s) => s.id === id);
     if (i < 0 || !steps[i + offset]) return;
@@ -36,9 +37,20 @@ export function useActionFlow(
     return id;
   }
   function insert(index: number, kind: Step["kind"], type: string) {
-    if (flow.value.steps.length >= 32 || index < 1) return;
+    if (
+      flow.value.builtin ||
+      flow.value.steps.length >= 32 ||
+      index < 0 ||
+      index > flow.value.steps.length
+    )
+      return;
     const action = operation(type);
-    if (kind !== "condition" && (!action?.available || type === "open_qiwei"))
+    if (
+      kind !== "condition" &&
+      (!action?.available ||
+        type === "send_text" ||
+        (kind === "loop" && action.retry !== "read_only"))
+    )
       return;
     const id = fresh(kind === "condition" ? "check" : type);
     const step: Step =
@@ -60,17 +72,19 @@ export function useActionFlow(
     return step;
   }
   function copy(id: string) {
+    if (flow.value.builtin) return;
     const index = flow.value.steps.findIndex((s) => s.id === id);
     const original = flow.value.steps[index];
-    if (!original || index === 0 || flow.value.steps.length >= 32) return;
+    if (!original || index < 0 || flow.value.steps.length >= 32) return;
     const step: Step = JSON.parse(JSON.stringify(original));
     step.id = fresh(id);
     flow.value.steps.splice(index + 1, 0, step);
     return step;
   }
   function remove(id: string) {
+    if (flow.value.builtin) return;
     const index = flow.value.steps.findIndex((s) => s.id === id);
-    if (index > 0) flow.value.steps.splice(index, 1);
+    if (index >= 0) flow.value.steps.splice(index, 1);
   }
   const references = computed(() => {
     const rows: { id: string; field: string; source: string }[] = [];
@@ -151,6 +165,18 @@ export function useActionFlow(
   }
   const issues = computed(() => {
     const list: { id: string; field: string; message: string }[] = [];
+    if (!flow.value.steps.length)
+      list.push({
+        id: "inputs",
+        field: "步骤",
+        message: "请至少选择一个操作。",
+      });
+    if (!flow.value.name.trim())
+      list.push({
+        id: "inputs",
+        field: "动作名称",
+        message: "请填写动作名称。",
+      });
     for (const s of flow.value.steps) {
       if (s.kind === "condition") {
         const later = flow.value.steps
@@ -208,6 +234,22 @@ export function useActionFlow(
             field: "循环次数",
             message: "请输入 1 到 20 的整数",
           });
+      }
+      if (flow.value.builtin) {
+        const wait = s.input_mapping.wait_seconds;
+        if (
+          wait?.kind !== "literal" ||
+          typeof wait.value !== "number" ||
+          !Number.isInteger(wait.value) ||
+          wait.value < 1 ||
+          wait.value > 20
+        )
+          list.push({
+            id: s.id,
+            field: "wait_seconds",
+            message: "请输入 1 到 20 的整数",
+          });
+        continue;
       }
       const op = operation(s.type);
       if (!op?.available) {

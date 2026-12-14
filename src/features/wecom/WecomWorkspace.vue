@@ -385,8 +385,6 @@ onBeforeUnmount(page.dispose);
           !state.listBusy && !state.listError && api.listWecomPluginOperations
       "
       :key="currentInstallation.instanceId + ':' + currentInstallation.authorizationVersion + ':' + currentInstallation.scopeVersion"
-      :list="api.listWecomPluginOperations"
-      :session="session"
       :workspace-id="workspaceId"
       :instance-id="currentInstallation.instanceId"
       :return-operation-id="returnOperationId"

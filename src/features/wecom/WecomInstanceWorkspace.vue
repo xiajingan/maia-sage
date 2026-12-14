@@ -153,8 +153,6 @@ onBeforeUnmount(() => {
   <WecomOperations
     v-if="page && hasConfirmedWecomInstallation(page) && !loading && !message && api.listWecomPluginOperations"
     :key="page.instanceId + ':' + page.authorizationVersion + ':' + page.scopeVersion"
-    :list="api.listWecomPluginOperations"
-    :session="session"
     :workspace-id="workspaceId"
     :instance-id="instanceId"
     :return-operation-id="returnOperationId"

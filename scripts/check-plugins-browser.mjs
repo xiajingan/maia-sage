@@ -1,3 +1,4 @@
+import {checkCatalog} from "./check-work-catalog-browser.mjs"
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -247,6 +248,8 @@ try {
       buffer: Buffer.from(contents),
     });
 
+  page.setDefaultTimeout(3500)
+  await checkCatalog(page,origin)
   await checkWork(page,origin)
 
   // TC-SAGE-011
@@ -336,12 +339,14 @@ try {
   // TC-SAGE-012
   role = "manager";
   await page.goto(`${origin}/workspaces/1/wecom`);
-  const section = page.getByRole("region", { name: "可用 Operation" });
+  const scoped=()=>page.getByRole("link",{name:"查看可用操作",exact:true}).click()
+  await scoped()
+  const section = page.getByRole("region", { name: "可用操作目录" });
   await expect(section.getByRole("alert")).toHaveText(
-    "暂时无法读取可用 Operation。",
+    /暂时无法读取可用操作。\s*重试读取/,
   );
   operationMode = "populated";
-  await button("重试读取 Operation").click();
+  await button("重试读取").click();
   await expect(section).toBeFocused();
   await section.getByText("图像定位 · v1").click()
   await expect(section.getByText("通用",{exact:true})).toBeVisible()
@@ -352,13 +357,13 @@ try {
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),360)
   operationMode = "empty";
   await page.goto(`${origin}/workspaces/1/wecom/instances/21`);
-  await expect(section.getByRole("status")).toHaveText(
-    "此企微接入暂无获准使用的 Operation。",
-  );
+  await scoped()
+  await expect(section).toContainText("暂无可见操作。");
   operationMode = "denied";
   await page.goto(`${origin}/workspaces/1/wecom/instances/20`);
+  await scoped()
   await expect(section.getByRole("alert")).toHaveText(
-    "当前无权查看此企微接入的 Operation。",
+    "当前无权查看可用操作。",
   );
   await expect(section.getByText(operation.name, { exact: false })).toHaveCount(
     0,
@@ -371,7 +376,7 @@ try {
   ).toBeVisible();
   await page.getByLabel("预览状态").selectOption("wecom");
   await expect(
-    page.getByRole("heading", { name: "可用 Operation" }),
+    page.getByRole("heading", { name: "可用操作" }),
   ).toBeVisible();
   const authoringPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   authoringPage.on("pageerror", exception => errors.push(exception.message));

@@ -27,7 +27,9 @@ const visible = computed(() =>
           item.kind ===
             ("steps" in props.member.definition ? "action" : "resource")),
     )
-    .sort((a, b) => b.version - a.version),
+    .sort((a, b) =>
+      props.member ? b.memberVersion - a.memberVersion : b.version - a.version,
+    ),
 );
 const previous = computed(() =>
   visible.value.find(
@@ -67,7 +69,7 @@ const format = new Intl.DateTimeFormat("zh-CN", {
     </div>
     <div
       v-for="release in visible"
-      :key="release.version"
+      :key="release.versionLabel + release.id + release.memberVersion"
       class="flow-route"
     >
       <div>
@@ -79,7 +81,12 @@ const format = new Intl.DateTimeFormat("zh-CN", {
             release.memberVersion === member?.version ? "（当前发布）" : ""
           }}
         </p>
-        <small>发布于 {{ format.format(new Date(release.publishedAt))
+        <small v-if="release.sourcePluginId">从 {{ release.sourcePluginId }} v{{
+          release.sourceVersion
+        }}
+          移入</small>
+        <small v-if="release.targetPluginId">移至 {{ release.targetPluginId }} v{{ release.targetVersion }}</small>
+        <small v-if="Number.isFinite(Date.parse(release.publishedAt))">发布于 {{ format.format(new Date(release.publishedAt))
         }}{{
           release.restoredFrom ? " · 还原自 v" + release.restoredFrom : ""
         }}</small>
@@ -93,7 +100,7 @@ const format = new Intl.DateTimeFormat("zh-CN", {
           查看内容
         </button>
         <button
-          v-if="resourcePicker"
+          v-if="resourcePicker && !release.targetPluginId"
           type="button"
           :disabled="busy"
           @click="emit('pick', release)"

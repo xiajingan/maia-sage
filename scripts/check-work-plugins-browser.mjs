@@ -43,6 +43,8 @@ const click = {
 };
 const plugin = {
   id: "default",
+  actionCount: 0,
+  resourceCount: 2,
   publishedVersion: 7,
   versionLabel: "default-2026-12-13-19:00:00",
   hasDraft: false,
@@ -97,8 +99,29 @@ export async function checkWork(page, origin) {
       assert.equal(url.searchParams.get("workspaceId"), "1");
       if (!path)
         return route.fulfill({ json: { items: [plugin], nextCursor: null } });
+      if (path === "/members") {
+        const kind = url.searchParams.get("kind");
+        const rows = (
+          kind === "action" ? detail.actions : detail.resources
+        ).map(({ definition, ...member }) => ({
+          ...member,
+          name: definition.name,
+          pluginId: "default",
+          canManage: true,
+          versionLabel: detail.versionLabel,
+          publishedVersion: detail.publishedVersion,
+          ...(kind === "action"
+            ? {
+                inputs: definition.inputs,
+                outputs: definition.outputs,
+                environment: "wecom",
+                latestExecution: { status: "none" },
+              }
+            : { resourceType: definition.content.type }),
+        }));
+        return route.fulfill({ json: { items: rows, nextCursor: null } });
+      }
       if (path === "/operations") {
-        assert.equal(url.searchParams.get("environment"), "wecom");
         return route.fulfill({ json: { items: [common, environment, click] } });
       }
       if (path === "/default/history")
@@ -216,15 +239,48 @@ export async function checkWork(page, origin) {
       .getByRole("button", { name: pattern });
   const main = page.locator("main");
   page.setDefaultTimeout(2500);
+  const capture = async (name) => {
+    if (process.env.SAGE_EVIDENCE)
+      await page.screenshot({
+        animations: "disabled",
+        path: process.env.SAGE_EVIDENCE + "/" + name + ".png",
+      });
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(directory);
   await expect(main.getByRole("heading", { name: "default" })).toHaveCount(1);
-  await main.getByRole("link", { name: "查看工作插件 default" }).click();
-  await button("新建 Action").click();
+  const link = (name) => page.getByRole("link", { name, exact: true });
+  await link("可用操作").click();
+  await expect(main.getByRole("table")).toHaveCount(1);
+  const search = field("搜索操作名称");
+  await search.fill("企微");
+  await expect(main.getByText("通用", { exact: true })).toHaveCount(0);
+  await search.fill("无匹配");
+  await expect(main.getByText(/没有匹配项/)).toHaveCount(1);
+  await search.clear();
+  await capture("operations");
+  await expect(main.getByText("通用", { exact: true })).toBeVisible();
+  await link("插件动作").focus();
+  await page.keyboard.press("Enter");
+  await link("新建动作").click();
   await field("动作名称").fill("检查工作台");
+  for (const go of [
+    () => link("工作插件").click(),
+    () => button("返回插件动作").click(),
+    () => page.goBack(),
+  ]) {
+    await go();
+    await button("继续编辑").click();
+    await expect(field("动作名称")).toHaveValue("检查工作台");
+  }
+  await field("选择操作").selectOption("open_qiwei");
+  await button("插入步骤").click();
+  await node(/Action 输入/).click();
   await field("新字段标识").fill("threshold");
   await button("添加输入").click();
   await field("类型").selectOption("number");
   await field("默认值").fill("0.9");
+  await button("在第 1 步后插入").click();
   await field("步骤类型").selectOption("loop");
   await field("选择操作").selectOption("cv_locate");
   await button("插入步骤").click();
@@ -235,9 +291,11 @@ export async function checkWork(page, origin) {
   await field("图片模板来源").selectOption("91/1");
   await field("识别区域来源").selectOption("92/1");
   await field("最低置信度来源").selectOption("$input.threshold");
+  await button("在第 2 步后插入").click();
   await field("步骤类型").selectOption("condition");
   await button("插入步骤").click();
   await field("判断来源").selectOption("$prev.cv_locate.output.found");
+  await button("在第 3 步后插入").click();
   await field("步骤类型").selectOption("operation");
   await field("选择操作").selectOption("click");
   await button("插入步骤").click();
@@ -282,9 +340,17 @@ export async function checkWork(page, origin) {
   };
   await publish();
   await page.reload();
-  await button("编辑 检查工作台").click();
+  await expect(field("动作名称")).toHaveValue("检查工作台");
   await node(/图像定位/).click();
   await expect(field("图片模板来源")).toHaveValue("91/1");
+  await page.evaluate(() => globalThis.scrollTo(0, 0));
+  await capture("flow");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await node(/图像定位/).evaluate((el) =>
+    el.scrollIntoView({ block: "start" }),
+  );
+  await capture("flow360");
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(field("图片模板来源").locator("option:checked")).toHaveText(
     "工作台原图 · v1",
   );
@@ -328,9 +394,9 @@ export async function checkWork(page, origin) {
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(() => (document.documentElement.style.fontSize = ""));
-  await button("返回 default").click();
-  await button("Resource 管理").click();
-  await button("新建识别区域").click();
+  await button("返回插件动作").click();
+  await link("插件资源").click();
+  await link("新建识别区域").click();
   await field("资源名称").fill("窗口位置");
   const image = {
     name: "sample.png",
@@ -365,8 +431,8 @@ export async function checkWork(page, origin) {
     w_ratio: 0.5,
     h_ratio: 0.6,
   });
-  await button("返回 default").click();
-  await button("新建图片模板").click();
+  await button("返回插件资源").click();
+  await link("新建图片模板").click();
   await field("资源名称").fill("模板");
   await page.locator('input[type="file"]').setInputFiles(image);
   await button("应用选区").click();
@@ -514,9 +580,9 @@ export async function checkWork(page, origin) {
   await page.getByRole("link", { name: "查看已发布任务" }).click();
   await expect(main).toContainText("第 2 轮");
   await expect(main).toContainText("部分完成");
-  await page.goto(directory + "/default");
+  await page.goto(origin + "/workspaces/1/plugin-actions");
   await page
-    .getByRole("region", { name: "动作列表" })
+    .getByRole("table", { name: "动作列表" })
     .getByRole("button", { name: "执行记录" })
     .click();
   await expect(page.getByRole("dialog")).toContainText("终端 402");

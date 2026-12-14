@@ -29,7 +29,7 @@ import type { ListPosition } from "./ui/pagination-focus";
 import WorkDirectory from "./features/plugins/WorkDirectory.vue"
 const WorkPluginDetail=defineAsyncComponent(()=>import("./features/plugins/WorkPluginDetail.vue"))
 import PluginWorkspace from "./features/plugins/PluginWorkspace.vue";
-import { pluginArchivePath,pluginCatalogPath, pluginRoute, pluginVersionPath, type PluginAuthoringArea } from "./features/plugins/plugin-route";
+import { sections,sectionPath,pluginArchivePath,pluginCatalogPath, pluginRoute, pluginVersionPath, type PluginAuthoringArea } from "./features/plugins/plugin-route";
 import BrandMark from "./ui/BrandMark.vue";
 import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
@@ -116,13 +116,31 @@ function backToList(target: string) {
     globalThis.history.back();
   else navigate(target);
 }
+const editor=ref<{ guard:(resume:()=>void)=>boolean }>()
+function openWork(event:globalThis.MouseEvent,target:string,position:ListPosition) {
+  if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return
+  event.preventDefault()
+  navigate(target,rememberList(position))
+}
+function returnWork(){
+  const route=pluginsRoute.value
+  const source=listEntry.value?positions.get(listEntry.value):undefined
+  backToList(source?.path??(route?.section?sectionPath(route.workspaceId,route.section):pluginsPath()))
+}
+function replaceWork(target:string){
+  globalThis.history.replaceState(globalThis.history.state,"",target)
+  path.value=target
+}
 function followWorkspace(event: globalThis.MouseEvent, target: string, operationId?: string) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
     return;
   event.preventDefault();
   if (path.value === target) return;
-  navigate(target, operationId ? rememberList({ itemId: operationId }) : undefined);
-  if (!operationId) void nextTick(focusMain);
+  const proceed=()=>{
+    navigate(target, operationId ? rememberList({ itemId: operationId }) : undefined);
+    if (!operationId) void nextTick(focusMain);
+  }
+  if(!editor.value?.guard(proceed))proceed()
 }
 function normalizeBusinessUrl() {
   if (
@@ -135,6 +153,10 @@ function normalizeBusinessUrl() {
     globalThis.history.replaceState(globalThis.history.state, "", globalThis.location.pathname);
 }
 function onPopState() {
+  if(path.value!==globalThis.location.pathname && editor.value?.guard(()=>globalThis.history.back())){
+    globalThis.history.pushState(listEntry.value?{sageListEntry:listEntry.value}:null,"",path.value)
+    return
+  }
   const route = pluginsRoute.value;
   if (route?.area && route.item &&
     globalThis.location.pathname === pluginVersionPath(route.workspaceId, route.item.id, route.item.version))
@@ -326,9 +348,16 @@ watch(
           <li v-if="pluginApi">
             <a
               :href="pluginsPath()"
-              :aria-current="pluginsRoute?.item || pluginsRoute?.pluginId || pluginsRoute?.legacy ? 'location' : pluginsRoute ? 'page' : undefined"
+              :aria-current="pluginsRoute?.section || pluginsRoute?.item || pluginsRoute?.pluginId || pluginsRoute?.legacy ? 'location' : pluginsRoute ? 'page' : undefined"
               @click="followWorkspace($event, pluginsPath())"
             >工作插件</a>
+            <ul v-if="api?.work">
+              <li v-for="(label,section) in sections" :key="section">
+                <a :href="sectionPath(controller.state.session.rootWorkspace.id,section)"
+                   :aria-current="pluginsRoute?.section===section?(pluginsRoute.member?'location':'page'):undefined"
+                   @click="followWorkspace($event,sectionPath(controller.state.session.rootWorkspace.id,section))">{{label}}</a>
+              </li>
+            </ul>
             <ul v-if="pluginsRoute?.item">
               <li><span aria-current="page">{{ pluginsRoute.area === "actions" ? "Action 管理" : pluginsRoute.area === "resources" ? "Resource 管理" : "版本详情" }}</span></li>
             </ul>
@@ -408,14 +437,17 @@ watch(
         />
         <WorkPluginDetail
           v-else-if="pluginsRoute?.pluginId && api?.work && controller.state.session"
-          :key="path"
+          ref="editor"
+          :key="pluginsRoute.pluginId+'-'+pluginsRoute.section"
+          :section="pluginsRoute.section"
+          :member="pluginsRoute.member"
           :api="api.work"
           :session="controller"
           :workspace-id="pluginsRoute.workspaceId"
           :plugin-id="pluginsRoute.pluginId"
           :get-task="api.getFixedTask"
           :list-tasks="api.listFixedTasks"
-          @back="backToList(pluginsPath())"
+          @back="returnWork" @replace="replaceWork" @open="followWorkspace"
         />
         <WorkDirectory
           v-else-if="pluginsRoute && !pluginsRoute.legacy && !pluginsRoute.item && api?.work && controller.state.session"
@@ -423,8 +455,13 @@ watch(
           :api="api.work"
           :session="controller"
           :workspace-id="pluginsRoute.workspaceId"
-          :return-id="returningList?.itemId"
-          @open="(event,target)=>followWorkspace(event,target,target)"
+          :position="returningList"
+          :instance-id="pluginsRoute.instanceId"
+          :section="pluginsRoute.section"
+          :filter="pluginsRoute.filter"
+          :list-tasks="api.listFixedTasks"
+          :get-task="api.getFixedTask"
+          @open="openWork"
         />
         <PluginWorkspace
           v-else-if="pluginsRoute && pluginApi && controller.state.session"

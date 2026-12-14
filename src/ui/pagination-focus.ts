@@ -4,6 +4,8 @@ import type { ListFixedTasksData } from "maia-mud-client";
 
 export type ListPosition = {
   itemId: string;
+  workFilters?: Pick<NonNullable<import("maia-mud-client").ListWorkMembersData["query"]>,"status"|"entry"|"resourceType"|"environment"|"pluginId">;
+  scrollY?: number;
   cursor?: string;
   search?: string;
   taskAccountSearch?: string;

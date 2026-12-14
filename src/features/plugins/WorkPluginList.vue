@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { ListWorkPluginsResponse } from "maia-mud-client";
-import ResourceRow from "../../ui/ResourceRow.vue";
+import { pluginCatalogPath, sectionPath } from "./plugin-route";
 import StatusText from "../../ui/StatusText.vue";
-import { pluginCatalogPath } from "./plugin-route";
+import "./work-table.css";
 const props = defineProps<{
   workspaceId: string;
   items: ListWorkPluginsResponse["items"];
@@ -14,54 +14,88 @@ const emit = defineEmits<{
 const plugins = computed(() =>
   Array.from(new Map(props.items.map((item) => [item.id, item])).values()),
 );
-function path(id: string) {
-  return pluginCatalogPath(props.workspaceId) + "/" + encodeURIComponent(id);
-}
+const path = (id: string) =>
+  pluginCatalogPath(props.workspaceId) + "/" + encodeURIComponent(id);
 </script>
 <template>
-  <ul class="plugin-versions">
-    <li
-      v-for="item in plugins"
-      :key="item.id"
-    >
-      <ResourceRow>
-        <template #identity>
-          <h2>{{ item.id }}</h2>
-        </template>
-        <template #status>
-          <StatusText
-            :label="
-              item.hasDraft
-                ? '有草稿'
-                : item.publishedVersion
-                  ? '已发布'
-                  : '从未发布'
-            "
-            :tone="
-              item.hasDraft
-                ? 'warning'
-                : item.publishedVersion
-                  ? 'success'
-                  : 'neutral'
-            "
-          />
-        </template>
-        <template #metadata>
+  <table
+    class="work-table"
+    aria-label="插件列表"
+  >
+    <thead>
+      <tr>
+        <th scope="col">
+          插件名称
+        </th>
+        <th scope="col">
+          当前发布版本
+        </th>
+        <th scope="col">
+          插件动作
+        </th>
+        <th scope="col">
+          插件资源
+        </th>
+        <th scope="col">
+          版本与安装
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr
+        v-for="item in plugins"
+        :key="item.id"
+      >
+        <td data-key="插件名称">
+          <div>
+            <h2>{{ item.id }}</h2>
+            <StatusText
+              v-if="item.hasDraft"
+              label="有草稿"
+              tone="warning"
+            />
+          </div>
+        </td>
+        <td data-key="当前版本">
           {{
             item.versionLabel ??
-              (item.publishedVersion ? "v" + item.publishedVersion : "暂无发布版本")
+              (item.publishedVersion ? "v" + item.publishedVersion : "从未发布")
           }}
-        </template>
-        <template #actions>
+        </td>
+        <td
+          v-for="section in ['actions', 'resources'] as const"
+          :key="section"
+          :data-key="section === 'actions' ? '插件动作' : '插件资源'"
+        >
           <a
-            class="action-link"
-            :href="path(item.id)"
-            :aria-label="'查看工作插件 ' + item.id"
-            :data-list-action="path(item.id)"
-            @click="emit('open', $event, path(item.id))"
-          >查看插件</a>
-        </template>
-      </ResourceRow>
-    </li>
-  </ul>
+            :href="sectionPath(workspaceId, section, item.id)"
+            :aria-label="
+              item.id + (section === 'actions' ? ' 的插件动作' : ' 的插件资源')
+            "
+            @click="
+              emit('open', $event, sectionPath(workspaceId, section, item.id))
+            "
+          >{{
+            section === "actions" ? item.actionCount : item.resourceCount
+          }}
+            项</a>
+        </td>
+        <td data-key="版本与安装">
+          <div>
+            <a
+              :href="path(item.id)"
+              :aria-label="'查看工作插件 ' + item.id"
+              :data-list-action="path(item.id)"
+              @click="emit('open', $event, path(item.id))"
+            >版本历史</a>
+            <a
+              v-if="item.publishedVersion && item.canManage"
+              href="/terminals"
+              @click="emit('open', $event, '/terminals')"
+            >终端安装</a>
+          </div>
+        </td>
+      </tr>
+    </tbody>
+  </table>
 </template>

@@ -6,6 +6,8 @@ import WorkPluginList from "../src/features/plugins/WorkPluginList.vue";
 test("工作插件按身份展示，分页重复不增加行，当前发布标签来自目录", async () => {
   const plugin = {
     id: "default",
+    actionCount: 3,
+    resourceCount: 2,
     publishedVersion: 7,
     versionLabel: "default-2026-12-13-18:00:00",
     hasDraft: true,
@@ -14,8 +16,9 @@ test("工作插件按身份展示，分页重复不增加行，当前发布标�
   const html = await renderToString(
     h(WorkPluginList, { workspaceId: "1", items: [plugin, plugin] }),
   );
-  expect(html.match(/<li>/g)).toHaveLength(1);
+  expect(html.match(/<tbody>/g)).toHaveLength(1);
   expect(html).toContain(plugin.versionLabel);
+  expect(html).toContain('href="/workspaces/1/plugin-actions/default"');
   expect(html).toContain("有草稿");
   expect(html).toContain('href="/workspaces/1/plugins/default"');
 });
@@ -117,7 +120,7 @@ test("可视化动作以输入和输出包围有序步骤，显示默认值及�
   );
   expect(html).toContain("threshold");
   expect(html).toContain("0.9");
-  expect(html).toContain("confidence");
+  expect(html).toContain("最低置信度");
   expect(html).toContain("最多 3 次");
 });
 test("插入判断后复制循环，跳过目标须在后续；复制不共享引用，移除不会复用步骤标识", () => {
@@ -572,13 +575,11 @@ test("资源已升级，重开动作时从下一页历史精确补回固定资�
         items: [{ version: 6, id: "91", kind: "resource", memberVersion: 1 }],
         nextCursor: null,
       }),
-    detail: vi
-      .fn()
-      .mockResolvedValue({
-        ...detail,
-        publishedVersion: 6,
-        resources: [historical],
-      }),
+    detail: vi.fn().mockResolvedValue({
+      ...detail,
+      publishedVersion: 6,
+      resources: [historical],
+    }),
   };
   const signal = new AbortController().signal;
   const pins = await readPinnedResources(
@@ -621,4 +622,365 @@ test("服务明确拒绝 UNAVAILABLE 后解除锁定，RESULT_UNKNOWN 保留原�
   await page.submit("saveAction", published, sample());
   expect(page.unknown.value).toBe(true);
   scope.stop();
+});
+// TC-SAGE-017
+test("工作插件的三个子项、筛选及编辑地址独立，不占用已有插件名", () => {
+  for (const area of ["actions", "resources", "operations"])
+    expect(pluginRoute("/workspaces/1/plugin-" + area)).toMatchObject({
+      workspaceId: "1",
+      section: area,
+    });
+  expect(pluginRoute("/workspaces/1/plugin-resources/default")).toMatchObject({
+    filter: "default",
+  });
+  expect(
+    pluginRoute("/workspaces/1/plugin-actions/service/9007199254740999"),
+  ).toMatchObject({ pluginId: "service", member: "9007199254740999" });
+  expect(pluginRoute("/workspaces/1/plugins/actions")?.pluginId).toBe(
+    "actions",
+  );
+  expect(
+    pluginRoute("/workspaces/1/plugin-operations/default/2"),
+  ).toBeUndefined();
+  expect(
+    pluginRoute("/workspaces/1/plugin-operations/instances/21"),
+  ).toMatchObject({ section: "operations", instanceId: "21" });
+});
+test("TC-SAGE-017 共用一个操作表头，未接入不列出专属组，兼容发送不公开", async () => {
+  const html = await renderToString(
+    h(WorkOperations, {
+      items: [
+        operations[1]!,
+        operations[1]!,
+        { ...operations[0]!, id: "send_text", name: "发送消息" },
+      ],
+    }),
+  );
+  expect(html.match(/<thead>/g)).toHaveLength(1);
+  expect(html.match(/模板定位/g)).toHaveLength(1);
+  expect(html).not.toContain("企微专属");
+  expect(html).not.toContain("发送消息");
+});
+import WorkMembers from "../src/features/plugins/WorkMembers.vue";
+test("TC-SAGE-017 列表区分内置入口与受控参数、动作版、插件版和实际执行版", async () => {
+  const item = {
+    ...published,
+    pluginId: "default",
+    name: "发送企微消息",
+    builtin: "send" as const,
+    publishedVersion: 5,
+    versionLabel: "default-v5",
+    canManage: false,
+    latestExecution: { status: "partial", version: 1 },
+  };
+  const html = await renderToString(
+    h(WorkMembers, { workspaceId: "1", section: "actions", items: [item] }),
+  );
+  expect(html).toContain("收件人");
+  expect(html).toContain("授权任务");
+  expect(html).toContain("部分完成");
+  expect(html).toContain("v5");
+  expect(html).toContain("v2");
+  expect(html).toContain("v1");
+  expect(html).not.toContain("编辑");
+});
+test("TC-SAGE-017 不自动插入打开企微，首个通用步骤可复制、删除及前插，空动作有错误", () => {
+  const flow = ref({
+    ...sample(),
+    inputs: {},
+    outputs: {},
+    steps: [] as Flow["steps"],
+  });
+  const editor = useActionFlow(
+    flow,
+    () => operations,
+    () => [],
+  );
+  expect(editor.issues.value[0]?.field).toBe("步骤");
+  const first = editor.insert(0, "operation", "cv_locate")!;
+  expect(first).toMatchObject({ type: "cv_locate" });
+  expect(editor.copy(first.id)).toBeDefined();
+  editor.remove(first.id);
+  expect(flow.value.steps).toHaveLength(1);
+  expect(editor.insert(0, "operation", "open_qiwei")).toBeDefined();
+});
+
+test("TC-SAGE-017 移动保留两个插件基线、源资源固定版与目标选择，结果未知按原命令核对", async () => {
+  const scope = effectScope();
+  const saveAction = vi
+    .fn()
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce({ ...published, hasDraft: true });
+  const page = scope.run(() =>
+    useWorkPlugin(
+      session(),
+      { detail: vi.fn().mockResolvedValue(detail), saveAction },
+      "1",
+      "default",
+    ),
+  )!;
+  await page.refresh();
+  const move = {
+    pluginId: "service",
+    baseVersion: 3,
+    resources: [
+      {
+        resourceId: "11",
+        resourceVersion: 2,
+        targetId: "12",
+        targetVersion: 1,
+      },
+    ],
+  };
+  await page.submit("saveAction", published, sample(), undefined, move);
+  move.resources.length = 0;
+  await page.reconcile();
+  expect(saveAction.mock.calls[1]?.[2]).toMatchObject({
+    baseVersion: 7,
+    move: {
+      pluginId: "service",
+      baseVersion: 3,
+      resources: [
+        {
+          resourceId: "11",
+          resourceVersion: 2,
+          targetId: "12",
+          targetVersion: 1,
+        },
+      ],
+    },
+  });
+  expect(saveAction.mock.calls[0]?.[2].commandId).toEqual(
+    saveAction.mock.calls[1]?.[2].commandId,
+  );
+  scope.stop();
+});
+import { moveDependencies } from "../src/features/plugins/work-move";
+test("TC-SAGE-017 移动按已用的固定资源去重，排除类型和适配条件冲突的目标", () => {
+  const flow = sample();
+  const step = flow.steps[1]!;
+  if (step.kind === "condition") throw Error();
+  const pin = {
+    kind: "resource" as const,
+    resourceId: "91",
+    resourceVersion: 2,
+  };
+  step.input_mapping.image = step.input_mapping.image2 = pin;
+  const source = {
+    ...published,
+    id: "91",
+    definition: {
+      name: "模板",
+      dpi: 96,
+      content: { type: "image" as const, png: "abc" },
+    },
+  };
+  const other = {
+    ...source,
+    id: "92",
+    definition: { ...source.definition, dpi: 144 },
+  };
+  const matches = moveDependencies(
+    flow,
+    [source],
+    [other, { ...source, id: "93" }],
+  );
+  expect(matches).toHaveLength(1);
+  expect(matches[0]?.options.map((x) => x.id)).toEqual(["93"]);
+});
+test("TC-SAGE-017 内置动作只提供受控等待，不能复制、重排或发起普通任务", async () => {
+  const flow: Flow = {
+    ...sample(),
+    builtin: "send",
+    inputs: {},
+    outputs: {},
+    steps: [
+      {
+        id: "execution_open",
+        type: "execution_open",
+        kind: "operation",
+        input_mapping: { wait_seconds: { kind: "literal", value: 5 } },
+      },
+    ],
+  };
+  const html = await renderToString(
+    h(ActionFlowEditor, { modelValue: flow, operations: [], resources: [] }),
+  );
+  expect(html).toContain("定位目标会话");
+  expect(html).toContain("等待时间（秒）");
+  expect(html).not.toContain("插入步骤");
+  expect(html).not.toContain("复制步骤");
+  const editor = useActionFlow(
+    ref(flow),
+    () => [],
+    () => [],
+  );
+  expect(editor.issues.value).toEqual([]);
+  expect(editor.copy("execution_open")).toBeUndefined();
+  const step = flow.steps[0]!;
+  if (step.kind !== "operation") throw Error();
+  step.input_mapping.wait_seconds = { kind: "literal", value: 21 };
+  expect(
+    useActionFlow(
+      ref(flow),
+      () => [],
+      () => [],
+    ).issues.value[0]?.field,
+  ).toEqual("wait_seconds");
+});
+test("TC-SAGE-017 每个间隙可插入验证，默认显示字段名和步骤号", async () => {
+  const html = await renderToString(
+    h(ActionFlowEditor, {
+      modelValue: sample(),
+      operations: [
+        ...operations,
+        { ...operations[1]!, id: "cv_contain", name: "模板验证" },
+      ],
+      resources: [],
+    }),
+  );
+  expect(html.match(/在第 \d 步后插入/g)?.length).toBe(3);
+  expect(html).toContain("第 2 步 · 匹配位置");
+  const blank = await renderToString(
+    h(ActionFlowEditor, {
+      modelValue: { ...sample(), steps: [] },
+      operations: [
+        ...operations,
+        { ...operations[1]!, id: "cv_contain", name: "模板验证" },
+      ],
+      resources: [],
+    }),
+  );
+  expect(blank).toContain("添加模板验证");
+  expect(html).not.toContain("$prev.find.output.match");
+});
+test("TC-SAGE-017 仅受保护的提交步骤提供额外核验", async () => {
+  for (const [builtin, id] of [
+    ["bind", "submit_account_binding_code"],
+    ["exit", "confirm_sign_out"],
+    ["send", "press_enter"],
+  ] as const) {
+    const flow: Flow = {
+      ...sample(),
+      builtin,
+      inputs: {},
+      outputs: {},
+      steps: [
+        {
+          id,
+          type: id,
+          kind: "operation",
+          input_mapping: {
+            wait_seconds: { kind: "literal", value: 5 },
+            recheck: { kind: "literal", value: true },
+          },
+        },
+      ],
+    };
+    const html = await renderToString(
+      h(ActionFlowEditor, { modelValue: flow, operations: [], resources: [] }),
+    );
+    expect(html).toContain("提交前再次核验");
+    expect(html).toContain("checked");
+  }
+});
+test("TC-SAGE-017 移动时间线按成员版排序，区分来源与目标的插件版", async () => {
+  const base = {
+    name: "检查工作台",
+    id: "9",
+    kind: "action" as const,
+    modifiedAt: published.modifiedAt,
+    publishedAt: published.modifiedAt,
+  };
+  const html = await renderToString(
+    h(WorkTimeline, {
+      items: [
+        {
+          ...base,
+          version: 1,
+          versionLabel: "ops-首次发布",
+          memberVersion: 3,
+          sourcePluginId: "default",
+          sourceVersion: 12,
+        },
+        {
+          ...base,
+          version: 11,
+          versionLabel: "default-较早",
+          memberVersion: 2,
+        },
+      ],
+      member: { ...published, version: 3 },
+      dirty: false,
+      canManage: true,
+    }),
+  );
+  expect(html.indexOf("ops-首次发布")).toBeLessThan(
+    html.indexOf("default-较早"),
+  );
+  expect(html).toContain("从 default v12 移入");
+});
+import LatestExecution from "../src/features/plugins/LatestExecution.vue";
+test("TC-SAGE-017 绑定码提交仍待核验，系统调用无普通任务链接", async () => {
+  const html = await renderToString(
+    h(LatestExecution, {
+      execution: {
+        status: "submitted",
+        version: 2,
+        startedAt: published.modifiedAt,
+        terminalId: "25",
+      },
+      workspaceId: "1",
+      expanded: true,
+    }),
+  );
+  expect(html).toContain("绑定码已提交，待核验");
+  expect(html).toContain("终端 25");
+  expect(html).not.toContain("fixed-tasks");
+  expect(html).not.toContain("成功");
+});
+import { availableResources } from "../src/features/plugins/pinned-resources";
+test("TC-SAGE-017 未发布动作移动后的待发布副本只对该草稿可见", () => {
+  const image = {
+    id: "31",
+    version: 1,
+    editRevision: 0,
+    modifiedAt: published.modifiedAt,
+    hasDraft: true,
+    pendingFor: "9",
+    definition: {
+      name: "工作台",
+      content: { type: "image" as const, png: "abc" },
+    },
+  };
+  expect(availableResources([image], [], "9")).toEqual([image]);
+  expect(availableResources([image], [], "11")).toEqual([]);
+  expect(availableResources([image], undefined, "9")).toEqual([image]);
+  expect(availableResources([image], undefined, undefined)).toEqual([]);
+});
+test("TC-SAGE-017 区分内置 v5 实际运行分支和编辑模板", async () => {
+  const row = {
+    ...published,
+    name: "发送企微消息",
+    pluginId: "default",
+    canManage: true,
+    publishedVersion: 5,
+    versionLabel: "内置 v5",
+    builtin: "send" as const,
+    baseline: {
+      pluginVersion: 5 as const,
+      manifestDigest: "a".repeat(64),
+      branches: [1, 2].map((version) => ({
+        version,
+        file: "source-" + version,
+        digest: "b".repeat(64),
+      })),
+      template: true,
+    },
+  };
+  const html = await renderToString(
+    h(WorkMembers, { workspaceId: "1", section: "actions", items: [row] }),
+  );
+  expect(html).toContain("v1 / v2");
+  expect(html).toContain("编辑模板");
 });

@@ -54,6 +54,7 @@ export function useWorkPlugin(
     member?: Member,
     definition?: Flow | Resource["definition"],
     version?: number,
+    move?: Action["move"],
   ) {
     const detail = page.result.value;
     if (
@@ -75,6 +76,9 @@ export function useWorkPlugin(
       if (!save) return;
       const body = {
         ...base,
+        ...(move
+          ? { move: JSON.parse(JSON.stringify(move)) as Action["move"] }
+          : {}),
         definition: JSON.parse(JSON.stringify(definition)) as Flow,
       };
       pending = (token, signal) => save(token, pluginId, body, signal);
@@ -87,6 +91,9 @@ export function useWorkPlugin(
       if (!save) return;
       const body = {
         ...base,
+        ...(move
+          ? { move: JSON.parse(JSON.stringify(move)) as Action["move"] }
+          : {}),
         definition: JSON.parse(
           JSON.stringify(definition),
         ) as Resource["definition"],
@@ -132,7 +139,16 @@ export function useWorkPlugin(
       unknown.value = false;
       if ("actions" in response) page.result.value = response;
       else if ("versionLabel" in response) {
-        notice.value = "已发布 " + response.versionLabel;
+        notice.value =
+          "已发布 " +
+          response.versionLabel +
+          (response.targetPluginId
+            ? "，同时发布 " +
+              response.targetPluginId +
+              " v" +
+              response.targetVersion +
+              "。终端需另行安装。"
+            : "");
         await page.read((token, s) =>
           api.detail(token, workspaceId, pluginId, s),
         );

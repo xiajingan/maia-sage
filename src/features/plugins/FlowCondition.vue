@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { operators, type Condition, type useActionFlow } from "./action-flow";
 const props = defineProps<{
+  describe?: (path: string) => string;
   options: ReturnType<ReturnType<typeof useActionFlow>["sources"]>;
   later: { id: string; name: string }[];
 }>();
@@ -54,7 +55,7 @@ function reset(clause: Condition["clauses"][number], changed = false) {
         :key="o.path"
         :value="o.path"
       >
-        {{ o.path }} · {{ o.type }}
+        {{ describe?.(o.path) ?? o.path }} · {{ o.type }}
       </option>
       <option
         v-if="clause.source && !source(clause.source)"

@@ -2,6 +2,7 @@
 import {
   computed,
   onMounted,
+  onBeforeUnmount,
   ref,
   shallowRef,
   useTemplateRef,
@@ -10,30 +11,40 @@ import {
 import Dialog from "primevue/dialog";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
-import ResourceRow from "../../ui/ResourceRow.vue";
+import { useWorkDirectory } from "./work-directory";
+import { useMemberMove, adaptation } from "./work-move";
+import { sectionPath, sections, type Section } from "./plugin-route";
+import { publicOperations, protectedFlows } from "./work-labels";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { WorkApi } from "../../api/work-plugins";
 import type { FixedTaskApi } from "../../api/mud";
-import { readPinnedResources } from "./pinned-resources";
+import { availableResources, readPinnedResources } from "./pinned-resources";
 import { useWorkPlugin } from "./work-plugin";
 import type { Action, Resource, Release, Flow, Detail } from "./action-flow";
 import ActionFlowEditor from "./ActionFlowEditor.vue";
 import WorkResourceEditor from "./WorkResourceEditor.vue";
 import WorkTimeline from "./WorkTimeline.vue";
 import FlowSample from "./FlowSample.vue";
+import LatestExecution from "./LatestExecution.vue";
 import WorkExecutions from "./WorkExecutions.vue";
 import "./plugin-authoring.css";
 import "./work-plugins.css";
 const props = defineProps<{
   workspaceId: string;
   pluginId: string;
+  section?: Section;
+  member?: string;
   session: ReturnType<typeof createSessionController>;
   api: WorkApi;
   getTask?: FixedTaskApi["getFixedTask"];
   listTasks?: FixedTaskApi["listFixedTasks"];
 }>();
-const emit = defineEmits<{ back: [] }>();
+const emit = defineEmits<{
+  back: [];
+  replace: [path: string];
+  open: [event: globalThis.MouseEvent, path: string];
+}>();
 const { session, workspaceId, pluginId, api } = props;
 const {
   result,
@@ -55,26 +66,68 @@ const operations = useWorkspaceRead<Awaited<ReturnType<WorkApi["operations"]>>>(
   workspaceId,
 );
 const live = useWorkspaceRead<Detail>(session, workspaceId);
+const latest = useWorkspaceRead<Awaited<ReturnType<WorkApi["members"]>>>(
+  session,
+  workspaceId,
+);
+const execution = computed(
+  () =>
+    latest.result.value?.items.find((item) => item.id === selected.value?.id)
+      ?.latestExecution,
+);
+function loadLatest() {
+  const item = selected.value;
+  const name =
+    live.result.value?.actions.find((a) => a.id === item?.id)?.definition
+      .name ?? item?.definition.name;
+  if (!item?.version || !flow.value || !name) return;
+  latest.clear();
+  return latest.read((token, signal) =>
+    api.members(
+      token,
+      { workspaceId, pluginId, kind: "action", search: name },
+      signal,
+    ),
+  );
+}
+watch(live.result, (value) => {
+  if (value) void loadLatest();
+});
 const preview = useWorkspaceRead<Action | Resource>(session, workspaceId);
 type Member = Action | Resource;
 const selected = shallowRef<Member>();
-const area = ref<"actions" | "resources">("actions");
+const area = props.section === "resources" ? "resources" : "actions";
+const directory = useWorkDirectory(session, workspaceId, api, !!props.member);
+const missing = ref(false);
+const baseline = ref("");
+const builtin = computed(() => flow.value?.builtin);
+const source = computed(() =>
+  builtin.value ? (selected.value as Action | undefined)?.baseline : undefined,
+);
+const protectedInfo = computed(() =>
+  builtin.value ? protectedFlows[builtin.value] : undefined,
+);
 const flow = ref<Flow>(),
   resource = ref<Resource["definition"]>();
 const actionEditor = useTemplateRef("actionEditor"),
-  resourceEditor = useTemplateRef("resourceEditor");
+  resourceEditor =
+    useTemplateRef<InstanceType<typeof WorkResourceEditor>>("resourceEditor");
 const draft = computed(() => flow.value ?? resource.value);
-const dirty = computed(
+const dirty = computed<boolean>(
   () =>
     !!draft.value &&
-    JSON.stringify(draft.value) !== JSON.stringify(selected.value?.definition),
+    (moveChanged.value ||
+      JSON.stringify(draft.value) !== baseline.value ||
+      !!resourceEditor.value?.pending),
 );
 const status = computed(() =>
   dirty.value
     ? "修改未保存"
     : selected.value?.hasDraft
       ? "草稿已保存"
-      : "已发布",
+      : selected.value?.version
+        ? "已发布"
+        : "尚未保存",
 );
 const locked = computed(() => submitting.value || unknown.value);
 const timeline = ref(false);
@@ -85,32 +138,16 @@ const confirming = ref<
 const from = shallowRef<Release>();
 const records = shallowRef<Action>();
 const editorKey = ref(0);
-const rows = computed(() => result.value?.[area.value] ?? []);
-const dependencies = computed(() => {
-  const refs = new Map<string, string>();
-  for (const step of flow.value?.steps ?? [])
-    if (step.kind !== "condition")
-      for (const m of Object.values(step.input_mapping)) {
-        if (m.kind === "resource")
-          refs.set(
-            m.resourceId + ":" + m.resourceVersion,
-            (resources.value.find(
-              (r) => r.id === m.resourceId && r.version === m.resourceVersion,
-            )?.definition.name ?? m.resourceId) +
-              " · v" +
-              m.resourceVersion,
-          );
-      }
-  return Array.from(refs.values());
-});
+const rows = computed(() => result.value?.[area] ?? []);
 const resourcePicker = ref(false);
 const olderResources = shallowRef<Resource[]>([]);
 const pins = useWorkspaceRead<Resource[]>(session, workspaceId);
-const currentResources = computed(
-  () =>
-    live.result.value?.resources ??
-    result.value?.resources.filter((r) => !r.hasDraft) ??
-    [],
+const currentResources = computed(() =>
+  availableResources(
+    result.value?.resources ?? [],
+    live.result.value?.resources,
+    flow.value ? selected.value?.id : undefined,
+  ),
 );
 const resources = computed(() => {
   const versions = new Map<string, Resource>();
@@ -122,6 +159,48 @@ const resources = computed(() => {
     versions.set(item.id + ":" + item.version, item);
   return Array.from(versions.values());
 });
+const {
+  owner,
+  choices,
+  change,
+  move,
+  moving,
+  target,
+  pins: fixed,
+  changed: moveChanged,
+  blocked,
+  stale,
+  loadTarget,
+  reset: resetMove,
+} = useMemberMove(
+  session,
+  workspaceId,
+  api,
+  pluginId,
+  flow,
+  resources,
+  selected,
+);
+const referenceBlock = computed(
+  () =>
+    moving.value &&
+    resource.value &&
+    selected.value?.version &&
+    (!live.result.value ||
+      references(selected.value.id, live.result.value.actions).length > 0),
+);
+const unavailable = computed(
+  () =>
+    blocked.value ||
+    !!referenceBlock.value ||
+    !!(
+      flow.value &&
+      (!operations.result.value ||
+        operations.busy.value ||
+        pins.busy.value ||
+        live.busy.value)
+    ),
+);
 function loadPins() {
   pins.clear();
   const item = selected.value;
@@ -192,21 +271,40 @@ function loadPublished() {
     );
 }
 function loadOperations() {
+  operations.clear();
   return operations.read((token, signal) =>
     api.operations(token, workspaceId, signal),
   );
 }
+function recheck() {
+  if (flow.value && result.value && !submitting.value && !unknown.value)
+    void loadOperations();
+}
+onMounted(() => globalThis.window.addEventListener("focus", recheck));
+onBeforeUnmount(() => globalThis.window.removeEventListener("focus", recheck));
 async function load() {
+  operations.clear();
   await refresh();
-  if (result.value) void loadPublished();
+  if (!result.value) return;
+  const member = props.member;
+  if (!member) return;
+  const item = rows.value.find((row) => row.id === member);
+  missing.value =
+    !!(item && "content" in item.definition && (item as Resource).pendingFor) ||
+    (!item && (!member.startsWith("new") || !result.value.canManage));
+  if (missing.value) return;
+  void loadPublished();
+  edit(item, member === "new-image" ? "image" : "region");
 }
 onMounted(load);
 function leave() {
   sampleOpen.value = false;
+  latest.clear();
   resourcePicker.value = false;
   olderResources.value = [];
   pins.clear();
   selected.value = undefined;
+  resetMove();
   resource.value = undefined;
   flow.value = undefined;
   timeline.value = false;
@@ -242,7 +340,7 @@ watch(failure, (reason) => {
 function edit(item?: Member, kind?: "image" | "region") {
   selected.value = item;
   const def = item ? globalThis.structuredClone(item.definition) : undefined;
-  if (area.value === "actions") {
+  if (area === "actions") {
     flow.value =
       def && "steps" in def
         ? def
@@ -251,16 +349,9 @@ function edit(item?: Member, kind?: "image" | "region") {
             environment: "wecom",
             inputs: {},
             outputs: {},
-            steps: [
-              {
-                id: "open",
-                type: "open_qiwei",
-                kind: "operation",
-                input_mapping: {},
-              },
-            ],
+            steps: [],
           };
-    if (!operations.result.value) void loadOperations();
+    void loadOperations();
   } else
     resource.value =
       def && "content" in def
@@ -278,26 +369,73 @@ function edit(item?: Member, kind?: "image" | "region") {
                     h_ratio: 1,
                   },
           };
+  baseline.value = JSON.stringify(draft.value);
+  resetMove();
   editorKey.value++;
 }
-function open(item?: Member, kind?: "image" | "region") {
-  notice.value = "";
-  edit(item, kind);
-}
+
+// A member's version sequence spans plugin boundaries. Follow one page per request.
+const historyOwners = new Map<Release, string>();
+const origin = ref<{ id: string; cursor: string }>();
 async function loadHistory() {
   const prev = history.result.value;
+  const member = resourcePicker.value ? undefined : selected.value;
+  const id = origin.value?.id ?? pluginId;
+  const cursor = prev?.nextCursor ?? origin.value?.cursor;
   await history.read(async (token, signal) => {
-    const page = await api.history(
-      token,
-      workspaceId,
-      pluginId,
-      signal,
-      prev?.nextCursor ?? undefined,
-    );
-    return { ...page, items: [...(prev?.items ?? []), ...page.items] };
+    const page = await api.history(token, workspaceId, id, signal, cursor);
+    if (signal.aborted) throw new Error();
+    let items = page.items;
+    if (member) {
+      items = items.filter(
+        (item) => item.id === member.id && !item.targetPluginId,
+      );
+      const migration = items.find(
+        (item) => item.sourcePluginId && item.sourceVersion,
+      );
+      if (migration) {
+        origin.value = {
+          id: migration.sourcePluginId!,
+          cursor: String(migration.sourceVersion),
+        };
+        items = items.slice(0, items.indexOf(migration) + 1);
+        page.nextCursor = null;
+      } else if (!page.nextCursor) {
+        origin.value = undefined;
+        if (
+          builtin.value &&
+          ![...(prev?.items ?? []), ...items].some(
+            (item) => item.memberVersion === 2,
+          )
+        ) {
+          const initial = await api.detail(token, workspaceId, id, signal, 5);
+          const base = initial.actions.find(
+            (a) => a.id === member.id && a.definition.builtin === builtin.value,
+          );
+          if (base?.version && initial.versionLabel)
+            items.push({
+              id: base.id,
+              version: 5,
+              memberVersion: base.version,
+              versionLabel: initial.versionLabel,
+              kind: "action",
+              name: base.definition.name,
+              modifiedAt: base.modifiedAt,
+              publishedAt: base.modifiedAt,
+            });
+        }
+      }
+    }
+    for (const item of items) historyOwners.set(item, id);
+    return {
+      nextCursor: page.nextCursor,
+      items: [...(prev?.items ?? []), ...items],
+    };
   }, !!prev);
 }
 function showTimeline(picker = false) {
+  origin.value = undefined;
+  historyOwners.clear();
   resourcePicker.value = picker;
   timeline.value = true;
   preview.clear();
@@ -309,9 +447,9 @@ function showVersion(item: Release) {
     const detail = await api.detail(
       token,
       workspaceId,
-      pluginId,
+      item.targetPluginId ?? historyOwners.get(item) ?? pluginId,
       signal,
-      item.version,
+      item.targetVersion ?? item.version,
     );
     const member = detail[
       item.kind === "action" ? "actions" : "resources"
@@ -330,16 +468,40 @@ async function complete(response: Awaited<ReturnType<typeof submit>>) {
   history.clear();
   preview.clear();
   if ("definition" in response) {
+    if (response.pluginId && response.pluginId !== pluginId) {
+      leave();
+      emit(
+        "replace",
+        sectionPath(workspaceId, area, response.pluginId, response.id),
+      );
+      return;
+    }
+    if (props.member !== response.id)
+      emit("replace", sectionPath(workspaceId, area, pluginId, response.id));
     selected.value = response;
     if (flow.value && "steps" in response.definition)
       flow.value = globalThis.structuredClone(response.definition);
     else if ("content" in response.definition)
       resource.value = globalThis.structuredClone(response.definition);
+    baseline.value = JSON.stringify(draft.value);
+    resetMove();
   } else {
+    if ("targetPluginId" in response && response.targetPluginId) {
+      leave();
+      emit(
+        "replace",
+        sectionPath(workspaceId, area, response.targetPluginId, response.id),
+      );
+      return;
+    }
     const id = "actions" in response ? selected.value?.id : response.id;
     const item = rows.value.find((r) => r.id === id);
     if (item) edit(item);
-    else leave();
+    else {
+      leave();
+      emit("back");
+      return;
+    }
     if ("actions" in response)
       notice.value = item?.hasDraft
         ? "历史版本已还原到草稿。重新发布后生效。"
@@ -354,14 +516,20 @@ async function confirm() {
   const cmd = confirming.value;
   confirming.value = undefined;
   if (!cmd) return;
+  if (
+    cmd === "publish" &&
+    (unavailable.value || dirty.value || actionEditor.value?.focusIssue())
+  ) {
+    notice.value = "请重新核对操作、资源与发布版本。";
+    return;
+  }
   if (cmd === "refresh") {
     leave();
     await load();
     return;
   }
   if (cmd === "leave") {
-    leave();
-    notice.value = "";
+    finishLeave();
     return;
   }
   if (cmd === "discard" && !selected.value?.hasDraft) {
@@ -375,7 +543,7 @@ async function confirm() {
   );
 }
 async function save() {
-  if (!draft.value || locked.value || !dirty.value) return;
+  if (!draft.value || locked.value || !dirty.value || unavailable.value) return;
   if (flow.value && (!actionEditor.value || actionEditor.value.focusIssue())) {
     notice.value = "请先修正标记的步骤或字段。";
     return;
@@ -386,89 +554,149 @@ async function save() {
       flow.value ? "saveAction" : "saveResource",
       selected.value,
       draft.value,
+      undefined,
+      move.value,
     ),
   );
 }
-function back() {
-  if (locked.value) return;
-  if (dirty.value) {
-    confirming.value = "leave";
-    return;
-  }
-  if (draft.value) {
-    leave();
-    notice.value = "";
-  } else emit("back");
+let resume: (() => void) | undefined;
+function guard(proceed: () => void) {
+  if (locked.value) return true;
+  if (!dirty.value) return false;
+  resume = proceed;
+  confirming.value = "leave";
+  return true;
 }
+function finishLeave() {
+  const next = resume;
+  resume = undefined;
+  leave();
+  next?.();
+}
+async function saveAndLeave() {
+  confirming.value = undefined;
+  await save();
+  if (!dirty.value && selected.value) finishLeave();
+}
+function back() {
+  if (!guard(() => emit("back"))) emit("back");
+}
+function unload(event: globalThis.BeforeUnloadEvent) {
+  if (dirty.value || locked.value) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+}
+onMounted(() => globalThis.window.addEventListener("beforeunload", unload));
+onBeforeUnmount(() =>
+  globalThis.window.removeEventListener("beforeunload", unload),
+);
+defineExpose({ guard });
 </script>
 <template>
-  <PageHeader
-    :title="
-      draft?.name ||
-        (draft ? (flow ? '新建 Action' : '新建 Resource') : pluginId)
-    "
-    :description="
-      draft
-        ? pluginId + ' · ' + (flow ? '企业微信' : 'Resource 管理')
-        : (result?.versionLabel ?? '从未发布')
-    "
-    focus-title
-  >
-    <template #breadcrumb>
-      <button
-        class="text-action"
-        :disabled="locked"
-        @click="back"
-      >
-        {{ draft ? "返回 " + pluginId : "返回工作插件" }}
-      </button>
-    </template>
-    <template
-      v-if="result"
-      #actions
+  <div :class="{ 'work-summary': draft }">
+    <PageHeader
+      :title="
+        draft?.name || (draft ? (flow ? '新建动作' : '新建资源') : pluginId)
+      "
+      :description="
+        draft
+          ? pluginId + ' · ' + (flow ? '企业微信' : '插件资源')
+          : (result?.versionLabel ?? '从未发布')
+      "
+      focus-title
     >
-      <button
-        v-if="!draft || selected?.version"
-        :disabled="locked"
-        @click="showTimeline()"
-      >
-        {{ draft ? "版本时间线" : "版本历史" }}
-      </button>
-      <template v-if="draft && result.canManage">
+      <template #breadcrumb>
         <button
-          v-if="selected?.hasDraft && !selected.version"
+          class="text-action"
           :disabled="locked"
-          @click="confirming = 'discard'"
+          @click="back"
         >
-          删除草稿
-        </button>
-        <button
-          form="work-definition"
-          type="submit"
-          :disabled="
-            locked ||
-              !dirty ||
-              (!!flow &&
-                (!operations.result.value || pins.busy.value || live.busy.value))
-          "
-        >
-          保存草稿
-        </button>
-        <button
-          class="primary"
-          :disabled="locked || dirty || !selected?.hasDraft"
-          @click="confirming = 'publish'"
-        >
-          发布
+          {{ section ? "返回" + sections[section] : "返回工作插件" }}
         </button>
       </template>
-      <a
-        v-else-if="!draft"
-        class="action-link"
-        href="/terminals"
-      >终端安装与状态</a>
-    </template>
-  </PageHeader>
+      <template
+        v-if="result"
+        #actions
+      >
+        <button
+          v-if="!draft || selected?.version"
+          :disabled="locked"
+          @click="showTimeline()"
+        >
+          {{ draft ? "版本时间线" : "版本历史" }}
+        </button>
+        <template v-if="draft && result.canManage">
+          <button
+            v-if="selected?.hasDraft && !selected.version"
+            :disabled="locked"
+            @click="confirming = 'discard'"
+          >
+            删除草稿
+          </button>
+          <button
+            form="work-definition"
+            type="submit"
+            :disabled="locked || !dirty || unavailable"
+          >
+            保存草稿
+          </button>
+          <button
+            class="primary"
+            :disabled="locked || dirty || !selected?.hasDraft || unavailable"
+            @click="confirming = 'publish'"
+          >
+            发布
+          </button>
+        </template>
+        <a
+          v-else-if="!draft && result.publishedVersion && result.canManage"
+          class="action-link"
+          href="/terminals"
+        >终端安装与状态</a>
+      </template>
+    </PageHeader>
+    <div
+      v-if="draft && result"
+      class="flow-bar"
+    >
+      <div class="actions">
+        <StatusText
+          :label="status"
+          :tone="dirty ? 'warning' : selected ? 'success' : 'neutral'"
+        />
+        <small>{{
+          source?.template
+            ? "内置 " +
+              source.branches.map((b) => "v" + b.version).join(" / ")
+            : selected?.version
+              ? "当前发布 v" + selected.version
+              : "从未发布"
+        }}
+          · 工作插件 {{ result.versionLabel ?? pluginId }}</small>
+      </div>
+      <div
+        v-if="flow && selected?.version"
+        class="actions"
+      >
+        <small>最近执行</small>
+        <LatestExecution
+          :workspace-id="workspaceId"
+          :execution="execution"
+        />
+        <button
+          v-if="listTasks && execution?.status !== 'forbidden'"
+          class="text-action"
+          @click="
+            records = selected as Action;
+            loadLatest();
+          "
+        >
+          执行记录
+        </button>
+      </div>
+    </div>
+  </div>
   <div class="work-stack">
     <p
       v-if="busy || submitting"
@@ -519,139 +747,180 @@ function back() {
           重试读取
         </button>
       </div>
-      <template v-if="!draft">
-        <div class="flow-bar">
-          <div
-            class="actions"
-            aria-label="插件内容"
-          >
-            <button
-              :class="{ primary: area === 'actions' }"
-              :aria-pressed="area === 'actions'"
-              @click="area = 'actions'"
-            >
-              Action 管理
-            </button>
-            <button
-              :class="{ primary: area === 'resources' }"
-              :aria-pressed="area === 'resources'"
-              @click="area = 'resources'"
-            >
-              Resource 管理
-            </button>
-          </div>
-          <div
-            v-if="result.canManage"
-            class="actions"
-          >
-            <button
-              v-if="area === 'actions'"
-              @click="open()"
-            >
-              新建 Action
-            </button>
-            <template v-else>
-              <button @click="open(undefined, 'image')">
-                新建图片模板
-              </button><button @click="open(undefined, 'region')">
-                新建识别区域
-              </button>
-            </template>
-          </div>
-        </div>
-        <section
-          class="panel plugin-version-list"
-          :aria-label="area === 'actions' ? '动作列表' : '资源列表'"
-        >
-          <p
-            v-if="!rows.length"
-            class="notice"
-          >
-            暂无{{ area === "actions" ? "动作" : "资源" }}。{{
-              result.canManage ? "可从上方新建。" : ""
-            }}
-          </p>
-          <ResourceRow
-            v-for="item in rows"
-            :key="item.id"
-          >
-            <template #identity>
-              <strong>{{ item.definition.name }}</strong>
-            </template>
-            <template #status>
-              <StatusText
-                :label="item.hasDraft ? '有草稿' : '已发布'"
-                :tone="item.hasDraft ? 'warning' : 'success'"
-              />
-            </template>
-            <template #metadata>
-              {{ item.version ? "v" + item.version : "从未发布" }} ·
-              {{
-                "steps" in item.definition
-                  ? "企业微信 · " + item.definition.steps.length + " 步"
-                  : item.definition.content.type === "image"
-                    ? "图片模板"
-                    : "识别区域"
-              }}
-              <small v-if="'content' in item.definition">{{ item.definition.applicationVersion ?? "不限企微版本" }} ·
-                {{
-                  item.definition.dpi
-                    ? item.definition.dpi + " DPI"
-                    : "不限 DPI"
-                }}</small>
-            </template>
-            <template #actions>
-              <button
-                v-if="'steps' in item.definition && item.version && listTasks"
-                @click="records = item as Action"
-              >
-                执行记录
-              </button>
-              <button
-                :aria-label="
-                  (result.canManage ? '编辑 ' : '查看 ') + item.definition.name
-                "
-                @click="open(item)"
-              >
-                {{ result.canManage ? "编辑" : "查看" }}
-              </button>
-            </template>
-          </ResourceRow>
-        </section>
-      </template>
+      <p
+        v-if="missing"
+        role="alert"
+      >
+        此项已移动、已删除或无权访问，请返回列表重新查找。
+      </p>
+      <div
+        v-else-if="!draft"
+        class="actions"
+      >
+        <a
+          v-for="key in ['actions', 'resources'] as const"
+          :key="key"
+          class="action-link"
+          :href="sectionPath(workspaceId, key, pluginId)"
+          @click="emit('open', $event, sectionPath(workspaceId, key, pluginId))"
+        >{{ sections[key] }} ·
+          {{ key === "actions" ? result.actionCount : result.resourceCount }}</a>
+      </div>
       <template v-else>
         <div class="flow-bar">
-          <div class="actions">
-            <StatusText
-              :label="status"
-              :tone="dirty ? 'warning' : 'success'"
-            /><small>{{
-              selected?.version ? "当前发布 v" + selected.version : "从未发布"
-            }}
-              · 工作插件 {{ result.versionLabel ?? pluginId }}</small>
-          </div>
-          <div class="actions">
+          <label v-if="result.canManage && !builtin">所属插件
+            <select
+              v-model="owner"
+              :disabled="locked"
+              @change="change"
+            >
+              <option :value="pluginId">{{ pluginId }}</option>
+              <option
+                v-for="plugin in directory.plugins.value.filter(
+                  (p) => p.canManage && p.id !== pluginId,
+                )"
+                :key="plugin.id"
+              >
+                {{ plugin.id }}
+              </option>
+            </select>
+          </label>
+          <small v-else>{{
+            builtin
+              ? "内置动作固定归属 default。系统调用、必需校验和步骤顺序受保护。"
+              : "所属插件 " + pluginId
+          }}</small>
+          <button
+            v-if="
+              !builtin &&
+                (directory.result.value?.nextCursor || directory.failure.value)
+            "
+            :disabled="directory.busy.value"
+            @click="directory.loadMore"
+          >
+            加载更多插件
+          </button>
+          <div
+            v-if="flow && !builtin"
+            class="actions"
+          >
             <button
-              v-if="flow && result.canManage"
+              v-if="result.canManage"
               :disabled="locked"
               @click="showTimeline(true)"
             >
               历史资源
             </button>
             <button
-              v-if="flow && operations.result.value"
+              :disabled="locked || operations.busy.value"
+              @click="loadOperations"
+            >
+              刷新可用操作
+            </button>
+            <button
+              v-if="operations.result.value"
               @click="sampleOpen = true"
             >
               样例演算
             </button>
-            <button
-              v-if="flow && selected?.version && listTasks"
-              @click="records = selected as Action"
-            >
-              执行记录
-            </button>
           </div>
+          <small v-if="protectedInfo">{{ protectedInfo.entry }} · {{ protectedInfo.hint }}</small>
         </div>
+        <details v-if="source">
+          <summary>
+            内置 v{{ source.pluginVersion }} ·
+            {{
+              source.template
+                ? "编辑模板的初始等待为 5 秒，原版运行参数按分支确定。"
+                : "查看原版运行分支"
+            }}
+          </summary>
+          <p
+            v-for="branch in source.branches"
+            :key="branch.file"
+          >
+            v{{ branch.version }} · {{ branch.file
+            }}<small>摘要 {{ branch.digest }}</small>
+          </p>
+          <small>内置清单摘要 {{ source.manifestDigest }}</small>
+        </details>
+        <section
+          v-if="moving"
+          class="panel notice work-stack"
+          aria-label="更改所属插件"
+        >
+          <h2>{{ pluginId }} → {{ owner }}</h2>
+          <p
+            v-if="target.busy.value"
+            role="status"
+          >
+            正在核对目标版本…
+          </p>
+          <p
+            v-if="target.failure.value"
+            role="alert"
+          >
+            无法核对目标归属或发布权。<button @click="loadTarget">
+              重试读取
+            </button>
+          </p>
+          <template v-if="target.result.value">
+            <p>
+              源版本 {{ result.versionLabel ?? "从未发布" }} · 目标版本
+              {{ target.result.value.versionLabel ?? "从未发布" }}
+            </p>
+            <p>
+              {{
+                selected?.version
+                  ? "保存只记录拟移动方向。发布后两个插件各生成一版。"
+                  : "此项尚未发布，保存后直接更改草稿归属。"
+              }}
+            </p>
+            <p
+              v-if="stale"
+              role="alert"
+            >
+              目标版本已变化，请重新核对并保存。
+            </p>
+            <p
+              v-if="referenceBlock"
+              role="alert"
+            >
+              源插件仍有动作引用或引用尚未核实，请先调整引用并发布。
+            </p>
+            <label
+              v-for="pin in fixed"
+              :key="pin.key"
+            >{{ pin.name }} ·
+              {{
+                pin.definition ? adaptation(pin.definition) : "固定版本不可用"
+              }}
+              <select
+                :disabled="locked || !pin.definition"
+                :value="choices[pin.key] ?? ''"
+                @change="
+                  choices[pin.key] = ($event.target as HTMLSelectElement).value
+                "
+              >
+                <option value="">复制此版（保留源资源）</option>
+                <option
+                  v-for="r in pin.options"
+                  :key="r.id"
+                  :value="r.id + '/' + r.version"
+                >
+                  改用 {{ r.definition.name }} · v{{ r.version }} ·
+                  {{ adaptation(r.definition) }}
+                </option>
+              </select>
+            </label>
+            <p
+              v-if="blocked"
+              role="alert"
+            >
+              有依赖不可用，请重新选择资源或改为复制。
+            </p>
+          </template>
+        </section>
         <p
           v-if="resource"
           class="muted"
@@ -695,14 +964,20 @@ function back() {
           </p>
           <fieldset
             class="work-definition"
-            :disabled="locked || (!!resource && !result.canManage)"
+            :disabled="
+              locked ||
+                (!!resource && !result.canManage) ||
+                !!(flow && operations.busy.value)
+            "
           >
             <ActionFlowEditor
-              v-if="flow && operations.result.value"
+              v-if="flow"
               :key="editorKey"
               ref="actionEditor"
               v-model="flow"
-              :operations="operations.result.value.items"
+              :operations="
+                publicOperations(operations.result.value?.items ?? [])
+              "
               :read-only="!result.canManage"
               :resources="resources"
             />
@@ -760,7 +1035,7 @@ function back() {
           :resource-picker="resourcePicker"
           :can-manage="result.canManage"
           :dirty="dirty"
-          :more="!!history.result.value.nextCursor"
+          :more="!!history.result.value.nextCursor || !!origin"
           :busy="history.busy.value || preview.busy.value"
           @pick="pickResource"
           @load="loadHistory"
@@ -831,27 +1106,76 @@ function back() {
         <p v-else>
           离开后将丢弃未保存的输入。
         </p>
-        <p v-if="confirming === 'publish' && dependencies.length">
-          固定资源 · {{ dependencies.join("、") }}
-        </p>
+        <template v-if="confirming === 'publish'">
+          <p v-if="moving">
+            从 {{ result.versionLabel ?? pluginId }} 移除，添加到
+            {{
+              target.result.value?.versionLabel ?? owner
+            }}，两边各新增一个发布版本。
+          </p>
+          <p
+            v-for="pin in fixed"
+            :key="pin.key"
+          >
+            {{ pin.name }} ·
+            {{
+              moving
+                ? choices[pin.key]
+                  ? "改用 " +
+                    pin.options.find(
+                      (o) => o.id + "/" + o.version === choices[pin.key],
+                    )?.definition.name +
+                    " " +
+                    choices[pin.key]
+                  : "复制此版"
+                : "固定引用"
+            }}
+          </p>
+          <p v-if="resource">
+            {{ adaptation(resource) }}。旧动作的固定资源不会自动更新。
+          </p>
+          <p>
+            {{ protectedInfo?.entry ?? (flow ? "普通任务" : "插件资源") }} ·
+            发布后需另选兼容终端安装。
+          </p>
+        </template>
         <p v-if="confirming === 'publish' && resource">
           可见引用 · {{ usedBy.join("、") || "暂无" }}
         </p>
         <template #footer>
-          <button @click="confirming = undefined">
-            取消
-          </button><button
-            class="primary"
-            @click="confirm"
-          >
-            确认{{
-              confirming === "publish"
-                ? "发布"
-                : confirming === "restore"
-                  ? "还原"
-                  : "丢弃"
-            }}
-          </button>
+          <template v-if="confirming === 'leave'">
+            <button @click="confirming = undefined">
+              继续编辑
+            </button>
+            <button
+              :disabled="unavailable"
+              @click="saveAndLeave"
+            >
+              保存后离开
+            </button>
+            <button
+              class="primary"
+              @click="confirm"
+            >
+              放弃离开
+            </button>
+          </template>
+          <template v-else>
+            <button @click="confirming = undefined">
+              取消
+            </button><button
+              class="primary"
+              @click="confirm"
+            >
+              确认{{
+                confirming === "publish"
+                  ? "发布"
+                  : confirming === "restore"
+                    ? "还原"
+                    : "丢弃"
+              }}
+            </button>
+          </template>
         </template>
       </Dialog>
       <Dialog
@@ -861,8 +1185,19 @@ function back() {
         :header="records?.definition.name + ' · 执行记录'"
         @update:visible="records = undefined"
       >
+        <strong>最近实际执行</strong>
+        <LatestExecution
+          :workspace-id="workspaceId"
+          :execution="execution"
+          expanded
+        />
         <WorkExecutions
-          v-if="records && listTasks"
+          v-if="
+            records &&
+              listTasks &&
+              (!builtin || builtin === 'send') &&
+              execution?.status !== 'forbidden'
+          "
           :action-id="records.id"
           :workspace-id="workspaceId"
           :session="session"

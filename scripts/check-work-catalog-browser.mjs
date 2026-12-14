@@ -1,0 +1,426 @@
+// TC-SAGE-017
+import assert from "node:assert/strict";
+import { expect } from "@playwright/test";
+import { join } from "node:path";
+import { common, environment } from "./check-work-plugins-browser.mjs";
+
+const modifiedAt = "2026-12-13T11:00:00Z";
+const png =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const member = (id, definition) => ({
+  id,
+  version: 2,
+  modifiedAt,
+  definition,
+  editRevision: 0,
+  hasDraft: false,
+});
+const builtin = (id, name, key, steps) => ({
+  ...member(id, {
+    name,
+    builtin: key,
+    environment: "wecom",
+    inputs: {},
+    outputs: {},
+    steps: steps.map((type) => ({
+      type,
+      id: type,
+      kind: "operation",
+      input_mapping: { wait_seconds: { kind: "literal", value: 5 } },
+    })),
+  }),
+  baseline: {
+    pluginVersion: 5,
+    template: true,
+    manifestDigest: "a".repeat(64),
+    branches: [1, 2].map((version) => ({
+      version,
+      file: "wecom/" + key + "-" + version + ".json",
+      digest: "b".repeat(64),
+    })),
+  },
+});
+const image = member("91", {
+  name: "工作台图标",
+  dpi: 96,
+  content: { type: "image", png },
+});
+const region = member("92", {
+  name: "导航区域",
+  content: { type: "region", x_ratio: 0, y_ratio: 0, w_ratio: 0.2, h_ratio: 1 },
+});
+const regular = member("101", {
+  name: "检查工作台",
+  environment: "wecom",
+  inputs: {
+    threshold: {
+      label: "最低置信度",
+      type: "number",
+      required: true,
+      default: 0.9,
+    },
+  },
+  outputs: { found: { type: "boolean", source: "$prev.find.output.found" } },
+  steps: [
+    {
+      type: "cv_locate",
+      id: "find",
+      kind: "operation",
+      input_mapping: {
+        resource: { kind: "resource", resourceId: "91", resourceVersion: 2 },
+        region: { kind: "resource", resourceId: "92", resourceVersion: 2 },
+        confidence: { kind: "ref", value: "$input.threshold" },
+      },
+    },
+  ],
+});
+const catalog = (id, actions, resources, version) => ({
+  id,
+  actions,
+  resources,
+  publishedVersion: version,
+  canManage: true,
+  actionCount: actions.length,
+  resourceCount: resources.length,
+  versionLabel: version ? id + "-2026-12-13-19:00:00" : null,
+  hasDraft: false,
+});
+export async function checkCatalog(page, origin) {
+  const plugins = [
+    catalog(
+      "default",
+      [
+        builtin("1", "发送企微消息", "send", [
+          "open_qiwei",
+          "execution_open",
+          "execution_fill",
+          "focus_chat_input",
+          "press_enter",
+          "verify_sent_message",
+        ]),
+        builtin("2", "绑定企微账号", "bind", [
+          "open_workbench",
+          "open_app_search",
+          "focus_app_search",
+          "enter_app_name",
+          "open_matching_app",
+          "focus_account_binding_code",
+          "enter_account_binding_code",
+          "submit_account_binding_code",
+        ]),
+        builtin("3", "退出企微", "exit", [
+          "open_profile",
+          "open_settings",
+          "sign_out",
+          "confirm_sign_out",
+          "verify_login",
+        ]),
+        regular,
+      ],
+      [image, region],
+      8,
+    ),
+    catalog("service", [], [{ ...image, id: "96" }], 3),
+  ];
+  const calls = [];
+  let allowed = true,
+    connected = true;
+  const summary = (plugin) => ({
+    id: plugin.id,
+    actionCount: plugin.actions.length,
+    resourceCount: plugin.resources.length,
+    hasDraft: plugin.hasDraft,
+    versionLabel: plugin.versionLabel,
+    publishedVersion: plugin.publishedVersion,
+    canManage: allowed,
+  });
+  await page.route(/\/api\/mud\/v1\/work-plugins/, async (route) => {
+    const request = route.request(),
+      url = new URL(request.url()),
+      q = url.searchParams;
+    const path = url.pathname.split("/work-plugins")[1];
+    const send = (json) => route.fulfill({ json });
+    if (request.method() === "GET") {
+      if (!path) return send({ items: plugins.map(summary), nextCursor: null });
+      if (path === "/operations")
+        return send({ items: connected ? [common, environment] : [common] });
+      if (path === "/members") {
+        const actions = q.get("kind") === "action";
+        const items = plugins.flatMap((plugin) => {
+          if (q.get("pluginId") && plugin.id !== q.get("pluginId")) return [];
+          return plugin[actions ? "actions" : "resources"]
+            .filter((row) =>
+              row.definition.name.includes(q.get("search") ?? ""),
+            )
+            .map(({ definition, ...meta }) => {
+              const info = {
+                ...meta,
+                pluginId: plugin.id,
+                name: definition.name,
+                versionLabel: plugin.versionLabel,
+                publishedVersion: plugin.publishedVersion,
+                canManage: allowed,
+              };
+              if (actions)
+                return {
+                  ...info,
+                  builtin: definition.builtin,
+                  environment: "wecom",
+                  inputs: definition.inputs,
+                  outputs: definition.outputs,
+                  latestExecution:
+                    meta.id === "101"
+                      ? { status: "partial", version: 1, startedAt: modifiedAt }
+                      : { status: meta.id === "2" ? "submitted" : "none" },
+                };
+              const { type, ...box } = definition.content;
+              return {
+                ...info,
+                resourceType: type,
+                ...(type === "region"
+                  ? { region: box }
+                  : { thumbnail: png, variantCount: 1 }),
+                references:
+                  plugin.id === "default"
+                    ? [{ id: "101", name: "检查工作台" }]
+                    : [],
+              };
+            });
+        });
+        return send({ items, nextCursor: null });
+      }
+      const plugin = plugins.find((p) => p.id === path.split("/")[1]);
+      assert.ok(plugin, path);
+      return send({ ...plugin, canManage: allowed });
+    }
+    const body = request.postDataJSON();
+    calls.push(body);
+    if (!path) {
+      plugins.push(catalog(body.pluginId, [], [], null));
+      return send(plugins.at(-1));
+    }
+    const source = plugins.find((item) => path.startsWith("/" + item.id + "/")),
+      action = source.actions.find((a) => a.id === body.id);
+    if (path.endsWith("/actions/save")) {
+      Object.assign(action, {
+        definition: body.definition,
+        hasDraft: true,
+        editRevision: action.editRevision + 1,
+        move: body.move,
+      });
+      return send(action);
+    }
+    if (path === "/drafts/publish") {
+      assert.equal(body.id, "103");
+      action.hasDraft = false;
+      action.version = 1;
+      source.publishedVersion = 1;
+      source.versionLabel = "drafts-2026-12-13-19:30:00";
+      for (const row of source.resources) {
+        delete row.pendingFor;
+        row.hasDraft = false;
+      }
+      return send({
+        id: body.id,
+        version: 1,
+        memberVersion: 1,
+        kind: "action",
+        name: action.definition.name,
+        versionLabel: source.versionLabel,
+        modifiedAt,
+        publishedAt: modifiedAt,
+      });
+    }
+    assert.equal(path, "/default/publish");
+    const destination = plugins.at(-1);
+    source.actions = source.actions.filter((a) => a.id !== body.id);
+    destination.actions.push({
+      ...action,
+      move: undefined,
+      hasDraft: false,
+      version: 3,
+      editRevision: 0,
+    });
+    destination.resources = [image, region];
+    destination.publishedVersion = 1;
+    destination.versionLabel = "ops-2026-12-13-19:30:00";
+    return send({
+      id: body.id,
+      version: 9,
+      memberVersion: 3,
+      kind: "action",
+      name: action.definition.name,
+      versionLabel: "default-2026-12-13-19:30:00",
+      modifiedAt,
+      publishedAt: modifiedAt,
+      targetPluginId: "ops",
+      targetVersion: 1,
+    });
+  });
+  const main = page.locator("main");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const link = (name) => page.getByRole("link", { name, exact: true });
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const capture = async (name) => {
+    if (process.env.SAGE_EVIDENCE)
+      await page.screenshot({
+        animations: "disabled",
+        path: join(process.env.SAGE_EVIDENCE, name + ".png"),
+      });
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(origin + "/workspaces/1/plugins");
+  await button("新建插件").click();
+  await field("插件标识").fill("default");
+  await button("创建插件").click();
+  await expect(page.getByRole("alert")).toContainText("不能使用 default");
+  await field("插件标识").fill("ops");
+  await button("创建插件").click();
+  await expect(main.getByRole("row").filter({ hasText: "ops" })).toContainText(
+    "从未发布",
+  );
+  await expect(main.getByRole("link", { name: "终端安装" })).toHaveCount(0);
+  await link("ops 的插件动作").click();
+  await expect(field("筛选所属插件")).toHaveValue("ops");
+  await field("筛选所属插件").selectOption({ label: "全部插件" });
+  await expect(main.getByText("绑定码已提交，待核验")).toBeVisible();
+  await capture("actions");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await capture("actions360");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await link("编辑 发送企微消息").click();
+  await expect(main.getByRole("combobox", { name: "所属插件" })).toHaveCount(0);
+  await main.getByRole("button", { name: /单次提交/ }).click();
+  await field("等待时间（秒）").fill("20");
+  await field("提交前再次核验").check();
+  await capture("builtin");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await main
+    .getByRole("button", { name: /单次提交/ })
+    .evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await capture("builtin360");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await button("返回插件动作").click();
+  await button("保存后离开").click();
+  await expect(link("编辑 发送企微消息")).toBeFocused();
+  assert.deepEqual(calls.at(-1).definition.steps[4].input_mapping, {
+    wait_seconds: { kind: "literal", value: 20 },
+    recheck: { kind: "literal", value: true },
+  });
+  await field("搜索动作名称").fill("检查");
+  await link("编辑 检查工作台").click();
+  await main
+    .getByRole("combobox", { name: "所属插件" })
+    .selectOption("service");
+  const picker = main.getByRole("combobox", { name: /工作台图标/ });
+  await picker.selectOption("96/2");
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.equal(calls.at(-1).move.resources[0].targetId, "96");
+  await button("返回插件动作").click();
+  await expect(field("搜索动作名称")).toHaveValue("检查");
+  await expect(link("编辑 检查工作台")).toBeFocused();
+  await expect(main).toContainText("拟移至 service");
+  await link("编辑 检查工作台").click();
+  await expect(picker).toHaveValue("96/2");
+  await main.getByRole("combobox", { name: "所属插件" }).selectOption("ops");
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.deepEqual(calls.at(-1).move, {
+    pluginId: "ops",
+    baseVersion: null,
+    resources: [
+      { resourceId: "91", resourceVersion: 2 },
+      { resourceId: "92", resourceVersion: 2 },
+    ],
+  });
+  await link("插件资源").click();
+  await button("预览 工作台图标").first().waitFor();
+  await capture("resources");
+  await button("预览 工作台图标").first().click();
+  await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await link("编辑 导航区域").click();
+  await main.getByRole("combobox", { name: "所属插件" }).selectOption("ops");
+  await expect(main.getByText(/源插件仍有动作引用/)).toBeVisible();
+  await expect(button("保存草稿")).toBeDisabled();
+  await link("插件动作").click();
+  await button("放弃离开").click();
+  await link("编辑 检查工作台").click();
+  await button("发布").click();
+  await expect(page.getByRole("dialog")).toContainText("各新增一个发布版本");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page
+    .getByRole("dialog")
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await capture("move");
+  await button("确认发布").click();
+  await expect(page).toHaveURL(/plugin-actions\/ops\/101$/);
+  await expect(main.getByRole("combobox", { name: "所属插件" })).toHaveValue(
+    "ops",
+  );
+  // Reopen an unpublished draft that was moved with a private copy of its exact resource.
+  const draft = globalThis.structuredClone(regular);
+  Object.assign(draft, {
+    id: "103",
+    version: null,
+    hasDraft: true,
+    editRevision: 1,
+  });
+  const copies = [image, region].map((row, i) => {
+    const id = String(111 + i);
+    const mapping =
+      draft.definition.steps[0].input_mapping[i ? "region" : "resource"];
+    Object.assign(mapping, { resourceId: id, resourceVersion: 1 });
+    return {
+      ...row,
+      id,
+      version: 1,
+      hasDraft: true,
+      pendingFor: "103",
+      copiedFrom: { id: row.id, version: row.version },
+    };
+  });
+  plugins.push(catalog("drafts", [draft], copies, null));
+  await page.goto(origin + "/workspaces/1/plugin-actions/drafts/103");
+  await field("动作名称").fill("检查私有副本");
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.equal(
+    calls.at(-1).definition.steps[0].input_mapping.resource.resourceId,
+    "111",
+  );
+  await button("发布").click();
+  await button("确认发布").click();
+  await expect(main).toContainText("已发布 drafts-");
+  await link("插件动作").click();
+  await link("新建动作").click();
+  await field("动作名称").fill("保留未保存输入");
+  await expect(page.getByRole("option", { name: "打开企微" })).toHaveCount(1);
+  connected = false;
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+  await expect(page.getByRole("option", { name: "打开企微" })).toHaveCount(0);
+  await expect(field("动作名称")).toHaveValue("保留未保存输入");
+  connected = true;
+  await button("刷新可用操作").click();
+  await expect(page.getByRole("option", { name: "打开企微" })).toHaveCount(1);
+  await link("可用操作").click();
+  await button("放弃离开").click();
+  await expect(main.getByText("打开企微 · v1")).toBeVisible();
+  connected = false;
+  await button("刷新操作").click();
+  await expect(main.getByText("企微专属")).toHaveCount(0);
+  await expect(main.getByText("通用", { exact: true })).toBeVisible();
+  allowed = false;
+  await link("插件动作").click();
+  await expect(link("查看 检查工作台")).toBeVisible();
+  await expect(link("新建动作")).toHaveCount(0);
+  await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    360,
+  );
+  await page.evaluate(() => (document.documentElement.style.fontSize = ""));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.unroute(/\/api\/mud\/v1\/work-plugins/);
+}

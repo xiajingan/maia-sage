@@ -9,6 +9,7 @@ import type {
 const step = defineModel<MapStep>({ required: true });
 const props = defineProps<{
   op: Operation;
+  describe?: (value: string) => string;
   resources: Resource[];
   sources: ReturnType<typeof useActionFlow>["sources"];
 }>();
@@ -112,7 +113,9 @@ function toggleLoop(event: globalThis.Event) {
       <label>数组来源<select v-model="step.loop.for_each">
         <option value="">请选择</option>
         <option
-          v-for="item in sources(step.id, 'string').filter(o=>o.id==='inputs')"
+          v-for="item in sources(step.id, 'string').filter(
+            (o) => o.id === 'inputs',
+          )"
           :key="item.path"
         >
           {{ item.path }}
@@ -170,7 +173,14 @@ function toggleLoop(event: globalThis.Event) {
     } in fields"
     :key="name"
   >
-    <fieldset v-if="step.kind !== 'loop' || !('item_param' in step.loop) || step.loop.item_param !== name">
+    <fieldset
+      v-if="
+        step.kind !== 'loop' ||
+          !('item_param' in step.loop) ||
+          step.loop.item_param !== name
+      "
+      :data-field="name"
+    >
       <legend>
         {{ labels[name] ?? name }} · {{ param.type
         }}{{ param.required ? "（必填）" : "" }}
@@ -193,14 +203,15 @@ function toggleLoop(event: globalThis.Event) {
             :key="r.id + '/' + r.version"
             :value="r.id + '/' + r.version"
           >
-            {{ r.definition.name }} · v{{ r.version }}
+            {{ r.definition.name }} · v{{ r.version
+            }}{{ r.pendingFor ? "（待发布副本）" : "" }}
           </option>
           <option
             v-for="o in options"
             :key="o.path"
             :value="o.path"
           >
-            {{ o.id === "inputs" ? "动作输入" : "前序输出" }} · {{ o.path }}
+            {{ describe?.(o.path) ?? o.path }} · {{ o.type }}
           </option>
           <option
             v-if="value?.kind === 'resource' && !resource"
@@ -220,7 +231,7 @@ function toggleLoop(event: globalThis.Event) {
       </label>
       <small
         v-if="['image', 'region'].includes(param.type) && !available.length"
-      >请先在 Resource 管理中发布相应资源。</small>
+      >请先在插件资源中发布相应资源。</small>
       <template v-if="value?.kind === 'literal'">
         <label>常量值
           <select
@@ -256,8 +267,12 @@ function toggleLoop(event: globalThis.Event) {
         class="text-action"
         @click="emit('select', source.id)"
       >
-        查看来源 · {{ source.id }} ↗
+        查看来源 · {{ describe?.(source.path) ?? source.id }} ↗
       </button>
+      <details v-if="source">
+        <summary>技术路径</summary>
+        <code>{{ source.path }}</code>
+      </details>
     </fieldset>
   </template>
 </template>
