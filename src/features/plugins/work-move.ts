@@ -2,6 +2,7 @@ import { computed, ref, watch, type Ref } from "vue";
 import type { WorkApi } from "../../api/work-plugins";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
+import { outline } from "./flow-branches";
 import type { Action, Resource, Flow, Detail } from "./action-flow";
 export type Move = NonNullable<Action["move"]>;
 export function adaptation(item: Resource["definition"]) {
@@ -16,7 +17,7 @@ export function moveDependencies(
   targets: Resource[],
 ) {
   const seen = new Map<string, Move["resources"][number]>();
-  for (const step of flow?.steps ?? [])
+  for (const { step } of flow ? outline(flow) : [])
     if (step.kind !== "condition")
       for (const mapping of Object.values(step.input_mapping))
         if (mapping.kind === "resource") {

@@ -280,6 +280,22 @@ watch(directory.result, async (value) => {
         </select>
         <select
           v-if="actions"
+          v-model="filters.actionKind"
+          aria-label="筛选动作类型"
+          @change="filters.actionKind === 'sub_action' && delete filters.entry"
+        >
+          <option :value="undefined">
+            全部动作
+          </option>
+          <option value="action">
+            主动作
+          </option>
+          <option value="sub_action">
+            子动作
+          </option>
+        </select>
+        <select
+          v-if="actions && filters.actionKind !== 'sub_action'"
           v-model="filters.entry"
           aria-label="筛选入口"
         >

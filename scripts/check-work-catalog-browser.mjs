@@ -382,6 +382,13 @@ export async function checkCatalog(page, origin) {
     0,
   );
   await capture("builtin-head");
+  await button("添加步骤").click();
+  await button("图像定位").click();
+  await expect(main.getByLabel("失败即结束")).toBeDisabled();
+  await main.getByLabel("图片模板来源").selectOption("91/2");
+  await main.getByLabel("识别区域来源").selectOption("92/2");
+  await main.getByLabel("最低置信度来源").selectOption("literal");
+  await capture("guard");
   await main.getByRole("button", { name: /单次提交/ }).click();
   await field("核验超时（秒）").fill("20");
   await field("提交前再次核验").check();
@@ -405,7 +412,9 @@ export async function checkCatalog(page, origin) {
   await button("返回插件动作").click();
   await button("保存后离开").click();
   await expect(link("编辑 发送企微消息")).toBeFocused();
-  const submitted = calls.at(-1).definition.steps[4];
+  assert.equal(calls.at(-1).definition.kind, "action");
+  assert.equal(calls.at(-1).definition.steps[1].id, "verify_foreground");
+  const submitted = calls.at(-1).definition.steps[5];
   assert.equal(submitted.name, "核验后单次提交");
   assert.equal(submitted.pre_wait_ms, 200);
   assert.equal(submitted.post_wait_min_ms, 100);

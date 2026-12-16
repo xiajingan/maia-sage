@@ -10,9 +10,14 @@ type FlowRequest = Extract<
   { type: "action_flow" }
 >;
 export function flowDefaults(flow: FlowOption) {
-  const result: Record<string, boolean | string | number> = {};
+  const result: FlowRequest["inputs"] = {};
   for (const [field, input] of Object.entries(flow.inputs))
-    if (input.default !== undefined) result[field] = input.default;
+    if (input.default !== undefined)
+      result[field] = Array.isArray(input.default)
+        ? [...input.default]
+        : typeof input.default === "object"
+          ? { ...input.default }
+          : input.default;
   return result;
 }
 export function flowCommand(

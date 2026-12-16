@@ -31,7 +31,7 @@ function help(op: Operation) {
 }
 function fields(op: Operation, side: "inputs" | "outputs") {
   return Object.keys(op[side]).map((k) =>
-    side === "outputs" && k === "confidence" ? "匹配分数" : fieldName(k),
+    side === "outputs" && k === "confidence" ? "匹配分数" : k==="threshold"?"二值化阈值":fieldName(k),
   );
 }
 const groups = computed(() => {

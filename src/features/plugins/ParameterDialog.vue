@@ -1,21 +1,34 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
 import Dialog from "primevue/dialog";
-import { scalarTypes, type Flow, type useActionFlow } from "./action-flow";
-import { typeName } from "./work-labels";
+import { type Flow, type useActionFlow } from "./action-flow";
+
 import FlowSourceOptions from "./FlowSourceOptions.vue";
+import FieldShape from "./FieldShape.vue";
+import { structure } from "../../ui/action-values";
 import FlowDefault from "./FlowDefault.vue";
 const props = defineProps<{
   inputs: boolean;
+  composed?: boolean;
+  merge?: boolean;
   keys: string[];
   options: ReturnType<ReturnType<typeof useActionFlow>["sources"]>;
   describe: (key: string) => string;
 }>();
 const emit = defineEmits<{
   close: [];
+  addMerge: [
+    string,
+    {
+      type: Flow["inputs"][string]["type"];
+      description: string;
+      required: boolean;
+    },
+  ];
   addInput: [string, Flow["inputs"][string]];
   addOutput: [string, Flow["outputs"][string]];
 }>();
+const description = ref("");
 const key = ref(""),
   label = ref(""),
   source = ref("");
@@ -32,9 +45,19 @@ const error = computed(() =>
 );
 function submit() {
   if (!key.value || error.value || props.keys.length >= 32) return;
+  if (props.merge) {
+    emit("addMerge", key.value, {
+      type: input.value.type,
+      ...structure(input.value),
+      description: description.value,
+      required: input.value.required,
+    });
+    return;
+  }
   if (props.inputs)
     emit("addInput", key.value, {
       ...input.value,
+      ...(description.value ? { description: description.value } : {}),
       ...(label.value ? { label: label.value } : {}),
     });
   else {
@@ -42,7 +65,14 @@ function submit() {
     if (!result) return;
     emit("addOutput", key.value, {
       type: result.type as Flow["outputs"][string]["type"],
+      ...structure(result),
       source: result.path,
+      ...(props.composed
+        ? {
+            required: input.value.required,
+            ...(description.value ? { description: description.value } : {}),
+          }
+        : {}),
     });
   }
 }
@@ -52,7 +82,7 @@ function submit() {
     visible
     modal
     :draggable="false"
-    :header="inputs ? '添加输入参数' : '添加输出参数'"
+    :header="merge ? '添加汇合输出' : inputs ? '添加输入参数' : '添加输出参数'"
     class="work-dialog work-dialog-compact"
     @update:visible="emit('close')"
   >
@@ -76,31 +106,41 @@ function submit() {
       >{{
         error || "以小写字母开头，可用小写字母、数字和下划线。"
       }}</small>
-      <template v-if="inputs">
-        <label class="work-stack">显示名称<input
+      <label
+        v-if="composed"
+        class="work-stack"
+      >字段说明<input
+        v-model.trim="description"
+        maxlength="512"
+        placeholder="说明用途和取值含义"
+      ></label>
+      <template v-if="inputs || merge">
+        <label
+          v-if="inputs"
+          class="work-stack"
+        >显示名称<input
           v-model.trim="label"
           placeholder="例如 最低置信度"
           maxlength="128"
         ></label>
-        <label class="work-stack">类型<select
-          v-model="input.type"
-          @change="delete input.default"
-        >
-          <option
-            v-for="t in scalarTypes"
-            :key="t"
-            :value="t"
-          >
-            {{ typeName(t) }}
-          </option>
-        </select></label>
+        <FieldShape
+          :model-value="input"
+          :composed="composed"
+        />
         <label><input
           v-model="input.required"
           type="checkbox"
         > 必填</label>
-        <FlowDefault :model-value="input" />
+        <FlowDefault
+          v-if="inputs"
+          :model-value="input"
+        />
       </template>
       <template v-else>
+        <label v-if="composed"><input
+          v-model="input.required"
+          type="checkbox"
+        > 必需输出</label>
         <label class="work-stack">返回来源<select
           v-model="source"
           required
@@ -124,7 +164,12 @@ function submit() {
         class="primary"
         form="add-flow-parameter"
         type="submit"
-        :disabled="!key || !!error || (!inputs && !source)"
+        :disabled="
+          !key ||
+            !!error ||
+            (!inputs && !merge && !source) ||
+            (merge && !description)
+        "
       >
         确认添加
       </button>

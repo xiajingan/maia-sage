@@ -21,9 +21,7 @@ function stepName(id: string, key: string) {
   const step = action(id)?.steps.find((s) => s.id === key);
   return (
     step?.name ||
-    (step && step.kind !== "condition"
-      ? protectedTitles[step.type]
-      : undefined) ||
+    (step && "type" in step ? protectedTitles[step.type] : undefined) ||
     key
   );
 }

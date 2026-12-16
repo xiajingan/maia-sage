@@ -1,3 +1,18 @@
+import {
+  accepts,
+  composite,
+  structure,
+  shapeMatches,
+  type Shape,
+} from "../../ui/action-values";
+import {
+  outline,
+  provenTrue,
+  refreshBranchIds,
+  sides,
+  type Branch,
+} from "./flow-branches";
+import { upgradeBlocker, upgradedPath } from "./flow-upgrade";
 import { fieldName } from "./work-labels";
 import { settingIssues } from "./step-settings";
 import { computed, type Ref } from "vue";
@@ -14,6 +29,16 @@ export type Flow = Action["definition"];
 export type Operation = ListWorkOperationsResponse["items"][number] & {
   firstOnly?: boolean;
 };
+export type Target = { inputs: Record<string, Parameter> } & Pick<
+  Operation,
+  | "outputs"
+  | "name"
+  | "inputDescriptions"
+  | "outputDescriptions"
+  | "description"
+  | "available"
+  | "firstOnly"
+>;
 export type Step = Flow["steps"][number];
 export type MapStep = Exclude<Step, { kind: "condition" }>;
 export type Condition = Extract<Step, { kind: "condition" }>["condition"];
@@ -25,9 +50,9 @@ export function canonicalPath(value: string) {
 export function compatible(expected: string, actual: string) {
   return actual === expected || (expected === "number" && actual === "integer");
 }
-type Parameter = Operation["inputs"][string];
+type Parameter = Operation["inputs"][string] & Shape;
 function validLiteral(param: Parameter, value: unknown) {
-  if (!valid(param.type, value)) return false;
+  if (!accepts(param, value)) return false;
   if (param.enum && !param.enum.some((item) => item === value)) return false;
   if (typeof value === "number")
     return (
@@ -55,15 +80,98 @@ export function useActionFlow(
   operations: () => Operation[],
   resources: () => Resource[],
   compatibility?: () => StepCompatibility | undefined,
+  fragments: () => Action[] = () => [],
 ) {
   const operation = (type: string) => operations().find((op) => op.id === type);
+  const candidates = computed(() =>
+    fragments().filter(
+      (a) =>
+        a.version &&
+        !a.hasDraft &&
+        !a.definition.builtin &&
+        a.definition.kind === "sub_action" &&
+        a.definition.environment === flow.value.environment,
+    ),
+  );
+  function fragment(step: Step) {
+    if (step.kind !== "action_ref") return;
+    return candidates.value.find(
+      (a) =>
+        a.id === step.action_ref.action_id &&
+        a.version === step.action_ref.version,
+    );
+  }
+  function target(step: MapStep): Target | undefined {
+    if (step.kind !== "action_ref") return operation(step.type);
+    const child = fragment(step)?.definition;
+    if (!child) return;
+    return {
+      name: child.name,
+      available: true,
+      description: child.description,
+      inputs: Object.fromEntries(
+        Object.entries(child.inputs).map(([key, val]) => [
+          key,
+          { ...val, required: val.required && val.default === undefined },
+        ]),
+      ),
+      outputs: Object.fromEntries(
+        Object.entries(child.outputs).map(([key, val]) => [key, val.type]),
+      ),
+      inputDescriptions: Object.fromEntries(
+        Object.entries(child.inputs).map(([key, val]) => [
+          key,
+          [
+            val.description,
+            val.default !== undefined ? "默认值 " + val.default : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ]),
+      ),
+      outputDescriptions: Object.fromEntries(
+        Object.entries(child.outputs).map(([key, val]) => [
+          key,
+          [val.description, val.required === false ? "可选" : "必需"].join(
+            " · ",
+          ),
+        ]),
+      ),
+    };
+  }
+  const rows = computed(() => outline(flow.value));
+  const row = (id: string) => rows.value.find((r) => r.step.id === id);
+  const siblings = (id: string) => row(id)?.siblings ?? flow.value.steps;
+  function scope(id: string, branch?: Branch) {
+    const current = row(id);
+    const end = current?.parent ?? current?.step;
+    const root = end
+      ? flow.value.steps.slice(0, flow.value.steps.indexOf(end))
+      : flow.value.steps;
+    return [
+      ...root,
+      ...(branch?.steps ??
+        (current?.parent ? current.siblings.slice(0, current.index) : [])),
+    ];
+  }
   function move(id: string, offset: number) {
-    const steps = flow.value.steps,
+    const steps = siblings(id),
       i = steps.findIndex((s) => s.id === id);
     if (i < 0 || !steps[i + offset]) return;
     steps.splice(i + offset, 0, ...steps.splice(i, 1));
   }
-  const ids = new Set(flow.value.steps.map((s) => s.id));
+  const ids = new Set([
+    ...rows.value.map((r) => r.step.id),
+    "input",
+    "inputs",
+    "outputs",
+    "prev",
+    "params",
+    "loop",
+    "runtime",
+    "constructor",
+    "prototype",
+  ]);
   function fresh(base: string) {
     let id = base,
       n = 1;
@@ -82,31 +190,59 @@ export function useActionFlow(
     kind: Step["kind"],
     type: string,
     replacing?: string,
+    steps: Step[] = flow.value.steps,
   ) {
+    if (steps !== flow.value.steps && (kind === "condition" || kind === "loop"))
+      return;
     if (
-      (!replacing && flow.value.steps.length >= 32) ||
+      (kind === "loop" && flow.value.kind) ||
+      (!replacing && rows.value.length >= 32) ||
       index < 0 ||
-      index > flow.value.steps.length
+      index > steps.length
     )
       return;
-    const previous = replacing ? flow.value.steps[index] : undefined;
+    const previous = replacing ? steps[index] : undefined;
     if (replacing && previous?.id !== replacing) return;
     if (
       previous?.kind === kind &&
-      (previous.kind === "condition" || previous.type === type)
+      (previous.kind === "condition" ||
+        (previous.kind !== "action_ref" && previous.type === type))
     )
       return previous;
     const action = operation(type);
+    const child = candidates.value.find((a) => a.id + ":" + a.version === type);
+    if (kind === "action_ref" && (!flow.value.kind || !child?.version)) return;
     if (
       kind !== "condition" &&
+      kind !== "action_ref" &&
       (!action?.available ||
-        (action.firstOnly && index !== 0) ||
+        (action.firstOnly && (steps !== flow.value.steps || index !== 0)) ||
         (action.scope === "environment" &&
           action.environment !== flow.value.environment) ||
         (kind === "loop" && action.retry !== "read_only"))
     )
       return;
-    const id = previous?.id ?? fresh(kind === "condition" ? "check" : type);
+    const guard =
+      flow.value.builtin === "send" &&
+      kind === "operation" &&
+      index === 1 &&
+      !previous &&
+      ["cv_locate", "cv_contain", "ocr_verify"].includes(type) &&
+      !steps.some((s) => s.id === "verify_foreground");
+    if (guard) {
+      if (!flow.value.kind && !upgrade()) return;
+      ids.add("verify_foreground");
+    }
+    const id = guard
+      ? "verify_foreground"
+      : (previous?.id ??
+        fresh(
+          kind === "condition"
+            ? "check"
+            : kind === "action_ref"
+              ? "call"
+              : type,
+        ));
     const step: Step =
       kind === "condition"
         ? {
@@ -119,14 +255,25 @@ export function useActionFlow(
               on_false: { action: "stop_failure" },
             },
           }
-        : kind === "loop"
-          ? { id, kind, type, input_mapping: {}, loop: { repeat: 3 } }
-          : { id, kind, type, input_mapping: {} };
+        : kind === "action_ref"
+          ? {
+              id,
+              kind,
+              action_ref: { action_id: child!.id, version: child!.version! },
+              input_mapping: {},
+            }
+          : kind === "loop"
+            ? { id, kind, type, input_mapping: {}, loop: { repeat: 3 } }
+            : { id, kind, type, input_mapping: {} };
     if (previous) {
       for (const key of ["name", "description", "group"] as const)
         if (previous[key]) step[key] = previous[key];
-      if (previous.kind !== "condition" && step.kind !== "condition") {
+      if (
+        flow.value.kind ||
+        (previous.kind !== "condition" && step.kind !== "condition")
+      ) {
         for (const key of [
+          "fail_fast",
           "pre_wait_ms",
           "pre_wait_min_ms",
           "pre_wait_max_ms",
@@ -134,29 +281,55 @@ export function useActionFlow(
           "post_wait_min_ms",
           "post_wait_max_ms",
         ] as const)
-          if (previous[key] !== undefined) step[key] = previous[key];
+          if (previous[key] !== undefined)
+            Object.assign(step, { [key]: previous[key] });
       }
     }
-    flow.value.steps.splice(index, previous ? 1 : 0, step);
-    return step;
+    steps.splice(index, previous ? 1 : 0, step);
+    return steps[index];
   }
   function copy(id: string) {
-    const index = flow.value.steps.findIndex((s) => s.id === id);
-    const original = flow.value.steps[index];
-    if (!original || index < 0 || flow.value.steps.length >= 32) return;
+    const steps = siblings(id);
+    const index = steps.findIndex((s) => s.id === id);
+    const original = steps[index];
+    if (!original || index < 0 || rows.value.length >= 32) return;
     const step: Step = JSON.parse(JSON.stringify(original));
     step.id = fresh(id);
-    flow.value.steps.splice(index + 1, 0, step);
-    return step;
+    if (step.kind === "condition") refreshBranchIds(step.condition, fresh);
+    steps.splice(index + 1, 0, step);
+    return steps[index + 1];
   }
   function remove(id: string) {
-    const index = flow.value.steps.findIndex((s) => s.id === id);
-    if (index >= 0) flow.value.steps.splice(index, 1);
+    const steps = siblings(id);
+    const index = steps.findIndex((s) => s.id === id);
+    if (index >= 0) steps.splice(index, 1);
   }
   const references = computed(() => {
     const rows: { id: string; field: string; source: string }[] = [];
-    for (const s of flow.value.steps) {
+    for (const { step: s } of outline(flow.value)) {
       if (s.kind === "condition") {
+        for (const { key, name } of sides) {
+          for (const [field, m] of Object.entries(
+            s.condition[key].output_mapping ?? {},
+          ))
+            if (m.kind === "ref")
+              rows.push({
+                id: s.id,
+                field: name + " · " + field,
+                source: m.value,
+              });
+        }
+        s.condition.clauses.forEach((clause, i) => {
+          if (
+            typeof clause.expected === "object" &&
+            clause.expected.kind === "ref"
+          )
+            rows.push({
+              id: s.id,
+              field: "期望值 " + (i + 1),
+              source: clause.expected.value,
+            });
+        });
         s.condition.clauses.forEach((clause, i) =>
           rows.push({
             id: s.id,
@@ -175,24 +348,70 @@ export function useActionFlow(
       rows.push({ id: "outputs", field, source: out.source });
     return rows;
   });
+  const upgradeBlock = computed(() => {
+    if (flow.value.kind) return undefined;
+    const blocker = upgradeBlocker(flow.value);
+    if (blocker) return blocker;
+    const old = references.value.find(
+      (r) =>
+        r.source.startsWith("$prev.") && upgradedPath(r.source) === r.source,
+    );
+    if (old)
+      return (
+        old.id + " 引用了旧版结果 " + old.source + "，请先改成新版可用的来源。"
+      );
+    return undefined;
+  });
+  function upgrade() {
+    const current = flow.value;
+    if (current.kind || upgradeBlock.value) return false;
+    for (const step of current.steps) {
+      if (step.kind === "condition") {
+        for (const c of step.condition.clauses)
+          c.source = upgradedPath(c.source);
+      } else
+        for (const m of Object.values(step.input_mapping))
+          if (m.kind === "ref") m.value = upgradedPath(m.value);
+    }
+    for (const o of Object.values(current.outputs))
+      o.source = upgradedPath(o.source);
+    current.kind = "action";
+    return true;
+  }
   function consumers(value: string) {
     return references.value
       .filter((r) => canonicalPath(r.source) === canonicalPath(value))
       .map(({ id, field }) => ({ id, field }));
   }
   function produced(s: Step) {
-    const prefix = "$prev." + s.id + ".";
+    const prefix = (flow.value.kind ? "$" : "$prev.") + s.id + ".";
     const fields: Record<string, string> =
       s.kind === "condition"
-        ? { condition_met: "boolean" }
-        : (operation(s.type)?.outputs ?? {});
+        ? flow.value.kind
+          ? Object.fromEntries(
+              Object.entries(s.condition.outputs ?? {}).map(([k, v]) => [
+                k,
+                v.type,
+              ]),
+            )
+          : { condition_met: "boolean" }
+        : (target(s)?.outputs ?? {});
+    const declared =
+      s.kind === "condition"
+        ? s.condition.outputs
+        : fragment(s)?.definition.outputs;
     return [
-      { id: s.id, path: prefix + "success", type: "boolean" },
-      { id: s.id, path: prefix + "status", type: "string" },
-      { id: s.id, path: prefix + "duration_ms", type: "integer" },
+      ...(flow.value.kind
+        ? [{ id: s.id, path: prefix + "successed", type: "boolean" }]
+        : [
+            { id: s.id, path: prefix + "success", type: "boolean" },
+            { id: s.id, path: prefix + "status", type: "string" },
+            { id: s.id, path: prefix + "duration_ms", type: "integer" },
+          ]),
       ...Object.entries(fields).map(([key, type]) => ({
         id: s.id,
         path: prefix + "output." + key,
+        ...structure(declared?.[key] ?? { type }),
         type,
       })),
       ...(s.kind === "loop"
@@ -200,13 +419,24 @@ export function useActionFlow(
         : []),
     ];
   }
-  function sources(id: string, type?: string) {
-    const all = Object.entries(flow.value.inputs)
-      .filter(([, input]) => input.required || input.default !== undefined)
+  function sources(
+    id: string,
+    type?: string,
+    branch?: Branch,
+    optional = false,
+  ) {
+    const all: (Shape & { id: string; path: string })[] = Object.entries(
+      flow.value.inputs,
+    )
+      .filter(
+        ([, input]) =>
+          optional || input.required || input.default !== undefined,
+      )
       .map(([name, input]) => ({
         id: "inputs",
         path: "$input." + name,
         type: String(input.type),
+        ...structure(input),
       }));
     const step = flow.value.steps.find((s) => s.id === id);
     if (step?.kind === "loop" && type) {
@@ -215,16 +445,48 @@ export function useActionFlow(
         all.push({ id, path: "$loop.item", type: "string" });
     }
     const skipped = new Set<string>();
-    for (const step of flow.value.steps) {
-      if (step.id === id) break;
+    const path = scope(id, branch);
+    const current = row(id);
+    const owner = branch ? current?.step : current?.parent;
+    const side =
+      branch && owner?.kind === "condition"
+        ? owner.condition.on_true === branch
+          ? "on_true"
+          : "on_false"
+        : current?.side;
+    const known = provenTrue(path, owner, side);
+    for (const step of path) {
       if (skipped.has(step.id)) continue;
-      all.push(...produced(step));
+      const outputs =
+        step.kind === "condition"
+          ? step.condition.outputs
+          : fragment(step)?.definition.outputs;
+      for (const result of produced(step)) {
+        if (flow.value.kind && !optional && result.path.includes(".output.")) {
+          if (
+            step.fail_fast === false &&
+            !known.has("$" + step.id + ".successed")
+          )
+            continue;
+          if (outputs?.[result.path.split(".").at(-1)!]?.required === false)
+            continue;
+          if (
+            step.kind === "operation" &&
+            ["cv_contain", "cv_text_contain"].includes(step.type) &&
+            result.type === "match" &&
+            !known.has("$" + step.id + ".output.found")
+          )
+            continue;
+        }
+        all.push(result);
+      }
       if (step.kind === "condition") {
         const branches = [step.condition.on_true, step.condition.on_false];
         for (const branch of branches)
           for (const target of branch.targets ?? []) skipped.add(target);
         if (
           id === "outputs" &&
+          !optional &&
           branches.some((b) => b.action === "stop_success")
         )
           break;
@@ -237,14 +499,18 @@ export function useActionFlow(
   function reusableInputs(id: string, param: Parameter) {
     const items: { key: string; label: string; mapping: Mapping }[] = [];
     const options = sources(id, param.type);
-    for (const [i, step] of flow.value.steps.entries()) {
-      if (step.id === id) break;
+    for (const [i, step] of scope(id).entries()) {
       if (step.kind === "condition") continue;
-      const op = operation(step.type);
+      const op = target(step);
       if (!op?.available) continue;
       for (const [key, mapping] of Object.entries(step.input_mapping)) {
         const source = op.inputs[key];
-        if (!source || !compatible(param.type, source.type)) continue;
+        if (
+          !source ||
+          !compatible(param.type, source.type) ||
+          (composite(param.type) && !shapeMatches(source, param))
+        )
+          continue;
         if (mapping.kind === "ref") {
           const path = canonicalPath(mapping.value);
           if (
@@ -288,7 +554,7 @@ export function useActionFlow(
   function canRetry(step: Step) {
     return (
       !isLegacyStep(step) &&
-      step.kind !== "condition" &&
+      (step.kind === "operation" || step.kind === "loop") &&
       operation(step.type)?.retry === "read_only"
     );
   }
@@ -312,12 +578,53 @@ export function useActionFlow(
         field: "动作名称",
         message: "请填写动作名称。",
       });
+    if (flow.value.kind) {
+      for (const id of ["inputs", "outputs"] as const) {
+        for (const [field, param] of Object.entries(flow.value[id]))
+          if (
+            !param.description?.trim() &&
+            !("label" in param && param.label && flow.value.builtin)
+          )
+            list.push({
+              id,
+              field,
+              message: "发布前请补充字段说明。",
+              incomplete: true,
+            });
+      }
+    }
     for (const [field, input] of Object.entries(flow.value.inputs)) {
-      if (input.default !== undefined && !valid(input.type, input.default))
+      if (input.default !== undefined && !accepts(input, input.default))
         list.push({ id: "inputs", field, message: "默认值与输入类型不匹配" });
     }
-    for (const s of flow.value.steps) {
-      list.push(...settingIssues(s, canRetry(s)));
+    for (const { step: s } of outline(flow.value)) {
+      if (flow.value.builtin === "send" && s.id === "verify_foreground") {
+        if (s.fail_fast === false)
+          list.push({
+            id: s.id,
+            field: "失败即结束",
+            message: "发送前核验未通过时必须结束。",
+          });
+        if (
+          s !== flow.value.steps[1] ||
+          s.kind !== "operation" ||
+          !["cv_locate", "cv_contain", "ocr_verify"].includes(s.type)
+        )
+          list.push({
+            id: s.id,
+            field: "操作",
+            message: "请在打开企微后使用图像定位、图像验证或文字验证。",
+            incomplete: true,
+          });
+        else if (Object.values(s.input_mapping).some((m) => m.kind === "ref"))
+          list.push({
+            id: s.id,
+            field: "参数",
+            message: "发送前核验只能使用固定资源与常量。",
+            incomplete: true,
+          });
+      }
+      list.push(...settingIssues(s, canRetry(s), !!flow.value.kind));
       if (s.kind === "condition") {
         const later = flow.value.steps
           .slice(flow.value.steps.indexOf(s) + 1)
@@ -334,6 +641,47 @@ export function useActionFlow(
               message: "请选择有效的后续步骤",
             });
         }
+        const c = s.condition;
+        for (const [field, out] of Object.entries(c.outputs ?? {}))
+          if (!out.description?.trim())
+            list.push({
+              id: s.id,
+              field,
+              message: "发布前请补充汇合输出说明。",
+              incomplete: true,
+            });
+        for (const { key, name } of sides) {
+          const b = c[key];
+          if (b.action === "run" && !b.steps?.length)
+            list.push({
+              id: s.id,
+              field: name,
+              message: "请添加分支步骤，或改为继续。",
+              incomplete: true,
+            });
+          if (!["continue", "run"].includes(b.action)) continue;
+          for (const [field, out] of Object.entries(c.outputs ?? {})) {
+            const m = b.output_mapping?.[field];
+            if (!m && out.required === false) continue;
+            if (
+              !m ||
+              !(m.kind === "literal"
+                ? accepts(out, m.value)
+                : m.kind === "ref" &&
+                  sources(s.id, out.type, b, out.required === false).some(
+                    (o) =>
+                      o.path === m.value &&
+                      (!composite(out.type) || shapeMatches(out, o)),
+                  ))
+            )
+              list.push({
+                id: s.id,
+                field: name + " · " + field,
+                message: "请选择此分支可用的汇合值。",
+                incomplete: true,
+              });
+          }
+        }
         s.condition.clauses.forEach((clause, i) => {
           const source = sources(s.id).find(
             (o) => o.path === canonicalPath(clause.source),
@@ -341,12 +689,22 @@ export function useActionFlow(
           if (
             !source ||
             !operators(source.type).includes(clause.operator) ||
-            (clause.operator === "equals" &&
-              (clause.expected == null || !valid(source.type, clause.expected)))
+            (["equals", "contains"].includes(clause.operator) &&
+              (typeof clause.expected === "object"
+                ? clause.expected.kind === "ref"
+                  ? !sources(s.id, source.type).some(
+                      (o) =>
+                        typeof clause.expected === "object" &&
+                        o.path === clause.expected.value &&
+                        shapeMatches(source, o),
+                    )
+                  : !accepts(source, clause.expected.value)
+                : !accepts(source, clause.expected)))
           )
             list.push({
               id: s.id,
               field: "条件 " + (i + 1),
+              incomplete: !!flow.value.kind,
               message: "请核对条件来源、比较方式与期望值",
             });
         });
@@ -387,7 +745,15 @@ export function useActionFlow(
         if (issue) list.push({ id: s.id, ...issue });
         continue;
       }
-      const op = operation(s.type);
+      if (s.kind === "action_ref" && !fragment(s)) {
+        list.push({
+          id: s.id,
+          field: "子动作",
+          message: "固定版本不可用，请检查所属插件、环境与版本。",
+        });
+        continue;
+      }
+      const op = target(s);
       if (!op?.available) {
         list.push({ id: s.id, field: "操作", message: "操作不可用" });
         continue;
@@ -427,28 +793,33 @@ export function useActionFlow(
         if (
           m.kind === "ref" &&
           !sources(s.id, param.type).some(
-            (o) => o.path === canonicalPath(m.value),
+            (o) =>
+              o.path === canonicalPath(m.value) &&
+              (!composite(param.type) || shapeMatches(param, o)),
           )
         )
           list.push({
             id: s.id,
             field,
+            incomplete: !!flow.value.kind,
             message: "来源已失效，请选择匹配类型的输入或前序输出",
           });
-        if (param.type === "match" && m.kind === "ref" && s.type === "click") {
-          const origin = flow.value.steps.find(
-            (item) => m.value === "$prev." + item.id + ".output.match",
+        if (
+          param.type === "match" &&
+          m.kind === "ref" &&
+          s.kind === "operation" &&
+          s.type === "click"
+        ) {
+          const prior = scope(s.id);
+          const origin = prior.find(
+            (item) =>
+              m.value ===
+              (flow.value.kind ? "$" : "$prev.") + item.id + ".output.match",
           );
           // A match is observed during the last locate iteration. Include
           // intervening waits, never the locate's own pre-wait or the click's post-wait.
-          const between = origin
-            ? flow.value.steps.slice(
-                flow.value.steps.indexOf(origin) + 1,
-                flow.value.steps.indexOf(s),
-              )
-            : [];
+          const between = origin ? prior.slice(prior.indexOf(origin) + 1) : [];
           const delay = between.reduce((ms, item) => {
-            if (item.kind === "condition") return ms;
             const rounds =
               item.kind === "loop" && "repeat" in item.loop
                 ? (item.loop.repeat ?? 1)
@@ -517,14 +888,28 @@ export function useActionFlow(
     }
     for (const [field, out] of Object.entries(flow.value.outputs))
       if (
-        !sources("outputs", out.type).some(
-          (o) => o.path === canonicalPath(out.source),
+        !sources("outputs", out.type, undefined, out.required === false).some(
+          (o) =>
+            o.path === canonicalPath(out.source) &&
+            (!composite(out.type) || shapeMatches(out, o)),
         )
       )
-        list.push({ id: "outputs", field, message: "请选择有效的输出来源" });
+        list.push({
+          id: "outputs",
+          field,
+          incomplete: !!flow.value.kind,
+          message: "请选择有效的输出来源",
+        });
     return list;
   });
   return {
+    rows,
+    row,
+    upgradeBlock,
+    upgrade,
+    candidates,
+    fragment,
+    target,
     isLegacyStep,
     canRetry,
     reusableInputs,
@@ -542,12 +927,9 @@ export function useActionFlow(
 export function operators(type?: string) {
   return type === "boolean"
     ? ["is_true", "is_false", "equals"]
-    : type === "string"
+    : composite(type ?? "")
       ? ["is_empty", "equals"]
-      : ["is_zero", "equals"];
-}
-function valid(type: string, value: unknown) {
-  return type === "integer"
-    ? Number.isSafeInteger(value)
-    : type === typeof value;
+      : type === "string"
+        ? ["is_empty", "equals", "contains"]
+        : ["is_zero", "equals"];
 }

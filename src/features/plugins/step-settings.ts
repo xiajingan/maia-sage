@@ -1,4 +1,4 @@
-import type { MapStep, Step } from "./action-flow";
+import type { Step } from "./action-flow";
 
 export const directions = [
   {
@@ -21,11 +21,11 @@ export const metadata = [
   { label: "步骤说明", key: "description", limit: 512 },
 ] as const;
 
-export function waitMode(s: MapStep, d: Direction) {
+export function waitMode(s: Step, d: Direction) {
   if (s[d.min] !== undefined || s[d.max] !== undefined) return "random";
   return s[d.fixed] !== undefined ? "fixed" : "none";
 }
-export function changeWait(s: MapStep, d: Direction, mode: string) {
+export function changeWait(s: Step, d: Direction, mode: string) {
   const previous = s[d.fixed] ?? s[d.min] ?? 0;
   delete s[d.fixed];
   delete s[d.min];
@@ -37,7 +37,7 @@ export function changeWait(s: MapStep, d: Direction, mode: string) {
 function inRange(n: number | undefined, min: number, max: number) {
   return n !== undefined && Number.isInteger(n) && n >= min && n <= max;
 }
-export function settingIssues(s: Step, canRetry: boolean) {
+export function settingIssues(s: Step, canRetry: boolean, composed = false) {
   const issues: { id: string; field: string; message: string }[] = [];
   for (const { key, label, limit } of metadata) {
     const value = s[key];
@@ -51,7 +51,7 @@ export function settingIssues(s: Step, canRetry: boolean) {
         message: "请填写 1 至 " + limit + " 个字符或留空",
       });
   }
-  if (s.kind === "condition") return issues;
+
   for (const d of directions) {
     const fixed = s[d.fixed],
       min = s[d.min],
@@ -76,24 +76,28 @@ export function settingIssues(s: Step, canRetry: boolean) {
         message: "请输入 0 至 10000 的整数（毫秒）",
       });
   }
+  if (s.kind === "condition" || s.kind === "action_ref") return issues;
   if (s.retry_count !== undefined || s.retry_interval_ms !== undefined) {
     if (
       !canRetry ||
-      !inRange(s.retry_count, 1, 3) ||
-      !inRange(s.retry_interval_ms, 100, 5000)
+      !inRange(s.retry_count, composed ? 0 : 1, composed ? 10 : 3) ||
+      (composed && s.retry_count === 0 && s.retry_interval_ms !== undefined) ||
+      ((!composed || s.retry_interval_ms !== undefined) &&
+        !inRange(s.retry_interval_ms, 100, 5000))
     )
       issues.push({
         id: s.id,
         field: "失败重试",
         message: canRetry
-          ? "请输入重试次数（1 至 3 次）和间隔（100 至 5000 毫秒）"
+          ? "请输入重试次数（" +
+            (composed ? "0 至 10" : "1 至 3") +
+            " 次）和间隔（100 至 5000 毫秒）"
           : "此操作不允许重试，请关闭重试",
       });
   }
   return issues;
 }
 export function timingSummary(s: Step) {
-  if (s.kind === "condition") return "";
   const items: string[] = [];
   for (const d of directions) {
     const mode = waitMode(s, d);
@@ -101,9 +105,14 @@ export function timingSummary(s: Step) {
     const text = mode === "fixed" ? s[d.fixed] : s[d.min] + "–" + s[d.max];
     items.push(d.label + " " + text + " ms");
   }
-  if (s.retry_count !== undefined)
+  if (s.fail_fast === false) items.push("失败后继续");
+  if ("retry_count" in s && s.retry_count)
     items.push(
-      "重试 " + s.retry_count + " 次 · 间隔 " + s.retry_interval_ms + " ms",
+      "重试 " +
+        s.retry_count +
+        " 次 · 间隔 " +
+        (s.retry_interval_ms ?? 1000) +
+        " ms",
     );
   return items.join(" · ");
 }

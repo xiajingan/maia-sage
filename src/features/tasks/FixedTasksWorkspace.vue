@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StructuredValue from "../../ui/StructuredValue.vue"
+import {accepts,shapeMatches,type Value} from "../../ui/action-values"
 import {flowDefaults,flowCommand,type FlowOption} from "./action-flow-task"
 import ListToolbar from "../../ui/ListToolbar.vue";
 import ListSearch from "../../ui/ListSearch.vue";
@@ -23,7 +25,7 @@ type PendingMetadata = Pick<PublishInput, "requestId" | "accountId" | "type"> & 
   action?: Pick<ActionOption, "id" | "version">;
   plugin?: Pick<FlowOption,"pluginId"|"pluginVersion">;
 };
-type ActionInputs = Record<string, string | number | boolean>;
+type ActionInputs = Record<string, Value>;
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
@@ -134,9 +136,7 @@ const actionInputs = computed(() => Object.entries(action.value?.inputs ?? {}));
 const validInputs = computed(() => actionInputs.value.every(([field, input]) => {
   const value = inputValues.value[field];
   if (value === undefined || value === "") return !input.required;
-  if (input.type === "integer") return Number.isSafeInteger(value);
-  if (input.type === "number") return typeof value === "number" && Number.isFinite(value);
-  return typeof value === input.type;
+  return accepts(input,value);
 }));
 watch(selectedType, () => {
   if(locked.value)return
@@ -282,7 +282,7 @@ async function refreshChoices(){
   }
   selectedAccount.value=accounts.value.some(item=>item.accountId===accountId)?accountId:""
   for(const [name,value] of Object.entries(values)){
-    if(next.inputs[name]?.type===prior.inputs[name]?.type&&next.inputs[name])inputValues.value[name]=value
+    if(next.inputs[name]&&prior.inputs[name]&&shapeMatches(next.inputs[name]!,prior.inputs[name]!))inputValues.value[name]=value
   }
 }
 async function openPublish() {
@@ -320,7 +320,7 @@ async function publish() {
   const selected = action.value;
   const values = Object.fromEntries(Object.entries(inputValues.value).filter(([, value]) => value !== ""));
   const input: PublishInput = pending.value ?? (flow.value?flowCommand(flow.value,base.accountId,base.requestId,values):selected
-    ? { ...base, action: { id: selected.id, version: selected.version }, inputs: values }
+    ? { ...base, action: { id: selected.id, version: selected.version }, inputs: Object.fromEntries(Object.entries(values).filter((entry):entry is [string,string|number|boolean]=>typeof entry[1]!=="object")) }
     : base);
   pending.value = input;
   const metadata: PendingMetadata = { requestId: input.requestId, accountId: input.accountId, type: input.type,
@@ -585,7 +585,9 @@ onMounted(() => props.returnPosition
             v-for="[field, input] in actionInputs"
             :key="field"
           >
-            <label :for="'publish-input-' + field">{{ input.label || field }}</label>
+            <small v-if="'description' in input && input.description">{{input.description}}</small>
+            <StructuredValue v-if="input.type==='array'||input.type==='object'" v-model="inputValues[field]" :shape="input" :label="input.label || field" :optional="!input.required" :disabled="publishing||!!pending"/>
+            <label v-else :for="'publish-input-' + field">{{ input.label || field }}</label>
             <select
               v-if="input.type === 'boolean'"
               :id="'publish-input-' + field"
@@ -604,7 +606,7 @@ onMounted(() => props.returnPosition
               </option>
             </select>
             <input
-              v-else
+              v-else-if="input.type!=='array' && input.type!=='object'"
               :id="'publish-input-' + field"
               v-model="inputValues[field]"
               :type="input.type === 'string' ? 'text' : 'number'"

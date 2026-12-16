@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import Dialog from "primevue/dialog";
-import type { Flow, Operation, Step } from "./action-flow";
+import type { Action, Flow, Operation, Step } from "./action-flow";
 
 const props = defineProps<{
   flow: Flow;
+  fragments?: Action[];
+  branchSteps?: Step[];
+  affected?: string[];
   operations: Operation[];
   replacing?: Step;
   title: (s: Step) => string;
@@ -13,19 +16,31 @@ const emit = defineEmits<{
   close: [];
   choose: [number, Step["kind"], string];
 }>();
+const list = computed(() => props.branchSteps ?? props.flow.steps);
+const guard =
+  props.flow.builtin === "send" &&
+  !props.replacing &&
+  !props.flow.steps.some((s) => s.id === "verify_foreground");
 const position = ref(
   props.replacing
-    ? props.flow.steps.indexOf(props.replacing)
-    : props.flow.steps.length,
+    ? list.value.indexOf(props.replacing)
+    : guard
+      ? 1
+      : list.value.length,
 );
-const kind = ref<Step["kind"]>(props.replacing?.kind ?? "operation");
+const kind = ref<Step["kind"]>(
+  props.replacing?.kind === "loop"
+    ? "operation"
+    : (props.replacing?.kind ?? "operation"),
+);
 const search = ref("");
 const groups = computed(() => {
   const rows = props.operations.filter(
     (op) =>
       op.available &&
-      (op.scope === "common" || op.environment === props.flow.environment) &&
-      (kind.value !== "loop" || op.retry === "read_only"),
+      (props.flow.kind || !["cv_text_locate","cv_text_contain","check_session_active","get_session_info","complex_key_input"].includes(op.id)) &&
+      (!(guard&&position.value===1) || ["cv_locate","cv_contain","ocr_verify"].includes(op.id)) &&
+      (op.scope === "common" || op.environment === props.flow.environment),
   );
   const groups = [
     { label: "通用操作", items: rows.filter((op) => op.scope === "common") },
@@ -47,9 +62,26 @@ const groups = computed(() => {
     .filter((g) => g.items.length);
 });
 const chosen = ref("");
+const pieces = computed(() =>
+  (props.fragments ?? []).filter((f) =>
+    f.definition.name.includes(search.value.trim()),
+  ),
+);
+const child = computed(() =>
+  pieces.value.find((f) => f.id + ":" + f.version === chosen.value),
+);
+const kinds = computed(
+  () =>
+    [
+      ["operation", "操作"],
+      ...(props.flow.kind ? [["action_ref", "引用子动作"]] : []),
+      ...(props.branchSteps ? [] : [["condition", "判断"]]),
+    ] as [Step["kind"], string][],
+);
 const canConfirm = computed(
   () =>
     kind.value === "condition" ||
+    !!child.value ||
     groups.value.some((group) =>
       group.items.some((item) => item.id === chosen.value),
     ),
@@ -77,13 +109,18 @@ function choose(type: string) {
           将第 {{ position + 1 }} 步「{{ title(replacing) }}」更换为「{{
             kind === "condition"
               ? "条件判断"
-              : (groups
-                .flatMap((g) => g.items)
-                .find((item) => item.id === chosen)?.name ?? chosen)
+              : child
+                ? child.definition.name + " · v" + child.version
+                : (groups
+                  .flatMap((g) => g.items)
+                  .find((item) => item.id === chosen)?.name ?? chosen)
           }}」。
         </p>
         <p>
-          保留步骤标识、名称、分组和说明。原操作的参数、循环与重试配置将清除，请重新核对下游引用。
+          保留步骤标识、名称、分组和说明。原步骤的参数、分支与重试配置将清除，请重新核对下游引用。
+        </p>
+        <p v-if="affected?.length">
+          受影响的引用 · {{ affected.join("、") }}
         </p>
         <p
           v-if="!canConfirm"
@@ -94,33 +131,30 @@ function choose(type: string) {
       </template>
       <template v-else>
         <label
-          v-if="!replacing && flow.steps.length"
+          v-if="!replacing && list.length"
           class="work-stack"
         >插入位置
           <select v-model.number="position">
             <option :value="0">第一步之前</option>
             <option
-              v-for="(s, i) in flow.steps"
+              v-for="(s, i) in list"
               :key="s.id"
               :value="i + 1"
             >
               第 {{ i + 1 }} 步「{{ title(s) }}」之后{{
-                i === flow.steps.length - 1 ? "（末尾）" : ""
+                i === list.length - 1 ? "（末尾）" : ""
               }}
             </option>
           </select>
         </label>
+        <small v-if="guard && position === 1">发送前核验可用图像定位、图像验证或文字验证。添加后将使用新版动作格式，核验未通过不继续发送。</small>
         <div
           class="picker-tabs"
           role="group"
           aria-label="步骤类型"
         >
           <button
-            v-for="item in [
-              ['operation', '操作'],
-              ['condition', '判断'],
-              ['loop', '循环'],
-            ] as const"
+            v-for="item in kinds"
             :key="item[0]"
             type="button"
             :aria-pressed="kind === item[0]"
@@ -136,15 +170,51 @@ function choose(type: string) {
           <p>根据动作输入或前序结果，分别设置条件满足和不满足时的去向。</p>
           <button
             type="button"
-            :disabled="!position || replacing?.kind === 'condition'"
+            :disabled="
+              (!position && !flow.kind) || replacing?.kind === 'condition'
+            "
             @click="choose('condition')"
           >
             添加条件判断
           </button>
-          <small v-if="!position">判断前需先有一个操作步骤。</small>
+          <small v-if="!position && !flow.kind">判断前需先有一个操作步骤。</small>
         </template>
+        <section
+          v-else-if="kind === 'action_ref'"
+          class="picker-group"
+        >
+          <input
+            v-model="search"
+            type="search"
+            aria-label="搜索子动作"
+            placeholder="搜索子动作名称"
+          >
+          <small>同插件、同工作环境的已发布子动作。选择后固定版本。</small>
+          <p
+            v-if="!pieces.length"
+            role="status"
+          >
+            暂无匹配的片段。请先发布一个仅作为子动作的定义。
+          </p>
+          <button
+            v-for="a in pieces"
+            :key="a.id + ':' + a.version"
+            type="button"
+            :disabled="
+              replacing?.kind === 'action_ref' &&
+                replacing.action_ref.action_id === a.id &&
+                replacing.action_ref.version === a.version
+            "
+            @click="choose(a.id + ':' + a.version)"
+          >
+            {{ a.definition.name }} · v{{ a.version }}
+            <small>{{ a.definition.description }}</small>
+            <small>输入 ·
+              {{ Object.keys(a.definition.inputs).join("、") || "无" }} 输出 ·
+              {{ Object.keys(a.definition.outputs).join("、") || "无" }}</small>
+          </button>
+        </section>
         <template v-else>
-          <small v-if="kind === 'loop'">选择要重复执行的只读操作，再设置循环次数或逐项循环。</small>
           <input
             v-model="search"
             type="search"
@@ -169,13 +239,14 @@ function choose(type: string) {
               type="button"
               :aria-label="item.name"
               :disabled="
-                (replacing?.kind === kind && replacing.type === item.id) ||
-                  (item.firstOnly && position !== 0)
+                (replacing?.kind === 'operation' &&
+                  replacing.type === item.id) ||
+                  (item.firstOnly && (!!branchSteps || position !== 0))
               "
               @click="choose(item.id)"
             >
               {{ item.name }}
-              <small v-if="item.firstOnly && position !== 0">只能放在第一步</small>
+              <small v-if="item.firstOnly && (!!branchSteps || position !== 0)">只能放在第一步</small>
               <small v-else-if="item.description">{{ item.description }}</small>
             </button>
           </section>

@@ -21,7 +21,13 @@ import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { WorkApi } from "../../api/work-plugins";
 import type { FixedTaskApi } from "../../api/mud";
-import { availableResources, readPinnedResources } from "./pinned-resources";
+import { outline } from "./flow-branches";
+import {
+  availableResources,
+  readPinnedResources,
+  readPinnedFragments,
+  fragmentRefs,
+} from "./pinned-resources";
 import { useWorkPlugin } from "./work-plugin";
 import type { Action, Resource, Release, Flow, Detail } from "./action-flow";
 import PluginActionEditor from "./PluginActionEditor.vue";
@@ -150,6 +156,48 @@ const rows = computed(() => result.value?.[area] ?? []);
 const resourcePicker = ref(false);
 const olderResources = shallowRef<Resource[]>([]);
 const pins = useWorkspaceRead<Resource[]>(session, workspaceId);
+const pinnedActions = useWorkspaceRead<Action[]>(session, workspaceId);
+const publishedActions = computed(
+  () =>
+    live.result.value?.actions ??
+    result.value?.actions.filter((a) => !a.hasDraft) ??
+    [],
+);
+const callers = computed(() =>
+  Array.from(
+    new Set(
+      [...publishedActions.value, ...(result.value?.actions ?? [])]
+        .filter((a) =>
+          fragmentRefs(a.definition).some(
+            (r) => r.action_id === selected.value?.id,
+          ),
+        )
+        .map((a) => a.definition.name),
+    ),
+  ),
+);
+const fragments = computed(() => {
+  const all = [
+    ...publishedActions.value,
+    ...(pinnedActions.result.value ?? []),
+  ];
+  const selectedId = selected.value?.id;
+  function cycles(a: Action, seen: Set<string>): boolean {
+    if (a.id === selectedId || seen.has(a.id)) return true;
+    const next = new Set([...seen, a.id]);
+    return fragmentRefs(a.definition).some((r) => {
+      if (r.action_id === selectedId) return true;
+      const target = all.find(
+        (candidate) =>
+          candidate.id === r.action_id && candidate.version === r.version,
+      );
+      return !!target && cycles(target, next);
+    });
+  }
+  return all.filter(
+    (a) => a.definition.kind === "sub_action" && !cycles(a, new Set()),
+  );
+});
 const currentResources = computed(() =>
   availableResources(
     result.value?.resources ?? [],
@@ -197,8 +245,15 @@ const referenceBlock = computed(
     (!live.result.value ||
       references(selected.value.id, live.result.value.actions).length > 0),
 );
+const fragmentBlock = computed(
+  () =>
+    moving.value &&
+    !!flow.value &&
+    (callers.value.length || fragmentRefs(flow.value).length),
+);
 const unavailable = computed(
   () =>
+    !!fragmentBlock.value ||
     blocked.value ||
     !!referenceBlock.value ||
     !!(
@@ -206,14 +261,28 @@ const unavailable = computed(
       (!operations.result.value ||
         operations.busy.value ||
         pins.busy.value ||
+        pinnedActions.busy.value ||
         live.busy.value)
     ),
 );
 function loadPins() {
   pins.clear();
+  pinnedActions.clear();
   const item = selected.value;
   if (!item || !("steps" in item.definition) || live.busy.value) return;
   const definition = item.definition;
+  if (fragmentRefs(definition).length)
+    void pinnedActions.read((token, signal) =>
+      readPinnedFragments(
+        api,
+        workspaceId,
+        pluginId,
+        definition,
+        publishedActions.value,
+        token,
+        signal,
+      ),
+    );
   return pins.read((token, signal) =>
     readPinnedResources(
       api,
@@ -251,8 +320,8 @@ async function pickResource(item: Release) {
 function references(id: string, actions: Action[]) {
   return actions
     .filter((action) =>
-      action.definition.steps.some(
-        (s) =>
+      outline(action.definition).some(
+        ({ step: s }) =>
           s.kind !== "condition" &&
           Object.values(s.input_mapping).some(
             (m) => m.kind === "resource" && m.resourceId === id,
@@ -313,6 +382,7 @@ function leave() {
   resourcePicker.value = false;
   olderResources.value = [];
   pins.clear();
+  pinnedActions.clear();
   selected.value = undefined;
   resetMove();
   resource.value = undefined;
@@ -337,6 +407,7 @@ watch(
     if (reasons.includes("denied")) {
       olderResources.value = [];
       pins.clear();
+      pinnedActions.clear();
     }
   },
 );
@@ -357,6 +428,7 @@ function edit(item?: Member, kind?: "image" | "region") {
         : {
             name: "",
             environment: "wecom",
+            kind: "action",
             inputs: {},
             outputs: {},
             steps: [],
@@ -739,6 +811,23 @@ defineExpose({ guard });
         v-if="flow"
         class="muted"
       >工作环境 · 企业微信</span>
+      <div v-if="flow?.kind && !builtin">
+        <label class="flow-check"><input
+          v-model="flow.kind"
+          type="checkbox"
+          role="switch"
+          true-value="sub_action"
+          false-value="action"
+          :disabled="!result.canManage || locked"
+        >仅作为子动作</label>
+        <small>{{
+          flow.kind === "sub_action"
+            ? "只能被其他动作引用，不可独立调度"
+            : "主动作可由任务直接调用"
+        }}</small>
+        <small v-if="callers.length">可见调用方 ·
+          {{ callers.join("、") }}。切换类型不会修改已固定的版本。</small>
+      </div>
       <button
         v-if="
           !builtin &&
@@ -775,6 +864,48 @@ defineExpose({ guard });
         </button>
       </div>
     </div>
+    <p
+      v-if="fragmentBlock"
+      role="alert"
+    >
+      子动作与调用方须在同一插件。请先调整引用，或保留当前所属插件。{{
+        callers.join("、")
+      }}
+    </p>
+    <details
+      v-if="flow?.kind"
+      class="work-stack"
+    >
+      <summary>动作说明、分类与标签</summary>
+      <fieldset
+        class="flow-column"
+        :disabled="!result?.canManage || locked"
+      >
+        <label>动作说明<input
+          v-model.trim="flow.description"
+          maxlength="512"
+          @change="!flow.description && delete flow.description"
+        ></label>
+        <label>分类<input
+          v-model.trim="flow.category"
+          maxlength="128"
+          @change="!flow.category && delete flow.category"
+        ></label>
+        <label>标签（逗号分隔，最多 16 项）<input
+          :value="flow.tags?.join('、')"
+          @change="
+            (event) => {
+              const tags = (event.target as HTMLInputElement).value
+                .split(/[,，、]/)
+                .map((t) => t.trim())
+                .filter(Boolean);
+              if (tags.length) flow!.tags = tags;
+              else delete flow!.tags;
+            }
+          "
+        ></label>
+      </fieldset>
+    </details>
     <small
       v-if="protectedInfo"
       class="muted"
@@ -997,10 +1128,10 @@ defineExpose({ guard });
           正在核对固定资源版本…
         </p>
         <p
-          v-if="flow && pins.failure.value"
+          v-if="flow && (pins.failure.value || pinnedActions.failure.value)"
           role="alert"
         >
-          固定资源版本暂时无法读取。<button @click="loadPins">
+          固定资源或子动作版本暂时无法读取。<button @click="loadPins">
             重新核对
           </button>
         </p>
@@ -1050,6 +1181,7 @@ defineExpose({ guard });
               ref="actionEditor"
               v-model="flow"
               :operations="operations.result.value?.items ?? []"
+              :fragments="fragments"
               :read-only="!result.canManage || locked"
               :problems="dirty ? [] : validation"
               :resources="resources"
@@ -1078,6 +1210,7 @@ defineExpose({ guard });
           v-if="flow && sampleOpen"
           :flow="flow"
           :operations="operations.result.value?.items"
+          :fragments="fragments"
         />
       </Dialog>
       <Dialog
@@ -1227,8 +1360,15 @@ defineExpose({ guard });
             {{ adaptation(resource) }}。旧动作的固定资源不会自动更新。
           </p>
           <p>
-            {{ protectedInfo?.entry ?? (flow ? "普通任务" : "插件资源") }} ·
-            发布后需另选兼容终端安装。
+            {{
+              protectedInfo?.entry ??
+                (flow?.kind === "sub_action"
+                  ? "仅供动作引用"
+                  : flow
+                    ? "普通任务"
+                    : "插件资源")
+            }}
+            · 发布后需另选兼容终端安装。
           </p>
         </template>
         <p v-if="confirming === 'publish' && resource">

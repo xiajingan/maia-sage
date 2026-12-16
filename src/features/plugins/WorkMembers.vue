@@ -126,6 +126,10 @@ function fields(row: Row, key: "inputs" | "outputs") {
               }}
               · 初始版本</small><small v-else-if="row.builtinSource">初始资源 · v{{ row.version }} · 可引用</small><small v-else>{{ row.version ? "v" + row.version : "从未发布"
             }}{{ row.builtin ? " · 内置" : "" }}</small>
+            <small
+              v-if="row.actionKind === 'sub_action' && row.references?.length"
+            >调用方 ·
+              {{ row.references.map((r) => r.name).join("、") }}</small>
             <StatusText
               v-if="row.hasDraft"
               :label="row.move ? '拟移至 ' + row.move.pluginId : '有草稿'"
@@ -146,7 +150,11 @@ function fields(row: Row, key: "inputs" | "outputs") {
           <td data-key="工作环境">
             <div>
               企业微信<small>{{
-                row.builtin ? protectedFlows[row.builtin].entry : "普通任务"
+                row.actionKind === "sub_action"
+                  ? "子动作 · 仅供引用"
+                  : row.builtin
+                    ? protectedFlows[row.builtin].entry
+                    : "普通任务"
               }}</small>
             </div>
           </td>

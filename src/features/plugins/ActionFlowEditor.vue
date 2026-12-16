@@ -3,8 +3,11 @@ import { computed, nextTick, ref, useTemplateRef } from "vue";
 import { fieldName, typeName } from "./work-labels";
 import Dialog from "primevue/dialog";
 import ParameterDialog from "./ParameterDialog.vue";
+import type { Side } from "./flow-branches";
 import StepPicker from "./StepPicker.vue";
 import FlowCondition from "./FlowCondition.vue";
+import FieldShape from "./FieldShape.vue";
+import { structure } from "../../ui/action-values";
 import FlowDefault from "./FlowDefault.vue";
 import FlowSourceOptions from "./FlowSourceOptions.vue";
 import StepSettings from "./StepSettings.vue";
@@ -15,8 +18,8 @@ import {
   canonicalPath,
   type StepCompatibility,
   useActionFlow,
-  scalarTypes,
   type Flow,
+  type Action,
   type Operation,
   type Resource,
   type Step,
@@ -24,6 +27,7 @@ import {
 import "./work-plugins.css";
 const props = defineProps<{
   operations: Operation[];
+  fragments?: Action[];
   resources: Resource[];
   initialNode?: string;
   context?: { input: string; output: string };
@@ -35,6 +39,11 @@ const flow = defineModel<Flow>({ required: true });
 const selected = ref(props.initialNode ?? "inputs");
 const inspector = useTemplateRef("inspector");
 const {
+  rows,
+  row,upgradeBlock,upgrade,
+  fragment,
+  target,
+  candidates,
   isLegacyStep,
   canRetry,
   reusableInputs,
@@ -52,30 +61,52 @@ const {
   () => props.operations,
   () => props.resources,
   () => props.compatibility,
+  () => props.fragments ?? [],
 );
-const index = computed(() =>
-  flow.value.steps.findIndex((s) => s.id === selected.value),
+const current = computed(() => row(selected.value));
+const index = computed(() => current.value?.index ?? -1);
+const step = computed(() => current.value?.step);
+const addingTo = ref<Side>();
+const branchSteps = computed(() => {
+  if (picking.value === "replace" && current.value?.parent)
+    return current.value.siblings;
+  if (addingTo.value && step.value?.kind === "condition")
+    return step.value.condition[addingTo.value].steps;
+  return undefined;
+});
+const affected = computed(() =>
+  step.value
+    ? produced(step.value).flatMap((o) =>
+        consumers(o.path).map(
+          (c) => caption(c.id) + " · " + fieldName(c.field),
+        ),
+      )
+    : [],
 );
-const step = computed(() => flow.value.steps[index.value]);
 const operationName = (s: Step) =>
   s.kind === "condition"
     ? "条件判断"
-    : isLegacyStep(s)
-      ? (props.compatibility?.name(s.type) ?? s.type)
-      : (operation(s.type)?.name ?? s.type);
+    : s.kind === "action_ref"
+      ? (fragment(s)?.definition.name ?? "子动作不可用") +
+        " · v" +
+        s.action_ref.version
+      : isLegacyStep(s)
+        ? (props.compatibility?.name(s.type) ?? s.type)
+        : (operation(s.type)?.name ?? s.type);
 const title = (s: Step) => s.name || operationName(s);
 function outputDescription(s: Step, path: string) {
   if (s.kind === "condition" || !path.includes(".output.")) return;
-  return operation(s.type)?.outputDescriptions?.[path.split(".").at(-1)!];
+  return target(s)?.outputDescriptions?.[path.split(".").at(-1)!];
 }
 function caption(id: string) {
   if (id === "inputs") return "动作输入";
   if (id === "outputs") return "动作输出";
-  const i = flow.value.steps.findIndex((s) => s.id === id);
-  return i < 0 ? "失效步骤" : "第 " + (i + 1) + " 步";
+  return row(id)?.caption ?? "失效步骤";
 }
 function describe(path: string) {
-  const [, id] = path.split(".");
+  const [, id] = path
+    .replace(/^\$(?!prev\.|input\.|params\.|loop\.)/, "$prev.")
+    .split(".");
   if (!id) return "待选择来源";
   if (canonicalPath(path).startsWith("$input.")) {
     const input = flow.value.inputs[id];
@@ -84,7 +115,7 @@ function describe(path: string) {
   }
   if (path.startsWith("$loop."))
     return id === "item" ? "当前循环 · 当前项" : "当前循环 · 序号（从 0 开始）";
-  const prior = flow.value.steps.find((s) => s.id === id);
+  const prior = row(id)?.step;
   return (
     caption(id) +
     " · " +
@@ -94,10 +125,23 @@ function describe(path: string) {
     (prior ? "（" + title(prior) + "）" : "")
   );
 }
+function updateOutput(out: Flow["outputs"][string]) {
+  const next = sources(
+    "outputs",
+    undefined,
+    undefined,
+    out.required === false,
+  ).find((s) => s.path === canonicalPath(out.source));
+  if (!next) return;
+  delete out.items;
+  delete out.fields;
+  Object.assign(out, { type: next.type, ...structure(next) });
+}
 function branch(action: string) {
   return (
     {
       continue: "继续",
+      run: "执行后汇合",
       stop_success: "结束成功",
       stop_failure: "结束失败",
       stop_skipped: "结束跳过",
@@ -111,7 +155,7 @@ const nodes = computed(() => [
     timing: "",
     num: "入",
     name: "Action 输入",
-    tag: "任务参数",
+    tag: flow.value.kind === "sub_action" ? "调用参数" : "任务参数",
     summary:
       [
         props.context?.input,
@@ -122,9 +166,11 @@ const nodes = computed(() => [
         .filter(Boolean)
         .join("、") || "暂无输入",
   },
-  ...flow.value.steps.map((s, i) => ({
+  ...rows.value.map(({ step: s, index: i, parent, side }) => ({
     id: s.id,
-    num: String(i + 1).padStart(2, "0"),
+    num: parent
+      ? (side === "on_true" ? "是" : "否") + (i + 1)
+      : String(i + 1).padStart(2, "0"),
     name: s.group ? s.group + " / " + title(s) : title(s),
     timing: timingSummary(s),
     tag:
@@ -134,9 +180,11 @@ const nodes = computed(() => [
           ? "判断"
           : s.kind === "loop"
             ? "循环"
-            : operation(s.type)?.scope === "common"
-              ? "通用"
-              : "环境专属",
+            : s.kind === "action_ref"
+              ? "子动作"
+              : operation(s.type)?.scope === "common"
+                ? "通用"
+                : "环境专属",
     summary:
       s.kind === "operation" && isLegacyStep(s)
         ? props.compatibility?.summary(s, flow.value, describe)
@@ -229,6 +277,7 @@ const legacyStep = computed(
 const publication = ref(false);
 async function select(id: string) {
   picking.value = undefined;
+  addingTo.value = undefined;
   parameter.value = undefined;
   selected.value = id;
   await nextTick();
@@ -273,6 +322,7 @@ function chooseStep(position: number, kind: Step["kind"], type: string) {
     kind,
     type,
     picking.value === "replace" ? selected.value : undefined,
+    branchSteps.value,
   );
   if (next) void select(next.id);
 }
@@ -285,7 +335,9 @@ function alter(offset?: number, confirmed = false) {
   if (props.readOnly) return;
   pendingChange.value = undefined;
   const id = selected.value;
-  const original = flow.value.steps.slice();
+  const group = current.value!.siblings;
+  const parent = current.value?.parent;
+  const original = group.slice();
   const prior = issues.value.map((i) => JSON.stringify(i));
   if (offset) move(id, offset);
   else remove(id);
@@ -302,13 +354,15 @@ function alter(offset?: number, confirmed = false) {
         ),
       ],
     };
-    flow.value.steps = original;
+    group.splice(0, group.length, ...original);
     return;
   }
   touched.value = true;
   if (!offset)
     void select(
-      original[original.findIndex((s) => s.id === id) - 1]?.id ?? "inputs",
+      original[original.findIndex((s) => s.id === id) - 1]?.id ??
+        parent?.id ??
+        "inputs",
     );
 }
 function duplicate() {
@@ -357,16 +411,23 @@ defineExpose({ focusIssue });
       v-if="picking && !readOnly"
       :flow="flow"
       :operations="operations"
+      :fragments="candidates"
+      :branch-steps="branchSteps"
+      :affected="affected"
       :title="title"
       :replacing="picking === 'replace' ? step : undefined"
-      @close="picking = undefined"
+      @close="
+        picking = undefined;
+        addingTo = undefined;
+      "
       @choose="chooseStep"
     />
     <ParameterDialog
       v-if="parameter && !readOnly"
       :inputs="parameter === 'inputs'"
+      :composed="!!flow.kind"
       :keys="Object.keys(declarations)"
-      :options="sources('outputs')"
+      :options="sources('outputs', undefined, undefined, !!flow.kind)"
       :describe="describe"
       @close="parameter = undefined"
       @add-input="
@@ -408,11 +469,24 @@ defineExpose({ focusIssue });
         <button
           v-if="!readOnly"
           type="button"
-          :disabled="flow.steps.length >= 32"
+          :disabled="rows.length >= 32"
           class="primary"
           @click="picking = 'add'"
         >
           添加步骤
+        </button>
+      </div>
+      <div
+        v-if="!flow.kind && !readOnly"
+        class="work-stack"
+      >
+        <small>旧版动作。{{ upgradeBlock || "升级会转换参数和成功结果的引用。保存并发布后，新任务才使用新版。" }} </small>
+        <button
+          v-if="!upgradeBlock"
+          type="button"
+          @click="upgrade"
+        >
+          升级当前草稿为新版动作
         </button>
       </div>
       <div class="flow-path">
@@ -424,6 +498,7 @@ defineExpose({ focusIssue });
             :style="{ order: i * 4 }"
             type="button"
             class="flow-node"
+            :class="{ 'branch-node': row(node.id)?.parent }"
             :aria-pressed="node.id === selected"
             @click="select(node.id)"
           >
@@ -452,7 +527,7 @@ defineExpose({ focusIssue });
           }}</small>
         </template>
       </div>
-      <small v-if="!readOnly && flow.steps.length >= 32">每个动作最多 32 个步骤。</small>
+      <small v-if="!readOnly && rows.length >= 32">每个动作最多 32 个步骤。</small>
     </section>
     <fieldset
       ref="inspector"
@@ -472,8 +547,9 @@ defineExpose({ focusIssue });
         >
           {{ selected === "inputs" ? "添加输入" : "添加输出" }}
         </button>
-        <small v-if="step">{{ caption(step.id) }} · {{ nodes[index + 1]?.tag
-        }}{{ step.name ? " · " + operationName(step) : "" }}</small>
+        <small v-if="step">{{ caption(step.id) }} ·
+          {{ nodes.find((n) => n.id === selected)?.tag
+          }}{{ step.name ? " · " + operationName(step) : "" }}</small>
       </div>
       <p
         v-for="(issue, n) in displayed.filter((i) => i.id === selected)"
@@ -488,10 +564,10 @@ defineExpose({ focusIssue });
           step &&
             !legacyStep &&
             step.kind !== 'condition' &&
-            operation(step.type)?.description
+            target(step)?.description
         "
       >
-        {{ operation(step.type)?.description }}
+        {{ target(step)?.description }}
       </p>
       <small v-if="context && !step">{{
         selected === "inputs"
@@ -515,18 +591,15 @@ defineExpose({ focusIssue });
             maxlength="128"
             @change="!input.label && delete input.label"
           ></label>
-          <label>类型<select
-            v-model="input.type"
-            @change="delete input.default"
-          >
-            <option
-              v-for="scalar in scalarTypes"
-              :key="scalar"
-              :value="scalar"
-            >
-              {{ typeName(scalar) }}
-            </option>
-          </select></label>
+          <label v-if="flow.kind">字段说明<input
+            v-model.trim="input.description"
+            maxlength="512"
+            @change="!input.description && delete input.description"
+          ></label>
+          <FieldShape
+            :model-value="input"
+            :composed="!!flow.kind"
+          />
           <label class="flow-check"><input
             v-model="input.required"
             type="checkbox"
@@ -558,18 +631,34 @@ defineExpose({ focusIssue });
           :data-field="key"
         >
           <legend>{{ key }}</legend>
+          <template v-if="flow.kind">
+            <label>字段说明<input
+              v-model.trim="out.description"
+              maxlength="512"
+              @change="!out.description && delete out.description"
+            ></label>
+            <label class="flow-check"><input
+              type="checkbox"
+              :checked="out.required !== false"
+              @change="
+                out.required = ($event.target as HTMLInputElement).checked
+              "
+            >必需输出</label>
+          </template>
           <label>返回来源<select
             v-model="out.source"
-            @change="
-              out.type =
-                (sources('outputs').find(
-                  (s) => s.path === canonicalPath(out.source),
-                )?.type as typeof out.type) ?? out.type
-            "
+            @change="updateOutput(out)"
           >
             <option value="">选择输入或步骤输出</option>
             <FlowSourceOptions
-              :options="sources('outputs')"
+              :options="
+                sources(
+                  'outputs',
+                  undefined,
+                  undefined,
+                  out.required === false,
+                )
+              "
               :describe="describe"
               :selected="out.source"
             /></select></label>
@@ -579,9 +668,13 @@ defineExpose({ focusIssue });
               class="text-action"
               @click="
                 select(
-                  sources('outputs').find(
-                    (s) => s.path === canonicalPath(out.source),
-                  )?.id ?? 'inputs',
+                  sources(
+                    'outputs',
+                    undefined,
+                    undefined,
+                    out.required === false,
+                  ).find((s) => s.path === canonicalPath(out.source))?.id ??
+                    'inputs',
                 )
               "
             >
@@ -620,7 +713,7 @@ defineExpose({ focusIssue });
           </button>
           <button
             type="button"
-            :disabled="index === flow.steps.length - 1"
+            :disabled="index === current!.siblings.length - 1"
             @click="alter(1)"
           >
             下移
@@ -628,7 +721,7 @@ defineExpose({ focusIssue });
 
           <button
             type="button"
-            :disabled="flow.steps.length >= 32"
+            :disabled="rows.length >= 32"
             @click="duplicate"
           >
             复制步骤
@@ -639,6 +732,15 @@ defineExpose({ focusIssue });
             删除步骤
           </button>
         </div>
+        <button
+          v-if="current?.parent"
+          type="button"
+          class="text-action"
+          @click="select(current.parent.id)"
+        >
+          返回条件与汇合输出 ↗
+        </button>
+        <small v-if="step.kind === 'loop'">旧版循环按原设置执行。批量客户请改用任务拆分，只读查询可改为操作重试。</small>
         <slot
           v-if="legacyStep"
           name="legacy"
@@ -648,8 +750,11 @@ defineExpose({ focusIssue });
         />
         <FlowCondition
           v-else-if="step.kind === 'condition'"
+          :id="step.id"
           :key="step.id"
           v-model="step.condition"
+          :composed="!!flow.kind"
+          :sources="sources"
           :options="sources(step.id)"
           :describe="describe"
           :later="
@@ -657,24 +762,47 @@ defineExpose({ focusIssue });
               .slice(index + 1)
               .map((s) => ({ id: s.id, name: title(s) }))
           "
+          @add="
+            (key) => {
+              addingTo = key;
+              picking = 'add';
+            }
+          "
           @select="select"
         />
-        <FlowMappings
-          v-else-if="operation(step.type)"
-          :key="step.id + step.type"
-          :inputs="flow.inputs"
-          :model-value="step"
-          :op="operation(step.type)!"
-          :resources="resources"
-          :sources="sources"
-          :reusable-inputs="reusableInputs"
-          :describe="describe"
-          @select="select"
-        />
+        <template v-else-if="target(step)">
+          <details v-if="step.kind === 'action_ref' && fragment(step)">
+            <summary>查看固定版本 · {{ operationName(step) }}</summary>
+            <ol>
+              <li
+                v-for="s in fragment(step)!.definition.steps"
+                :key="s.id"
+              >
+                {{ title(s) }}
+              </li>
+            </ol>
+            <small>仅接收下方映射的输入。更换版本前，请核对声明差异。</small>
+          </details>
+          <FlowMappings
+            :key="step.id + operationName(step)"
+            :inputs="flow.inputs"
+            :guard="flow.builtin==='send' && step.id==='verify_foreground'"
+            :model-value="step"
+            :op="target(step)!"
+            :resources="resources"
+            :sources="sources"
+            :reusable-inputs="reusableInputs"
+            :describe="describe"
+            @select="select"
+          />
+        </template>
         <StepSettings
           :key="'settings:' + step.id"
           :model-value="step"
+          :guard="flow.builtin === 'send' && step.id === 'verify_foreground'"
           :can-retry="canRetry(step)"
+          :composed="!!flow.kind"
+          :last="!current?.parent && index === flow.steps.length - 1"
           :operation-name="operationName(step)"
         />
         <h3>输出与下游引用</h3>

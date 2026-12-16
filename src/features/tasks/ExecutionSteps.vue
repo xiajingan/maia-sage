@@ -42,14 +42,19 @@ function tone(status: string) {
       :key="i"
       class="execution-line"
     >
-      <strong>{{ step.stepId }}</strong>
-      <span>{{
+      <strong>{{ [...(step.path ?? []), step.stepId].join(" / ") }}</strong>
+      <span v-if="step.conditionMet !== undefined">{{
+        step.conditionMet ? "成立分支" : "不成立分支"
+      }}</span>
+      <span v-else-if="step.attempts">尝试 {{ step.attempts }} 次</span>
+      <span v-else-if="step.iteration || step.failFast === undefined">{{
         step.iteration ? "第 " + step.iteration + " 轮" : "单次"
       }}</span>
       <StatusText
         :label="labels[step.status]"
         :tone="tone(step.status)"
       />
+      <small v-if="step.failFast === false">失败后继续</small>
       <span>{{ step.durationMs }} 毫秒</span>
       <small v-if="step.reason">原因 · {{ step.reason }}</small>
     </div>

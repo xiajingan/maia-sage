@@ -78,7 +78,7 @@ const meta = [
             :key="key"
           >
             <h4>
-              {{ fieldName(key) }} <code>{{ key }}</code>
+              {{ key==='threshold'?'二值化阈值':fieldName(key) }} <code>{{ key }}</code>
             </h4>
             <small>{{ typeName(field.type) }} ·
               {{ field.required ? "必填" : "可选" }}
@@ -123,7 +123,8 @@ const meta = [
                 {{ key === "confidence" ? "匹配分数" : fieldName(key) }}
                 <small>{{ typeName(type) }}</small>
               </h4>
-              <code>$prev.step_id.output.{{ key }}</code>
+              <code>$step_id.output.{{ key }}</code>
+              <small>旧版 <code>$prev.step_id.output.{{ key }}</code></small>
               <p v-if="op.outputDescriptions?.[key]">
                 {{ op.outputDescriptions[key] }}
               </p>
@@ -136,6 +137,8 @@ const meta = [
       </section>
       <section aria-label="步骤执行信息">
         <h3>步骤执行信息</h3>
+        <p>是否成功 · 布尔 <code>$step_id.successed</code></p>
+        <small>操作成功或用完重试次数后才有结果。下列路径仅适用于旧版动作。</small>
         <div
           v-for="[key, label, type] in meta"
           :key="key"

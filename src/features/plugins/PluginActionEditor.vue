@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from "vue";
-import type { Flow, Operation, Resource } from "./action-flow";
+import type { Action, Flow, Operation, Resource } from "./action-flow";
 import { protectedFlows } from "./action-entries";
 import { legacySteps } from "./legacy-action";
 import { publicOperations } from "./work-labels";
@@ -8,6 +8,7 @@ import LegacyStepMappings from "./LegacyStepMappings.vue";
 import ActionFlowEditor from "./ActionFlowEditor.vue";
 defineProps<{
   operations: Operation[];
+  fragments?: Action[];
   resources: Resource[];
   stepResources?: Resource[];
   resourcePath?: (id: string) => string;
@@ -30,6 +31,7 @@ defineExpose({
     ref="editor"
     v-model="flow"
     :operations="publicOperations(operations)"
+    :fragments="fragments"
     :resources="resources"
     :read-only="readOnly"
     :problems="problems"

@@ -86,6 +86,46 @@ const detail = {
   ],
 };
 export async function checkWork(page, origin) {
+  const child = {
+    ...resource,
+    id: "601",
+    version: 3,
+    definition: {
+      kind: "sub_action",
+      name: "检查入口",
+      environment: "wecom",
+      inputs: {
+        threshold: {
+          type: "number",
+          required: true,
+          description: "本次定位最低匹配分数",
+        },
+      },
+      outputs: {
+        score: {
+          type: "number",
+          description: "入口匹配分数",
+          source: "$find.output.confidence",
+        },
+      },
+      steps: [
+        {
+          id: "find",
+          kind: "operation",
+          type: "cv_locate",
+          input_mapping: {
+            resource: {
+              kind: "resource",
+              resourceId: "91",
+              resourceVersion: 2,
+            },
+            region: { kind: "resource", resourceId: "92", resourceVersion: 1 },
+            confidence: { kind: "ref", value: "$input.threshold" },
+          },
+        },
+      ],
+    },
+  };
   const bodies = [];
   const history = [];
   let current;
@@ -160,7 +200,9 @@ export async function checkWork(page, origin) {
           },
         });
       if (path === "/default" || path.startsWith("/default/versions/"))
-        return route.fulfill({ json: detail });
+        return route.fulfill({
+          json: { ...detail, actions: [...detail.actions, child] },
+        });
     }
     const body = req.postDataJSON();
     bodies.push(body);
@@ -264,6 +306,11 @@ export async function checkWork(page, origin) {
   await page.keyboard.press("Enter");
   await link("新建动作").click();
   await field("动作名称").fill("检查工作台");
+  const subAction = page.getByRole("switch", { name: "仅作为子动作" });
+  await subAction.check();
+  await expect(main).toContainText("不可独立调度");
+  await subAction.uncheck();
+
   for (const go of [
     () => link("工作插件").click(),
     () => button("返回插件动作").click(),
@@ -281,6 +328,7 @@ export async function checkWork(page, origin) {
   await node(/Action 输入/).click();
   await button("添加输入").click();
   await field("字段标识").fill("threshold");
+  await field("字段说明").fill("本次最低匹配分数");
   await page
     .getByRole("dialog")
     .getByRole("combobox", { name: "类型", exact: true })
@@ -289,9 +337,9 @@ export async function checkWork(page, origin) {
   await capture("parameter");
   await button("确认添加").click();
   await button("添加步骤").click();
-  await button("循环").click();
+  await expect(button("循环")).toHaveCount(0);
   await button("图像定位").click();
-  await field("提前退出").selectOption("found");
+
   await button("历史资源").click();
   await button("选择此版本").click();
   await expect(
@@ -309,11 +357,13 @@ export async function checkWork(page, origin) {
   await expect(
     confidence.locator('optgroup[label="动作输入"] option'),
   ).toHaveCount(1);
-  await confidence.selectOption("$loop.index");
+  await expect(confidence.locator('option[value="$loop.index"]')).toHaveCount(
+    0,
+  );
+  await confidence.selectOption("literal");
+  await field("常量值").fill("0.1");
   await expect(
-    main
-      .getByRole("alert")
-      .filter({ hasText: "循环序号从 0 开始，低于最小值 0.8" }),
+    main.getByRole("alert").filter({ hasText: "常量类型和范围" }),
   ).toBeVisible();
   await button("保存草稿").click();
   assert.equal(bodies.length, 0);
@@ -331,6 +381,8 @@ export async function checkWork(page, origin) {
   await field("失败重试").check();
   await field("重试次数").fill("2");
   await field("重试间隔（毫秒）").fill("800");
+  await field("失败即结束").uncheck();
+  await expect(main).toContainText("最多执行 3 次");
   await button("复制步骤").click();
   await confidence.selectOption("literal");
   await confidence.selectOption("copy:cv_locate:confidence");
@@ -341,14 +393,59 @@ export async function checkWork(page, origin) {
   await button("添加步骤").click();
   await button("判断").click();
   await button("添加条件判断").click();
-  await field("判断来源").selectOption("$prev.cv_locate.output.found");
+  await field("判断来源").selectOption("$cv_locate.successed");
+
   await button("添加步骤").click();
   await button("点击").click();
-  await field("点击位置来源").selectOption("$prev.cv_locate.output.match");
+  await field("点击位置来源").selectOption("$cv_locate.output.match");
+  await button("添加步骤").click();
+  await button("判断").click();
+  await button("添加条件判断").click();
+  await field("判断来源").selectOption("$click.successed");
+  await field("成立后").selectOption("run");
+  await button("添加成立分支步骤").click();
+  await button("引用子动作").click();
+  await page.getByRole("button", { name: /检查入口 · v3/ }).click();
+  await field("最低置信度来源").selectOption("$input.threshold");
+  await expect(field("失败重试")).toHaveCount(0);
+  await field("执行前等待").selectOption("fixed");
+  await field("执行前等待时长（毫秒）").fill("200");
+  await field("失败即结束").uncheck();
+  await button("返回条件与汇合输出 ↗").click();
+  await button("添加汇合输出").click();
+  const merge = page.getByRole("dialog");
+  await merge.getByLabel("字段标识").fill("ready");
+  await merge.getByLabel("字段说明").fill("检查结果");
+  await merge.getByLabel("类型").selectOption("boolean");
+  await button("确认添加").click();
+  await page
+    .getByRole("combobox", { name: /^成立 · ready/ })
+    .selectOption("$call.successed");
+  await field("不成立后").selectOption("continue");
+  await page
+    .getByRole("combobox", { name: /^不成立 · ready/ })
+    .selectOption("literal");
+  await field("执行后等待").selectOption("fixed");
+  await field("执行后等待时长（毫秒）").fill("100");
+  await button("添加汇合输出").evaluate((el) =>
+    el.scrollIntoView({ block: "center" }),
+  );
+  await capture("merge");
+  await page.setViewportSize({ width: 360, height: 800 });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    360,
+  );
+  await button("添加汇合输出").evaluate((el) =>
+    el.scrollIntoView({ block: "start" }),
+  );
+  await capture("merge360");
+  await page.setViewportSize({ width: 1440, height: 900 });
   await node(/Action 输出/).click();
   await button("添加输出").click();
   await field("字段标识").fill("clicked");
-  await field("返回来源").selectOption("$prev.click.success");
+  await field("字段说明").fill("是否完成点击");
+  await field("返回来源").selectOption("$click.successed");
   await button("确认添加").click();
   await node(/^04 点击/).click();
   await button("删除步骤").click();
@@ -356,11 +453,11 @@ export async function checkWork(page, origin) {
   await expect(affected).toContainText("动作输出 · 是否已点击");
   await affected.getByRole("button", { name: "取消" }).click();
   await node(/Action 输出/).click();
-  await expect(field("返回来源")).toHaveValue("$prev.click.success");
+  await expect(field("返回来源")).toHaveValue("$click.successed");
   await button("样例演算").click();
   const sample = page.getByRole("dialog", { name: "样例演算" });
   await sample
-    .getByRole("combobox", { name: "$prev.cv_locate.output.found" })
+    .getByRole("combobox", { name: "$cv_locate.successed" })
     .selectOption({ label: "否" });
   await expect(sample).toContainText("结束 · 失败");
   await page.keyboard.press("Escape");
@@ -372,6 +469,17 @@ export async function checkWork(page, origin) {
   assert.equal(saved.inputs.threshold.default, 0.9);
   assert.equal(saved.inputs.threshold.required, false);
   assert.equal(saved.steps[1].name, undefined);
+  assert.equal(saved.steps[1].fail_fast, false);
+  assert.equal(saved.steps[4].post_wait_ms, 100);
+  const gate = saved.steps[4].condition;
+  assert.deepEqual(gate.on_true.steps[0].action_ref, {
+    action_id: "601",
+    version: 3,
+  });
+  assert.equal(gate.on_true.steps[0].pre_wait_ms, 200);
+  assert.equal(gate.on_true.steps[0].fail_fast, false);
+  assert.equal(gate.on_true.output_mapping.ready.value, "$call.successed");
+  assert.equal(gate.on_false.output_mapping.ready.value, false);
   assert.equal(saved.steps[1].group, "工作台");
   assert.equal(saved.steps[1].description, "定位工作台区域");
   assert.equal(saved.steps[1].pre_wait_ms, 300);
@@ -383,12 +491,15 @@ export async function checkWork(page, origin) {
     saved.steps[1].input_mapping.confidence.value,
     "$input.threshold",
   );
-  assert.deepEqual(saved.steps[1].loop, { repeat: 3, until: "found" });
+  assert.equal(saved.steps[1].kind, "operation");
+  assert.equal(saved.kind, "action");
+  assert.equal(saved.inputs.threshold.description, "本次最低匹配分数");
+  assert.equal(saved.outputs.clicked.description, "是否完成点击");
   assert.equal(
     saved.steps[2].condition.clauses[0].source,
-    "$prev.cv_locate.output.found",
+    "$cv_locate.successed",
   );
-  assert.equal(saved.outputs.clicked.source, "$prev.click.success");
+  assert.equal(saved.outputs.clicked.source, "$click.successed");
   await node(/Action 输入/).click();
   await field("默认值").fill("0.91");
   await button("保存草稿").click();
@@ -413,6 +524,12 @@ export async function checkWork(page, origin) {
   await expect(field("执行前等待时长（毫秒）")).toHaveValue("300");
   await expect(field("执行后等待下限（毫秒）")).toHaveValue("100");
   await expect(field("重试次数")).toHaveValue("2");
+  await expect(field("失败即结束")).not.toBeChecked();
+  await node(/检查入口 · v3/).click();
+  await expect(field("最低置信度来源")).toHaveValue("$input.threshold");
+  await expect(field("执行前等待时长（毫秒）")).toHaveValue("200");
+  await capture("fragment");
+  await node(/^02 工作台 \/ 图像定位/).click();
   await page.evaluate(() => globalThis.scrollTo(0, 0));
   await capture("flow");
   await page.setViewportSize({ width: 360, height: 800 });
@@ -545,6 +662,26 @@ export async function checkWork(page, origin) {
                   default: 0.92,
                   label: "置信度",
                 },
+                tags: {
+                  type: "array",
+                  items: { type: "string" },
+                  required: true,
+                  description: "客户标签",
+                  default: ["VIP"],
+                },
+                customer: {
+                  type: "object",
+                  required: true,
+                  fields: {
+                    active: {
+                      type: "boolean",
+                      required: true,
+                      description: "已启用",
+                    },
+                  },
+                  default: { active: false },
+                  description: "客户属性",
+                },
               },
             },
           ],
@@ -627,6 +764,9 @@ export async function checkWork(page, origin) {
   await expect(page.getByText("收件人")).toHaveCount(0);
   await expect(field("置信度")).toHaveValue("0.92");
   await field("置信度").fill("0.95");
+  await field("第 1 项").fill("普通");
+  await field("已启用 · active").selectOption("true");
+  await capture("structured-task");
   await button("立即执行").click();
   await expect(page.getByRole("combobox", { name: "任务类型" })).toBeEnabled();
   await expect(field("置信度")).toHaveValue("0.95");
@@ -649,7 +789,7 @@ export async function checkWork(page, origin) {
     accountId: "333",
     action: fixed,
     type: "action_flow",
-    inputs: { threshold: 0.95 },
+    inputs: { threshold: 0.95, tags: ["普通"], customer: { active: true } },
   });
   await page.getByRole("link", { name: "查看已发布任务" }).click();
   await expect(main).toContainText("第 2 轮");

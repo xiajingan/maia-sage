@@ -1265,3 +1265,574 @@ test("TC-SAGE-017 替换 H5 或原生按钮的定位图，不改变点击步骤�
     field: "提前退出",
   });
 });
+
+test("执行记录按调用路径区分同名步骤并单列尝试数、实际分支", async () => {
+  const html = await renderToString(
+    h(ExecutionSteps, {
+      steps: [
+        {
+          stepId: "find",
+          path: ["route", "check"],
+          attempts: 3,
+          iteration: 0,
+          durationMs: 800,
+          status: "failed",
+          failFast: false,
+        },
+        {
+          stepId: "route",
+          conditionMet: false,
+          iteration: 0,
+          durationMs: 910,
+          status: "success",
+          failFast: true,
+        },
+      ],
+    }),
+  );
+  expect(html).toContain("route / check / find");
+  expect(html).toContain("尝试 3 次");
+  expect(html).toContain("不成立分支");
+  expect(html).toContain("失败后继续");
+});
+
+test("TC-030 三种步骤共用等待与失败策略，仅只读操作提供独立重试", async () => {
+  const flow: Flow = {
+    ...sample(),
+    kind: "action",
+    inputs: {
+      threshold: { type: "number", required: true, description: "最低分" },
+    },
+    outputs: {},
+    steps: [
+      {
+        id: "find",
+        kind: "operation",
+        type: "cv_locate",
+        input_mapping: {
+          confidence: { kind: "ref", value: "$input.threshold" },
+        },
+        pre_wait_ms: 200,
+        post_wait_ms: 100,
+        fail_fast: false,
+        retry_count: 2,
+        retry_interval_ms: 500,
+      },
+      {
+        id: "route",
+        kind: "condition",
+        pre_wait_ms: 10,
+        fail_fast: false,
+        condition: {
+          logic: "and",
+          clauses: [{ source: "$find.successed", operator: "is_true" }],
+          on_true: { action: "continue" },
+          on_false: { action: "stop_failure" },
+        },
+      },
+    ],
+  };
+  const ops = operations.map((op) => ({ ...op, retry: "read_only" as const }));
+  const editor = useActionFlow(
+    ref(flow),
+    () => ops,
+    () => [],
+  );
+  expect(editor.issues.value).toEqual([]);
+  expect(editor.insert(0, "loop", "cv_locate")).toBeUndefined();
+  for (const step of flow.steps) {
+    const html = await renderToString(
+      h(ActionFlowEditor, {
+        modelValue: flow,
+        operations: ops,
+        resources: [],
+        initialNode: step.id,
+      }),
+    );
+    expect(html).toContain("失败即结束");
+    expect(html).toContain("执行前等待");
+    if (step.kind === "operation") expect(html).toContain("最多执行 3 次");
+    else {
+      expect(html).not.toContain("重试次数");
+      expect(html).toContain("后面没有步骤");
+    }
+  }
+});
+
+import type { Action } from "../src/features/plugins/action-flow";
+const fragment: Action = {
+  id: "601",
+  version: 3,
+  hasDraft: false,
+  editRevision: 0,
+  modifiedAt: "",
+  definition: {
+    kind: "sub_action",
+    environment: "wecom",
+    name: "检查入口",
+    steps: [
+      { id: "inside", type: "cv_locate", kind: "operation", input_mapping: {} },
+    ],
+    inputs: {
+      threshold: {
+        type: "number",
+        required: true,
+        description: "本次定位最低匹配分数",
+      },
+    },
+    outputs: {
+      score: {
+        type: "number",
+        source: "$inside.output.confidence",
+        description: "入口匹配分数",
+      },
+    },
+  },
+};
+test("固定子动作版本并只暴露声明，按调用隔离，缺失的版本不会换成最新版", async () => {
+  const flow = ref<Flow>({
+    ...sample(),
+    kind: "action",
+    inputs: {
+      threshold: {
+        type: "number",
+        required: true,
+        description: "最低匹配分数",
+      },
+    },
+    steps: [],
+    outputs: {},
+  });
+  const editor = useActionFlow(
+    flow,
+    () => operations,
+    () => [],
+    undefined,
+    () => [fragment],
+  );
+  const first = editor.insert(0, "action_ref", "601:3");
+  if (first?.kind !== "action_ref") throw Error("未添加子动作");
+  expect(first.action_ref).toEqual({ action_id: "601", version: 3 });
+  first.input_mapping.threshold = { kind: "ref", value: "$input.threshold" };
+  const second = editor.copy(first.id)!;
+  expect(editor.sources("outputs").map((s) => s.path)).toEqual([
+    "$input.threshold",
+    "$" + first.id + ".successed",
+    "$" + first.id + ".output.score",
+    "$" + second.id + ".successed",
+    "$" + second.id + ".output.score",
+  ]);
+  const html = await renderToString(
+    h(ActionFlowEditor, {
+      modelValue: flow.value,
+      operations,
+      resources: [],
+      fragments: [fragment],
+      initialNode: first.id,
+    }),
+  );
+  expect(html).toContain("检查入口");
+  expect(html).toContain("本次定位最低匹配分数");
+  expect(html).toContain("入口匹配分数");
+  expect(html).toContain("失败即结束");
+  expect(html).not.toContain("重试次数");
+  expect(editor.issues.value).toEqual([]);
+  first.action_ref.version = 2;
+  expect(editor.issues.value).toContainEqual(
+    expect.objectContaining({ id: first.id, field: "子动作" }),
+  );
+});
+
+test("条件分支仅可引用本侧前序和主线前序，汇合输出覆盖所有返回路径，复制保留本地引用", async () => {
+  const flow = ref<Flow>({
+    kind: "action",
+    name: "检查备注",
+    environment: "wecom",
+    inputs: {
+      note: { type: "string", description: "客户备注", required: true },
+    },
+    steps: [
+      {
+        id: "gate",
+        kind: "condition",
+        condition: {
+          logic: "and",
+          clauses: [
+            { source: "$input.note", operator: "contains", expected: "VIP" },
+          ],
+          outputs: { found: { type: "boolean", description: "入口可用" } },
+          on_true: {
+            action: "run",
+            steps: [
+              {
+                kind: "action_ref",
+                id: "ask",
+                action_ref: { action_id: "601", version: 3 },
+                input_mapping: { threshold: { kind: "literal", value: 0.9 } },
+              },
+            ],
+            output_mapping: { found: { kind: "ref", value: "$ask.successed" } },
+          },
+          on_false: { action: "continue" },
+        },
+      },
+    ],
+    outputs: {
+      ok: {
+        type: "boolean",
+        source: "$gate.output.found",
+        description: "已找到入口",
+      },
+    },
+  });
+  const editor = useActionFlow(
+    flow,
+    () => operations,
+    () => [],
+    undefined,
+    () => [fragment],
+  );
+  const node = flow.value.steps[0]!;
+  if (node.kind !== "condition") throw Error();
+  expect(editor.issues.value).toEqual([
+    expect.objectContaining({ id: "gate", field: "不成立 · found" }),
+  ]);
+  node.condition.on_false.output_mapping = {
+    found: { kind: "ref", value: "$ask.successed" },
+  };
+  expect(editor.issues.value).toHaveLength(1);
+  node.condition.on_false.output_mapping.found = {
+    kind: "literal",
+    value: false,
+  };
+  expect(editor.issues.value).toEqual([]);
+  expect(editor.sources("outputs").map((s) => s.path)).not.toContain(
+    "$ask.successed",
+  );
+  const second = editor.copy(node.id);
+  if (second?.kind !== "condition") throw Error();
+  expect(second.condition.on_true.steps?.[0]?.id).not.toBe("ask");
+  expect(editor.issues.value).toEqual([]);
+  expect(editor.consumers("$ask.successed")).toEqual([
+    { id: "gate", field: "成立 · found" },
+  ]);
+  const html = await renderToString(
+    h(ActionFlowEditor, {
+      modelValue: flow.value,
+      operations,
+      resources: [],
+      fragments: [fragment],
+      initialNode: node.id,
+    }),
+  );
+  expect(html).toContain("添加汇合输出");
+  expect(html).toContain("添加成立分支步骤");
+  expect(html).toContain("包含");
+  expect(html).not.toContain("跳过指定步骤");
+});
+
+import { readPinnedFragments } from "../src/features/plugins/pinned-resources";
+test("读取历史片段按插件版本固定，条件分支也收集，忽略同名和未发布草稿", async () => {
+  const flow: Flow = {
+    ...sample(),
+    kind: "action",
+    steps: [
+      {
+        id: "gate",
+        kind: "condition",
+        condition: {
+          logic: "and",
+          clauses: [],
+          on_true: {
+            action: "run",
+            steps: [
+              {
+                id: "check",
+                kind: "action_ref",
+                action_ref: { action_id: "601", version: 3 },
+                input_mapping: {},
+              },
+            ],
+          },
+          on_false: { action: "continue" },
+        },
+      },
+    ],
+  };
+  const result = await readPinnedFragments(
+    {
+      async history() {
+        return {
+          items: [
+            {
+              id: "601",
+              name: "检查入口",
+              kind: "action",
+              version: 9,
+              memberVersion: 3,
+              modifiedAt: "",
+              publishedAt: "",
+              versionLabel: "",
+            },
+          ],
+          nextCursor: null,
+        };
+      },
+      async detail(_token, _workspace, _plugin, _signal, version) {
+        expect(version).toBe(9);
+        return {
+          id: "default",
+          publishedVersion: 9,
+          versionLabel: null,
+          hasDraft: false,
+          canManage: true,
+          actionCount: 1,
+          resourceCount: 0,
+          actions: [fragment],
+          resources: [],
+        };
+      },
+    },
+    "1",
+    "default",
+    flow,
+    [{ ...fragment, version: 4 }],
+    "token",
+    new AbortController().signal,
+  );
+  expect(result).toEqual([fragment]);
+});
+
+test("动作声明的说明和可选性可读写，缺失说明仅阻止发布", async () => {
+  const flow = ref<Flow>({
+    name: "检查备注",
+    kind: "sub_action",
+    environment: "wecom",
+    inputs: {
+      note: { type: "string", required: false, description: "客户备注" },
+    },
+    steps: [
+      { id: "open", kind: "operation", type: "open_qiwei", input_mapping: {} },
+    ],
+    outputs: {
+      copy: { type: "string", required: false, source: "$input.note" },
+    },
+  });
+  const editor = useActionFlow(
+    flow,
+    () => operations,
+    () => [],
+  );
+  expect(editor.issues.value).toEqual([
+    expect.objectContaining({ id: "outputs", field: "copy", incomplete: true }),
+  ]);
+  flow.value.outputs.copy!.description = "返回原备注";
+  expect(editor.issues.value).toEqual([]);
+  const html = await renderToString(
+    h(ActionFlowEditor, {
+      modelValue: flow.value,
+      operations,
+      resources: [],
+      initialNode: "outputs",
+    }),
+  );
+  expect(html).toContain("返回原备注");
+  expect(html).toContain("必需输出");
+  expect(html).not.toContain("来源不可用");
+});
+
+test("内置发送可在打开企微后插入受限只读核验，不能关闭失败即结束", async () => {
+  const flow = ref<Flow>({
+    name: "发送",
+    environment: "wecom",
+    builtin: "send",
+    inputs: {},
+    outputs: {},
+    steps: ["open_qiwei", "execution_open"].map((type) => ({
+      id: type,
+      type,
+      kind: "operation",
+      input_mapping: { wait_seconds: { kind: "literal", value: 5 } },
+    })),
+  });
+  const editor = useActionFlow(
+    flow,
+    () => operations,
+    () => [],
+    () => legacySteps,
+  );
+  const guard = editor.insert(1, "operation", "cv_locate");
+  expect(guard?.id).toBe("verify_foreground");
+  expect(flow.value.kind).toBe("action");
+  guard!.fail_fast = false;
+  expect(editor.issues.value).toContainEqual(
+    expect.objectContaining({ id: "verify_foreground", field: "失败即结束" }),
+  );
+});
+
+test("数组与对象按声明传给子动作及任务，默认值编辑互不串用", async () => {
+  const inputs: Flow["inputs"] = {
+    tags: {
+      type: "array",
+      items: { type: "string" },
+      description: "标签",
+      required: true,
+      default: ["VIP"],
+    },
+    customer: {
+      type: "object",
+      fields: {
+        active: { type: "boolean", description: "已启用", required: true },
+      },
+      required: true,
+      default: { active: false },
+      description: "客户属性",
+    },
+  };
+  const flow = ref<Flow>({
+    kind: "action",
+    name: "筛选",
+    environment: "wecom",
+    inputs,
+    steps: [
+      {
+        id: "check",
+        kind: "action_ref",
+        action_ref: { action_id: "601", version: 3 },
+        input_mapping: {
+          tags: { kind: "literal", value: ["VIP"] },
+          customer: { kind: "ref", value: "$input.customer" },
+        },
+      },
+    ],
+    outputs: {},
+  });
+  const child = {
+    ...fragment,
+    definition: {
+      ...fragment.definition,
+      inputs: JSON.parse(JSON.stringify(inputs)),
+    },
+  };
+  const editor = useActionFlow(
+    flow,
+    () => [],
+    () => [],
+    undefined,
+    () => [child],
+  );
+  expect(editor.issues.value).toEqual([]);
+  const html = await renderToString(
+    h(ActionFlowEditor, {
+      modelValue: flow.value,
+      operations: [],
+      resources: [],
+      fragments: [child],
+    }),
+  );
+  expect(html).toContain("数组元素类型");
+  expect(html).toContain("已启用");
+  const task = {
+    id: "1",
+    version: 1,
+    pluginVersion: 1,
+    pluginId: "default",
+    name: "筛选",
+    environment: "wecom" as const,
+    inputs,
+  };
+  const values = flowDefaults(task);
+  if (!Array.isArray(values.tags)) throw Error();
+  values.tags.push("普通");
+  expect(flowDefaults(task).tags).toEqual(["VIP"]);
+  expect(flowCommand(task, "2", "3", values).inputs.customer).toEqual({
+    active: false,
+  });
+  flow.value.inputs.customer!.default = { extra: 20 };
+  expect(editor.issues.value).toContainEqual(
+    expect.objectContaining({ id: "inputs", field: "customer" }),
+  );
+});
+
+test("关闭失败即结束只在证明定位成功的路径提供匹配框", () => {
+  const flow = ref<Flow>({
+    name: "定位",
+    kind: "action",
+    environment: "wecom",
+    inputs: {},
+    steps: [
+      {
+        id: "find",
+        kind: "operation",
+        type: "cv_locate",
+        input_mapping: {},
+        fail_fast: false,
+      },
+      {
+        id: "gate",
+        kind: "condition",
+        condition: {
+          logic: "and",
+          clauses: [{ source: "$find.successed", operator: "is_true" }],
+          on_true: {
+            action: "run",
+            steps: [
+              {
+                id: "press",
+                kind: "operation",
+                type: "click",
+                input_mapping: {},
+              },
+            ],
+          },
+          on_false: { action: "continue" },
+        },
+      },
+      { id: "next", kind: "operation", type: "click", input_mapping: {} },
+    ],
+    outputs: {},
+  });
+  const editor = useActionFlow(
+    flow,
+    () => operations,
+    () => [],
+  );
+  expect(editor.sources("gate", "match")).toEqual([]);
+  expect(editor.sources("press", "match").map((o) => o.path)).toEqual([
+    "$find.output.match",
+  ]);
+  expect(editor.sources("next", "match")).toEqual([]);
+  const gate = flow.value.steps[1]!;
+  if (gate.kind === "condition")
+    gate.condition.on_false.action = "stop_failure";
+  expect(editor.sources("next", "match").map((o) => o.path)).toEqual([
+    "$find.output.match",
+  ]);
+});
+
+test("仅显式升级旧定义，遇到循环或旧状态保持原样并指出迁移步骤", () => {
+  const flow = ref(sample());
+  const editor = useActionFlow(
+    flow,
+    () => operations,
+    () => [],
+  );
+  expect(editor.upgradeBlock.value).toContain("find");
+  expect(editor.upgrade()).toBe(false);
+  expect(flow.value).toEqual(sample());
+  flow.value.steps[1] = {
+    kind: "operation",
+    id: "find",
+    type: "cv_locate",
+    input_mapping: { confidence: { kind: "ref", value: "$params.threshold" } },
+  };
+  expect(editor.upgrade()).toBe(true);
+  expect(flow.value.kind).toBe("action");
+  expect(flow.value.steps[1]).toMatchObject({
+    input_mapping: { confidence: { value: "$input.threshold" } },
+  });
+  expect(flow.value.steps[2]).toMatchObject({
+    input_mapping: { match: { value: "$find.output.match" } },
+  });
+  expect(flow.value.outputs.clicked?.source).toBe("$press.successed");
+});

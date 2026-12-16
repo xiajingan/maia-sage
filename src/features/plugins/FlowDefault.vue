@@ -1,10 +1,18 @@
 <script setup lang="ts">
+import StructuredValue from "../../ui/StructuredValue.vue";
 import type { Flow } from "./action-flow";
 const input = defineModel<Flow["inputs"][string]>({ required: true });
 defineProps<{ label?: string }>();
 </script>
 <template>
-  <label>{{ label ?? "默认值" }}
+  <StructuredValue
+    v-if="input.type === 'object' || input.type === 'array'"
+    v-model="input.default"
+    :shape="input"
+    :label="label ?? '默认值'"
+    optional
+  />
+  <label v-else>{{ label ?? "默认值" }}
     <select
       v-if="input.type === 'boolean'"
       v-model="input.default"

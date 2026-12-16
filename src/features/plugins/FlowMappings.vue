@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StructuredValue from "../../ui/StructuredValue.vue";
+import { composite, initial, shapeMatches } from "../../ui/action-values";
 import { computed } from "vue";
 import FlowSourceOptions from "./FlowSourceOptions.vue";
 import { canonicalPath, compatible } from "./action-flow";
@@ -6,15 +8,15 @@ import { typeName, fieldName } from "./work-labels";
 import type {
   Flow,
   MapStep,
-  Operation,
+  Target,
   Resource,
   useActionFlow,
 } from "./action-flow";
 const step = defineModel<MapStep>({ required: true });
 
 const props = defineProps<{
-  inputs?: Flow["inputs"];
-  op: Operation;
+  inputs?: Flow["inputs"]; guard?:boolean;
+  op: Target;
   describe?: (value: string) => string;
   resources: Resource[];
   reusableInputs?: ReturnType<typeof useActionFlow>["reusableInputs"];
@@ -27,9 +29,14 @@ const labels: Record<string, string> = {
   region: "识别区域",
   resource: "图片模板",
   confidence: "最低置信度",
+  threshold: "最低置信度", count:"按键次数", interval_ms:"按键间隔（毫秒）",keys:"组合键",
   match: "点击位置",
   expect: "期望文字",
+  expected_present: "期望存在",
 };
+function label(name:string) {
+  return name==="threshold" && step.value.kind==="operation"?"二值化阈值":(labels[name] ?? name)
+}
 const exits = computed(() =>
   Object.keys(props.op.outputs).filter(
     (key) => props.op.outputs[key] === "boolean",
@@ -46,12 +53,14 @@ const fields = computed(() =>
     const available = props.resources.filter(
       (r) => !!r.version && r.definition.content.type === param.type,
     );
-    const options = props.sources(step.value.id, param.type);
-    const optional = Object.entries(props.inputs ?? {}).filter(
+    const options = props.guard ? [] : props
+      .sources(step.value.id, param.type)
+      .filter((o) => !composite(param.type) || shapeMatches(o, param));
+    const optional = props.guard?[]:Object.entries(props.inputs ?? {}).filter(
       ([, input]) => !input.required && compatible(param.type, input.type),
     );
     return {
-      reusable: props.reusableInputs?.(step.value.id, param) ?? [],
+      reusable: props.guard?[]:props.reusableInputs?.(step.value.id, param) ?? [],
       optional,
       name,
       param,
@@ -93,20 +102,21 @@ function choose(name: string, event: globalThis.Event) {
     const entry = props
       .reusableInputs?.(step.value.id, param)
       .find((item) => item.key === key);
-    if (entry) map[name] = { ...entry.mapping };
+    if (entry) map[name] = JSON.parse(JSON.stringify(entry.mapping));
     return;
   }
   if (!key) delete map[name];
   else if (key === "literal")
     map[name] = {
       kind: "literal",
-      value:
-        param.enum?.[0] ??
-        (param.type === "boolean"
-          ? false
-          : param.type === "string"
-            ? ""
-            : (param.minimum ?? 0)),
+      value: composite(param.type)
+        ? initial(param.type)
+        : (param.enum?.[0] ??
+          (param.type === "boolean"
+            ? false
+            : param.type === "string"
+              ? ""
+              : (param.minimum ?? 0))),
     };
   else if (resource?.version)
     map[name] = {
@@ -162,7 +172,7 @@ function toggleLoop(event: globalThis.Event) {
           :key="name"
           :value="name"
         >
-          {{ labels[name] ?? name }}
+          {{ label(name) }}
         </option>
       </select></label>
       <small v-if="!step.loop.item_param">请在下方至少一个文本参数中选择「当前循环 · 当前项」。</small>
@@ -204,7 +214,11 @@ function toggleLoop(event: globalThis.Event) {
     v-if="!fields.length"
     class="muted"
   >
-    执行账号与目标窗口由授权会话提供。
+    {{
+      step.kind === "action_ref"
+        ? "此子动作无需传入参数。"
+        : "执行账号与目标窗口由授权会话提供。"
+    }}
   </p>
   <template
     v-for="{
@@ -230,13 +244,13 @@ function toggleLoop(event: globalThis.Event) {
       :data-field="name"
     >
       <legend>
-        {{ labels[name] ?? name }} · {{ typeName(param.type)
+        {{ label(name) }} · {{ typeName(param.type)
         }}{{ param.required ? "（必填）" : "" }}
       </legend>
       <small v-if="op.inputDescriptions?.[name]">{{
         op.inputDescriptions[name]
       }}</small>
-      <label>{{ labels[name] ?? name }}来源
+      <label>{{ label(name) }}来源
         <select
           :value="selected"
           :required="param.required"
@@ -320,7 +334,13 @@ function toggleLoop(event: globalThis.Event) {
         v-if="['image', 'region'].includes(param.type) && !available.length"
       >请先在插件资源中发布相应资源。</small>
       <template v-if="value?.kind === 'literal'">
-        <label>常量值
+        <StructuredValue
+          v-if="composite(param.type)"
+          v-model="value.value"
+          :shape="param"
+          label="常量值"
+        />
+        <label v-else>常量值
           <select
             v-if="param.enum"
             v-model="value.value"

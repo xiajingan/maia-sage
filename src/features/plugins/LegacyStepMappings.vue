@@ -67,7 +67,8 @@ function setTimeoutSource(value: string) {
     };
     return;
   }
-  if (value === "share") {
+  const extracting = value === "share";
+  if (extracting) {
     const seconds = timeoutValue(flow.value, s);
     if (
       typeof seconds !== "number" ||
@@ -83,10 +84,12 @@ function setTimeoutSource(value: string) {
       required: false,
       default: seconds,
       label: "核验超时 " + n,
+      ...(flow.value.kind ? { description: "核验超时（秒）" } : {}),
     };
     value = "$input.wait_" + n;
   }
   s.input_mapping.wait_seconds = { kind: "ref", value };
+  if (extracting) emit("select", "inputs");
 }
 </script>
 <template>

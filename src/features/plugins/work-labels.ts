@@ -4,9 +4,11 @@ const labels: Record<string, string> = {
   region: "识别区域",
   confidence: "最低置信度",
   match: "匹配位置",
-  key: "按键",
+  key: "按键",count:"按键次数", interval_ms:"按键间隔（毫秒）",keys:"组合键",
   text: "文本",
   expect: "期望文字",
+  expected_present: "期望存在",
+  successed: "是否成功",
   success: "是否成功",
   condition_met: "是否满足条件",
   duration_ms: "耗时（毫秒）",
@@ -20,6 +22,8 @@ const labels: Record<string, string> = {
 };
 export const fieldName = (key: string) => labels[key] ?? key;
 const types: Record<string, string> = {
+  array: "数组",
+  object: "对象",
   number: "数字",
   integer: "整数",
   string: "文本",
