@@ -63,7 +63,11 @@ const groups = computed(() => {
     label="查找可用操作"
     search-label="搜索操作名称"
     :count="groups.reduce((n, [, g]) => n + g.length, 0) + ' 项'"
-  />
+  >
+    <template #actions>
+      <slot />
+    </template>
+  </ListToolbar>
   <table
     v-if="groups.length"
     class="work-table operation-index"

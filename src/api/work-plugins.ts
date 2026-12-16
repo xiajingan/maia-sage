@@ -64,10 +64,12 @@ export interface WorkApi {
 export class WorkFailure extends ApiFailure {
   constructor(status: number, error: Client.SaveWorkActionError) {
     super(status, error.requestId, error.recovery, error.code);
+    this.issues = error.issues ?? [];
     this.fields =
       error.issues?.map((issue) =>
         [issue.stepId, issue.field].filter(Boolean).join(" · "),
       ) ?? [];
   }
+  readonly issues: NonNullable<Client.SaveWorkActionError["issues"]>;
   readonly fields: string[];
 }

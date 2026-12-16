@@ -117,10 +117,17 @@ export async function checkCatalog(page, origin) {
         ]),
         regular,
       ],
-      [image, region, {
-        ...member("4", {...image.definition, name: "工作台入口"}),
-        builtinSource: { file: "workbench_nav.png", uses: [{actionId:"2",stepIds:["open_workbench"]}] },
-      }],
+      [
+        image,
+        region,
+        {
+          ...member("4", { ...image.definition, name: "工作台入口" }),
+          builtinSource: {
+            file: "workbench_nav.png",
+            uses: [{ actionId: "2", stepIds: ["open_workbench"] }],
+          },
+        },
+      ],
       8,
     ),
     catalog("service", [], [{ ...image, id: "96" }], 3),
@@ -146,10 +153,26 @@ export async function checkCatalog(page, origin) {
     if (request.method() === "GET") {
       if (!path) return send({ items: plugins.map(summary), nextCursor: null });
       if (path === "/operations")
-        return send({ items: connected ? [{...common, category: "图像识别",
-          description: "在指定区域查找图片模板，返回可供点击的匹配位置。",
-          inputDescriptions: {confidence:"接受匹配所需的最低分数。数值越大，要求越严格。"},
-          outputDescriptions: {match:"匹配框的位置与尺寸，可传给点击操作。"}}, environment] : [common] });
+        return send({
+          items: connected
+            ? [
+                {
+                  ...common,
+                  category: "图像识别",
+                  description:
+                    "在指定区域查找图片模板，返回可供点击的匹配位置。",
+                  inputDescriptions: {
+                    confidence:
+                      "接受匹配所需的最低分数。数值越大，要求越严格。",
+                  },
+                  outputDescriptions: {
+                    match: "匹配框的位置与尺寸，可传给点击操作。",
+                  },
+                },
+                environment,
+              ]
+            : [common],
+        });
       if (path === "/members") {
         const actions = q.get("kind") === "action";
         const items = plugins.flatMap((plugin) => {
@@ -186,8 +209,9 @@ export async function checkCatalog(page, origin) {
                 ...(type === "region"
                   ? { region: box }
                   : { thumbnail: png, variantCount: 1 }),
-                references: meta.builtinSource ? [{id:"2",name:"绑定企微账号"}] :
-                  plugin.id === "default"
+                references: meta.builtinSource
+                  ? [{ id: "2", name: "绑定企微账号" }]
+                  : plugin.id === "default"
                     ? [{ id: "101", name: "检查工作台" }]
                     : [],
               };
@@ -322,7 +346,14 @@ export async function checkCatalog(page, origin) {
   };
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(origin + "/workspaces/1/plugins");
+  await button("新建插件").waitFor();
+  await capture("plugins");
   await button("新建插件").click();
+  await expect(field("插件标识")).toBeFocused();
+  await capture("create");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await capture("create360");
+  await page.setViewportSize({ width: 1440, height: 900 });
   await field("插件标识").fill("default");
   await button("创建插件").click();
   await expect(page.getByRole("alert")).toContainText("不能使用 default");
@@ -336,19 +367,32 @@ export async function checkCatalog(page, origin) {
   await expect(field("筛选所属插件")).toHaveValue("ops");
   await field("筛选所属插件").selectOption({ label: "全部插件" });
   await expect(main.getByText("绑定码已提交，待核验")).toBeVisible();
+  await expect(main.locator(".compact-header h1")).toHaveText("插件动作");
   await capture("actions");
   await page.setViewportSize({ width: 360, height: 800 });
   await capture("actions360");
   await page.setViewportSize({ width: 1440, height: 900 });
   await link("编辑 发送企微消息").click();
   await expect(main.getByRole("combobox", { name: "所属插件" })).toHaveCount(0);
+  await expect(main.getByRole("navigation", { name: "页面导航" })).toHaveCount(
+    1,
+  );
+  await expect(main.locator(".work-summary nav")).toHaveCount(0);
+  await expect(main.locator(".flow-grid").getByLabel("动作名称")).toHaveCount(
+    0,
+  );
+  await capture("builtin-head");
   await main.getByRole("button", { name: /单次提交/ }).click();
   await field("核验超时（秒）").fill("20");
   await field("提交前再次核验").check();
   await field("步骤名称").fill("核验后单次提交");
-  await main.getByRole("combobox", {name:"执行前等待", exact:true}).selectOption("fixed");
+  await main
+    .getByRole("combobox", { name: "执行前等待", exact: true })
+    .selectOption("fixed");
   await field("执行前等待时长（毫秒）").fill("200");
-  await main.getByRole("combobox", {name:"执行后等待", exact:true}).selectOption("random");
+  await main
+    .getByRole("combobox", { name: "执行后等待", exact: true })
+    .selectOption("random");
   await field("执行后等待下限（毫秒）").fill("100");
   await field("执行后等待上限（毫秒）").fill("350");
   await capture("builtin");
@@ -401,10 +445,12 @@ export async function checkCatalog(page, origin) {
   await button("预览 工作台图标").first().waitFor();
   await capture("resources");
   await link("查看 工作台入口").click();
-  const builtinInfo = main.getByRole("region", {name:"内置资源详情"});
+  const builtinInfo = main.getByRole("region", { name: "内置资源详情" });
   await expect(builtinInfo).toContainText("workbench_nav.png");
   await expect(builtinInfo).toContainText("打开工作台");
-  await expect(builtinInfo.getByRole("link", {name:"绑定企微账号"})).toBeVisible();
+  await expect(
+    builtinInfo.getByRole("link", { name: "绑定企微账号" }),
+  ).toBeVisible();
   await expect(button("保存草稿")).toHaveCount(0);
   await link("插件资源").click();
   await button("预览 工作台图标").first().click();
@@ -489,18 +535,27 @@ export async function checkCatalog(page, origin) {
   await link("插件动作").click();
   await link("新建动作").click();
   await field("动作名称").fill("保留未保存输入");
-  await expect(page.getByRole("option", { name: "打开企微" })).toHaveCount(1);
+  await button("添加步骤").click();
+  await expect(button("打开企微")).toHaveCount(1);
   connected = false;
   await page.evaluate(() =>
     globalThis.dispatchEvent(new globalThis.Event("focus")),
   );
-  await expect(page.getByRole("option", { name: "打开企微" })).toHaveCount(0);
+  await expect(button("打开企微")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(field("动作名称")).toHaveValue("保留未保存输入");
   connected = true;
   await button("刷新可用操作").click();
-  await expect(page.getByRole("option", { name: "打开企微" })).toHaveCount(1);
+  await button("添加步骤").click();
+  await expect(button("打开企微")).toHaveCount(1);
+  await page.keyboard.press("Escape");
   await link("可用操作").click();
   await button("放弃离开").click();
+  await page.reload();
+  await field("搜索操作名称").waitFor();
+  await expect(main.locator(":focus-visible")).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(page.locator(":focus-visible").first()).toBeVisible();
   await expect(main.getByText("打开企微 · v1")).toBeVisible();
   await field("搜索操作名称").fill("匹配分数");
   const inspect = button("查看图像定位详情");

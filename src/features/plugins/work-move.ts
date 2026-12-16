@@ -29,13 +29,10 @@ export function moveDependencies(
   return Array.from(seen, ([key, pin]) => {
     const definition = source.find(
       (item) =>
-        !item.builtinSource &&
-        item.id === pin.resourceId &&
-        item.version === pin.resourceVersion,
+        item.id === pin.resourceId && item.version === pin.resourceVersion,
     )?.definition;
     const options = targets.filter(
-      ({ definition: target, version, hasDraft, pendingFor, builtinSource }) =>
-        !builtinSource &&
+      ({ definition: target, version, hasDraft, pendingFor }) =>
         !pendingFor &&
         !hasDraft &&
         version &&

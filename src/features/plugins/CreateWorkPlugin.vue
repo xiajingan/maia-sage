@@ -89,44 +89,66 @@ async function submit() {
     v-model:visible="open"
     modal
     header="新建插件"
-    class="work-dialog"
+    class="work-dialog work-dialog-compact"
+    :draggable="false"
     :closable="!busy"
     :close-on-escape="!busy"
+    @hide="!unknown && !busy && clear()"
   >
     <form
+      id="create-work-plugin"
       class="work-stack"
+      :aria-busy="busy"
       @submit.prevent="submit"
     >
-      <label>插件标识<input
+      <p class="muted">
+        新插件创建后为空。首次发布动作或资源时才生成版本和安装包。
+      </p>
+      <label
+        class="work-field"
+        for="work-plugin-id"
+      >插件标识</label>
+      <input
+        id="work-plugin-id"
         v-model.trim="name"
+        autofocus
         required
+        autocomplete="off"
+        spellcheck="false"
         maxlength="128"
-        :disabled="busy || unknown"
+        :readonly="busy || unknown"
+        :aria-invalid="!!error && !unknown"
+        :aria-describedby="
+          error ? 'plugin-id-help plugin-id-error' : 'plugin-id-help'
+        "
         placeholder="例如 ops"
-      ></label>
-      <small>以小写字母开头，可用小写字母、数字和 . _
-        -。创建后为空，首次发布前没有版本和安装包。</small>
+        @input="error = ''"
+      >
+      <small id="plugin-id-help">以小写字母开头，可用小写字母、数字、点、下划线和短横线。</small>
       <p
         v-if="error"
+        id="plugin-id-error"
         role="alert"
       >
         {{ error }}
       </p>
-      <div class="actions">
-        <button
-          type="button"
-          :disabled="busy"
-          @click="open = false"
-        >
-          {{ unknown ? "稍后核对" : "取消" }}
-        </button>
-        <button
-          class="primary"
-          :disabled="busy"
-        >
-          {{ busy ? "正在提交…" : unknown ? "核对原请求" : "创建插件" }}
-        </button>
-      </div>
     </form>
+    <template #footer>
+      <button
+        type="button"
+        :disabled="busy"
+        @click="open = false"
+      >
+        {{ unknown ? "稍后核对" : "取消" }}
+      </button>
+      <button
+        class="primary"
+        form="create-work-plugin"
+        type="submit"
+        :disabled="busy || !name"
+      >
+        {{ busy ? "正在提交…" : unknown ? "核对原请求" : "创建插件" }}
+      </button>
+    </template>
   </Dialog>
 </template>

@@ -11,6 +11,7 @@ import {
 import type { PluginAuthoringApi } from "../../api/plugin-authoring";
 import type { PluginApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
+import PageNavigation from "../../ui/PageNavigation.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import ResourceRow from "../../ui/ResourceRow.vue";
 import StatusText from "../../ui/StatusText.vue";
@@ -30,6 +31,7 @@ const props = defineProps<{
   workspaceId: string;
   selected?: { id: string; version: number };
   returnPosition?: ListPosition;
+  focusDetail?: boolean;
   fromWorkEnvironment?: boolean;
   area?: PluginAuthoringArea;
   authoringApi?: PluginAuthoringApi;
@@ -59,14 +61,19 @@ const selectedItem = computed(() => {
     (item) => item.id === selected.id && item.version === selected.version,
   );
 });
-const actionPluginVersions = computed(() =>
-  result.value?.items
-    .filter(item => item.id === selectedItem.value?.id && item.state === "enabled")
-    .sort((a, b) => a.version - b.version) ?? [],
+const actionPluginVersions = computed(
+  () =>
+    result.value?.items
+      .filter(
+        (item) =>
+          item.id === selectedItem.value?.id && item.state === "enabled",
+      )
+      .sort((a, b) => a.version - b.version) ?? [],
 );
 const canEnable = computed(
   () =>
-    !props.area && props.api.enablePluginVersion &&
+    !props.area &&
+    props.api.enablePluginVersion &&
     canRegister.value &&
     selectedItem.value?.canManage &&
     selectedItem.value.state === "registered",
@@ -84,12 +91,21 @@ const readingFile = ref(false);
 const maxBundleBytes = 13 * 1024 * 1024;
 
 onMounted(() =>
-  withPaginationFocus(refresh, () => list.value, props.returnPosition?.itemId),
+  props.returnPosition?.itemId
+    ? withPaginationFocus(
+        refresh,
+        () => list.value,
+        props.returnPosition.itemId,
+      )
+    : refresh(),
 );
 function retry() {
   return withPaginationFocus(
     refresh,
-    () => catalogState.value ?? list.value ?? globalThis.document.getElementById(detailsTitleId),
+    () =>
+      catalogState.value ??
+      list.value ??
+      globalThis.document.getElementById(detailsTitleId),
     "plugin-retry",
   );
 }
@@ -152,21 +168,32 @@ async function submitRegistration() {
 </script>
 
 <template>
+  <PageNavigation
+    :label="
+      !selected
+        ? '返回工作插件'
+        : area
+          ? '返回 Plugin 版本'
+          : fromWorkEnvironment
+            ? '返回工作环境'
+            : '返回签名包列表'
+    "
+    @back="emit('back')"
+  />
   <PageHeader
-    :title="area === 'actions' ? 'Action 管理' : area === 'resources' ? 'Resource 管理' : selected ? title(selected) : '签名包与历史版本'"
+    :title="
+      area === 'actions'
+        ? 'Action 管理'
+        : area === 'resources'
+          ? 'Resource 管理'
+          : selected
+            ? title(selected)
+            : '签名包与历史版本'
+    "
     :description="area && selected ? title(selected) : undefined"
-    :focus-title="Boolean(selected)"
+    :focus-title="Boolean(selected && focusDetail)"
     :title-id="detailsTitleId"
   >
-    <template
-      #breadcrumb
-    >
-      <Button
-        :label="!selected?'返回工作插件':area ? '返回 Plugin 版本' : fromWorkEnvironment ? '返回工作环境' : '返回签名包列表'"
-        text
-        @click="emit('back')"
-      />
-    </template>
     <template
       v-if="(!selected && canRegister && api.registerPlugin) || canEnable"
       #actions
@@ -308,9 +335,15 @@ async function submitRegistration() {
   <PluginVersionDetails
     v-else-if="!busy && selectedItem"
     :item="selectedItem"
-    :management-base="authoringApi && selectedItem.state === 'enabled' ? itemKey(selectedItem) : undefined"
+    :management-base="
+      authoringApi && selectedItem.state === 'enabled'
+        ? itemKey(selectedItem)
+        : undefined
+    "
     :returning-definition="returningDefinition"
-    @open-definitions="(event, target) => emit('openDefinitions', event, target)"
+    @open-definitions="
+      (event, target) => emit('openDefinitions', event, target)
+    "
   />
   <section
     v-else-if="!busy && !selected && result?.items.length"

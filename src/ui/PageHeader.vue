@@ -30,10 +30,12 @@ onMounted(() => {
         <h1
           :id="titleId"
           ref="titleElement"
+          :class="{ 'accessible-heading': $slots.title }"
           :tabindex="focusTitle ? -1 : undefined"
         >
           {{ title }}
         </h1>
+        <slot name="title" />
         <p
           v-if="description"
           class="page-description"

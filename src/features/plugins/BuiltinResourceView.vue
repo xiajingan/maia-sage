@@ -33,7 +33,8 @@ function stepName(id: string, key: string) {
     class="panel notice flow-column"
     aria-label="内置资源详情"
   >
-    <h2>内置资源 · 只读</h2>
+    <h2>初始资源 · 可引用</h2>
+    <p>在动作的参数映射中选择此版本，发布后随插件安装。原始文件只读。</p>
     <p>{{ source.file }} · {{ adaptation(definition) }}</p>
     <template v-if="definition.content.type === 'image'">
       <img
@@ -71,7 +72,7 @@ function stepName(id: string, key: string) {
         高 {{ definition.content.h_ratio }}
       </p>
     </template>
-    <h3>引用此资源的内置动作</h3>
+    <h3>初始版本中的使用位置</h3>
     <div
       v-for="use in source.uses"
       :key="use.actionId"

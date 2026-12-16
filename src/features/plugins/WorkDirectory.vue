@@ -116,11 +116,17 @@ function load(next?: string) {
       ...filters.value,
     };
     try {
-      return await api.members(token, {...query, cursor:next}, signal);
-    } catch(error) {
-      if (signal.aborted || !next || !(error instanceof ApiFailure) || error.status!==409) throw error;
-      cursor.value=undefined;
-      notice.value="列表已变化，已按原筛选返回第一页。";
+      return await api.members(token, { ...query, cursor: next }, signal);
+    } catch (error) {
+      if (
+        signal.aborted ||
+        !next ||
+        !(error instanceof ApiFailure) ||
+        error.status !== 409
+      )
+        throw error;
+      cursor.value = undefined;
+      notice.value = "列表已变化，已按原筛选返回第一页。";
       return api.members(token, query, signal);
     }
   });
@@ -163,6 +169,7 @@ onBeforeUnmount(() => globalThis.window.removeEventListener("focus", recheck));
 onMounted(async () => {
   globalThis.window.addEventListener("focus", recheck);
   if (!section) return;
+  if (!position?.itemId) return load(cursor.value);
   await withPaginationFocus(
     () => load(cursor.value),
     () => panel.value,
@@ -186,54 +193,15 @@ watch(directory.result, async (value) => {
 </script>
 <template>
   <PageHeader
+    compact
     :title="title"
-    :description="instanceId ? '仅查看此企业微信接入的可用操作' : undefined"
+  />
+  <p
+    v-if="instanceId"
+    class="muted"
   >
-    <template #actions>
-      <template v-if="!section">
-        <a
-          class="action-link"
-          :href="pluginArchivePath(workspaceId)"
-          @click="open($event, pluginArchivePath(workspaceId))"
-        >签名包登记与历史版本</a>
-        <CreateWorkPlugin
-          v-if="manageable.length"
-          :session="session"
-          :workspace-id="workspaceId"
-          :create="api.create"
-          @created="created"
-          @denied="
-            directory.clear();
-            directory.failure.value = 'denied';
-          "
-        />
-      </template>
-      <template v-else-if="section !== 'operations' && owner">
-        <a
-          v-for="kind in actions ? ['new'] : ['new-image', 'new-region']"
-          :key="kind"
-          :href="sectionPath(workspaceId, section, owner.id, kind)"
-          :class="['action-link', { primary: kind !== 'new-region' }]"
-          @click="
-            open($event, sectionPath(workspaceId, section, owner.id, kind))
-          "
-        >{{
-          actions
-            ? "新建动作"
-            : kind === "new-image"
-              ? "新建图片模板"
-              : "新建识别区域"
-        }}</a>
-      </template>
-      <button
-        v-else-if="section === 'operations'"
-        :disabled="busy"
-        @click="load()"
-      >
-        刷新操作
-      </button>
-    </template>
-  </PageHeader>
+    仅查看此企业微信接入的可用操作
+  </p>
   <section
     ref="panel"
     class="work-stack"
@@ -352,13 +320,57 @@ watch(directory.result, async (value) => {
           刷新
         </button>
       </template>
+      <template #actions>
+        <template v-if="!section">
+          <a
+            class="action-link"
+            :href="pluginArchivePath(workspaceId)"
+            @click="open($event, pluginArchivePath(workspaceId))"
+          >签名包登记与历史版本</a>
+          <CreateWorkPlugin
+            v-if="manageable.length"
+            :session="session"
+            :workspace-id="workspaceId"
+            :create="api.create"
+            @created="created"
+            @denied="
+              directory.clear();
+              directory.failure.value = 'denied';
+            "
+          />
+        </template>
+        <template v-else-if="owner">
+          <a
+            v-for="kind in actions ? ['new'] : ['new-image', 'new-region']"
+            :key="kind"
+            :href="sectionPath(workspaceId, section, owner.id, kind)"
+            :class="['action-link', { primary: kind !== 'new-region' }]"
+            @click="
+              open($event, sectionPath(workspaceId, section, owner.id, kind))
+            "
+          >{{
+            actions
+              ? "新建动作"
+              : kind === "new-image"
+                ? "新建图片模板"
+                : "新建识别区域"
+          }}</a>
+        </template>
+      </template>
     </ListToolbar>
     <template v-if="section === 'operations'">
       <WorkOperations
         v-if="ops.result.value"
         v-model="search"
         :items="ops.result.value.items"
-      />
+      >
+        <button
+          :disabled="busy"
+          @click="load()"
+        >
+          刷新操作
+        </button>
+      </WorkOperations>
     </template>
     <template v-else-if="section">
       <WorkMembers

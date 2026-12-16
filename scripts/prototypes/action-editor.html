@@ -1,0 +1,91 @@
+<style>
+#demo .flow-node {margin-block:var(--space-2)}
+#demo label {display:grid;gap:var(--space-1)}
+#demo .flow-node small {display:block}
+#demo .name {font-size:var(--text-section);font-weight:var(--weight-strong)}
+#demo dialog {color:inherit;background:var(--color-surface);border:var(--line-thin) solid var(--color-line);border-radius:var(--radius-panel);padding:var(--space-5)}
+#demo dialog::backdrop {background:color-mix(in srgb,var(--color-ink) 35%,transparent)}
+#demo .choice {text-align:start;padding:var(--space-3)}
+#demo .choice small {display:block}
+#demo .flow-column{min-width:0}
+#demo .flow-check span{display:flex;align-items:center;gap:var(--space-2)}
+#demo #fragment{appearance:none;cursor:pointer;inline-size:2.2rem;block-size:1.25rem;min-height:0;padding:0.125rem;border-radius:1rem;background:var(--color-muted);border:0}
+#demo #fragment:checked{background:var(--color-action)}
+#demo #fragment::before{content:"";display:block;width:1rem;height:1rem;background:var(--color-surface);border-radius:50%}
+#demo #fragment:checked::before{transform:translateX(.95rem)}
+#demo [hidden]{display:none}
+</style>
+<div id="demo" class="work-stack">
+<div class="flow-bar"><small>交互样稿 · 仅在本页模拟，刷新后重置</small><small>子动作引用 · US-021</small></div>
+<div id="directory" hidden>
+<div class="list-toolbar"><strong>插件动作</strong><button id="new">基于示例新建</button></div>
+<button id="open">检查工作台</button>
+</div>
+<div id="editor" class="work-stack">
+<nav aria-label="页面导航"><button class="text-action" id="return">← 返回插件动作</button></nav>
+<section class="work-summary work-stack" aria-label="动作信息">
+<div class="flow-bar"><input class="name" aria-label="动作名称" id="name" value="检查工作台" maxlength="128" placeholder="输入动作名称">
+<div class="actions"><span id="state" role="status">未保存</span><button class="primary" id="save">保存草稿</button></div></div>
+<div class="flow-bar"><label>所属插件<select><option>default</option></select></label><span>工作环境　企业微信</span>
+<div><label class="flow-check"><span><input type="checkbox" role="switch" id="fragment"> 仅作为子动作</span></label>
+<small id="effect">可由任务直接调用</small></div></div>
+</section>
+<div class="flow-grid">
+<section class="panel notice flow-column" aria-label="步骤流程">
+<div class="flow-bar"><h2>步骤流程</h2><button class="primary" id="add">＋ 添加步骤</button></div>
+<div class="flow-path">
+<button class="flow-node" data-tab="inputs"><span>入</span><span>动作输入<small id="in-summary">最低置信度 · 数值</small></span></button>
+<button class="flow-node" data-tab="first"><span>01</span><span>打开企业微信<small>核验窗口和会话</small></span></button>
+<button hidden class="flow-node" data-tab="child"><span>02</span><span>定位工作台<small id="summary"></small></span><span>子动作</span></button>
+<button class="flow-node" data-tab="outputs"><span>出</span><span>动作输出<small id="out-summary">暂无输出</small></span></button>
+</div>
+</section>
+<aside class="flow-column panel notice" aria-live="polite">
+<div id="inputs" class="work-stack"><h2>动作输入</h2><fieldset><legend>threshold · 数值</legend><label>显示名称<input value="最低置信度"></label><label>默认值<input type="number" min="0.8" max="1" step="0.01" value="0.9"></label></fieldset></div>
+<div id="first" class="work-stack"><h2>打开企业微信</h2><small>第 1 步 · 企微专属</small><label>步骤名称<input placeholder="打开企业微信"></label><p>使用已授权的账号核验窗口和会话。</p></div>
+<div id="child" class="work-stack"><h2>定位工作台</h2><small>第 2 步 · 子动作 · default · 企业微信</small>
+<label>引用版本<select id="version"><option>v3</option><option>v2</option></select></label>
+<small>发布时固定所选版本。子动作后续发布不会改变这次引用。</small>
+<fieldset><legend>输入映射</legend><label>最低置信度<select id="mapping"><option>动作输入 · 最低置信度</option><option>固定值</option></select></label>
+<label id="constant" hidden>固定值<input type="number" step="0.01" min="0.8" max="1" value="0.92"></label></fieldset>
+<h3>可用输出</h3><p>是否找到 · 布尔值<br>匹配位置 · 匹配框</p><small>步骤状态取自子动作的执行结果。后续判断可以引用此状态。</small><button id="remove">删除步骤</button></div>
+<div id="outputs" class="work-stack"><h2>动作输出</h2><label>是否找到 · 返回来源<select id="result"><option>不返回</option><option disabled>第 2 步 · 是否找到</option></select></label></div>
+</aside></div></div>
+<dialog id="picker" class="work-dialog"><form method="dialog" class="work-stack"><div class="flow-bar"><h2>添加步骤</h2><button>取消</button></div>
+<label>步骤类型<select><option>引用子动作</option></select></label>
+<small>同一插件和工作环境中可引用的已发布片段</small>
+<button value="child" class="choice">定位工作台<small>default · v3　输入 1 项　输出 2 项</small></button>
+<p class="muted">不列出当前动作、存在循环引用的动作和系统入口。</p></form></dialog>
+</div>
+<script>
+const byId=id=>document.getElementById(id)
+const child=document.querySelector('[data-tab="child"]')
+function choose(id){
+ for(const button of document.querySelectorAll('[data-tab]')){
+ const on=button.dataset.tab===id
+ button.setAttribute('aria-pressed',String(on))
+ byId(button.dataset.tab).hidden=!on
+ }
+}
+function update(){
+ byId('effect').textContent=byId('fragment').checked?'只能被其他动作引用，不可独立调度':'可由任务直接调用'
+ const constant=byId('mapping').selectedIndex===1
+ byId('constant').hidden=!constant
+ byId('summary').textContent=byId('version').value+' · '+(constant?'固定值 '+byId('constant').querySelector('input').value:'引用动作输入 · 最低置信度')
+ byId('result').options[1].disabled=child.hidden
+ if(child.hidden)byId('result').selectedIndex=0
+ byId('out-summary').textContent=byId('result').selectedIndex?'是否找到 · 布尔值':'暂无输出'
+ byId('add').disabled=!child.hidden
+ byId('state').textContent='未保存'
+}
+document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>choose(button.dataset.tab))
+byId('add').onclick=()=>{byId('picker').returnValue='';byId('picker').showModal()}
+byId('picker').onclose=()=>{if(byId('picker').returnValue==='child'){child.hidden=false;choose('child');update();child.focus()}}
+byId('remove').onclick=()=>{child.hidden=true;choose('first');update()}
+byId('editor').oninput=update
+byId('save').onclick=()=>{byId('state').textContent=byId('name').value.trim()?'已保存模拟草稿':'请填写动作名称'}
+byId('return').onclick=()=>{byId('open').textContent=byId('name').value||'未命名动作';byId('directory').hidden=false;byId('editor').hidden=true}
+byId('open').onclick=()=>{byId('directory').hidden=true;byId('editor').hidden=false}
+byId('new').onclick=()=>{byId('open').click();byId('name').value='';byId('fragment').checked=false;byId('remove').click();choose('inputs')}
+choose('first');update()
+</script>

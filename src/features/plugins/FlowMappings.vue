@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import FlowDefault from "./FlowDefault.vue";
 import FlowSourceOptions from "./FlowSourceOptions.vue";
 import { canonicalPath, compatible } from "./action-flow";
 import { typeName, fieldName } from "./work-labels";
@@ -12,8 +11,9 @@ import type {
   useActionFlow,
 } from "./action-flow";
 const step = defineModel<MapStep>({ required: true });
-const inputs = defineModel<Flow["inputs"]>("inputs", { default: () => ({}) });
+
 const props = defineProps<{
+  inputs?: Flow["inputs"];
   op: Operation;
   describe?: (value: string) => string;
   resources: Resource[];
@@ -34,13 +34,10 @@ const fields = computed(() =>
   Object.entries(props.op.inputs).map(([name, param]) => {
     const value = step.value.input_mapping[name];
     const available = props.resources.filter(
-      (r) =>
-        !r.builtinSource &&
-        !!r.version &&
-        r.definition.content.type === param.type,
+      (r) => !!r.version && r.definition.content.type === param.type,
     );
     const options = props.sources(step.value.id, param.type);
-    const optional = Object.entries(inputs.value).filter(
+    const optional = Object.entries(props.inputs ?? {}).filter(
       ([, input]) => !input.required && compatible(param.type, input.type),
     );
     return {
@@ -80,9 +77,7 @@ const elements = computed(() =>
 function choose(name: string, event: globalThis.Event) {
   const key = (event.target as globalThis.HTMLSelectElement).value;
   const param = props.op.inputs[name]!;
-  const resource = props.resources.find(
-    (r) => !r.builtinSource && r.id + "/" + r.version === key,
-  );
+  const resource = props.resources.find((r) => r.id + "/" + r.version === key);
   const map = step.value.input_mapping;
   if (key.startsWith("copy:")) {
     const entry = props
@@ -298,16 +293,14 @@ function toggleLoop(event: globalThis.Event) {
           </option>
         </select>
       </label>
-      <details v-if="optional.length">
-        <summary>设置可选输入默认值</summary>
-        <small>可选输入需要默认值才能引用。这里的修改会应用到整个动作。</small>
-        <FlowDefault
-          v-for="[key, input] in optional"
-          :key="key"
-          :model-value="input"
-          :label="(input.label || fieldName(key)) + ' 默认值'"
-        />
-      </details>
+      <button
+        v-if="optional.some(([, item]) => item.default === undefined)"
+        class="text-action"
+        type="button"
+        @click="emit('select', 'inputs')"
+      >
+        前往动作输入设置默认值 ↗
+      </button>
       <small v-if="param.type === 'match' && !options.length">请先添加可返回匹配位置的定位步骤，且不要在前序条件中跳过该步骤。</small>
       <small
         v-if="['image', 'region'].includes(param.type) && !available.length"

@@ -33,6 +33,7 @@ const operations = [
     id: "open_qiwei",
     name: "打开企业微信",
     scope: "environment",
+    environment: "wecom",
     available: true,
     version: 1,
     inputs: {},
@@ -789,7 +790,7 @@ test("TC-SAGE-017 移动按已用的固定资源去重，排除类型和适配�
   expect(matches).toHaveLength(1);
   expect(matches[0]?.options.map((x) => x.id)).toEqual(["93"]);
 });
-test("TC-SAGE-017 内置动作只提供受控等待，不能复制、重排或发起普通任务", async () => {
+test("TC-SAGE-017 内置动作和普通动作共用编辑命令，步骤页不编辑动作名", async () => {
   const flow: Flow = {
     ...sample(),
     builtin: "send",
@@ -810,14 +811,16 @@ test("TC-SAGE-017 内置动作只提供受控等待，不能复制、重排或�
   expect(html).toContain("定位目标会话");
   expect(html).toContain("核验超时（秒）");
   expect(html).not.toContain("插入步骤");
-  expect(html).not.toContain("复制步骤");
+  expect(html).toContain("复制步骤");
+  expect(html).toContain("更换操作");
+  expect(html).not.toContain("动作名称");
   const editor = useActionFlow(
     ref(flow),
     () => [],
     () => [],
   );
   expect(editor.issues.value).toEqual([]);
-  expect(editor.copy("execution_open")).toBeUndefined();
+  expect(editor.copy("execution_open")).toBeDefined();
   const step = flow.steps[0]!;
   if (step.kind !== "operation") throw Error();
   step.input_mapping.wait_seconds = { kind: "literal", value: 21 };
@@ -829,7 +832,7 @@ test("TC-SAGE-017 内置动作只提供受控等待，不能复制、重排或�
     ).issues.value[0]?.field,
   ).toEqual("wait_seconds");
 });
-test("TC-SAGE-017 每个间隙可插入验证，默认显示字段名和步骤号", async () => {
+test("TC-SAGE-017 插入位置统一在选择步骤时指定，默认显示字段名和步骤号", async () => {
   const html = await renderToString(
     h(ActionFlowEditor, {
       modelValue: sample(),
@@ -840,7 +843,7 @@ test("TC-SAGE-017 每个间隙可插入验证，默认显示字段名和步骤�
       resources: [],
     }),
   );
-  expect(html.match(/在第 \d 步后插入/g)?.length).toBe(3);
+  expect(html.match(/添加步骤/g)?.length).toBe(1);
   expect(html).toContain("第 2 步 · 匹配位置");
   const blank = await renderToString(
     h(ActionFlowEditor, {
@@ -852,7 +855,8 @@ test("TC-SAGE-017 每个间隙可插入验证，默认显示字段名和步骤�
       resources: [],
     }),
   );
-  expect(blank).toContain("添加模板验证");
+  expect(blank).toContain("添加步骤");
+  expect(blank).not.toContain("新字段标识");
   expect(html).not.toContain("$prev.find.output.match");
 });
 test("TC-SAGE-017 仅受保护的提交步骤提供额外核验", async () => {
@@ -959,7 +963,7 @@ test("TC-SAGE-017 未发布动作移动后的待发布副本只对该草稿可�
   expect(availableResources([image], undefined, "9")).toEqual([image]);
   expect(availableResources([image], undefined, undefined)).toEqual([]);
 });
-test("TC-SAGE-017 区分内置 v5 实际运行分支和编辑模板", async () => {
+test("TC-SAGE-017 区分内置 v5 实际运行分支和初始版本", async () => {
   const row = {
     ...published,
     name: "发送企微消息",
@@ -983,7 +987,7 @@ test("TC-SAGE-017 区分内置 v5 实际运行分支和编辑模板", async () =
     h(WorkMembers, { workspaceId: "1", section: "actions", items: [row] }),
   );
   expect(html).toContain("v1 / v2");
-  expect(html).toContain("编辑模板");
+  expect(html).toContain("初始版本");
 });
 test("TC-SAGE-017 复制资源升级后精确取回随动作发布的 v1，跳过无关快照", async () => {
   const flow = sample();

@@ -9,6 +9,7 @@ import {
   watch,
 } from "vue";
 import Dialog from "primevue/dialog";
+import PageNavigation from "../../ui/PageNavigation.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { useWorkDirectory } from "./work-directory";
@@ -50,6 +51,7 @@ const { session, workspaceId, pluginId, api } = props;
 const {
   result,
   notice,
+  validation,
   unknown,
   submitting,
   busy,
@@ -201,7 +203,6 @@ const unavailable = computed(
     !!referenceBlock.value ||
     !!(
       flow.value &&
-      !builtin.value &&
       (!operations.result.value ||
         operations.busy.value ||
         pins.busy.value ||
@@ -285,7 +286,7 @@ function loadOperations() {
   );
 }
 function recheck() {
-  if (flow.value && !builtin.value && result.value && !submitting.value && !unknown.value)
+  if (flow.value && result.value && !submitting.value && !unknown.value)
     void loadOperations();
 }
 onMounted(() => globalThis.window.addEventListener("focus", recheck));
@@ -360,7 +361,7 @@ function edit(item?: Member, kind?: "image" | "region") {
             outputs: {},
             steps: [],
           };
-    if (!builtin.value) void loadOperations();
+    void loadOperations();
   } else
     resource.value =
       def && "content" in def
@@ -564,7 +565,17 @@ async function save(leaveAfter = false) {
     unavailable.value
   )
     return;
-  if (flow.value && (!actionEditor.value || actionEditor.value.focusIssue())) {
+  if (flow.value && !flow.value.name.trim()) {
+    notice.value = "请填写动作名称。";
+    globalThis.document
+      .querySelector<globalThis.HTMLInputElement>(".action-title input")
+      ?.focus();
+    return;
+  }
+  if (
+    flow.value &&
+    (!actionEditor.value || actionEditor.value.focusIssue(false))
+  ) {
     notice.value = "请先修正标记的步骤或字段。";
     return;
   }
@@ -613,26 +624,47 @@ onBeforeUnmount(() =>
 defineExpose({ guard });
 </script>
 <template>
+  <PageNavigation
+    :label="section ? '返回' + sections[section] : '返回工作插件'"
+    :disabled="locked"
+    @back="back"
+  />
   <div :class="{ 'work-summary': draft }">
     <PageHeader
       :title="
         draft?.name || (draft ? (flow ? '新建动作' : '新建资源') : pluginId)
       "
-      :description="
-        draft
-          ? pluginId + ' · ' + (flow ? '企业微信' : '插件资源')
-          : (result?.versionLabel ?? '从未发布')
-      "
-      focus-title
+      :description="draft ? undefined : (result?.versionLabel ?? '从未发布')"
     >
-      <template #breadcrumb>
-        <button
-          class="text-action"
-          :disabled="locked"
-          @click="back"
-        >
-          {{ section ? "返回" + sections[section] : "返回工作插件" }}
-        </button>
+      <template
+        v-if="flow && result?.canManage"
+        #title
+      >
+        <label class="action-title">
+          <span class="accessible-heading">动作名称</span>
+          <input
+            v-model="flow.name"
+            aria-label="动作名称"
+            form="work-definition"
+            required
+            maxlength="128"
+            pattern=".*\S.*"
+            placeholder="输入动作名称"
+            :disabled="locked"
+            @change="flow.name = flow.name.trim()"
+          >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+          >
+            <path d="m15 5 4 4M4 20l4-1L21 6l-3-3L5 16Z" />
+          </svg>
+        </label>
       </template>
       <template
         v-if="result"
@@ -655,15 +687,16 @@ defineExpose({ guard });
           </button>
           <button
             form="work-definition"
+            :class="{ primary: dirty || !selected?.hasDraft }"
             type="submit"
             :disabled="locked || !dirty || unavailable"
           >
             保存草稿
           </button>
           <button
-            class="primary"
+            :class="{ primary: !dirty && selected?.hasDraft }"
             :disabled="locked || dirty || !selected?.hasDraft || unavailable"
-            @click="confirming = 'publish'"
+            @click="!actionEditor?.focusIssue() && (confirming = 'publish')"
           >
             发布
           </button>
@@ -675,6 +708,78 @@ defineExpose({ guard });
         >终端安装与状态</a>
       </template>
     </PageHeader>
+    <div
+      v-if="draft && result"
+      class="flow-bar work-metadata"
+    >
+      <label
+        v-if="result.canManage && !builtin && !builtinResource"
+        class="owner-field"
+      >所属插件
+        <select
+          v-model="owner"
+          :disabled="locked"
+          @change="change"
+        >
+          <option :value="pluginId">{{ pluginId }}</option>
+          <option
+            v-for="plugin in directory.plugins.value.filter(
+              (p) => p.canManage && p.id !== pluginId,
+            )"
+            :key="plugin.id"
+          >
+            {{ plugin.id }}
+          </option>
+        </select>
+      </label>
+      <small v-else>{{
+        builtin ? "所属插件 default · 内置动作" : "所属插件 " + pluginId
+      }}</small>
+      <span
+        v-if="flow"
+        class="muted"
+      >工作环境 · 企业微信</span>
+      <button
+        v-if="
+          !builtin &&
+            !builtinResource &&
+            (directory.result.value?.nextCursor || directory.failure.value)
+        "
+        :disabled="directory.busy.value"
+        @click="directory.loadMore"
+      >
+        加载更多插件
+      </button>
+      <div
+        v-if="flow"
+        class="actions"
+      >
+        <button
+          v-if="result.canManage"
+          :disabled="locked"
+          @click="showTimeline(true)"
+        >
+          历史资源
+        </button>
+        <button
+          :disabled="locked || operations.busy.value"
+          @click="loadOperations"
+        >
+          刷新可用操作
+        </button>
+        <button
+          v-if="operations.result.value"
+          @click="sampleOpen = true"
+        >
+          样例演算
+        </button>
+      </div>
+    </div>
+    <small
+      v-if="protectedInfo"
+      class="muted"
+    >{{ protectedInfo.entry }} · {{ protectedInfo.hint }}</small>
+
     <div
       v-if="draft && result"
       class="flow-bar"
@@ -786,75 +891,13 @@ defineExpose({ guard });
           {{ key === "actions" ? result.actionCount : result.resourceCount }}</a>
       </div>
       <template v-else>
-        <div class="flow-bar">
-          <label v-if="result.canManage && !builtin && !builtinResource">所属插件
-            <select
-              v-model="owner"
-              :disabled="locked"
-              @change="change"
-            >
-              <option :value="pluginId">{{ pluginId }}</option>
-              <option
-                v-for="plugin in directory.plugins.value.filter(
-                  (p) => p.canManage && p.id !== pluginId,
-                )"
-                :key="plugin.id"
-              >
-                {{ plugin.id }}
-              </option>
-            </select>
-          </label>
-          <small v-else>{{
-            builtin
-              ? "内置动作固定归属 default。系统调用、必需校验和步骤顺序受保护。"
-              : "所属插件 " + pluginId
-          }}</small>
-          <button
-            v-if="
-              !builtin &&
-                !builtinResource &&
-                (directory.result.value?.nextCursor || directory.failure.value)
-            "
-            :disabled="directory.busy.value"
-            @click="directory.loadMore"
-          >
-            加载更多插件
-          </button>
-          <div
-            v-if="flow && !builtin"
-            class="actions"
-          >
-            <button
-              v-if="result.canManage"
-              :disabled="locked"
-              @click="showTimeline(true)"
-            >
-              历史资源
-            </button>
-            <button
-              :disabled="locked || operations.busy.value"
-              @click="loadOperations"
-            >
-              刷新可用操作
-            </button>
-            <button
-              v-if="operations.result.value"
-              @click="sampleOpen = true"
-            >
-              样例演算
-            </button>
-          </div>
-          <small v-if="protectedInfo">{{ protectedInfo.entry }} · {{ protectedInfo.hint }}</small>
-        </div>
-        <details v-if="source">
-          <summary>
-            内置 v{{ source.pluginVersion }} ·
-            {{
-              source.template
-                ? "编辑模板的初始核验超时为 5 秒，原版运行参数按分支确定。"
-                : "查看原版运行分支"
-            }}
-          </summary>
+        <details
+          v-if="source"
+          class="work-origin"
+        >
+          <summary>查看初始版本与来源</summary>
+          <small>default v{{ source.pluginVersion }} ·
+            初始定义。当前运行版本以终端安装记录为准。</small>
           <p
             v-for="branch in source.branches"
             :key="branch.file"
@@ -942,7 +985,7 @@ defineExpose({ guard });
           </template>
         </section>
         <p
-          v-if="resource && !builtinResource"
+          v-if="resource"
           class="muted"
         >
           可见动作引用 · {{ usedBy.join("、") || "暂无" }}
@@ -973,6 +1016,7 @@ defineExpose({ guard });
         <form
           v-else
           id="work-definition"
+          :novalidate="!!flow"
           @submit.prevent="save()"
         >
           <p
@@ -1008,7 +1052,8 @@ defineExpose({ guard });
               :operations="
                 publicOperations(operations.result.value?.items ?? [])
               "
-              :read-only="!result.canManage"
+              :read-only="!result.canManage || locked"
+              :problems="dirty ? [] : validation"
               :resources="resources"
               :step-resources="builtin ? result.resources : undefined"
               :resource-path="
@@ -1116,8 +1161,19 @@ defineExpose({ guard });
       <Dialog
         :visible="!!confirming"
         modal
-        class="work-dialog"
-        header="确认变更"
+        class="work-dialog work-dialog-compact"
+        :draggable="false"
+        :header="
+          confirming === 'leave'
+            ? '离开编辑器？'
+            : confirming === 'publish'
+              ? '发布草稿？'
+              : confirming === 'restore'
+                ? '还原到草稿？'
+                : confirming === 'refresh'
+                  ? '重新读取？'
+                  : '丢弃草稿？'
+        "
         @update:visible="confirming = undefined"
       >
         <p v-if="confirming === 'publish'">
@@ -1137,6 +1193,9 @@ defineExpose({ guard });
               ? "重新载入当前发布版本，已提交任务不变。"
               : "此成员尚未发布，删除后无法恢复。"
           }}
+        </p>
+        <p v-else-if="confirming === 'refresh'">
+          重新读取会覆盖未保存的修改，已保存草稿不受影响。
         </p>
         <p v-else>
           离开后将丢弃未保存的输入。
@@ -1179,17 +1238,21 @@ defineExpose({ guard });
         </p>
         <template #footer>
           <template v-if="confirming === 'leave'">
-            <button @click="confirming = undefined">
+            <button
+              autofocus
+              @click="confirming = undefined"
+            >
               继续编辑
             </button>
             <button
+              class="primary"
               :disabled="unavailable"
               @click="saveAndLeave"
             >
               保存后离开
             </button>
             <button
-              class="primary"
+              class="work-destructive"
               @click="confirm"
             >
               放弃离开
@@ -1199,7 +1262,7 @@ defineExpose({ guard });
             <button @click="confirming = undefined">
               取消
             </button><button
-              class="primary"
+              :class="confirming === 'discard' ? 'work-destructive' : 'primary'"
               @click="confirm"
             >
               确认{{
@@ -1207,7 +1270,9 @@ defineExpose({ guard });
                   ? "发布"
                   : confirming === "restore"
                     ? "还原"
-                    : "丢弃"
+                    : confirming === "refresh"
+                      ? "重新读取"
+                      : "丢弃"
               }}
             </button>
           </template>

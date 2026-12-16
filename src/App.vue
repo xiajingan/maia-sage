@@ -484,6 +484,7 @@ watch(
           :session="controller"
           :workspace-id="pluginsRoute.workspaceId"
           :selected="pluginsRoute.item"
+          :focus-detail="!!listEntry && positions.has(listEntry)"
           :area="pluginsRoute.area"
           :authoring-api="authoringApi"
           :returning-definition="returningDefinition"

@@ -12,6 +12,13 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 
 从账号、任务或企业实例列表进入详情时，当前浏览器历史条目关联该页搜索条件、游标、对象 ID 和列表中的任务名。页面返回按钮和浏览器后退都恢复同一个列表条目，重新向 Mud 读取该页。仍可访问对象时焦点回到原行的详情操作；对象消失时转到可用分页操作或列表区。用户在读取期间已移动的焦点保持原位。游标和对象 ID 只存于当前 SPA 会话内存，历史记录保存随机关联键。会话切换清除这些关联；直接打开详情时，返回入口打开列表首页。
 
+### 页面导航、标题与焦点
+
+1. 页面级导航独立成行。使用 [PageNavigation](../../src/ui/PageNavigation.vue)，放在对象头部、详情、表单或流程画布之前，与它们同级。禁止把返回入口、面包屑与对象标题、业务按钮放入同一 Section。历史页面迁移时一并拆出。对象内部的步骤选择属于编辑器。
+2. 侧栏已标明位置的平级 Tab 只保留读屏一级标题。第一个可见区域为查询、筛选和主操作。详情页显示对象名，编辑页将名称与归属放在头部。列表筛选、草稿、已发布版与执行状态各自表达。
+3. 直达和刷新保持浏览器默认焦点，不用脚本聚焦标题、搜索框或返回按钮。Tab 进入后保留焦点环。通过列表进入详情、返回列表、打开或关闭对话框时，按用户触发的路径定位或恢复焦点。不得全局隐藏 outline。
+4. 单字段和短参数表单使用紧凑 Dialog，标题、字段、帮助或错误、页脚依次排列。页脚次操作在前，唯一主操作在后。键盘可取消、返回触发点，窄屏内容换行。新增条目先点击明确的添加按钮，确认后才写入表单。
+
 ### 共享组件与调用位置
 
 组件从 `src/ui/<组件名>.vue` 导入。基础按钮采用 PrimeVue 的动作层级和禁用态。行菜单项由当前页面根据允许操作生成。
@@ -19,7 +26,8 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 | 组件 | 公开接口与职责 | 消费者与核验 |
 |---|---|---|
 | BrandMark、StandaloneHeader | BrandMark 渲染双叶芽标和 Maia 字标；StandaloneHeader 提供品牌顶栏和跳至正文链接。 | App、企微账号页、绑定页和姓名授权独立返回页。 |
-| PageHeader、ResourceHeading | PageHeader 接收 title、description、focusTitle、titleId、compact 及 breadcrumb、actions 插槽；ResourceHeading 接收对象 title 和展示状态的默认插槽。 | 任务、账号和企微实例详情的页面标题与对象状态。 |
+| PageNavigation | label、disabled，触发 back。 | 工作插件详情、动作、资源及版本页。 |
+| PageHeader、ResourceHeading | PageHeader 接收 title、description、focusTitle、titleId、compact 及 title、actions 插槽，breadcrumb 仅兼容历史页面；ResourceHeading 接收对象 title 和展示状态的默认插槽。 | 任务、账号和企微实例详情的页面标题与对象状态。 |
 | StatusText、ResourceMenu | StatusText 接收 label、tone。ResourceMenu 接收 items 和可选 describedby，各菜单项包含 label、可选 disabled、danger，以及 select(trigger)。 | 终端行、账号行与详情。打开 Dialog 后用原触发点恢复焦点。 |
 | ResourceRow | identity、status、metadata、actions 具名插槽；selected 表示当前行已选或展开。消费者在容器启用 inline-size 查询以适应窄屏。 | [终端列表](../../src/features/terminals/TerminalWorkspace.vue)和[账号列表](../../src/features/accounts/AccountWorkspace.vue)保留各自的对象标识、按权限显示的操作和姓名控件。 |
 | ListToolbar | searchLabel 与 v-model 提供原生搜索框，maxLength 控制输入上限，count 独立播报结果。默认插槽提供业务筛选与优先事项按钮，actions 容纳刷新或发布。 | 任务、账号、终端、员工列表和有多个实例或游标的工作环境。 |

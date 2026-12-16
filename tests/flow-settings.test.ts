@@ -206,7 +206,7 @@ test("固定和随机等待切换时移除旧字段，零和上限有效，禁�
   expect(timingSummary(each)).toBe("");
 });
 
-test("步骤说明不可越界，重试成对且仅限普通只读操作", () => {
+test("步骤说明不可越界，重试成对且只取决于操作本身的只读能力", () => {
   const { first, editor, flow } = inspection();
   first.retry_count = 1;
   expect(editor.issues.value.map((i) => i.field)).toEqual(["失败重试"]);
@@ -232,13 +232,14 @@ test("步骤说明不可越界，重试成对且仅限普通只读操作", () =>
   ).toHaveLength(3);
   expect(settingIssues(first, false)[0]?.field).toBe("失败重试");
   flow.value.builtin = "bind";
-  expect(editor.canRetry(first)).toBe(false);
+  expect(editor.canRetry(first)).toBe(true);
+  expect(editor.canRetry({ ...first, type: "open_workbench" })).toBe(false);
 });
 
-test("内置资源可按动作与步骤核对，排除普通映射与跨插件替换", async () => {
+test("初始资源可按动作与步骤核对，可固定引用并用于兼容替换", async () => {
   const source = {
     file: "images/search.png",
-    uses: [{ actionId: "100", stepIds: ["open"] }],
+    uses: [{ actionId: "100", stepIds: ["open_app_search"] }],
   };
   const resource: Resource = {
     id: "12",
@@ -252,7 +253,7 @@ test("内置资源可按动作与步骤核对，排除普通映射与跨插件�
   const step: MapStep = {
     id: "open",
     kind: "operation",
-    type: "open_qiwei",
+    type: "open_app_search",
     input_mapping: { wait_seconds: { kind: "literal", value: 5 } },
   };
   const flow: Flow = {
@@ -287,7 +288,7 @@ test("内置资源可按动作与步骤核对，排除普通映射与跨插件�
   );
   expect(detail).toContain("搜索按钮 主图");
   expect(detail).toContain("images/search.png");
-  expect(availableResources([resource], [resource])).toEqual([]);
+  expect(availableResources([resource], [resource])).toEqual([resource]);
   const regular = { ...resource, id: "13", builtinSource: undefined };
   const copied: Flow = {
     ...flow,
@@ -301,9 +302,9 @@ test("内置资源可按动作与步骤核对，排除普通映射与跨插件�
       },
     ],
   };
-  expect(moveDependencies(copied, [regular], [resource])[0]?.options).toEqual(
-    [],
-  );
+  expect(moveDependencies(copied, [regular], [resource])[0]?.options).toEqual([
+    resource,
+  ]);
 });
 
 test("点击延迟与图像位置的有效时间一起校验", () => {
@@ -355,9 +356,17 @@ test("点击延迟与图像位置的有效时间一起校验", () => {
   );
   (flow.value.steps[1] as MapStep).pre_wait_ms = 200;
   expect(editor.issues.value).toEqual([]);
-  flow.value.steps.splice(1,0,{
-    id:"ocr",kind:"operation",type:"ocr_verify",post_wait_ms:1000,
-    input_mapping:{expect:{kind:"literal",value:"工作台"}},
+  flow.value.steps.splice(1, 0, {
+    id: "ocr",
+    kind: "operation",
+    type: "ocr_verify",
+    post_wait_ms: 1000,
+    input_mapping: { expect: { kind: "literal", value: "工作台" } },
   });
-  expect(editor.issues.value).toContainEqual(expect.objectContaining({id:"press",message:expect.stringContaining("3 秒")}));
+  expect(editor.issues.value).toContainEqual(
+    expect.objectContaining({
+      id: "press",
+      message: expect.stringContaining("3 秒"),
+    }),
+  );
 });

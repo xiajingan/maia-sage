@@ -444,6 +444,9 @@ ${pluginStyles}
 ${authoringStyles}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(5)}<main id="main" tabindex="-1">${authoringContent}</main></div></body></html>`;
 
 for (const [name, content] of [
+  ["action-editor", authoringPrototype
+    .replace(authoringContent, () => readFileSync(new URL("scripts/prototypes/action-editor.html",root),"utf8"))
+    .replace("</style>", () => readFileSync(new URL("src/features/plugins/work-plugins.css",root),"utf8")+"</style>")],
   ["plugins", pluginPrototype],
   ["plugin-authoring", authoringPrototype],
   ["plugin-installation", installationPrototype],

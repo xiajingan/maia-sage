@@ -6,6 +6,9 @@ import {
   fieldName,
   typeName,
 } from "./work-labels";
+import Dialog from "primevue/dialog";
+import ParameterDialog from "./ParameterDialog.vue";
+import StepPicker from "./StepPicker.vue";
 import FlowCondition from "./FlowCondition.vue";
 import FlowDefault from "./FlowDefault.vue";
 import FlowSourceOptions from "./FlowSourceOptions.vue";
@@ -31,6 +34,7 @@ const props = defineProps<{
   resourcePath?: (id: string) => string;
   actionId?: string;
   readOnly?: boolean;
+  problems?: import("../../api/work-plugins").WorkFailure["issues"];
 }>();
 const flow = defineModel<Flow>({ required: true });
 const protectedInfo = computed(() =>
@@ -41,6 +45,7 @@ const selected = ref(
 );
 const inspector = useTemplateRef("inspector");
 const {
+  isEntryStep,
   canRetry,
   reusableInputs,
   sources,
@@ -64,7 +69,7 @@ const step = computed(() => flow.value.steps[index.value]);
 const operationName = (s: Step) =>
   s.kind === "condition"
     ? "条件判断"
-    : flow.value.builtin
+    : isEntryStep(s)
       ? (protectedTitles[s.type] ?? s.type)
       : (operation(s.type)?.name ?? s.type);
 const title = (s: Step) => s.name || operationName(s);
@@ -76,7 +81,9 @@ const usedResources = computed(() =>
   props.stepResources?.filter((r) =>
     r.builtinSource?.uses.some(
       (use) =>
-        use.actionId === props.actionId && use.stepIds.includes(selected.value),
+        use.actionId === props.actionId &&
+        step.value?.kind === "operation" &&
+        use.stepIds.includes(step.value.type),
     ),
   ),
 );
@@ -95,6 +102,15 @@ const recheck = computed({
     else delete s.input_mapping.recheck;
   },
 });
+const timeoutInputs = computed(() =>
+  Object.entries(flow.value.inputs).filter(
+    ([, p]) =>
+      p.type === "integer" &&
+      typeof p.default === "number" &&
+      p.default >= 1 &&
+      p.default <= 20,
+  ),
+);
 const wait = computed(() =>
   step.value?.kind === "operation"
     ? step.value.input_mapping.wait_seconds
@@ -105,18 +121,32 @@ function setTimeoutSource(value: string) {
   const s = step.value;
   if (s?.kind !== "operation" || !protectedInfo.value) return;
   if (value === "literal") {
-    s.input_mapping.wait_seconds = {kind:"literal", value:timeoutValue(flow.value, s) ?? 5};
+    s.input_mapping.wait_seconds = {
+      kind: "literal",
+      value: timeoutValue(flow.value, s) ?? 5,
+    };
     return;
   }
   if (value === "share") {
-    const seconds = timeoutValue(flow.value,s);
-    if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > 20) return;
+    const seconds = timeoutValue(flow.value, s);
+    if (
+      typeof seconds !== "number" ||
+      !Number.isInteger(seconds) ||
+      seconds < 1 ||
+      seconds > 20
+    )
+      return;
     let n = 1;
     while (Object.hasOwn(flow.value.inputs, "wait_" + n)) n++;
-    flow.value.inputs["wait_" + n] = {type:"integer",required:false,default:seconds,label:"核验超时 " + n};
+    flow.value.inputs["wait_" + n] = {
+      type: "integer",
+      required: false,
+      default: seconds,
+      label: "核验超时 " + n,
+    };
     value = "$input.wait_" + n;
   }
-  s.input_mapping.wait_seconds = {kind:"ref",value};
+  s.input_mapping.wait_seconds = { kind: "ref", value };
 }
 function caption(id: string) {
   if (id === "inputs") return "动作输入";
@@ -138,7 +168,9 @@ function describe(path: string) {
   return (
     caption(id) +
     " · " +
-    (path.endsWith(".output.confidence") ? "匹配分数" : fieldName(path.split(".").at(-1)!)) +
+    (path.endsWith(".output.confidence")
+      ? "匹配分数"
+      : fieldName(path.split(".").at(-1)!)) +
     (prior ? "（" + title(prior) + "）" : "")
   );
 }
@@ -161,32 +193,38 @@ const nodes = computed(() => [
     name: "Action 输入",
     tag: "任务参数",
     summary:
-      (protectedInfo.value && protectedInfo.value.input +
-        (Object.keys(flow.value.inputs).length ? " · 共享参数 " + Object.keys(flow.value.inputs).length + " 项" : "")) ||
-      Object.entries(flow.value.inputs)
-        .map(([k, v]) => (v.label || fieldName(k)) + " · " + typeName(v.type))
-        .join("、") ||
-      "暂无输入",
+      [
+        protectedInfo.value?.input,
+        ...Object.entries(flow.value.inputs).map(
+          ([k, v]) => (v.label || fieldName(k)) + " · " + typeName(v.type),
+        ),
+      ]
+        .filter(Boolean)
+        .join("、") || "暂无输入",
   },
   ...flow.value.steps.map((s, i) => ({
     id: s.id,
     num: String(i + 1).padStart(2, "0"),
     name: s.group ? s.group + " / " + title(s) : title(s),
     timing: timingSummary(s),
-    tag: protectedInfo.value
-      ? "受保护"
-      : s.kind === "condition"
-        ? "判断"
-        : s.kind === "loop"
-          ? "循环"
-          : operation(s.type)?.scope === "common"
-            ? "通用"
-            : "企微专属",
+    tag:
+      s.kind === "operation" && isEntryStep(s)
+        ? "旧版步骤"
+        : s.kind === "condition"
+          ? "判断"
+          : s.kind === "loop"
+            ? "循环"
+            : operation(s.type)?.scope === "common"
+              ? "通用"
+              : "企微专属",
     summary:
-      protectedInfo.value &&
-      s.kind === "operation"
-        ? "核验超时 " + (timeoutValue(flow.value,s) ?? "—") + " 秒" +
-          (s.input_mapping.wait_seconds?.kind === "ref" ? " · " + describe(s.input_mapping.wait_seconds.value) : "")
+      s.kind === "operation" && isEntryStep(s)
+        ? "核验超时 " +
+          (timeoutValue(flow.value, s) ?? "—") +
+          " 秒" +
+          (s.input_mapping.wait_seconds?.kind === "ref"
+            ? " · " + describe(s.input_mapping.wait_seconds.value)
+            : "")
         : s.kind === "condition"
           ? "是 → " +
             branch(s.condition.on_true.action) +
@@ -225,74 +263,114 @@ const nodes = computed(() => [
     name: "Action 输出",
     tag: "返回结果",
     summary:
-      protectedInfo.value?.output ||
-      Object.keys(flow.value.outputs).map(fieldName).join(" · ") ||
-      "暂无输出",
+      [
+        protectedInfo.value?.output,
+        ...Object.keys(flow.value.outputs).map(fieldName),
+      ]
+        .filter(Boolean)
+        .join(" · ") || "暂无输出",
   },
 ]);
 const touched = ref(!!flow.value.steps.length);
-const displayed = computed(() => (touched.value ? issues.value : []));
-const gap = ref<number | undefined>(flow.value.steps.length ? undefined : 0);
-const insertForm =
-  useTemplateRef<globalThis.HTMLFieldSetElement[]>("insertForm");
-async function showGap(i: number) {
-  gap.value = gap.value === i ? undefined : i;
-  await nextTick();
-  insertForm.value?.[0]?.querySelector("select")?.focus();
-}
+const reported = computed(() =>
+  (props.problems ?? []).map((issue) => {
+    const [field, detail] = issue.field.split(".");
+    const id =
+      issue.stepId ??
+      (field === "outputs"
+        ? "outputs"
+        : field === "steps"
+          ? (flow.value.steps.at(-1)?.id ?? "inputs")
+          : "inputs");
+    const message =
+      field === "steps" && detail
+        ? "当前终端版本要求此处为“" +
+          (protectedTitles[detail] ?? detail) +
+          "”步骤，请核对发布目标。"
+        : field === "inputs"
+          ? "入口无法提供此输入，请核对参数类型和默认值。"
+          : field === "outputs"
+            ? "该输出与发布目标不兼容，请核对来源和版本。"
+            : field === "type"
+              ? "目标版本不支持此步骤，请核对操作与调用入口。"
+              : "请核对此字段的来源、类型和范围。";
+    return {
+      id,
+      field: field === "steps" ? "入口校验" : (detail ?? issue.field),
+      message,
+    };
+  }),
+);
+const displayed = computed(() => [
+  ...(touched.value ? issues.value.filter((i) => i.id !== "name") : []),
+  ...reported.value,
+]);
+const picking = ref<"add" | "replace">();
+const parameter = ref<"inputs" | "outputs">();
+const declarations = computed(() =>
+  selected.value === "inputs" ? flow.value.inputs : flow.value.outputs,
+);
+const entryStep = computed(
+  () => step.value?.kind === "operation" && isEntryStep(step.value),
+);
+const publication = ref(false);
 async function select(id: string) {
-  gap.value = undefined;
+  picking.value = undefined;
+  parameter.value = undefined;
   selected.value = id;
   await nextTick();
   inspector.value?.focus();
 }
-function focusIssue() {
+function focusIssue(publishing = true) {
   touched.value = true;
-  const issue = issues.value[0];
-  if (issue)
-    void select(issue.id).then(() => {
-      const panel = inspector.value;
-      const field = Array.from(
-        panel?.querySelectorAll<globalThis.HTMLElement>("[data-field]") ?? [],
-      ).find((el) => el.dataset.field === issue.field);
-      (field ?? panel)
-        ?.querySelector<globalThis.HTMLElement>(
-          "select:invalid,input:invalid,select,input",
-        )
-        ?.focus();
-      if (!flow.value.steps.length) gap.value = 0;
-    });
+  publication.value = publishing;
+  const issue = issues.value.find((i) => publishing || !i.incomplete);
+  if (issue?.id === "name") return true;
+  if (issue) void locateIssue(issue);
   return !!issue;
 }
-const newKey = ref("");
-const type = ref("");
-const nextKind = ref<Step["kind"]>("operation");
-const canAdd = computed(
-  () =>
-    /^[a-z][a-z0-9_]{0,47}$/.test(newKey.value) &&
-    !(
-      newKey.value in
-      (selected.value === "inputs" ? flow.value.inputs : flow.value.outputs)
-    ),
-);
-function addParam() {
-  if (!canAdd.value) return;
-  if (selected.value === "inputs")
-    flow.value.inputs[newKey.value] = { type: "string", required: true };
-  else flow.value.outputs[newKey.value] = { type: "boolean", source: "" };
-  newKey.value = "";
+async function locateIssue(issue: { id: string; field: string }) {
+  await select(issue.id);
+  const panel = inspector.value;
+  const field = Array.from(
+    panel?.querySelectorAll<globalThis.HTMLElement>("[data-field]") ?? [],
+  ).find((el) => el.dataset.field === issue.field);
+  if (field) {
+    field.scrollIntoView({ block: "nearest" });
+    field
+      .querySelector<globalThis.HTMLElement>(
+        "select:not(:disabled),input:not(:disabled)",
+      )
+      ?.focus();
+  }
 }
-function addStep() {
+async function added(key: string) {
+  parameter.value = undefined;
+  await nextTick();
+  const field = inspector.value?.querySelector<globalThis.HTMLElement>(
+    '[data-field="' + key + '"]',
+  );
+  field?.scrollIntoView?.({ block: "nearest" });
+}
+function chooseStep(position: number, kind: Step["kind"], type: string) {
+  if (props.readOnly) return;
   touched.value = true;
-  const steps = flow.value.steps;
-  const next = insert(gap.value ?? steps.length, nextKind.value, type.value);
+  const next = insert(
+    position,
+    kind,
+    type,
+    picking.value === "replace" ? selected.value : undefined,
+  );
   if (next) void select(next.id);
 }
-function quick(type: string) {
-  const next = insert(gap.value ?? flow.value.steps.length, "operation", type);
-  if (next) void select(next.id);
-}
-function alter(offset?: number) {
+const pendingChange = ref<{
+  id: string;
+  offset?: number;
+  affected: string[];
+}>();
+function alter(offset?: number, confirmed = false) {
+  if (props.readOnly) return;
+  pendingChange.value = undefined;
   const id = selected.value;
   const original = flow.value.steps.slice();
   const prior = issues.value.map((i) => JSON.stringify(i));
@@ -301,19 +379,20 @@ function alter(offset?: number) {
   const affected = issues.value.filter(
     (i) => !prior.includes(JSON.stringify(i)),
   );
-  if (
-    affected.length &&
-    !globalThis.confirm(
-      "以下引用将失效：" +
-        affected
-          .map((i) => caption(i.id) + " · " + fieldName(i.field))
-          .join("、") +
-        "。继续修改？",
-    )
-  ) {
+  if (affected.length && !confirmed) {
+    pendingChange.value = {
+      id,
+      offset,
+      affected: [
+        ...new Set(
+          affected.map((i) => caption(i.id) + " · " + fieldName(i.field)),
+        ),
+      ],
+    };
     flow.value.steps = original;
     return;
   }
+  touched.value = true;
   if (!offset)
     void select(
       original[original.findIndex((s) => s.id === id) - 1]?.id ?? "inputs",
@@ -323,26 +402,105 @@ function duplicate() {
   const next = copy(selected.value);
   if (next) void select(next.id);
 }
-const candidates = computed(() =>
-  props.operations.filter(
-    (o) =>
-      o.id !== "send_text" &&
-      (nextKind.value !== "loop" || o.retry === "read_only"),
-  ),
-);
 defineExpose({ focusIssue });
 </script>
 <template>
   <div class="flow-grid">
+    <Dialog
+      v-if="pendingChange && !readOnly && pendingChange.id === selected"
+      visible
+      modal
+      :draggable="false"
+      class="work-dialog"
+      :header="pendingChange.offset ? '确认移动步骤' : '确认删除步骤'"
+      @update:visible="pendingChange = undefined"
+    >
+      <p>以下引用将失效，发布前需要重新设置。</p>
+      <ul>
+        <li
+          v-for="item in pendingChange.affected"
+          :key="item"
+        >
+          {{ item }}
+        </li>
+      </ul>
+      <template #footer>
+        <button
+          type="button"
+          @click="pendingChange = undefined"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          :class="pendingChange.offset ? 'primary' : 'work-destructive'"
+          @click="alter(pendingChange.offset, true)"
+        >
+          {{ pendingChange.offset ? "继续移动" : "继续删除" }}
+        </button>
+      </template>
+    </Dialog>
+    <StepPicker
+      v-if="picking && !readOnly"
+      :flow="flow"
+      :operations="operations"
+      :title="title"
+      :replacing="picking === 'replace' ? step : undefined"
+      @close="picking = undefined"
+      @choose="chooseStep"
+    />
+    <ParameterDialog
+      v-if="parameter && !readOnly"
+      :inputs="parameter === 'inputs'"
+      :keys="Object.keys(declarations)"
+      :options="sources('outputs')"
+      :describe="describe"
+      @close="parameter = undefined"
+      @add-input="
+        (key, value) => {
+          flow.inputs[key] = value;
+          added(key);
+        }
+      "
+      @add-output="
+        (key, value) => {
+          flow.outputs[key] = value;
+          added(key);
+        }
+      "
+    />
+    <section
+      v-if="(publication || reported.length) && displayed.length"
+      class="panel notice work-stack flow-errors"
+      aria-label="发布前检查"
+    >
+      <h2>发布前请修正以下问题</h2>
+      <button
+        v-for="(issue, n) in displayed"
+        :key="n"
+        class="text-action"
+        type="button"
+        @click="locateIssue(issue)"
+      >
+        {{ caption(issue.id) }} · {{ fieldName(issue.field) }} ·
+        {{ issue.message }}
+      </button>
+    </section>
     <section
       class="panel notice flow-column"
       aria-label="步骤流程"
     >
       <div class="flow-bar">
         <h2>步骤流程</h2>
-        <small>{{
-          readOnly ? "选择节点查看参数传递" : "选择步骤编辑参数与等待时间"
-        }}</small>
+        <button
+          v-if="!readOnly"
+          type="button"
+          :disabled="flow.steps.length >= 32"
+          class="primary"
+          @click="picking = 'add'"
+        >
+          添加步骤
+        </button>
       </div>
       <div class="flow-path">
         <template
@@ -370,82 +528,18 @@ defineExpose({ focusIssue });
               "
             />
           </button>
-          <button
-            v-if="
-              i < nodes.length - 1 &&
-                !readOnly &&
-                !protectedInfo &&
-                flow.steps.length < 32
-            "
-            :style="{ order: i * 4 + 2 }"
-            type="button"
-            class="flow-gap"
-            :aria-expanded="gap === i"
-            :aria-label="i ? '在第 ' + i + ' 步后插入' : '在第一步前插入'"
-            @click="showGap(i)"
-          >
-            {{ gap === i ? "收起" : flow.steps.length ? "＋" : "＋ 添加步骤" }}
-          </button>
-          <fieldset
-            v-if="
-              gap === i && !readOnly && !protectedInfo && flow.steps.length < 32
-            "
-            ref="insertForm"
-            class="flow-insert"
-            :style="{ order: i * 4 + 3 }"
-          >
-            <legend>{{ i ? "在第 " + i + " 步后添加" : "添加第一步" }}</legend>
-            <div class="actions">
-              <button
-                v-for="op in operations.filter(
-                  (o) =>
-                    o.available && ['cv_contain', 'ocr_verify'].includes(o.id),
-                )"
-                :key="op.id"
-                type="button"
-                @click="quick(op.id)"
-              >
-                {{ op.id === "cv_contain" ? "添加模板验证" : "添加文字验证" }}
-              </button>
-            </div>
-            <label>步骤类型<select
-              v-model="nextKind"
-              @change="type = ''"
-            >
-              <option value="operation">操作</option>
-              <option value="condition">判断</option>
-              <option value="loop">循环</option>
-            </select></label>
-            <label v-if="nextKind !== 'condition'">选择操作<select v-model="type">
-              <option value="">请选择</option>
-              <optgroup
-                v-for="scope in ['common', 'environment'].filter((group) =>
-                  candidates.some((o) => o.scope === group),
-                )"
-                :key="scope"
-                :label="scope === 'common' ? '通用' : '企微专属'"
-              >
-                <option
-                  v-for="op in candidates.filter((o) => o.scope === scope)"
-                  :key="op.id"
-                  :value="op.id"
-                  :disabled="!op.available"
-                >
-                  {{ op.name }}{{ op.available ? "" : "（暂不可用）" }}
-                </option>
-              </optgroup>
-            </select></label>
-            <button
-              type="button"
-              :disabled="nextKind !== 'condition' && !type"
-              @click="addStep"
-            >
-              插入步骤
-            </button>
-          </fieldset>
+          <small
+            v-if="!flow.steps.length && i === 0"
+            class="flow-empty"
+            :style="{ order: 2 }"
+          >{{
+            readOnly
+              ? "暂无步骤"
+              : "还没有步骤。点击「添加步骤」选择第一个操作。"
+          }}</small>
         </template>
       </div>
-      <small v-if="!readOnly && !protectedInfo && flow.steps.length >= 32">每个动作最多 32 个步骤。</small>
+      <small v-if="!readOnly && flow.steps.length >= 32">每个动作最多 32 个步骤。</small>
     </section>
     <fieldset
       ref="inspector"
@@ -457,11 +551,20 @@ defineExpose({ focusIssue });
     >
       <div class="flow-bar">
         <h2>{{ nodes.find((n) => n.id === selected)?.name }}</h2>
-        <small v-if="step">{{ caption(step.id) }} · {{ nodes[index + 1]?.tag }}{{ step.name ? " · " + operationName(step) : "" }}</small>
+        <button
+          v-if="!step && !readOnly"
+          type="button"
+          :disabled="Object.keys(declarations).length >= 32"
+          @click="parameter = selected === 'inputs' ? 'inputs' : 'outputs'"
+        >
+          {{ selected === "inputs" ? "添加输入" : "添加输出" }}
+        </button>
+        <small v-if="step">{{ caption(step.id) }} · {{ nodes[index + 1]?.tag
+        }}{{ step.name ? " · " + operationName(step) : "" }}</small>
       </div>
       <p
-        v-for="issue in displayed.filter((i) => i.id === selected)"
-        :key="issue.field"
+        v-for="(issue, n) in displayed.filter((i) => i.id === selected)"
+        :key="n"
         role="alert"
         class="authoring-issue"
       >
@@ -470,166 +573,35 @@ defineExpose({ focusIssue });
       <p
         v-if="
           step &&
-            !protectedInfo &&
+            !entryStep &&
             step.kind !== 'condition' &&
             operation(step.type)?.description
         "
       >
         {{ operation(step.type)?.description }}
       </p>
-      <template v-if="protectedInfo">
-        <label>动作名称<input
-          v-model.trim="flow.name"
-          required
-          maxlength="128"
-        ></label>
-        <p v-if="selected === 'inputs'">
-          可信输入 · {{ protectedInfo.input }}
-        </p>
-        <p v-else-if="selected === 'outputs'">
-          业务输出 · {{ protectedInfo.output }}
-        </p>
-        <fieldset
-          v-else-if="wait"
-          data-field="wait_seconds"
-        >
-          <legend>参数映射</legend>
-          <label>核验超时来源
-            <select
-              :value="wait.kind === 'ref' ? canonicalPath(wait.value) : 'literal'"
-              @change="setTimeoutSource(($event.target as HTMLSelectElement).value)"
-            >
-              <option value="literal">仅此步骤 · 固定值</option>
-              <optgroup
-                v-if="Object.keys(flow.inputs).length"
-                label="动作输入"
-              >
-                <option
-                  v-for="(param, key) in flow.inputs"
-                  :key="key"
-                  :value="'$input.' + key"
-                >
-                  {{ param.label || key }} · {{ key }} · {{ param.default }} 秒
-                </option>
-              </optgroup>
-            </select>
-          </label>
-          <template v-if="wait.kind === 'literal'">
-            <label>核验超时（秒）<input
-              v-model.number="wait.value"
-              type="number"
-              step="1"
-              min="1"
-              max="20"
-              required
-            ></label>
-            <button
-              type="button"
-              :disabled="Object.keys(flow.inputs).length >= 32 ||
-                typeof wait.value !== 'number' || !Number.isInteger(wait.value) || wait.value < 1 || wait.value > 20"
-              @click="setTimeoutSource('share')"
-            >
-              提取为动作参数
-            </button>
-            <small>提取后，其他步骤可选择同一个超时参数。</small>
-          </template>
-          <button
-            v-else-if="wait.kind === 'ref'"
-            type="button"
-            class="text-action"
-            @click="select('inputs')"
-          >
-            编辑共享参数 · {{ describe(wait.value) }} ↗
-          </button>
-        </fieldset>
-        <template v-if="selected === 'inputs'">
-          <small>核验超时参数随动作版本保存。修改值会影响引用它的全部步骤。</small>
-          <fieldset
-            v-for="(input, key) in flow.inputs"
-            :key="key"
-            :data-field="key"
-          >
-            <legend>{{ key }} · 整数</legend>
-            <label>参数名称<input
-              v-model.trim="input.label"
-              maxlength="128"
-              required
-            ></label>
-            <label>共享超时（秒）<input
-              v-model.number="input.default"
-              type="number"
-              min="1"
-              max="20"
-              required
-            ></label>
-            <button
-              v-for="link in consumers('$input.' + key)"
-              :key="link.id"
-              type="button"
-              class="text-action"
-              @click="select(link.id)"
-            >
-              {{ caption(link.id) }} · {{ nodes.find(n=>n.id===link.id)?.name }} ↗
-            </button>
-            <button
-              v-if="!consumers('$input.' + key).length"
-              type="button"
-              @click="delete flow.inputs[key]"
-            >
-              移除参数
-            </button>
-          </fieldset>
-        </template>
-        <template v-if="step?.kind === 'operation' && rechecks[step.type]">
-          <label class="flow-check"><input
-            v-model="recheck"
-            type="checkbox"
-          >提交前再次核验</label>
-          <small>再次核对{{
-            rechecks[step.type]
-          }}，不一致时立即停止。关闭后仍保留必需校验。</small>
-        </template>
-        <div
-          v-if="usedResources?.length"
-          class="flow-route builtin-source-links"
-        >
-          <strong>内置资源</strong>
-          <a
-            v-for="r in usedResources"
-            :key="r.id"
-            :href="resourcePath?.(r.id)"
-            target="_blank"
-            rel="noopener"
-            :aria-label="r.definition.name + '（新窗口查看）'"
-          >{{ r.definition.name }} ↗</a>
-        </div>
-        <small v-if="step">每个核验环节最多等待 1 至 20 秒，条件满足即可继续。多次核验分别计时。需要额外停顿时，请设置执行前或执行后等待。</small>
-        <StepSettings
-          v-if="step"
-          :key="step.id"
-          :model-value="step"
-          :can-retry="false"
-          :operation-name="operationName(step)"
-        />
-        <small>可信输入和结果由{{
-          protectedInfo.entry
-        }}提供，步骤顺序和必需核验固定。</small>
-      </template>
-      <template v-else-if="selected === 'inputs'">
-        <label>动作名称<input
-          v-model="flow.name"
-          required
-        ></label>
-        <label>工作环境<select v-model="flow.environment">
-          <option value="wecom">企业微信</option>
-        </select></label>
+      <small v-if="protectedInfo && !step">{{
+        selected === "inputs"
+          ? "入口提供 · " + protectedInfo.input
+          : "入口回执 · " + protectedInfo.output
+      }}</small>
+      <small v-if="!step && !Object.keys(declarations).length">{{
+        selected === "inputs"
+          ? "暂无自定义输入。步骤可直接使用常量或前序结果。"
+          : "暂无自定义输出。执行状态会单独记录。"
+      }}</small>
+      <template v-if="selected === 'inputs'">
         <fieldset
           v-for="(input, key) in flow.inputs"
           :key="key"
           :data-field="key"
         >
           <legend>{{ key }}</legend>
-          <label>显示名称<input v-model="input.label"></label>
+          <label>显示名称<input
+            v-model.trim="input.label"
+            maxlength="128"
+            @change="!input.label && delete input.label"
+          ></label>
           <label>类型<select
             v-model="input.type"
             @change="delete input.default"
@@ -637,8 +609,9 @@ defineExpose({ focusIssue });
             <option
               v-for="scalar in scalarTypes"
               :key="scalar"
+              :value="scalar"
             >
-              {{ scalar }}
+              {{ typeName(scalar) }}
             </option>
           </select></label>
           <label class="flow-check"><input
@@ -669,6 +642,7 @@ defineExpose({ focusIssue });
         <fieldset
           v-for="(out, key) in flow.outputs"
           :key="key"
+          :data-field="key"
         >
           <legend>{{ key }}</legend>
           <label>返回来源<select
@@ -720,6 +694,12 @@ defineExpose({ focusIssue });
         >
           <button
             type="button"
+            @click="picking = 'replace'"
+          >
+            更换操作
+          </button>
+          <button
+            type="button"
             :disabled="index <= 0"
             @click="alter(-1)"
           >
@@ -746,8 +726,98 @@ defineExpose({ focusIssue });
             删除步骤
           </button>
         </div>
+        <template v-if="entryStep">
+          <fieldset
+            v-if="wait"
+            data-field="wait_seconds"
+          >
+            <legend>参数映射</legend>
+            <label>核验超时来源
+              <select
+                :value="
+                  wait.kind === 'ref' ? canonicalPath(wait.value) : 'literal'
+                "
+                @change="
+                  setTimeoutSource(($event.target as HTMLSelectElement).value)
+                "
+              >
+                <option value="literal">仅此步骤 · 固定值</option>
+                <optgroup
+                  v-if="timeoutInputs.length"
+                  label="动作输入"
+                >
+                  <option
+                    v-for="[key, param] in timeoutInputs"
+                    :key="key"
+                    :value="'$input.' + key"
+                  >
+                    {{ param.label || key }} · {{ key }} ·
+                    {{ param.default }} 秒
+                  </option>
+                </optgroup>
+              </select>
+            </label>
+            <template v-if="wait.kind === 'literal'">
+              <label>核验超时（秒）<input
+                v-model.number="wait.value"
+                type="number"
+                step="1"
+                min="1"
+                max="20"
+                required
+              ></label>
+              <button
+                type="button"
+                :disabled="
+                  Object.keys(flow.inputs).length >= 32 ||
+                    typeof wait.value !== 'number' ||
+                    !Number.isInteger(wait.value) ||
+                    wait.value < 1 ||
+                    wait.value > 20
+                "
+                @click="setTimeoutSource('share')"
+              >
+                提取为动作参数
+              </button>
+              <small>提取后，其他步骤可选择同一个超时参数。</small>
+            </template>
+            <button
+              v-else-if="wait.kind === 'ref'"
+              type="button"
+              class="text-action"
+              @click="select('inputs')"
+            >
+              编辑共享参数 · {{ describe(wait.value) }} ↗
+            </button>
+          </fieldset>
+          <template v-if="step?.kind === 'operation' && rechecks[step.type]">
+            <label class="flow-check"><input
+              v-model="recheck"
+              type="checkbox"
+            >提交前再次核验</label>
+            <small>再次核对{{
+              rechecks[step.type]
+            }}，不一致时立即停止。关闭后仍保留必需校验。</small>
+          </template>
+          <div
+            v-if="usedResources?.length"
+            class="flow-route builtin-source-links"
+          >
+            <strong>内置资源</strong>
+            <a
+              v-for="r in usedResources"
+              :key="r.id"
+              :href="resourcePath?.(r.id)"
+              target="_blank"
+              rel="noopener"
+              :aria-label="r.definition.name + '（新窗口查看）'"
+            >{{ r.definition.name }} ↗</a>
+          </div>
+          <small v-if="step">每个核验环节最多等待 1 至 20
+            秒，条件满足即可继续。多次核验分别计时。需要额外停顿时，请设置执行前或执行后等待。</small>
+        </template>
         <FlowCondition
-          v-if="step.kind === 'condition'"
+          v-else-if="step.kind === 'condition'"
           :key="step.id"
           v-model="step.condition"
           :options="sources(step.id)"
@@ -761,8 +831,8 @@ defineExpose({ focusIssue });
         />
         <FlowMappings
           v-else-if="operation(step.type)"
-          :key="step.id"
-          v-model:inputs="flow.inputs"
+          :key="step.id + step.type"
+          :inputs="flow.inputs"
           :model-value="step"
           :op="operation(step.type)!"
           :resources="resources"
@@ -772,7 +842,7 @@ defineExpose({ focusIssue });
           @select="select"
         />
         <StepSettings
-          :key="'settings:'+step.id"
+          :key="'settings:' + step.id"
           :model-value="step"
           :can-retry="canRetry(step)"
           :operation-name="operationName(step)"
@@ -820,27 +890,6 @@ defineExpose({ focusIssue });
           </div>
         </details>
       </template>
-      <div
-        v-if="
-          !protectedInfo && (selected === 'inputs' || selected === 'outputs')
-        "
-        class="work-stack"
-      >
-        <label>新字段标识<input
-          v-model.trim="newKey"
-          maxlength="48"
-          placeholder="例如 threshold"
-          @keydown.enter.prevent="addParam"
-        ></label>
-        <small>小写英文字母开头，可用小写字母、数字和下划线，不能重复。</small>
-        <button
-          type="button"
-          :disabled="!canAdd"
-          @click="addParam"
-        >
-          {{ selected === "inputs" ? "添加输入" : "添加输出" }}
-        </button>
-      </div>
     </fieldset>
   </div>
 </template>

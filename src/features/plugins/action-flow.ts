@@ -1,4 +1,4 @@
-import { fieldName } from "./work-labels";
+import { protectedTitles, fieldName } from "./work-labels";
 import { settingIssues } from "./step-settings";
 import { computed, type Ref } from "vue";
 import type {
@@ -39,8 +39,7 @@ export function timeoutValue(flow: Flow, step: MapStep) {
   if (binding?.kind === "literal") return binding.value;
   if (binding?.kind !== "ref") return;
   const path = canonicalPath(binding.value);
-  if (path.startsWith("$input.wait_"))
-    return flow.inputs[path.slice(7)]?.default;
+  if (path.startsWith("$input.")) return flow.inputs[path.slice(7)]?.default;
 }
 
 export function useActionFlow(
@@ -50,7 +49,6 @@ export function useActionFlow(
 ) {
   const operation = (type: string) => operations().find((op) => op.id === type);
   function move(id: string, offset: number) {
-    if (flow.value.builtin) return;
     const steps = flow.value.steps,
       i = steps.findIndex((s) => s.id === id);
     if (i < 0 || !steps[i + offset]) return;
@@ -64,23 +62,46 @@ export function useActionFlow(
     ids.add(id);
     return id;
   }
-  function insert(index: number, kind: Step["kind"], type: string) {
+  // Legacy files carried private stage names and a wait policy. Never
+  // create those in the picker: new steps come from the operation registry.
+  function isEntryStep(step: Step) {
+    return (
+      !!flow.value.builtin &&
+      step.kind === "operation" &&
+      Object.hasOwn(protectedTitles, step.type) &&
+      (step.type !== "open_qiwei" || !!step.input_mapping.wait_seconds)
+    );
+  }
+  function insert(
+    index: number,
+    kind: Step["kind"],
+    type: string,
+    replacing?: string,
+  ) {
     if (
-      flow.value.builtin ||
-      flow.value.steps.length >= 32 ||
+      (!replacing && flow.value.steps.length >= 32) ||
       index < 0 ||
       index > flow.value.steps.length
     )
       return;
+    const previous = replacing ? flow.value.steps[index] : undefined;
+    if (replacing && previous?.id !== replacing) return;
+    if (
+      previous?.kind === kind &&
+      (previous.kind === "condition" || previous.type === type)
+    )
+      return previous;
     const action = operation(type);
     if (
       kind !== "condition" &&
       (!action?.available ||
         type === "send_text" ||
+        (action.scope === "environment" &&
+          action.environment !== flow.value.environment) ||
         (kind === "loop" && action.retry !== "read_only"))
     )
       return;
-    const id = fresh(kind === "condition" ? "check" : type);
+    const id = previous?.id ?? fresh(kind === "condition" ? "check" : type);
     const step: Step =
       kind === "condition"
         ? {
@@ -96,11 +117,25 @@ export function useActionFlow(
         : kind === "loop"
           ? { id, kind, type, input_mapping: {}, loop: { repeat: 3 } }
           : { id, kind, type, input_mapping: {} };
-    flow.value.steps.splice(index, 0, step);
+    if (previous) {
+      for (const key of ["name", "description", "group"] as const)
+        if (previous[key]) step[key] = previous[key];
+      if (previous.kind !== "condition" && step.kind !== "condition") {
+        for (const key of [
+          "pre_wait_ms",
+          "pre_wait_min_ms",
+          "pre_wait_max_ms",
+          "post_wait_ms",
+          "post_wait_min_ms",
+          "post_wait_max_ms",
+        ] as const)
+          if (previous[key] !== undefined) step[key] = previous[key];
+      }
+    }
+    flow.value.steps.splice(index, previous ? 1 : 0, step);
     return step;
   }
   function copy(id: string) {
-    if (flow.value.builtin) return;
     const index = flow.value.steps.findIndex((s) => s.id === id);
     const original = flow.value.steps[index];
     if (!original || index < 0 || flow.value.steps.length >= 32) return;
@@ -110,7 +145,6 @@ export function useActionFlow(
     return step;
   }
   function remove(id: string) {
-    if (flow.value.builtin) return;
     const index = flow.value.steps.findIndex((s) => s.id === id);
     if (index >= 0) flow.value.steps.splice(index, 1);
   }
@@ -225,7 +259,6 @@ export function useActionFlow(
           mapping.kind === "resource" &&
           !resources().some(
             (r) =>
-              !r.builtinSource &&
               r.id === mapping.resourceId &&
               r.version === mapping.resourceVersion &&
               r.definition.content.type === param.type,
@@ -249,40 +282,33 @@ export function useActionFlow(
   }
   function canRetry(step: Step) {
     return (
-      !flow.value.builtin &&
+      !isEntryStep(step) &&
       step.kind !== "condition" &&
       operation(step.type)?.retry === "read_only"
     );
   }
   const issues = computed(() => {
-    const list: { id: string; field: string; message: string }[] = [];
+    const list: {
+      id: string;
+      field: string;
+      message: string;
+      incomplete?: boolean;
+    }[] = [];
     if (!flow.value.steps.length)
       list.push({
         id: "inputs",
         field: "步骤",
+        incomplete: true,
         message: "请至少选择一个操作。",
       });
     if (!flow.value.name.trim())
       list.push({
-        id: "inputs",
+        id: "name",
         field: "动作名称",
         message: "请填写动作名称。",
       });
     for (const [field, input] of Object.entries(flow.value.inputs)) {
-      if (
-        flow.value.builtin &&
-        (typeof input.default !== "number" ||
-          !Number.isInteger(input.default) ||
-          input.default < 1 ||
-          input.default > 20 ||
-          (input.label !== undefined && !input.label.trim()))
-      )
-        list.push({
-          id: "inputs",
-          field,
-          message: "请输入参数名称和 1 到 20 秒的整数",
-        });
-      else if (input.default !== undefined && !valid(input.type, input.default))
+      if (input.default !== undefined && !valid(input.type, input.default))
         list.push({ id: "inputs", field, message: "默认值与输入类型不匹配" });
     }
     for (const s of flow.value.steps) {
@@ -351,7 +377,7 @@ export function useActionFlow(
             message: "请输入 1 到 20 的整数",
           });
       }
-      if (flow.value.builtin) {
+      if (isEntryStep(s)) {
         const wait = timeoutValue(flow.value, s);
         if (
           typeof wait !== "number" ||
@@ -383,7 +409,12 @@ export function useActionFlow(
           list.push({ id: s.id, field, message: "请核对常量类型和范围" });
         if (!m) {
           if (param.required)
-            list.push({ id: s.id, field, message: "请选择参数来源" });
+            list.push({
+              id: s.id,
+              field,
+              message: "请选择参数来源",
+              incomplete: true,
+            });
           continue;
         }
         if (
@@ -403,17 +434,30 @@ export function useActionFlow(
           );
           // A match is observed during the last locate iteration. Include
           // intervening waits, never the locate's own pre-wait or the click's post-wait.
-          const between = origin ? flow.value.steps.slice(flow.value.steps.indexOf(origin) + 1, flow.value.steps.indexOf(s)) : [];
+          const between = origin
+            ? flow.value.steps.slice(
+                flow.value.steps.indexOf(origin) + 1,
+                flow.value.steps.indexOf(s),
+              )
+            : [];
           const delay = between.reduce((ms, item) => {
             if (item.kind === "condition") return ms;
-            const rounds = item.kind === "loop" && "repeat" in item.loop ? (item.loop.repeat ?? 1) : 1;
-            return ms + rounds * ((item.pre_wait_ms ?? item.pre_wait_max_ms ?? 0)
-              + (item.post_wait_ms ?? item.post_wait_max_ms ?? 0));
+            const rounds =
+              item.kind === "loop" && "repeat" in item.loop
+                ? (item.loop.repeat ?? 1)
+                : 1;
+            return (
+              ms +
+              rounds *
+                ((item.pre_wait_ms ?? item.pre_wait_max_ms ?? 0) +
+                  (item.post_wait_ms ?? item.post_wait_max_ms ?? 0))
+            );
           }, 0);
           if (
             origin &&
             origin.kind !== "condition" &&
-            delay + (origin.post_wait_ms ?? origin.post_wait_max_ms ?? 0) +
+            delay +
+              (origin.post_wait_ms ?? origin.post_wait_max_ms ?? 0) +
               (s.pre_wait_ms ?? s.pre_wait_max_ms ?? 0) >=
               3000
           )
@@ -456,7 +500,6 @@ export function useActionFlow(
           m.kind === "resource" &&
           !resources().some(
             (r) =>
-              !r.builtinSource &&
               r.id === m.resourceId &&
               r.version === m.resourceVersion &&
               r.definition.content.type === param.type,
@@ -475,6 +518,7 @@ export function useActionFlow(
     return list;
   });
   return {
+    isEntryStep,
     canRetry,
     reusableInputs,
     insert,

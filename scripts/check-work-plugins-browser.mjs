@@ -273,17 +273,24 @@ export async function checkWork(page, origin) {
     await button("继续编辑").click();
     await expect(field("动作名称")).toHaveValue("检查工作台");
   }
-  await field("选择操作").selectOption("open_qiwei");
-  await button("插入步骤").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await capture("new");
+  await button("添加步骤").click();
+  await capture("picker");
+  await button("打开企微").click();
   await node(/Action 输入/).click();
-  await field("新字段标识").fill("threshold");
   await button("添加输入").click();
-  await field("类型").selectOption("number");
-  await field("必填").uncheck();
-  await button("在第 1 步后插入").click();
-  await field("步骤类型").selectOption("loop");
-  await field("选择操作").selectOption("cv_locate");
-  await button("插入步骤").click();
+  await field("字段标识").fill("threshold");
+  await page
+    .getByRole("dialog")
+    .getByRole("combobox", { name: "类型", exact: true })
+    .selectOption("number");
+  await page.getByRole("dialog").getByLabel("必填").uncheck();
+  await capture("parameter");
+  await button("确认添加").click();
+  await button("添加步骤").click();
+  await button("循环").click();
+  await button("图像定位").click();
   await field("提前退出").selectOption("found");
   await button("历史资源").click();
   await button("选择此版本").click();
@@ -296,8 +303,9 @@ export async function checkWork(page, origin) {
   await expect(
     confidence.locator('option[value="$input.threshold"]'),
   ).toHaveJSProperty("disabled", true);
-  await main.getByText("设置可选输入默认值").click();
-  await field("最低置信度 默认值").fill("0.9");
+  await button("前往动作输入设置默认值 ↗").click();
+  await field("默认值").fill("0.9");
+  await node(/^02 图像定位/).click();
   await expect(
     confidence.locator('optgroup[label="动作输入"] option'),
   ).toHaveCount(1);
@@ -330,19 +338,25 @@ export async function checkWork(page, origin) {
   await field("图片模板来源").selectOption("copy:cv_locate:resource");
   await expect(field("图片模板来源")).toHaveValue("91/1");
   await button("删除步骤").click();
-  await button("在第 2 步后插入").click();
-  await field("步骤类型").selectOption("condition");
-  await button("插入步骤").click();
+  await button("添加步骤").click();
+  await button("判断").click();
+  await button("添加条件判断").click();
   await field("判断来源").selectOption("$prev.cv_locate.output.found");
-  await button("在第 3 步后插入").click();
-  await field("步骤类型").selectOption("operation");
-  await field("选择操作").selectOption("click");
-  await button("插入步骤").click();
+  await button("添加步骤").click();
+  await button("点击").click();
   await field("点击位置来源").selectOption("$prev.cv_locate.output.match");
   await node(/Action 输出/).click();
-  await field("新字段标识").fill("clicked");
   await button("添加输出").click();
+  await field("字段标识").fill("clicked");
   await field("返回来源").selectOption("$prev.click.success");
+  await button("确认添加").click();
+  await node(/^04 点击/).click();
+  await button("删除步骤").click();
+  const affected = page.getByRole("dialog", { name: "确认删除步骤" });
+  await expect(affected).toContainText("动作输出 · 是否已点击");
+  await affected.getByRole("button", { name: "取消" }).click();
+  await node(/Action 输出/).click();
+  await expect(field("返回来源")).toHaveValue("$prev.click.success");
   await button("样例演算").click();
   const sample = page.getByRole("dialog", { name: "样例演算" });
   await sample
@@ -391,6 +405,7 @@ export async function checkWork(page, origin) {
   await publish();
   await page.reload();
   await expect(field("动作名称")).toHaveValue("检查工作台");
+  await expect(page.locator("main :focus-visible")).toHaveCount(0);
   await node(/^02 工作台 \/ 图像定位/).click();
   await expect(field("图片模板来源")).toHaveValue("91/1");
   await expect(confidence).toHaveValue("$input.threshold");
@@ -436,7 +451,7 @@ export async function checkWork(page, origin) {
   await button("版本时间线").click();
   await button("还原当前版本").click();
   await page
-    .getByRole("dialog", { name: "确认变更" })
+    .getByRole("dialog", { name: "丢弃草稿？" })
     .getByRole("button", { name: "取消", exact: true })
     .click();
   await button("还原当前版本").click();

@@ -22,6 +22,7 @@ export function useWorkPlugin(
   pluginId: string,
 ) {
   const page = useWorkspaceRead<Detail>(session, workspaceId);
+  const validation = ref<WorkFailure["issues"]>([]);
   const submitting = ref(false),
     notice = ref(""),
     unknown = ref(false);
@@ -38,6 +39,7 @@ export function useWorkPlugin(
     pending = undefined;
     submitting.value = false;
     unknown.value = false;
+    validation.value = [];
     notice.value = "";
   }
   watch(() => session.state.session, clear, { flush: "sync" });
@@ -126,6 +128,7 @@ export function useWorkPlugin(
     )
       return;
     submitting.value = true;
+    validation.value = [];
     notice.value = "";
     request = new globalThis.AbortController();
     const signal = request.signal;
@@ -186,7 +189,10 @@ export function useWorkPlugin(
         page.failure.value = "denied";
       } else if (failure.status === 409)
         notice.value = "版本或修订已变化。请保留输入，重新读取后核对。";
-      else
+      else if (failure instanceof WorkFailure && failure.issues.length) {
+        validation.value = failure.issues;
+        notice.value = "提交未通过。请按检查结果修正后再试。";
+      } else
         notice.value =
           "提交未通过，请检查字段和依赖。" +
           (failure instanceof WorkFailure ? failure.fields.join("、") : "");
@@ -194,5 +200,14 @@ export function useWorkPlugin(
       if (!signal.aborted) submitting.value = false;
     }
   }
-  return { ...page, refresh, submit, reconcile, unknown, notice, submitting };
+  return {
+    ...page,
+    validation,
+    refresh,
+    submit,
+    reconcile,
+    unknown,
+    notice,
+    submitting,
+  };
 }

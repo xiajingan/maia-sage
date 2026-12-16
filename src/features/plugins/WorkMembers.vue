@@ -42,16 +42,20 @@ const headers = {
   ],
 };
 function fields(row: Row, key: "inputs" | "outputs") {
-  if (row.builtin)
-    return [protectedFlows[row.builtin][key === "inputs" ? "input" : "output"]];
-  return Object.entries(row[key] ?? {}).map(
-    ([name, item]) =>
-      (row.inputs?.[name]?.label && key === "inputs"
-        ? row.inputs[name]!.label
-        : fieldName(name)) +
-      " · " +
-      typeName(item.type),
-  );
+  const entries = row.builtin
+    ? [protectedFlows[row.builtin][key === "inputs" ? "input" : "output"]]
+    : [];
+  return [
+    ...entries,
+    ...Object.entries(row[key] ?? {}).map(
+      ([name, item]) =>
+        (row.inputs?.[name]?.label && key === "inputs"
+          ? row.inputs[name]!.label
+          : fieldName(name)) +
+        " · " +
+        typeName(item.type),
+    ),
+  ];
 }
 </script>
 <template>
@@ -119,7 +123,7 @@ function fields(row: Row, key: "inputs" | "outputs") {
               {{
                 row.baseline.branches.map((b) => "v" + b.version).join(" / ")
               }}
-              · 编辑模板</small><small v-else-if="row.builtinSource">内置资源 · 只读</small><small v-else>{{ row.version ? "v" + row.version : "从未发布"
+              · 初始版本</small><small v-else-if="row.builtinSource">初始资源 · v{{ row.version }} · 可引用</small><small v-else>{{ row.version ? "v" + row.version : "从未发布"
             }}{{ row.builtin ? " · 内置" : "" }}</small>
             <StatusText
               v-if="row.hasDraft"

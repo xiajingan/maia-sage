@@ -9,7 +9,7 @@ export function availableResources(
   return [
     ...(published ?? resources.filter((item) => !item.hasDraft)),
     ...resources.filter((item) => !!actionId && item.pendingFor === actionId),
-  ].filter((item) => !item.builtinSource);
+  ];
 }
 
 // At most 32 pages of 32 releases. Older versions remain accessible from
@@ -68,11 +68,7 @@ export async function readPinnedResources(
       )
         continue;
       for (const item of snapshot.resources) {
-        if (
-          !item.builtinSource &&
-          !item.hasDraft &&
-          missing.delete(item.id + ":" + item.version)
-        )
+        if (!item.hasDraft && missing.delete(item.id + ":" + item.version))
           found.push(item);
       }
       if (!missing.size) break;
