@@ -30,6 +30,16 @@ const labels: Record<string, string> = {
   match: "点击位置",
   expect: "期望文字",
 };
+const exits = computed(() =>
+  Object.keys(props.op.outputs).filter(
+    (key) => props.op.outputs[key] === "boolean",
+  ),
+);
+function exitLabel(key: string) {
+  if (key === "found") return "命中时退出";
+  if (key === "verified") return "验证通过时退出";
+  return fieldName(key) + " 为真时退出";
+}
 const fields = computed(() =>
   Object.entries(props.op.inputs).map(([name, param]) => {
     const value = step.value.input_mapping[name];
@@ -164,17 +174,21 @@ function toggleLoop(event: globalThis.Event) {
       max="20"
       required
     ></label>
-    <label>提前退出<select v-model="step.loop.until">
+    <label data-field="提前退出">提前退出<select v-model="step.loop.until">
+      <option
+        v-if="step.loop.until && !exits.includes(step.loop.until)"
+        :value="step.loop.until"
+        disabled
+      >
+        {{ step.loop.until }} · 输出不可用
+      </option>
       <option :value="undefined">执行全部轮次</option>
       <option
-        v-if="op.outputs.found"
-        value="found"
-      >命中时退出</option>
-      <option
-        v-if="op.outputs.verified"
-        value="verified"
+        v-for="key in exits"
+        :key="key"
+        :value="key"
       >
-        验证通过时退出
+        {{ exitLabel(key) }}
       </option>
     </select></label>
   </fieldset>

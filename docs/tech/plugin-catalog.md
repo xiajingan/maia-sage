@@ -22,6 +22,10 @@ Sage 从「工作插件」进入已获准的插件目录。业务边界见 [US-0
 
 新建、已有和 default 预置动作共用编辑器。独立返回行下方的对象头部允许直接改名，集中展示所属插件、工作环境、草稿与发布、最近执行及版本入口。动作输入只声明参数。动作输出选择类型兼容的来源。先点击添加，再在[参数对话框](../../src/features/plugins/ParameterDialog.vue)中填写，取消不产生空字段。
 
+[动作编辑器](../../src/features/plugins/ActionFlowEditor.vue)与[映射模型](../../src/features/plugins/action-flow.ts)只使用操作声明、资源、动作参数和前序输出。定位匹配框可作为点击输入。循环的提前退出选项来自操作的布尔输出。按钮所在的 H5 页面、原生窗口、宿主 SDK 和业务请求由具体动作及运行环境处理。
+
+[插件编辑入口](../../src/features/plugins/PluginActionEditor.vue)提供入口说明，按需接入[旧包读取规则](../../src/features/plugins/legacy-action.ts)和[原有核验参数](../../src/features/plugins/LegacyStepMappings.vue)。新增步骤始终使用授权目录，不向目录加入旧包私有步骤。已有任务保持原有读取方式。
+
 [添加步骤](../../src/features/plugins/StepPicker.vue)默认追加，也能选择插入点。操作按通用和当前环境分区，判断设置去向，循环只列可重试的只读操作。新步骤只取授权目录。更换前说明旧参数的清理范围，保留步骤标识与说明。检查器只呈现当前节点，引用可跳往声明处。改变顺序或删除导致引用失效时列出受影响字段。
 
 [仅作为子动作与引用样稿](../prototypes/action-editor.html)演示头部开关、选择已发布片段、固定版本、输入映射及返回结果。开关生效后不可独立调度。此处为独立模拟，执行与调度归 US-021，当前业务表单不提交该字段。

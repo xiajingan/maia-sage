@@ -16,7 +16,7 @@ import { useWorkDirectory } from "./work-directory";
 import BuiltinResourceView from "./BuiltinResourceView.vue";
 import { useMemberMove, adaptation } from "./work-move";
 import { sectionPath, sections, type Section } from "./plugin-route";
-import { publicOperations, protectedFlows } from "./work-labels";
+import { protectedFlows } from "./action-entries";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { WorkApi } from "../../api/work-plugins";
@@ -24,7 +24,7 @@ import type { FixedTaskApi } from "../../api/mud";
 import { availableResources, readPinnedResources } from "./pinned-resources";
 import { useWorkPlugin } from "./work-plugin";
 import type { Action, Resource, Release, Flow, Detail } from "./action-flow";
-import ActionFlowEditor from "./ActionFlowEditor.vue";
+import PluginActionEditor from "./PluginActionEditor.vue";
 import WorkResourceEditor from "./WorkResourceEditor.vue";
 import WorkTimeline from "./WorkTimeline.vue";
 import FlowSample from "./FlowSample.vue";
@@ -1044,14 +1044,12 @@ defineExpose({ guard });
                 !!(flow && operations.busy.value)
             "
           >
-            <ActionFlowEditor
+            <PluginActionEditor
               v-if="flow"
               :key="editorKey"
               ref="actionEditor"
               v-model="flow"
-              :operations="
-                publicOperations(operations.result.value?.items ?? [])
-              "
+              :operations="operations.result.value?.items ?? []"
               :read-only="!result.canManage || locked"
               :problems="dirty ? [] : validation"
               :resources="resources"

@@ -1,4 +1,4 @@
-import { protectedTitles, fieldName } from "./work-labels";
+import { fieldName } from "./work-labels";
 import { settingIssues } from "./step-settings";
 import { computed, type Ref } from "vue";
 import type {
@@ -11,7 +11,9 @@ export type Action = Detail["actions"][number];
 export type Resource = Detail["resources"][number];
 export type Release = ListWorkHistoryResponse["items"][number];
 export type Flow = Action["definition"];
-export type Operation = ListWorkOperationsResponse["items"][number];
+export type Operation = ListWorkOperationsResponse["items"][number] & {
+  firstOnly?: boolean;
+};
 export type Step = Flow["steps"][number];
 export type MapStep = Exclude<Step, { kind: "condition" }>;
 export type Condition = Extract<Step, { kind: "condition" }>["condition"];
@@ -34,18 +36,25 @@ function validLiteral(param: Parameter, value: unknown) {
     );
   return true;
 }
-export function timeoutValue(flow: Flow, step: MapStep) {
-  const binding = step.input_mapping.wait_seconds;
-  if (binding?.kind === "literal") return binding.value;
-  if (binding?.kind !== "ref") return;
-  const path = canonicalPath(binding.value);
-  if (path.startsWith("$input.")) return flow.inputs[path.slice(7)]?.default;
-}
+export type StepCompatibility = {
+  match: (step: Step, operation?: Operation) => boolean;
+  name: (type: string) => string;
+  summary: (
+    step: MapStep,
+    flow: Flow,
+    describe: (path: string) => string,
+  ) => string;
+  issue: (
+    flow: Flow,
+    step: MapStep,
+  ) => { field: string; message: string } | undefined;
+};
 
 export function useActionFlow(
   flow: Ref<Flow>,
   operations: () => Operation[],
   resources: () => Resource[],
+  compatibility?: () => StepCompatibility | undefined,
 ) {
   const operation = (type: string) => operations().find((op) => op.id === type);
   function move(id: string, offset: number) {
@@ -62,14 +71,10 @@ export function useActionFlow(
     ids.add(id);
     return id;
   }
-  // Legacy files carried private stage names and a wait policy. Never
-  // create those in the picker: new steps come from the operation registry.
-  function isEntryStep(step: Step) {
+  function isLegacyStep(step: Step) {
     return (
-      !!flow.value.builtin &&
       step.kind === "operation" &&
-      Object.hasOwn(protectedTitles, step.type) &&
-      (step.type !== "open_qiwei" || !!step.input_mapping.wait_seconds)
+      (compatibility?.()?.match(step, operation(step.type)) ?? false)
     );
   }
   function insert(
@@ -95,7 +100,7 @@ export function useActionFlow(
     if (
       kind !== "condition" &&
       (!action?.available ||
-        type === "send_text" ||
+        (action.firstOnly && index !== 0) ||
         (action.scope === "environment" &&
           action.environment !== flow.value.environment) ||
         (kind === "loop" && action.retry !== "read_only"))
@@ -282,7 +287,7 @@ export function useActionFlow(
   }
   function canRetry(step: Step) {
     return (
-      !isEntryStep(step) &&
+      !isLegacyStep(step) &&
       step.kind !== "condition" &&
       operation(step.type)?.retry === "read_only"
     );
@@ -377,19 +382,9 @@ export function useActionFlow(
             message: "请输入 1 到 20 的整数",
           });
       }
-      if (isEntryStep(s)) {
-        const wait = timeoutValue(flow.value, s);
-        if (
-          typeof wait !== "number" ||
-          !Number.isInteger(wait) ||
-          wait < 1 ||
-          wait > 20
-        )
-          list.push({
-            id: s.id,
-            field: "wait_seconds",
-            message: "请输入 1 到 20 的整数",
-          });
+      if (isLegacyStep(s)) {
+        const issue = compatibility?.()?.issue(flow.value, s);
+        if (issue) list.push({ id: s.id, ...issue });
         continue;
       }
       const op = operation(s.type);
@@ -397,6 +392,18 @@ export function useActionFlow(
         list.push({ id: s.id, field: "操作", message: "操作不可用" });
         continue;
       }
+      if (op.firstOnly && s !== flow.value.steps[0])
+        list.push({ id: s.id, field: "操作", message: "该操作只能放在第一步" });
+      if (
+        s.kind === "loop" &&
+        s.loop.until &&
+        op.outputs[s.loop.until] !== "boolean"
+      )
+        list.push({
+          id: s.id,
+          field: "提前退出",
+          message: "请选择当前操作的布尔输出，或执行全部轮次",
+        });
       for (const [field, param] of Object.entries(op.inputs)) {
         if (
           s.kind === "loop" &&
@@ -518,7 +525,7 @@ export function useActionFlow(
     return list;
   });
   return {
-    isEntryStep,
+    isLegacyStep,
     canRetry,
     reusableInputs,
     insert,

@@ -2,7 +2,6 @@
 import { computed, ref } from "vue";
 import Dialog from "primevue/dialog";
 import type { Flow, Operation, Step } from "./action-flow";
-import { publicOperations } from "./work-labels";
 
 const props = defineProps<{
   flow: Flow;
@@ -22,7 +21,7 @@ const position = ref(
 const kind = ref<Step["kind"]>(props.replacing?.kind ?? "operation");
 const search = ref("");
 const groups = computed(() => {
-  const rows = publicOperations(props.operations).filter(
+  const rows = props.operations.filter(
     (op) =>
       op.available &&
       (op.scope === "common" || op.environment === props.flow.environment) &&
@@ -31,7 +30,7 @@ const groups = computed(() => {
   const groups = [
     { label: "通用操作", items: rows.filter((op) => op.scope === "common") },
     {
-      label: "企微专属操作",
+      label: "环境专属操作",
       items: rows.filter((op) => op.scope === "environment"),
     },
   ];
@@ -171,12 +170,12 @@ function choose(type: string) {
               :aria-label="item.name"
               :disabled="
                 (replacing?.kind === kind && replacing.type === item.id) ||
-                  (item.id === 'open_qiwei' && position !== 0)
+                  (item.firstOnly && position !== 0)
               "
               @click="choose(item.id)"
             >
               {{ item.name }}
-              <small v-if="item.id === 'open_qiwei' && position !== 0">只能放在第一步</small>
+              <small v-if="item.firstOnly && position !== 0">只能放在第一步</small>
               <small v-else-if="item.description">{{ item.description }}</small>
             </button>
           </section>

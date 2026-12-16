@@ -17,7 +17,7 @@ import {
 import { availableResources } from "../src/features/plugins/pinned-resources";
 import { moveDependencies } from "../src/features/plugins/work-move";
 import FlowMappings from "../src/features/plugins/FlowMappings.vue";
-import ActionFlowEditor from "../src/features/plugins/ActionFlowEditor.vue";
+import PluginActionEditor from "../src/features/plugins/PluginActionEditor.vue";
 import BuiltinResourceView from "../src/features/plugins/BuiltinResourceView.vue";
 
 const read: Operation = {
@@ -265,7 +265,7 @@ test("初始资源可按动作与步骤核对，可固定引用并用于兼容�
     steps: [step],
   };
   const html = await renderToString(
-    h(ActionFlowEditor, {
+    h(PluginActionEditor, {
       modelValue: flow,
       resources: [],
       operations: [],

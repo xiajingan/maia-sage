@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Action, Resource } from "./action-flow";
 import { sectionPath } from "./plugin-route";
-import { protectedTitles } from "./work-labels";
+import { protectedTitles } from "./legacy-action";
 import { adaptation } from "./work-move";
 const props = defineProps<{
   workspaceId: string;

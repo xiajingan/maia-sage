@@ -35,48 +35,7 @@ export function publicOperations(items: Operation[]) {
     if (item.id !== "send_text")
       result.set(
         [item.scope, item.environment, item.id, item.version].join("/"),
-        item,
+        item.id === "open_qiwei" ? { ...item, firstOnly: true } : item,
       );
   return Array.from(result.values());
 }
-export const protectedTitles: Record<string, string> = {
-  open_qiwei: "打开企业微信",
-  execution_open: "定位目标会话",
-  execution_fill: "填入并核对草稿",
-  focus_chat_input: "聚焦输入框",
-  press_enter: "单次提交",
-  verify_sent_message: "验证发送结果",
-  open_workbench: "打开工作台",
-  open_app_search: "打开应用搜索",
-  focus_app_search: "聚焦搜索框",
-  enter_app_name: "输入应用名称",
-  open_matching_app: "打开匹配的应用",
-  focus_account_binding_code: "定位绑定区域",
-  enter_account_binding_code: "填入一次性绑定码",
-  submit_account_binding_code: "提交并等待核验",
-  open_profile: "打开头像菜单",
-  open_settings: "进入设置",
-  sign_out: "退出登录",
-  confirm_sign_out: "确认退出",
-  verify_login: "检查登录页",
-};
-export const protectedFlows = {
-  send: {
-    input: "已授权收件人、消息正文",
-    output: "发送结果",
-    entry: "授权任务",
-    hint: "会话、原草稿与内容必须一致。只允许提交一次，结果待核实时不得重发。",
-  },
-  bind: {
-    input: "绑定会话（系统提供）",
-    output: "绑定结果",
-    entry: "系统入口",
-    hint: "首绑或再次核验时由系统注入凭据。账号核验结果由服务端确认。",
-  },
-  exit: {
-    input: "当前会话（系统提供）",
-    output: "退出结果",
-    entry: "系统入口",
-    hint: "仅限获准的退出流程。一次性许可和退出后的登录页证据均须核对。",
-  },
-} as const;
