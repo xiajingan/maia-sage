@@ -4,7 +4,7 @@ import { composite, initial, shapeMatches } from "../../ui/action-values";
 import { computed } from "vue";
 import FlowSourceOptions from "./FlowSourceOptions.vue";
 import { canonicalPath, compatible } from "./action-flow";
-import { typeName, fieldName } from "./work-labels";
+import { typeName, fieldName, optionLabel } from "./work-labels";
 import type {
   Flow,
   MapStep,
@@ -40,7 +40,7 @@ const labels: Record<string, string> = {
 function label(name: string) {
   return name === "threshold" && step.value.kind === "operation"
     ? "二值化阈值"
-    : (labels[name] ?? name);
+    : (labels[name] ?? fieldName(name));
 }
 const exits = computed(() =>
   Object.keys(props.op.outputs).filter(
@@ -222,7 +222,7 @@ function toggleLoop(event: globalThis.Event) {
     {{
       step.kind === "action_ref"
         ? "此子动作无需传入参数。"
-        : "执行账号与目标窗口由授权会话提供。"
+        : "此操作无需填写参数。"
     }}
   </p>
   <template
@@ -353,7 +353,10 @@ function toggleLoop(event: globalThis.Event) {
             <option
               v-for="v in param.enum"
               :key="v"
-            >{{ v }}</option>
+              :value="v"
+            >
+              {{ optionLabel(name, v) }}
+            </option>
           </select>
           <select
             v-else-if="param.type === 'boolean'"

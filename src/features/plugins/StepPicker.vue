@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import Dialog from "primevue/dialog";
-import { typeName } from "./work-labels";
+import { fieldName, operationGroups, typeName } from "./work-labels";
 import { shapeMatches } from "../../ui/action-values";
-import type { Action, Flow, Operation, Step } from "./action-flow";
+import type {
+  Action,
+  Flow,
+  Operation,
+  OperationImpact,
+  Step,
+} from "./action-flow";
 
 const props = defineProps<{
   flow: Flow;
@@ -13,6 +19,9 @@ const props = defineProps<{
   operations: Operation[];
   replacing?: Step;
   replacingLegacy?: boolean;
+  initialOperation?: string;
+  previewOperation: (id: string, type: string) => OperationImpact | undefined;
+  caption: (id: string) => string;
   title: (s: Step) => string;
 }>();
 const emit = defineEmits<{
@@ -29,40 +38,17 @@ const kind = ref<Step["kind"]>(
     : (props.replacing?.kind ?? "operation"),
 );
 const search = ref("");
-const groups = computed(() => {
-  const rows = props.operations.filter(
-    (op) =>
-      op.available &&
-      (props.flow.kind ||
-        ![
-          "cv_text_locate",
-          "cv_text_contain",
-          "check_session_active",
-          "get_session_info",
-          "complex_key_input",
-        ].includes(op.id)) &&
-      (op.scope === "common" || op.environment === props.flow.environment),
-  );
-  const groups = [
-    { label: "通用操作", items: rows.filter((op) => op.scope === "common") },
-    {
-      label: "环境专属操作",
-      items: rows.filter((op) => op.scope === "environment"),
-    },
-  ];
-  return groups
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) =>
-        [item.name, item.description, item.id]
-          .join(" ")
-          .toLowerCase()
-          .includes(search.value.trim().toLowerCase()),
-      ),
-    }))
-    .filter((g) => g.items.length);
-});
-const chosen = ref("");
+const groups = computed(() =>
+  operationGroups(props.operations, props.flow, search.value),
+);
+const chosen = ref(props.initialOperation ?? "");
+const impact = computed(() =>
+  chosen.value &&
+  props.replacing?.kind === "operation" &&
+  kind.value === "operation"
+    ? props.previewOperation(props.replacing.id, chosen.value)
+    : undefined,
+);
 const pieces = computed(() =>
   (props.fragments ?? []).filter((f) =>
     f.definition.name.includes(search.value.trim()),
@@ -135,14 +121,20 @@ function choose(type: string) {
     visible
     modal
     :draggable="false"
-    :header="replacing ? '更换步骤类型或操作' : '添加步骤'"
+    :header="
+      initialOperation && chosen
+        ? '确认更换操作'
+        : replacing
+          ? '更换步骤类型或操作'
+          : '添加步骤'
+    "
     class="work-dialog"
     @update:visible="emit('close')"
   >
     <div class="work-stack step-picker">
       <template v-if="chosen && replacing">
         <p>
-          将第 {{ position + 1 }} 步「{{ title(replacing) }}」更换为「{{
+          将{{ caption(replacing.id) }}「{{ title(replacing) }}」更换为「{{
             kind === "condition"
               ? "条件判断"
               : child
@@ -152,7 +144,27 @@ function choose(type: string) {
                   .find((item) => item.id === chosen)?.name ?? chosen)
           }}」。
         </p>
-        <p>
+        <template v-if="impact">
+          <p>保留步骤标识、名称、等待和兼容的同名映射。</p>
+          <p v-if="impact.removed.length">
+            将移除输入映射 · {{ impact.removed.map(fieldName).join("、") }}
+          </p>
+          <p v-if="impact.clearsRetry">
+            新操作不支持重试，将清除重试设置。
+          </p>
+          <p v-if="impact.invalid.length">
+            以下引用将失效，请在发布前重新设置。
+          </p>
+          <ul v-if="impact.invalid.length">
+            <li
+              v-for="item in impact.invalid"
+              :key="item.id + ':' + item.field"
+            >
+              {{ caption(item.id) }} · {{ fieldName(item.field) }}
+            </li>
+          </ul>
+        </template>
+        <p v-else>
           保留步骤标识、名称、分组和说明。原步骤的参数、分支与重试配置将清除，请重新核对下游引用。
         </p>
         <ul
@@ -166,7 +178,7 @@ function choose(type: string) {
             {{ change }}
           </li>
         </ul>
-        <p v-if="affected?.length">
+        <p v-if="!impact && affected?.length">
           受影响的引用 · {{ affected.join("、") }}
         </p>
         <p

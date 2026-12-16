@@ -419,6 +419,18 @@ export async function checkWork(page, origin) {
   await field("判断来源").selectOption("$click.successed");
   await field("成立后").selectOption("run");
   await button("添加成立分支步骤").click();
+  await button("打开企微").click();
+  await field("当前操作").selectOption("click");
+  await expect(field("当前操作")).toHaveValue("click");
+  await field("点击位置来源").selectOption("$cv_locate.output.match");
+  await field("当前操作").selectOption("open_qiwei");
+  await expect(page.getByRole("dialog")).toContainText("成立 1");
+  await button("确认更换").click();
+  await expect(field("当前操作")).toHaveValue("open_qiwei");
+  await expect(field("点击位置来源")).toHaveCount(0);
+  await button("删除步骤").click();
+  await button("继续删除").click();
+  await button("添加成立分支步骤").click();
   await button("引用子动作").click();
   await page.getByRole("button", { name: /检查入口 · v3/ }).click();
   await field("最低置信度来源").selectOption("$input.threshold");

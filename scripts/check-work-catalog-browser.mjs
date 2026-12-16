@@ -21,15 +21,17 @@ const builtin = (id, name, key) => ({
     builtin: key,
     kind: "action",
     environment: "wecom",
-    description: "待补充业务步骤",
+    description: "核对企微登录状态后处理窗口",
     inputs: {},
     outputs: {},
     steps: [
       {
-        id: "session",
-        type: "check_session_active",
+        id: "login",
+        type: "wecom_login_state",
         kind: "operation",
-        input_mapping: {},
+        input_mapping: {
+          expected_state: { kind: "literal", value: "signed_in" },
+        },
       },
       {
         id: "window",
@@ -39,10 +41,12 @@ const builtin = (id, name, key) => ({
       },
       key === "exit"
         ? {
-            id: "desktop",
-            type: "get_session_info",
+            id: "profile",
+            type: "wecom_locate",
             kind: "operation",
-            input_mapping: {},
+            input_mapping: {
+              control: { kind: "literal", value: "profile_control" },
+            },
           }
         : {
             id: key === "bind" ? "navigation" : "composer",
@@ -183,6 +187,42 @@ export async function checkCatalog(page, origin) {
                   },
                 },
                 environment,
+                {
+                  ...environment,
+                  id: "wecom_login_state",
+                  name: "检查企微登录状态",
+                  retry: "read_only",
+                  inputs: {
+                    expected_state: {
+                      type: "string",
+                      required: false,
+                      enum: ["any", "signed_in", "signed_out"],
+                    },
+                  },
+                  outputs: {
+                    state: "string",
+                    known: "boolean",
+                    logged_in: "boolean",
+                  },
+                },
+                {
+                  ...environment,
+                  id: "wecom_locate",
+                  name: "定位企微控件",
+                  retry: "read_only",
+                  inputs: {
+                    control: {
+                      type: "string",
+                      required: true,
+                      enum: [
+                        "profile_control",
+                        "settings_control",
+                        "login_window",
+                      ],
+                    },
+                  },
+                  outputs: { found: "boolean", match: "match" },
+                },
                 ...["cv_text_locate", "cv_text_contain"].map((id, i) => ({
                   ...common,
                   id,
@@ -442,23 +482,17 @@ export async function checkCatalog(page, origin) {
   await expect(main.locator(".flow-grid").getByLabel("动作名称")).toHaveCount(
     0,
   );
-  await expect(main).toContainText("尚未接通「发送企微消息」");
-  await expect(main).toContainText(
-    "系统入口目前仅支持只读预检，发布不会实际发送消息。",
-  );
+  await expect(main).toContainText("Celt 0.3.28");
+  await expect(main).toContainText("不发送消息");
   await expect(field("仅作为子动作")).toHaveCount(0);
   await expect(button("保存草稿")).toBeEnabled();
   await capture("builtin-head");
   await button("保存草稿").click();
   await expect(button("发布")).toBeEnabled();
   await expect(button("保存草稿")).toBeDisabled();
-  await expect(main).toContainText(
-    "系统入口目前仅支持只读预检，发布不会实际发送消息。",
-  );
+  await expect(main).toContainText("不发送消息");
   await button("发布").click();
-  await expect(page.getByRole("dialog")).toContainText(
-    "预检通过不能证明业务已完成",
-  );
+  await expect(page.getByRole("dialog")).toContainText("发布仅更新动作定义");
   await button("取消").click();
   await button("添加输入").click();
   await field("字段标识").fill("score");
@@ -470,9 +504,29 @@ export async function checkCatalog(page, origin) {
   await field("默认值").fill("0.85");
   await button("确认添加").click();
   const node = (name) => main.locator(".flow-node").filter({ hasText: name });
+  const operation = field("当前操作");
+  await node("检查企微登录状态").click();
+  await expect(operation).toHaveValue("wecom_login_state");
+  await expect(main.getByLabel("常量值")).toHaveValue("signed_in");
+  await expect(
+    main.getByText("要求已登录", { exact: true }).first(),
+  ).toBeVisible();
   await node("图像定位").click();
   await capture("mapping-edit");
   await main.getByLabel("最低置信度来源").selectOption("$input.score");
+  await operation.selectOption("cv_text_locate");
+  await expect(operation).toHaveValue("cv_text_locate");
+  await expect(main.getByLabel("图片模板来源")).toHaveValue("91/2");
+  await expect(main.getByLabel("最低置信度来源")).toHaveValue("$input.score");
+  await expect(main.getByLabel("二值化阈值来源")).toBeVisible();
+  await operation.selectOption("open_qiwei");
+  const replace = page.getByRole("dialog", { name: "确认更换操作" });
+  await expect(replace).toContainText("将移除输入映射");
+  await replace.getByRole("button", { name: "取消" }).click();
+  await expect(operation).toHaveValue("cv_text_locate");
+  await expect(main.getByLabel("最低置信度来源")).toHaveValue("$input.score");
+  await operation.selectOption("cv_locate");
+  await expect(main.getByLabel("二值化阈值来源")).toHaveCount(0);
   await field("失败即结束").uncheck();
   await button("添加步骤").click();
   await expect(button("引用子动作")).toBeEnabled();
@@ -531,8 +585,10 @@ export async function checkCatalog(page, origin) {
     ["退出企微", "exit"],
   ]) {
     await link("编辑 " + name).click();
-    await expect(main).toContainText("尚未接通「" + name + "」");
-    await node("检查会话").click();
+    await expect(main).toContainText(
+      id === "bind" ? "不提交绑定码" : "核验登录页",
+    );
+    await node("检查企微登录状态").click();
     await button("删除步骤").click();
     await node("打开企微").click();
     await button("下移").click();
@@ -561,8 +617,8 @@ export async function checkCatalog(page, origin) {
   await expect(main).toContainText("请先修正标记");
   assert.equal(calls.length, prior);
   await capture("builtin-migration");
-  await button("更换操作").click();
-  await button("打开企微").click();
+  await operation.selectOption("open_qiwei");
+  await expect(replace).toContainText("等待时间");
   await button("确认更换").click();
   await node("打开头像菜单").click();
   await button("删除步骤").click();
@@ -717,6 +773,15 @@ export async function checkCatalog(page, origin) {
   await button("文字图像定位").click();
   await main.getByLabel("二值化阈值来源").selectOption("literal");
   await main.getByLabel("常量值").fill("235");
+  await operation.selectOption("wecom_locate");
+  await button("确认更换").click();
+  await main.getByLabel("目标控件来源").selectOption("literal");
+  await expect(main.getByLabel("常量值")).toHaveValue("profile_control");
+  await expect(main.getByLabel("常量值").locator("option:checked")).toHaveText(
+    "头像菜单",
+  );
+  await expect(main.getByText("$cv_text_locate.output.match")).toHaveCount(1);
+  await expect(main.getByLabel("二值化阈值来源")).toHaveCount(0);
   await button("添加步骤").click();
   await button("输入组合键").click();
   await main.getByLabel("组合键来源").selectOption("literal");

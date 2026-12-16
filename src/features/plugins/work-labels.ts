@@ -1,5 +1,10 @@
-import type { Operation } from "./action-flow";
+import type { Flow, Operation } from "./action-flow";
 const labels: Record<string, string> = {
+  control: "目标控件",
+  expected_state: "期望登录状态",
+  logged_in: "是否已登录",
+  state: "状态",
+  known: "登录状态是否明确",
   resource: "图片模板",
   region: "识别区域",
   confidence: "最低置信度",
@@ -24,6 +29,24 @@ const labels: Record<string, string> = {
   wait_seconds: "等待时间（秒）",
 };
 export const fieldName = (key: string) => labels[key] ?? key;
+const controls = new Map([
+  ["profile_control", "头像菜单"],
+  ["settings_control", "设置入口"],
+  ["sign_out_control", "退出登录按钮"],
+  ["confirm_sign_out_control", "确认退出按钮"],
+  ["login_window", "登录窗口"],
+  ["visible_workbench_app_result", "工作台唯一应用结果"],
+]);
+const loginStates = new Map([
+  ["any", "仅读取"],
+  ["signed_in", "要求已登录"],
+  ["signed_out", "要求未登录"],
+]);
+export function optionLabel(key: string, value: unknown) {
+  const raw = String(value);
+  if (key === "expected_state") return loginStates.get(raw) ?? raw;
+  return key === "control" ? (controls.get(raw) ?? raw) : raw;
+}
 const types: Record<string, string> = {
   array: "数组",
   object: "对象",
@@ -36,6 +59,32 @@ const types: Record<string, string> = {
   match: "匹配框",
 };
 export const typeName = (key: string) => types[key] ?? key;
+export function operationGroups(items: Operation[], flow: Flow, search = "") {
+  const query = search.trim().toLowerCase();
+  const rows = items.filter(
+    (op) =>
+      op.available &&
+      (flow.kind ||
+        ![
+          "cv_text_locate",
+          "cv_text_contain",
+          "check_session_active",
+          "get_session_info",
+          "complex_key_input",
+          "wecom_locate",
+          "wecom_login_state",
+        ].includes(op.id)) &&
+      (op.scope === "common" || op.environment === flow.environment) &&
+      [op.name, op.description, op.id].join(" ").toLowerCase().includes(query),
+  );
+  return [
+    { label: "通用操作", items: rows.filter((op) => op.scope === "common") },
+    {
+      label: "环境专属操作",
+      items: rows.filter((op) => op.scope === "environment"),
+    },
+  ].filter((g) => g.items.length);
+}
 export function publicOperations(items: Operation[], legacy = false) {
   const result = new Map<string, Operation>();
   for (const item of items)

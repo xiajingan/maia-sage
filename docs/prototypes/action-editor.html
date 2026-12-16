@@ -1376,14 +1376,24 @@ fieldset.flow-column {
 <div class="flow-bar"><h2>步骤流程</h2><button class="primary" id="add">＋ 添加步骤</button></div>
 <div class="flow-path">
 <button class="flow-node" data-tab="inputs"><span>入</span><span>动作输入<small id="in-summary">最低置信度 · 数值</small></span></button>
-<button class="flow-node" data-tab="first"><span>01</span><span>打开企业微信<small>核验窗口和会话</small></span></button>
+<button class="flow-node" data-tab="first"><span>01</span><span>检查工作环境<small id="op-summary">打开企业微信</small></span></button>
 <button hidden class="flow-node" data-tab="child"><span>02</span><span>定位工作台<small id="summary"></small></span><span>子动作</span></button>
 <button class="flow-node" data-tab="outputs"><span>出</span><span>动作输出<small id="out-summary">暂无输出</small></span></button>
 </div>
 </section>
 <aside class="flow-column panel notice" aria-live="polite">
 <div id="inputs" class="work-stack"><h2>动作输入</h2><fieldset><legend>threshold · 数值</legend><label>显示名称<input value="最低置信度"></label><label>字段说明<input value="当前待办的最低匹配分数"></label><label>默认值<input type="number" min="0.8" max="1" step="0.01" value="0.9"></label></fieldset></div>
-<div id="first" class="work-stack"><h2>打开企业微信</h2><small>第 1 步 · 企微专属</small><label>步骤名称<input placeholder="打开企业微信"></label><p>使用已授权的账号核验窗口和会话。</p></div>
+<div id="first" class="work-stack"><h2>检查工作环境</h2><small id="op-scope">第 1 步 · 环境专属</small>
+<label>当前操作<select id="current-op" aria-label="当前操作">
+<optgroup label="通用操作"><option value="check_session_active">检查 Windows 会话 · check_session_active</option></optgroup>
+<optgroup label="环境专属操作"><option value="open_qiwei" selected>打开企业微信 · open_qiwei</option><option value="wecom_login_state">检查企微登录状态 · wecom_login_state</option></optgroup>
+</select></label>
+<small id="op-help" aria-live="polite"></small><h3>输入参数</h3>
+<p id="empty-fields">此操作无需填写参数。</p>
+<fieldset id="login-fields" hidden><legend>期望登录状态 · 文本</legend><label>期望登录状态来源<select id="login-source"><option>请选择</option><option>常量</option></select></label><label id="login-constant" hidden>常量值<select><option>仅读取</option><option>要求已登录</option><option>要求未登录</option></select></label></fieldset>
+<label>步骤名称<input value="检查工作环境"></label>
+<h3>输出与下游引用</h3><p id="op-results"></p>
+</div>
 <div id="child" class="work-stack"><h2>定位工作台</h2><small>第 2 步 · 子动作 · default · 企业微信</small>
 <label>引用版本<select id="version"><option>v3</option><option>v2</option></select></label>
 <small>发布时固定所选版本。子动作后续发布不会改变这次引用。</small>
@@ -1403,6 +1413,23 @@ fieldset.flow-column {
 </div>
 <script>
 const byId=id=>document.getElementById(id)
+const operation=byId('current-op')
+function showOperation(){
+ const login=operation.value==='wecom_login_state',desktop=operation.value==='check_session_active'
+ if(!login&&byId('login-source').selectedIndex){
+   if(!confirm('更换操作将移除期望登录状态映射。确认更换？')){operation.value='wecom_login_state';return}
+   byId('login-source').selectedIndex=0
+ }
+ byId('op-summary').textContent=operation.selectedOptions[0].textContent.split(' · ')[0]
+ byId('op-scope').textContent='第 1 步 · '+(desktop?'通用':'环境专属')
+ byId('op-help').textContent=operation.value+' · '+(login?'读取企微登录状态，可要求已登录或未登录。':desktop?'Windows 会话仅反映桌面状态，不能证明企业微信已登录。':'激活企业微信窗口。')
+ byId('empty-fields').hidden=login
+ byId('login-fields').hidden=!login
+ byId('login-constant').hidden=!byId('login-source').selectedIndex
+ byId('op-results').textContent='是否成功 · 布尔'+(login?' / 状态 · 文本 / 登录状态是否明确 · 布尔 / 是否已登录 · 布尔':'')
+}
+operation.onchange=byId('login-source').onchange=showOperation
+showOperation()
 byId("step-kind").onchange=()=>["fragment-example","operation-example","condition-example"].forEach((id,i)=>byId(id).hidden=byId("step-kind").selectedIndex!==i)
 byId("retries").oninput=()=>byId("attempts").textContent="最多执行 "+(1+Number(byId("retries").value))+" 次"
 const child=document.querySelector('[data-tab="child"]')
@@ -1434,4 +1461,5 @@ byId('return').onclick=()=>{byId('open').textContent=byId('name').value||'未命
 byId('open').onclick=()=>{byId('directory').hidden=true;byId('editor').hidden=false}
 byId('new').onclick=()=>{byId('open').click();byId('name').value='';byId('fragment').checked=false;byId('remove').click();choose('inputs')}
 choose('first');update()
-</script></main></div></body></html>
+</script>
+</main></div></body></html>

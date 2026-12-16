@@ -114,6 +114,52 @@ test("动作编辑器显示输入到输出的双向引用，重排保留映射�
   expect(editor.issues.value).toEqual([]);
 });
 import PluginActionEditor from "../src/features/plugins/PluginActionEditor.vue";
+test("命名步骤直接展示当前操作与分组选项，再按操作展示输入及可用输出", async () => {
+  const flow = sample();
+  flow.kind = "action";
+  flow.builtin = "send";
+  flow.steps = [
+    {
+      id: "active",
+      kind: "operation",
+      name: "确认桌面",
+      type: "check_session_active",
+      input_mapping: {},
+    },
+  ];
+  const html = await renderToString(
+    h(ActionFlowEditor, {
+      modelValue: flow,
+      initialNode: "active",
+      resources: [],
+      operations: [
+        ...operations,
+        {
+          ...operations[1]!,
+          id: "check_session_active",
+          name: "检查会话",
+          description: "核对当前桌面是否活动。",
+          inputs: {},
+          outputs: { active: "boolean" },
+        },
+        {
+          ...operations[1]!,
+          id: "unavailable",
+          name: "不可选择",
+          available: false,
+        },
+      ],
+    }),
+  );
+  expect(html).toMatch(
+    /当前操作[\s\S]*<select[^>]+aria-label="当前操作"[\s\S]*通用操作[\s\S]*value="check_session_active"[\s\S]*环境专属操作[\s\S]*核对当前桌面是否活动。[\s\S]*输入参数/,
+  );
+  expect(html).toContain("Windows 会话");
+  expect(html).toContain("检查会话 · 无需填写参数");
+  expect(html).toContain("此操作无需填写参数。");
+  expect(html).toContain("$active.output.active");
+  expect(html).not.toContain("不可选择");
+});
 test("可视化动作以输入和输出包围有序步骤，显示默认值及实际下游", async () => {
   const html = await renderToString(
     h(PluginActionEditor, { modelValue: sample(), operations, resources: [] }),
@@ -125,6 +171,122 @@ test("可视化动作以输入和输出包围有序步骤，显示默认值及�
   expect(html).toContain("0.9");
   expect(html).toContain("最低置信度");
   expect(html).toContain("最多 3 次");
+});
+test("企微控件在只读条件分支显示为中文，枚举值和引用名保持契约原值", async () => {
+  const flow: Flow = {
+    ...sample(),
+    kind: "action",
+    steps: [
+      {
+        id: "branch",
+        kind: "condition",
+        condition: {
+          logic: "and",
+          clauses: [{ source: "$input.threshold", operator: "is_zero" }],
+          on_false: { action: "continue" },
+          on_true: {
+            action: "run",
+            steps: [
+              {
+                id: "target",
+                kind: "operation",
+                type: "wecom_locate",
+                name: "定位入口",
+                input_mapping: {
+                  control: {
+                    kind: "literal",
+                    value: "visible_workbench_app_result",
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    ],
+  };
+  const html = await renderToString(
+    h(ActionFlowEditor, {
+      modelValue: flow,
+      initialNode: "target",
+      resources: [],
+      readOnly: true,
+      operations: [
+        {
+          ...operations[0]!,
+          name: "定位企微控件",
+          id: "wecom_locate",
+          inputs: {
+            control: {
+              type: "string",
+              required: true,
+              enum: [
+                "profile_control",
+                "visible_workbench_app_result",
+                "login_window",
+              ],
+            },
+          },
+          outputs: { match: "match", found: "boolean" },
+        },
+      ],
+    }),
+  );
+  expect(html).toContain("目标控件来源");
+  expect(html).toContain("工作台唯一应用结果");
+  expect(html).toContain("登录窗口");
+  expect(html).toContain('value="visible_workbench_app_result"');
+  expect(html).toMatch(/<select[^>]*aria-label="当前操作"[^>]*disabled/);
+  expect(html).not.toContain("更换操作");
+  expect(html).toContain("$target.output.match");
+});
+test("检查企微登录状态可明确要求登录或退出，与 Windows 桌面会话分开", async () => {
+  const flow: Flow = {
+    ...sample(),
+    kind: "action",
+    steps: [
+      {
+        id: "verify",
+        kind: "operation",
+        type: "wecom_login_state",
+        input_mapping: {
+          expected_state: { kind: "literal", value: "signed_in" },
+        },
+      },
+    ],
+  };
+  const html = await renderToString(
+    h(ActionFlowEditor, {
+      modelValue: flow,
+      initialNode: "verify",
+      resources: [],
+      operations: [
+        {
+          ...operations[0]!,
+          name: "检查企微登录状态",
+          id: "wecom_login_state",
+          inputs: {
+            expected_state: {
+              type: "string",
+              required: false,
+              enum: ["any", "signed_in", "signed_out"],
+            },
+          },
+          outputs: { state: "string", known: "boolean", logged_in: "boolean" },
+        },
+      ],
+    }),
+  );
+  expect(html).toContain("期望登录状态来源");
+  for (const label of [
+    "仅读取",
+    "要求已登录",
+    "要求未登录",
+    "是否已登录",
+    "登录状态是否明确",
+  ])
+    expect(html).toContain(label);
+  expect(html).not.toContain("Windows 会话");
 });
 test("插入判断后复制循环，跳过目标须在后续；复制不共享引用，移除不会复用步骤标识", () => {
   const flow = ref(sample());

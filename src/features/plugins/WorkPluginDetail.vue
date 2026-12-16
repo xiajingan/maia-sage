@@ -149,8 +149,7 @@ const initialAction = computed(
   () =>
     !!builtin.value &&
     source.value?.template &&
-    selected.value?.version === 2 &&
-    !selected.value.hasDraft &&
+    !selected.value?.hasDraft &&
     flow.value?.kind === "action",
 );
 const canSave = computed(() => dirty.value || initialAction.value);
@@ -921,12 +920,9 @@ defineExpose({ guard });
       v-if="entryInfo"
       role="status"
     >
-      <strong>系统入口目前仅支持只读预检，发布不会实际{{
-        entryInfo.effect
-      }}。</strong>
-      <small v-if="initialAction">初始配置尚未接通「{{ entryInfo.purpose }}」。{{
-        entryInfo.remaining
-      }}</small>
+      <strong>{{ entryInfo.purpose }}（Celt 0.3.28）</strong>
+      {{ entryInfo.scope }}
+      <small v-if="initialAction">当前为初始示例，请核对步骤并保存草稿。</small>
     </div>
     <div
       v-if="draft && result"
@@ -1358,7 +1354,7 @@ defineExpose({ guard });
           <p v-if="entryInfo">
             发布仅更新动作定义。请核对「{{
               entryInfo.purpose
-            }}」的完整步骤，预检通过不能证明业务已完成。
+            }}」的完整步骤。{{ entryInfo.scope }}
           </p>
           <p v-if="moving">
             从 {{ result.versionLabel ?? pluginId }} 移除，添加到

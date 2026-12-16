@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, useTemplateRef } from "vue";
 import type { Operation } from "./action-flow";
-import { fieldName, typeName } from "./work-labels";
+import { fieldName, optionLabel, typeName } from "./work-labels";
 import StatusText from "../../ui/StatusText.vue";
 const props = defineProps<{ op: Operation; scope: string }>();
 defineEmits<{ close: [] }>();
@@ -78,7 +78,8 @@ const meta = [
             :key="key"
           >
             <h4>
-              {{ key==='threshold'?'二值化阈值':fieldName(key) }} <code>{{ key }}</code>
+              {{ key === "threshold" ? "二值化阈值" : fieldName(key) }}
+              <code>{{ key }}</code>
             </h4>
             <small>{{ typeName(field.type) }} ·
               {{ field.required ? "必填" : "可选" }}
@@ -97,7 +98,10 @@ const meta = [
               {{ op.inputDescriptions[key] }}
             </p>
             <p v-if="field.enum?.length">
-              可选值 <code>{{ field.enum.join(" / ") }}</code>
+              可选值
+              <code>{{
+                field.enum.map((value) => optionLabel(key, value)).join(" / ")
+              }}</code>
             </p>
           </article>
         </div>

@@ -15,7 +15,7 @@ import {
 import { upgradeBlocker, upgradedPath } from "./flow-upgrade";
 import { fieldName } from "./work-labels";
 import { settingIssues } from "./step-settings";
-import { computed, type Ref } from "vue";
+import { computed, shallowRef, type Ref } from "vue";
 import type {
   GetWorkPluginResponse,
   ListWorkOperationsResponse,
@@ -43,6 +43,11 @@ export type Step = Flow["steps"][number];
 export type MapStep = Exclude<Step, { kind: "condition" }>;
 export type Condition = Extract<Step, { kind: "condition" }>["condition"];
 export type Mapping = MapStep["input_mapping"][string];
+export type OperationImpact = {
+  removed: string[];
+  clearsRetry: boolean;
+  invalid: { id: string; field: string }[];
+};
 export const scalarTypes = ["string", "integer", "number", "boolean"] as const;
 export function canonicalPath(value: string) {
   return value.replace(/^\$params\./, "$input.");
@@ -199,6 +204,32 @@ export function useActionFlow(
       (compatibility?.()?.match(step, operation(step.type)) ?? false)
     );
   }
+  function mappingIssue(id: string, param: Parameter, m: Mapping) {
+    if (m.kind === "literal" && !validLiteral(param, m.value))
+      return { message: "请核对常量类型和范围" };
+    if (
+      m.kind === "ref" &&
+      !sources(id, param.type).some(
+        (o) =>
+          o.path === canonicalPath(m.value) &&
+          (!composite(param.type) || shapeMatches(param, o)),
+      )
+    )
+      return {
+        incomplete: !!flow.value.kind,
+        message: "来源已失效，请选择匹配类型的输入或前序输出",
+      };
+    if (
+      m.kind === "resource" &&
+      !resources().some(
+        (r) =>
+          r.id === m.resourceId &&
+          r.version === m.resourceVersion &&
+          r.definition.content.type === param.type,
+      )
+    )
+      return { message: "请核对资源及版本" };
+  }
   function insert(
     index: number,
     kind: Step["kind"],
@@ -265,6 +296,30 @@ export function useActionFlow(
             ? { id, kind, type, input_mapping: {}, loop: { repeat: 3 } }
             : { id, kind, type, input_mapping: {} };
     if (previous) {
+      if (
+        previous.kind === "operation" &&
+        step.kind === "operation" &&
+        !isLegacyStep(previous)
+      ) {
+        const before = operation(previous.type);
+        for (const [field, mapping] of Object.entries(previous.input_mapping)) {
+          const source = before?.inputs[field];
+          const next = action?.inputs[field];
+          if (
+            source &&
+            next &&
+            compatible(next.type, source.type) &&
+            !mappingIssue(id, next, mapping)
+          )
+            step.input_mapping[field] = mapping;
+        }
+        if (canRetry(step)) {
+          if (previous.retry_count !== undefined)
+            step.retry_count = previous.retry_count;
+          if (previous.retry_interval_ms !== undefined)
+            step.retry_interval_ms = previous.retry_interval_ms;
+        }
+      }
       for (const key of ["name", "description", "group"] as const)
         if (previous[key]) step[key] = previous[key];
       if (
@@ -286,6 +341,55 @@ export function useActionFlow(
     }
     steps.splice(index, previous ? 1 : 0, step);
     return steps[index];
+  }
+  function previewOperation(
+    id: string,
+    type: string,
+  ): OperationImpact | undefined {
+    const old = row(id)?.step;
+    if (old?.kind !== "operation") return;
+    // Validate the proposed graph without touching the editor's dirty state.
+    const draft = shallowRef<Flow>({
+      ...flow.value,
+      steps: JSON.parse(JSON.stringify(flow.value.steps)),
+    });
+    const preview = useActionFlow(
+      draft,
+      operations,
+      resources,
+      compatibility,
+      fragments,
+    );
+    const location = preview.row(id)!;
+    const next = preview.insert(
+      location.index,
+      "operation",
+      type,
+      id,
+      location.siblings,
+    );
+    if (next?.kind !== "operation") return;
+    const invalid = preview.issues.value.filter(
+      (issue) =>
+        issue.id !== id &&
+        !issues.value.some(
+          (i) =>
+            i.id === issue.id &&
+            i.field === issue.field &&
+            i.message === issue.message,
+        ),
+    );
+    return {
+      removed: Object.keys(old.input_mapping).filter(
+        (key) => !Object.hasOwn(next.input_mapping, key),
+      ),
+      clearsRetry:
+        (old.retry_count !== undefined ||
+          old.retry_interval_ms !== undefined) &&
+        next.retry_count === undefined &&
+        next.retry_interval_ms === undefined,
+      invalid: invalid.map(({ id, field }) => ({ id, field })),
+    };
   }
   function copy(id: string) {
     const steps = siblings(id);
@@ -756,8 +860,6 @@ export function useActionFlow(
         )
           continue;
         const m = s.input_mapping[field];
-        if (m?.kind === "literal" && !validLiteral(param, m.value))
-          list.push({ id: s.id, field, message: "请核对常量类型和范围" });
         if (!m) {
           if (param.required)
             list.push({
@@ -768,20 +870,8 @@ export function useActionFlow(
             });
           continue;
         }
-        if (
-          m.kind === "ref" &&
-          !sources(s.id, param.type).some(
-            (o) =>
-              o.path === canonicalPath(m.value) &&
-              (!composite(param.type) || shapeMatches(param, o)),
-          )
-        )
-          list.push({
-            id: s.id,
-            field,
-            incomplete: !!flow.value.kind,
-            message: "来源已失效，请选择匹配类型的输入或前序输出",
-          });
+        const problem = mappingIssue(s.id, param, m);
+        if (problem) list.push({ id: s.id, field, ...problem });
         if (
           param.type === "match" &&
           m.kind === "ref" &&
@@ -852,16 +942,6 @@ export function useActionFlow(
                 "，请减少循环次数或改选其他来源",
             });
         }
-        if (
-          m.kind === "resource" &&
-          !resources().some(
-            (r) =>
-              r.id === m.resourceId &&
-              r.version === m.resourceVersion &&
-              r.definition.content.type === param.type,
-          )
-        )
-          list.push({ id: s.id, field, message: "请核对资源及版本" });
       }
     }
     for (const [field, out] of Object.entries(flow.value.outputs))
@@ -891,6 +971,7 @@ export function useActionFlow(
     isLegacyStep,
     canRetry,
     reusableInputs,
+    previewOperation,
     insert,
     copy,
     remove,

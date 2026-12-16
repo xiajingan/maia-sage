@@ -180,6 +180,64 @@ test("复用仅复制有效的兼容前序输入，不能跨循环、引用失�
   expect(names()).toEqual([]);
 });
 
+test("切换操作只保留同名兼容映射、通用设置和获准的重试", () => {
+  const { flow, first } = inspection();
+  Object.assign(first, {
+    name: "检查窗口",
+    pre_wait_ms: 200,
+    post_wait_min_ms: 50,
+    post_wait_max_ms: 90,
+    retry_count: 2,
+    retry_interval_ms: 300,
+  });
+  const next: Operation = {
+    ...read,
+    id: "ocr_find",
+    inputs: {
+      expect: read.inputs.expect!,
+      confidence: { ...read.inputs.confidence!, minimum: 0.9 },
+      region: { type: "region", required: true },
+    },
+    outputs: { found: "boolean" },
+  };
+  const editor = useActionFlow(
+    flow,
+    () => [
+      read,
+      next,
+      {
+        ...next,
+        id: "write",
+        retry: "never",
+        inputs: { expect: { type: "boolean", required: true } },
+      },
+    ],
+    () => [],
+  );
+  expect(editor.insert(0, "operation", next.id, "verify")).toEqual({
+    ...first,
+    type: next.id,
+    input_mapping: { expect: { kind: "ref", value: "$params.query" } },
+  });
+  expect(editor.issues.value).toEqual([
+    expect.objectContaining({
+      id: "verify",
+      field: "region",
+      incomplete: true,
+    }),
+  ]);
+  const write = editor.insert(0, "operation", "write", "verify");
+  expect(write).toMatchObject({
+    id: "verify",
+    name: "检查窗口",
+    pre_wait_ms: 200,
+    input_mapping: {},
+  });
+  expect(write).not.toHaveProperty("input_mapping.expect");
+  expect(write).not.toHaveProperty("retry_count");
+  expect(write).not.toHaveProperty("retry_interval_ms");
+});
+
 test("固定和随机等待切换时移除旧字段，零和上限有效，禁止区间冲突及缺失", () => {
   const { each, editor } = inspection();
   each.pre_wait_ms = 0;
@@ -204,6 +262,67 @@ test("固定和随机等待切换时移除旧字段，零和上限有效，禁�
   ]);
   for (const d of directions) changeWait(each, d, "none");
   expect(timingSummary(each)).toBe("");
+});
+
+test("预览分支更换先告知移除的映射、重试和失效的汇合字段，不提前改草稿", () => {
+  const { flow, first } = inspection();
+  const gate = flow.value.steps[2]!;
+  if (gate.kind !== "condition") throw Error();
+  flow.value.kind = "action";
+  flow.value.builtin = "send";
+  flow.value.steps = [gate];
+  first.input_mapping.expect = { kind: "ref", value: "$input.query" };
+  first.retry_count = 1;
+  first.retry_interval_ms = 100;
+  gate.condition.outputs = {
+    passed: { type: "boolean", description: "是否通过" },
+  };
+  gate.condition.on_true = {
+    action: "run",
+    steps: [first],
+    output_mapping: {
+      passed: { kind: "ref", value: "$verify.output.verified" },
+    },
+  };
+  const editor = useActionFlow(
+    flow,
+    () => [
+      read,
+      {
+        ...read,
+        id: "paste",
+        retry: "never",
+        inputs: { text: { type: "string", required: true } },
+        outputs: { pasted: "boolean" },
+      },
+    ],
+    () => [],
+  );
+  const before = JSON.stringify(flow.value);
+  expect(editor.previewOperation("verify", "paste")).toEqual({
+    removed: ["expect", "confidence"],
+    clearsRetry: true,
+    invalid: [{ id: "check", field: "成立 · passed" }],
+  });
+  expect(JSON.stringify(flow.value)).toBe(before);
+  editor.insert(
+    0,
+    "operation",
+    "paste",
+    "verify",
+    gate.condition.on_true.steps,
+  );
+  expect(editor.issues.value).toContainEqual(
+    expect.objectContaining({ id: "check", field: "成立 · passed" }),
+  );
+  expect(
+    editor
+      .sources("check", "boolean", gate.condition.on_true)
+      .map((o) => o.path),
+  ).toContain("$verify.output.pasted");
+  expect(editor.sources("outputs", "boolean").map((o) => o.path)).not.toContain(
+    "$verify.output.pasted",
+  );
 });
 
 test("步骤说明不可越界，重试成对且只取决于操作本身的只读能力", () => {
