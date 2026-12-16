@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import StructuredValue from "../../ui/StructuredValue.vue"
+import { defineAsyncComponent } from "vue"
 import {accepts,shapeMatches,type Value} from "../../ui/action-values"
 import {flowDefaults,flowCommand,type FlowOption} from "./action-flow-task"
 import ListToolbar from "../../ui/ListToolbar.vue";
@@ -17,6 +17,7 @@ import WecomName from "../contacts/WecomName.vue";
 import { useWorkAccountNames } from "../contacts/work-account-names";
 import { fixedTaskPath } from "./fixed-task-read";
 
+const StructuredValue = defineAsyncComponent(() => import("../../ui/StructuredValue.vue"))
 type Options = Awaited<ReturnType<FixedTaskApi["getFixedTaskOptions"]>>;
 type TaskPage = Awaited<ReturnType<FixedTaskApi["listFixedTasks"]>>;
 type PublishInput = Parameters<FixedTaskApi["publishFixedTask"]>[1];

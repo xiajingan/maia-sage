@@ -1302,6 +1302,43 @@ fieldset.flow-column {
   align-items: center;
   gap: var(--space-2);
 }
+
+.work-dialog fieldset.work-stack {
+  min-inline-size: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+.work-summary [role="switch"] {
+  appearance: none;
+  cursor: pointer;
+  inline-size: calc(var(--space-6) + var(--space-1));
+  block-size: calc(var(--space-4) + var(--space-1));
+  margin: 0;
+  padding: calc(var(--space-1) / 2);
+  border-radius: var(--radius-pill);
+  background: var(--color-muted);
+}
+.work-summary [role="switch"]:checked {
+  background: var(--color-action);
+}
+.work-summary [role="switch"]::before {
+  content: "";
+  display: block;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+}
+.work-summary [role="switch"]:checked::before {
+  transform: translateX(var(--space-4));
+}
+@media (forced-colors: active) {
+  .work-summary [role="switch"] {
+    appearance: auto;
+  }
+}
 </style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="fixed-tasks.html">任务</a><a href="plugins.html" aria-current="page">工作插件</a></nav></aside><main id="main" tabindex="-1"><style>
 #demo .flow-node {margin-block:var(--space-2)}
 #demo label {display:grid;gap:var(--space-1)}

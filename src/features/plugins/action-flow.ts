@@ -13,6 +13,11 @@ import {
   type Branch,
 } from "./flow-branches";
 import { upgradeBlocker, upgradedPath } from "./flow-upgrade";
+import {
+  foregroundIndex,
+  foregroundTypes,
+  sessionGuard,
+} from "./action-entries";
 import { fieldName } from "./work-labels";
 import { settingIssues } from "./step-settings";
 import { computed, type Ref } from "vue";
@@ -222,27 +227,38 @@ export function useActionFlow(
         (kind === "loop" && action.retry !== "read_only"))
     )
       return;
+    const session =
+      kind === "operation" &&
+      index === 0 &&
+      !previous &&
+      type === "check_session_active" &&
+      steps === flow.value.steps &&
+      !steps.some((s) => s.id === sessionGuard(flow.value))
+        ? sessionGuard(flow.value)
+        : undefined;
     const guard =
       flow.value.builtin === "send" &&
       kind === "operation" &&
-      index === 1 &&
+      index === foregroundIndex(flow.value) &&
       !previous &&
-      ["cv_locate", "cv_contain", "ocr_verify"].includes(type) &&
+      foregroundTypes.includes(type) &&
       !steps.some((s) => s.id === "verify_foreground");
-    if (guard) {
+    if (guard || session) {
       if (!flow.value.kind && !upgrade()) return;
-      ids.add("verify_foreground");
+      ids.add(session ?? "verify_foreground");
     }
-    const id = guard
-      ? "verify_foreground"
-      : (previous?.id ??
-        fresh(
-          kind === "condition"
-            ? "check"
-            : kind === "action_ref"
-              ? "call"
-              : type,
-        ));
+    const id = session
+      ? session
+      : guard
+        ? "verify_foreground"
+        : (previous?.id ??
+          fresh(
+            kind === "condition"
+              ? "check"
+              : kind === "action_ref"
+                ? "call"
+                : type,
+          ));
     const step: Step =
       kind === "condition"
         ? {
@@ -598,6 +614,26 @@ export function useActionFlow(
         list.push({ id: "inputs", field, message: "默认值与输入类型不匹配" });
     }
     for (const { step: s } of outline(flow.value)) {
+      if (s.id === sessionGuard(flow.value)) {
+        if (s.fail_fast === false)
+          list.push({
+            id: s.id,
+            field: "失败即结束",
+            message: "会话未就绪时必须结束。",
+          });
+        if (
+          s !== flow.value.steps[0] ||
+          s.kind !== "operation" ||
+          s.type !== "check_session_active" ||
+          Object.keys(s.input_mapping).length
+        )
+          list.push({
+            id: s.id,
+            field: "操作",
+            message: "请将无参数的会话检查放在首位。",
+            incomplete: true,
+          });
+      }
       if (flow.value.builtin === "send" && s.id === "verify_foreground") {
         if (s.fail_fast === false)
           list.push({
@@ -606,9 +642,9 @@ export function useActionFlow(
             message: "发送前核验未通过时必须结束。",
           });
         if (
-          s !== flow.value.steps[1] ||
+          s !== flow.value.steps[foregroundIndex(flow.value)] ||
           s.kind !== "operation" ||
-          !["cv_locate", "cv_contain", "ocr_verify"].includes(s.type)
+          !foregroundTypes.includes(s.type)
         )
           list.push({
             id: s.id,
@@ -758,7 +794,10 @@ export function useActionFlow(
         list.push({ id: s.id, field: "操作", message: "操作不可用" });
         continue;
       }
-      if (op.firstOnly && s !== flow.value.steps[0])
+      if (
+        op.firstOnly &&
+        s !== flow.value.steps[foregroundIndex(flow.value) - 1]
+      )
         list.push({ id: s.id, field: "操作", message: "该操作只能放在第一步" });
       if (
         s.kind === "loop" &&

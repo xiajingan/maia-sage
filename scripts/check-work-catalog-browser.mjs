@@ -170,6 +170,54 @@ export async function checkCatalog(page, origin) {
                   },
                 },
                 environment,
+                ...["cv_text_locate", "cv_text_contain"].map((id, i) => ({
+                  ...common,
+                  id,
+                  name: i ? "文字图像验证" : "文字图像定位",
+                  inputs: {
+                    ...common.inputs,
+                    threshold: {
+                      type: "integer",
+                      required: false,
+                      minimum: 0,
+                      maximum: 255,
+                    },
+                  },
+                })),
+                {
+                  ...environment,
+                  id: "complex_key_input",
+                  name: "输入组合键",
+                  inputs: {
+                    keys: { type: "string", required: true, enum: ["ctrl+a"] },
+                  },
+                },
+                {
+                  ...environment,
+                  id: "key_input",
+                  name: "输入按键",
+                  inputs: {
+                    count: {
+                      type: "integer",
+                      required: false,
+                      minimum: 1,
+                      maximum: 10,
+                    },
+                    interval_ms: {
+                      type: "integer",
+                      required: false,
+                      minimum: 100,
+                      maximum: 1000,
+                    },
+                  },
+                },
+                {
+                  ...environment,
+                  id: "check_session_active",
+                  name: "检查会话",
+                  retry: "read_only",
+                },
+                { ...environment, id: "get_session_info", name: "读取会话" },
               ]
             : [common],
         });
@@ -389,6 +437,12 @@ export async function checkCatalog(page, origin) {
   await main.getByLabel("识别区域来源").selectOption("92/2");
   await main.getByLabel("最低置信度来源").selectOption("literal");
   await capture("guard");
+  await button("添加步骤").click();
+  await button("检查会话").click();
+  await expect(main.getByLabel("失败即结束")).toBeDisabled();
+  await main.getByLabel("失败重试").check();
+  await main.getByLabel("重试次数").fill("2");
+  await capture("session-guard");
   await main.getByRole("button", { name: /单次提交/ }).click();
   await field("核验超时（秒）").fill("20");
   await field("提交前再次核验").check();
@@ -413,8 +467,10 @@ export async function checkCatalog(page, origin) {
   await button("保存后离开").click();
   await expect(link("编辑 发送企微消息")).toBeFocused();
   assert.equal(calls.at(-1).definition.kind, "action");
-  assert.equal(calls.at(-1).definition.steps[1].id, "verify_foreground");
-  const submitted = calls.at(-1).definition.steps[5];
+  assert.equal(calls.at(-1).definition.steps[0].id, "verify_send_session");
+  assert.equal(calls.at(-1).definition.steps[0].retry_count, 2);
+  assert.equal(calls.at(-1).definition.steps[2].id, "verify_foreground");
+  const submitted = calls.at(-1).definition.steps[6];
   assert.equal(submitted.name, "核验后单次提交");
   assert.equal(submitted.pre_wait_ms, 200);
   assert.equal(submitted.post_wait_min_ms, 100);
@@ -557,7 +613,21 @@ export async function checkCatalog(page, origin) {
   await button("刷新可用操作").click();
   await button("添加步骤").click();
   await expect(button("打开企微")).toHaveCount(1);
-  await page.keyboard.press("Escape");
+  for (const label of ["检查会话", "读取会话", "文字图像验证"])
+    await expect(button(label)).toBeVisible();
+  await button("文字图像定位").click();
+  await main.getByLabel("二值化阈值来源").selectOption("literal");
+  await main.getByLabel("常量值").fill("235");
+  await button("添加步骤").click();
+  await button("输入组合键").click();
+  await main.getByLabel("组合键来源").selectOption("literal");
+  await expect(main.getByLabel("常量值")).toHaveValue("ctrl+a");
+  await button("添加步骤").click();
+  await button("输入按键").click();
+  await main.getByLabel("按键次数来源").selectOption("literal");
+  await main.getByLabel("按键间隔（毫秒）来源").selectOption("literal");
+  await expect(main.getByLabel("常量值").first()).toHaveValue("1");
+  await expect(main.getByLabel("常量值").last()).toHaveValue("100");
   await link("可用操作").click();
   await button("放弃离开").click();
   await page.reload();

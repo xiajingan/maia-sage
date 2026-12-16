@@ -4,6 +4,7 @@ import { fieldName, typeName } from "./work-labels";
 import Dialog from "primevue/dialog";
 import ParameterDialog from "./ParameterDialog.vue";
 import type { Side } from "./flow-branches";
+import {isGuard} from "./action-entries"
 import StepPicker from "./StepPicker.vue";
 import FlowCondition from "./FlowCondition.vue";
 import FieldShape from "./FieldShape.vue";
@@ -786,7 +787,7 @@ defineExpose({ focusIssue });
           <FlowMappings
             :key="step.id + operationName(step)"
             :inputs="flow.inputs"
-            :guard="flow.builtin==='send' && step.id==='verify_foreground'"
+            :guard="isGuard(flow,step.id)"
             :model-value="step"
             :op="target(step)!"
             :resources="resources"
@@ -799,7 +800,7 @@ defineExpose({ focusIssue });
         <StepSettings
           :key="'settings:' + step.id"
           :model-value="step"
-          :guard="flow.builtin === 'send' && step.id === 'verify_foreground'"
+          :guard="isGuard(flow,step.id)"
           :can-retry="canRetry(step)"
           :composed="!!flow.kind"
           :last="!current?.parent && index === flow.steps.length - 1"

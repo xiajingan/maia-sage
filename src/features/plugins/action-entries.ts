@@ -18,3 +18,18 @@ export const protectedFlows = {
     hint: "仅限获准的退出流程。一次性许可和退出后的登录页证据均须核对。",
   },
 } as const;
+
+import type { Flow } from "./action-flow";
+export const foregroundTypes = ["cv_locate", "cv_contain", "ocr_verify"];
+export function sessionGuard(flow: Flow) {
+  return flow.builtin ? "verify_" + flow.builtin + "_session" : undefined;
+}
+export function foregroundIndex(flow: Flow) {
+  return flow.steps[0]?.id === sessionGuard(flow) && flow.builtin ? 2 : 1;
+}
+export function isGuard(flow: Flow, id: string) {
+  return (
+    id === sessionGuard(flow) ||
+    (flow.builtin === "send" && id === "verify_foreground")
+  );
+}

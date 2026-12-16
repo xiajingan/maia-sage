@@ -1836,3 +1836,50 @@ test("仅显式升级旧定义，遇到循环或旧状态保持原样并指出�
   });
   expect(flow.value.outputs.clicked?.source).toBe("$press.successed");
 });
+
+test.each(["send", "bind", "exit"] as const)(
+  "内置 %s 可在首位核验会话，保留发送前图像核验位置",
+  (builtin) => {
+    const flow = ref<Flow>({
+      name: "内置",
+      environment: "wecom",
+      builtin,
+      inputs: {},
+      outputs: {},
+      steps: ["open_qiwei", "execution_open"].map((type) => ({
+        id: type,
+        type,
+        kind: "operation",
+        input_mapping: { wait_seconds: { kind: "literal", value: 5 } },
+      })),
+    });
+    const ops = [
+      ...operations,
+      {
+        ...operations[0]!,
+        id: "check_session_active",
+        name: "检查会话",
+        retry: "read_only",
+      },
+    ];
+    const editor = useActionFlow(
+      flow,
+      () => ops,
+      () => [],
+      () => legacySteps,
+    );
+    const guard = editor.insert(0, "operation", "check_session_active");
+    expect(guard?.id).toBe("verify_" + builtin + "_session");
+    expect(flow.value.kind).toBe("action");
+    expect(editor.canRetry(guard!)).toBe(true);
+    expect(editor.issues.value).toEqual([]);
+    if (builtin === "send")
+      expect(editor.insert(2, "operation", "cv_locate")?.id).toBe(
+        "verify_foreground",
+      );
+    guard!.fail_fast = false;
+    expect(editor.issues.value).toContainEqual(
+      expect.objectContaining({ id: guard!.id, field: "失败即结束" }),
+    );
+  },
+);

@@ -336,6 +336,21 @@ export async function checkWork(page, origin) {
   await page.getByRole("dialog").getByLabel("必填").uncheck();
   await capture("parameter");
   await button("确认添加").click();
+  await button("添加输入").click();
+  const parameterDialog = page.getByRole("dialog");
+  await parameterDialog.getByLabel("字段标识").fill("customer");
+  await parameterDialog.getByLabel("字段说明").fill("客户属性");
+  await parameterDialog
+    .getByRole("combobox", { name: "类型", exact: true })
+    .selectOption("object");
+  await parameterDialog.getByLabel("子字段标识").fill("active");
+  await button("添加子字段").click();
+  await parameterDialog.getByLabel("子字段说明").fill("已启用");
+  await parameterDialog.getByLabel("子字段类型").selectOption("boolean");
+  await button("设置默认值").click();
+  await parameterDialog.getByLabel("已启用 · active").selectOption("false");
+  await capture("object");
+  await button("确认添加").click();
   await button("添加步骤").click();
   await expect(button("循环")).toHaveCount(0);
   await button("图像定位").click();
@@ -467,6 +482,8 @@ export async function checkWork(page, origin) {
   assert.equal(bodies.length, 1);
   const saved = bodies[0].definition;
   assert.equal(saved.inputs.threshold.default, 0.9);
+  assert.deepEqual(saved.inputs.customer.default, { active: false });
+  assert.equal(saved.inputs.customer.fields.active.type, "boolean");
   assert.equal(saved.inputs.threshold.required, false);
   assert.equal(saved.steps[1].name, undefined);
   assert.equal(saved.steps[1].fail_fast, false);
