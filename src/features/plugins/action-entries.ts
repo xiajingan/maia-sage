@@ -1,35 +1,20 @@
-export const protectedFlows = {
+export const systemEntries = {
   send: {
-    input: "已授权收件人、消息正文",
-    output: "发送结果",
     entry: "授权任务",
-    hint: "会话、原草稿与内容必须一致。只允许提交一次，结果待核实时不得重发。",
+    purpose: "发送企微消息",
+    effect: "发送消息",
+    remaining: "请配置目标会话、草稿核对和发送结果验证。",
   },
   bind: {
-    input: "绑定会话（系统提供）",
-    output: "绑定结果",
     entry: "系统入口",
-    hint: "首绑或再次核验时由系统注入凭据。账号核验结果由服务端确认。",
+    purpose: "绑定企微账号",
+    effect: "绑定账号",
+    remaining: "请配置绑定页面、提交和账号核验步骤。",
   },
   exit: {
-    input: "当前会话（系统提供）",
-    output: "退出结果",
     entry: "系统入口",
-    hint: "仅限获准的退出流程。一次性许可和退出后的登录页证据均须核对。",
+    purpose: "退出企微",
+    effect: "退出企微",
+    remaining: "请配置退出操作和登录页验证。",
   },
 } as const;
-
-import type { Flow } from "./action-flow";
-export const foregroundTypes = ["cv_locate", "cv_contain", "ocr_verify"];
-export function sessionGuard(flow: Flow) {
-  return flow.builtin ? "verify_" + flow.builtin + "_session" : undefined;
-}
-export function foregroundIndex(flow: Flow) {
-  return flow.steps[0]?.id === sessionGuard(flow) && flow.builtin ? 2 : 1;
-}
-export function isGuard(flow: Flow, id: string) {
-  return (
-    id === sessionGuard(flow) ||
-    (flow.builtin === "send" && id === "verify_foreground")
-  );
-}

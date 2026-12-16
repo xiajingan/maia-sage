@@ -15,19 +15,54 @@ const member = (id, definition) => ({
   editRevision: 0,
   hasDraft: false,
 });
-const builtin = (id, name, key, steps) => ({
+const builtin = (id, name, key) => ({
   ...member(id, {
     name,
     builtin: key,
+    kind: "action",
     environment: "wecom",
+    description: "待补充业务步骤",
     inputs: {},
     outputs: {},
-    steps: steps.map((type) => ({
-      type,
-      id: type,
-      kind: "operation",
-      input_mapping: { wait_seconds: { kind: "literal", value: 5 } },
-    })),
+    steps: [
+      {
+        id: "session",
+        type: "check_session_active",
+        kind: "operation",
+        input_mapping: {},
+      },
+      {
+        id: "window",
+        type: "open_qiwei",
+        kind: "operation",
+        input_mapping: {},
+      },
+      key === "exit"
+        ? {
+            id: "desktop",
+            type: "get_session_info",
+            kind: "operation",
+            input_mapping: {},
+          }
+        : {
+            id: key === "bind" ? "navigation" : "composer",
+            type: "cv_locate",
+            kind: "operation",
+            input_mapping: {
+              resource: {
+                kind: "resource",
+                resourceId: "91",
+                resourceVersion: 2,
+              },
+              region: {
+                kind: "resource",
+                resourceId: "92",
+                resourceVersion: 2,
+              },
+              confidence: { kind: "literal", value: 0.9 },
+            },
+          },
+    ],
   }),
   baseline: {
     pluginVersion: 5,
@@ -90,31 +125,9 @@ export async function checkCatalog(page, origin) {
     catalog(
       "default",
       [
-        builtin("1", "发送企微消息", "send", [
-          "open_qiwei",
-          "execution_open",
-          "execution_fill",
-          "focus_chat_input",
-          "press_enter",
-          "verify_sent_message",
-        ]),
-        builtin("2", "绑定企微账号", "bind", [
-          "open_workbench",
-          "open_app_search",
-          "focus_app_search",
-          "enter_app_name",
-          "open_matching_app",
-          "focus_account_binding_code",
-          "enter_account_binding_code",
-          "submit_account_binding_code",
-        ]),
-        builtin("3", "退出企微", "exit", [
-          "open_profile",
-          "open_settings",
-          "sign_out",
-          "confirm_sign_out",
-          "verify_login",
-        ]),
+        builtin("1", "发送企微消息", "send"),
+        builtin("2", "绑定企微账号", "bind"),
+        builtin("3", "退出企微", "exit"),
         regular,
       ],
       [
@@ -429,24 +442,48 @@ export async function checkCatalog(page, origin) {
   await expect(main.locator(".flow-grid").getByLabel("动作名称")).toHaveCount(
     0,
   );
+  await expect(main).toContainText("尚未接通「发送企微消息」");
+  await expect(main).toContainText(
+    "系统入口目前仅支持只读预检，发布不会实际发送消息。",
+  );
+  await expect(field("仅作为子动作")).toHaveCount(0);
+  await expect(button("保存草稿")).toBeEnabled();
   await capture("builtin-head");
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  await expect(button("保存草稿")).toBeDisabled();
+  await expect(main).toContainText(
+    "系统入口目前仅支持只读预检，发布不会实际发送消息。",
+  );
+  await button("发布").click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "预检通过不能证明业务已完成",
+  );
+  await button("取消").click();
+  await button("添加输入").click();
+  await field("字段标识").fill("score");
+  await field("字段说明").fill("图像最低置信度");
+  await page
+    .getByRole("dialog")
+    .getByRole("combobox", { name: "类型", exact: true })
+    .selectOption("number");
+  await field("默认值").fill("0.85");
+  await button("确认添加").click();
+  const node = (name) => main.locator(".flow-node").filter({ hasText: name });
+  await node("图像定位").click();
+  await capture("mapping-edit");
+  await main.getByLabel("最低置信度来源").selectOption("$input.score");
+  await field("失败即结束").uncheck();
   await button("添加步骤").click();
-  await button("图像定位").click();
-  await expect(main.getByLabel("失败即结束")).toBeDisabled();
-  await main.getByLabel("图片模板来源").selectOption("91/2");
-  await main.getByLabel("识别区域来源").selectOption("92/2");
-  await main.getByLabel("最低置信度来源").selectOption("literal");
-  await capture("guard");
-  await button("添加步骤").click();
+  await expect(button("引用子动作")).toBeEnabled();
+  await expect(button("判断")).toBeEnabled();
+  await expect(button("打开企微")).toBeEnabled();
   await button("检查会话").click();
-  await expect(main.getByLabel("失败即结束")).toBeDisabled();
-  await main.getByLabel("失败重试").check();
-  await main.getByLabel("重试次数").fill("2");
-  await capture("session-guard");
-  await main.getByRole("button", { name: /单次提交/ }).click();
-  await field("核验超时（秒）").fill("20");
-  await field("提交前再次核验").check();
-  await field("步骤名称").fill("核验后单次提交");
+  await field("失败即结束").uncheck();
+  await field("失败重试").check();
+  await field("重试次数").fill("2");
+  await field("步骤名称").fill("复核当前会话");
+  await button("上移").click();
   await main
     .getByRole("combobox", { name: "执行前等待", exact: true })
     .selectOption("fixed");
@@ -458,27 +495,89 @@ export async function checkCatalog(page, origin) {
   await field("执行后等待上限（毫秒）").fill("350");
   await capture("builtin");
   await page.setViewportSize({ width: 360, height: 800 });
-  await main
-    .getByRole("button", { name: /单次提交/ })
-    .evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await node("复核当前会话").evaluate((el) =>
+    el.scrollIntoView({ block: "start" }),
+  );
   await capture("builtin360");
   await page.setViewportSize({ width: 1440, height: 900 });
+  await node("Action 输出").click();
+  await button("添加输出").click();
+  await field("字段标识").fill("found");
+  await field("字段说明").fill("定位成功");
+  await page
+    .getByRole("dialog")
+    .getByLabel("返回来源")
+    .selectOption("$composer.successed");
+  await button("确认添加").click();
   await button("返回插件动作").click();
   await button("保存后离开").click();
   await expect(link("编辑 发送企微消息")).toBeFocused();
-  assert.equal(calls.at(-1).definition.kind, "action");
-  assert.equal(calls.at(-1).definition.steps[0].id, "verify_send_session");
-  assert.equal(calls.at(-1).definition.steps[0].retry_count, 2);
-  assert.equal(calls.at(-1).definition.steps[2].id, "verify_foreground");
-  const submitted = calls.at(-1).definition.steps[6];
-  assert.equal(submitted.name, "核验后单次提交");
+  const action = calls.at(-1).definition;
+  assert.equal(action.kind, "action");
+  assert.equal(action.builtin, "send");
+  assert.equal(action.inputs.score.default, 0.85);
+  assert.equal(action.outputs.found.source, "$composer.successed");
+  assert.equal(action.steps[3].input_mapping.confidence.value, "$input.score");
+  const submitted = action.steps[2];
+  assert.equal(submitted.id, "check_session_active");
+  assert.equal(submitted.name, "复核当前会话");
+  assert.equal(submitted.retry_count, 2);
+  assert.equal(submitted.fail_fast, false);
   assert.equal(submitted.pre_wait_ms, 200);
   assert.equal(submitted.post_wait_min_ms, 100);
   assert.equal(submitted.post_wait_max_ms, 350);
-  assert.deepEqual(submitted.input_mapping, {
-    wait_seconds: { kind: "literal", value: 20 },
-    recheck: { kind: "literal", value: true },
-  });
+  for (const [name, id] of [
+    ["绑定企微账号", "bind"],
+    ["退出企微", "exit"],
+  ]) {
+    await link("编辑 " + name).click();
+    await expect(main).toContainText("尚未接通「" + name + "」");
+    await node("检查会话").click();
+    await button("删除步骤").click();
+    await node("打开企微").click();
+    await button("下移").click();
+    await button("更换操作").click();
+    await button("输入按键").click();
+    await button("确认更换").click();
+    await button("保存草稿").click();
+    await expect(button("发布")).toBeEnabled();
+    assert.equal(calls.at(-1).definition.builtin, id);
+    assert.equal(calls.at(-1).definition.steps[1].type, "key_input");
+    await button("返回插件动作").click();
+  }
+  const old = plugins[0].actions[2];
+  delete old.definition.kind;
+  old.definition.steps = ["open_qiwei", "open_profile"].map((type) => ({
+    id: type,
+    type,
+    kind: "operation",
+    input_mapping: { wait_seconds: { kind: "literal", value: 5 } },
+  }));
+  const prior = calls.length;
+  await link("编辑 退出企微").click();
+  await expect(main.getByText("旧版步骤已停用", { exact: true })).toBeVisible();
+  await button("升级当前草稿为新版动作").click();
+  await button("保存草稿").click();
+  await expect(main).toContainText("请先修正标记");
+  assert.equal(calls.length, prior);
+  await capture("builtin-migration");
+  await button("更换操作").click();
+  await button("打开企微").click();
+  await button("确认更换").click();
+  await node("打开头像菜单").click();
+  await button("删除步骤").click();
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.equal(calls.length, prior + 1);
+  assert.deepEqual(calls.at(-1).definition.steps, [
+    {
+      id: "open_qiwei",
+      type: "open_qiwei",
+      kind: "operation",
+      input_mapping: {},
+    },
+  ]);
+  await button("返回插件动作").click();
   await field("搜索动作名称").fill("检查");
   await link("编辑 检查工作台").click();
   await main

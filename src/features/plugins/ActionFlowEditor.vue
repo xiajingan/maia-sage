@@ -4,7 +4,6 @@ import { fieldName, typeName } from "./work-labels";
 import Dialog from "primevue/dialog";
 import ParameterDialog from "./ParameterDialog.vue";
 import type { Side } from "./flow-branches";
-import {isGuard} from "./action-entries"
 import StepPicker from "./StepPicker.vue";
 import FlowCondition from "./FlowCondition.vue";
 import FieldShape from "./FieldShape.vue";
@@ -31,7 +30,6 @@ const props = defineProps<{
   fragments?: Action[];
   resources: Resource[];
   initialNode?: string;
-  context?: { input: string; output: string };
   compatibility?: StepCompatibility;
   readOnly?: boolean;
   problems?: import("../../api/work-plugins").WorkFailure["issues"];
@@ -41,7 +39,9 @@ const selected = ref(props.initialNode ?? "inputs");
 const inspector = useTemplateRef("inspector");
 const {
   rows,
-  row,upgradeBlock,upgrade,
+  row,
+  upgradeBlock,
+  upgrade,
   fragment,
   target,
   candidates,
@@ -156,10 +156,13 @@ const nodes = computed(() => [
     timing: "",
     num: "入",
     name: "Action 输入",
-    tag: flow.value.kind === "sub_action" ? "调用参数" : "任务参数",
+    tag: flow.value.builtin
+      ? "入口参数"
+      : flow.value.kind === "sub_action"
+        ? "调用参数"
+        : "任务参数",
     summary:
       [
-        props.context?.input,
         ...Object.entries(flow.value.inputs).map(
           ([k, v]) => (v.label || fieldName(k)) + " · " + typeName(v.type),
         ),
@@ -226,7 +229,8 @@ const nodes = computed(() => [
     name: "Action 输出",
     tag: "返回结果",
     summary:
-      [props.context?.output, ...Object.keys(flow.value.outputs).map(fieldName)]
+      Object.keys(flow.value.outputs)
+        .map(fieldName)
         .filter(Boolean)
         .join(" · ") || "暂无输出",
   },
@@ -243,12 +247,8 @@ const reported = computed(() =>
           ? (flow.value.steps.at(-1)?.id ?? "inputs")
           : "inputs");
     const message =
-      field === "steps" && detail
-        ? "当前终端版本要求此处为“" +
-          (props.compatibility?.name(detail) ??
-            operation(detail)?.name ??
-            detail) +
-          "”步骤，请核对发布目标。"
+      field === "steps"
+        ? "请核对步骤类型、顺序和参数引用。"
         : field === "inputs"
           ? "入口无法提供此输入，请核对参数类型和默认值。"
           : field === "outputs"
@@ -258,7 +258,7 @@ const reported = computed(() =>
               : "请核对此字段的来源、类型和范围。";
     return {
       id,
-      field: field === "steps" ? "入口校验" : (detail ?? issue.field),
+      field: field === "steps" ? "步骤校验" : (detail ?? issue.field),
       message,
     };
   }),
@@ -416,6 +416,7 @@ defineExpose({ focusIssue });
       :branch-steps="branchSteps"
       :affected="affected"
       :title="title"
+      :replacing-legacy="legacyStep"
       :replacing="picking === 'replace' ? step : undefined"
       @close="
         picking = undefined;
@@ -481,7 +482,11 @@ defineExpose({ focusIssue });
         v-if="!flow.kind && !readOnly"
         class="work-stack"
       >
-        <small>旧版动作。{{ upgradeBlock || "升级会转换参数和成功结果的引用。保存并发布后，新任务才使用新版。" }} </small>
+        <small>旧版动作。{{
+          upgradeBlock ||
+            "升级会转换参数和成功结果的引用。保存并发布后，新任务才使用新版。"
+        }}
+        </small>
         <button
           v-if="!upgradeBlock"
           type="button"
@@ -570,16 +575,12 @@ defineExpose({ focusIssue });
       >
         {{ target(step)?.description }}
       </p>
-      <small v-if="context && !step">{{
-        selected === "inputs"
-          ? "入口提供 · " + context.input
-          : "入口回执 · " + context.output
-      }}</small>
       <small v-if="!step && !Object.keys(declarations).length">{{
         selected === "inputs"
           ? "暂无自定义输入。步骤可直接使用常量或前序结果。"
           : "暂无自定义输出。执行状态会单独记录。"
       }}</small>
+      <small v-if="flow.builtin && selected === 'inputs'">系统调用时请为必填输入提供默认值。</small>
       <template v-if="selected === 'inputs'">
         <fieldset
           v-for="(input, key) in flow.inputs"
@@ -787,7 +788,6 @@ defineExpose({ focusIssue });
           <FlowMappings
             :key="step.id + operationName(step)"
             :inputs="flow.inputs"
-            :guard="isGuard(flow,step.id)"
             :model-value="step"
             :op="target(step)!"
             :resources="resources"
@@ -798,9 +798,9 @@ defineExpose({ focusIssue });
           />
         </template>
         <StepSettings
+          v-if="!legacyStep"
           :key="'settings:' + step.id"
           :model-value="step"
-          :guard="isGuard(flow,step.id)"
           :can-retry="canRetry(step)"
           :composed="!!flow.kind"
           :last="!current?.parent && index === flow.steps.length - 1"

@@ -4,7 +4,7 @@ import Dialog from "primevue/dialog";
 import LatestExecution from "./LatestExecution.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { fieldName, typeName } from "./work-labels";
-import { protectedFlows } from "./action-entries";
+import { systemEntries } from "./action-entries";
 import { sectionPath, type PluginAuthoringArea } from "./plugin-route";
 import type { ListWorkMembersResponse } from "maia-mud-client";
 import "./work-table.css";
@@ -43,20 +43,14 @@ const headers = {
   ],
 };
 function fields(row: Row, key: "inputs" | "outputs") {
-  const entries = row.builtin
-    ? [protectedFlows[row.builtin][key === "inputs" ? "input" : "output"]]
-    : [];
-  return [
-    ...entries,
-    ...Object.entries(row[key] ?? {}).map(
-      ([name, item]) =>
-        (row.inputs?.[name]?.label && key === "inputs"
-          ? row.inputs[name]!.label
-          : fieldName(name)) +
-        " · " +
-        typeName(item.type),
-    ),
-  ];
+  return Object.entries(row[key] ?? {}).map(
+    ([name, item]) =>
+      (row.inputs?.[name]?.label && key === "inputs"
+        ? row.inputs[name]!.label
+        : fieldName(name)) +
+      " · " +
+      typeName(item.type),
+  );
 }
 </script>
 <template>
@@ -153,7 +147,7 @@ function fields(row: Row, key: "inputs" | "outputs") {
                 row.actionKind === "sub_action"
                   ? "子动作 · 仅供引用"
                   : row.builtin
-                    ? protectedFlows[row.builtin].entry
+                    ? systemEntries[row.builtin].entry
                     : "普通任务"
               }}</small>
             </div>

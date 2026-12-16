@@ -4,7 +4,10 @@ const labels: Record<string, string> = {
   region: "识别区域",
   confidence: "最低置信度",
   match: "匹配位置",
-  key: "按键",count:"按键次数", interval_ms:"按键间隔（毫秒）",keys:"组合键",
+  key: "按键",
+  count: "按键次数",
+  interval_ms: "按键间隔（毫秒）",
+  keys: "组合键",
   text: "文本",
   expect: "期望文字",
   expected_present: "期望存在",
@@ -33,13 +36,15 @@ const types: Record<string, string> = {
   match: "匹配框",
 };
 export const typeName = (key: string) => types[key] ?? key;
-export function publicOperations(items: Operation[]) {
+export function publicOperations(items: Operation[], legacy = false) {
   const result = new Map<string, Operation>();
   for (const item of items)
     if (item.id !== "send_text")
       result.set(
         [item.scope, item.environment, item.id, item.version].join("/"),
-        item.id === "open_qiwei" ? { ...item, firstOnly: true } : item,
+        legacy && item.id === "open_qiwei"
+          ? { ...item, firstOnly: true }
+          : item,
       );
   return Array.from(result.values());
 }

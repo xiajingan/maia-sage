@@ -1,10 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import {
-  foregroundIndex,
-  foregroundTypes,
-  sessionGuard,
-} from "./action-entries";
 import Dialog from "primevue/dialog";
 import { typeName } from "./work-labels";
 import { shapeMatches } from "../../ui/action-values";
@@ -17,6 +12,7 @@ const props = defineProps<{
   affected?: string[];
   operations: Operation[];
   replacing?: Step;
+  replacingLegacy?: boolean;
   title: (s: Step) => string;
 }>();
 const emit = defineEmits<{
@@ -24,23 +20,8 @@ const emit = defineEmits<{
   choose: [number, Step["kind"], string];
 }>();
 const list = computed(() => props.branchSteps ?? props.flow.steps);
-const guard =
-  props.flow.builtin === "send" &&
-  !props.replacing &&
-  !props.flow.steps.some((s) => s.id === "verify_foreground");
-const session =
-  props.flow.builtin &&
-  !props.replacing &&
-  !props.branchSteps &&
-  !list.value.some((s) => s.id === sessionGuard(props.flow));
 const position = ref(
-  props.replacing
-    ? list.value.indexOf(props.replacing)
-    : guard
-      ? foregroundIndex(props.flow)
-      : session
-        ? 0
-        : list.value.length,
+  props.replacing ? list.value.indexOf(props.replacing) : list.value.length,
 );
 const kind = ref<Step["kind"]>(
   props.replacing?.kind === "loop"
@@ -52,10 +33,7 @@ const groups = computed(() => {
   const rows = props.operations.filter(
     (op) =>
       op.available &&
-      (!(session && position.value === 0) ||
-        op.id === "check_session_active") &&
       (props.flow.kind ||
-        (session && position.value === 0) ||
         ![
           "cv_text_locate",
           "cv_text_contain",
@@ -63,8 +41,6 @@ const groups = computed(() => {
           "get_session_info",
           "complex_key_input",
         ].includes(op.id)) &&
-      (!(guard && position.value === foregroundIndex(props.flow)) ||
-        foregroundTypes.includes(op.id)) &&
       (op.scope === "common" || op.environment === props.flow.environment),
   );
   const groups = [
@@ -218,8 +194,6 @@ function choose(type: string) {
             </option>
           </select>
         </label>
-        <small v-if="session && position === 0">在第一步前检查会话。添加后使用新版动作格式，会话未就绪时结束，不执行后续步骤。</small>
-        <small v-if="guard && position === foregroundIndex(flow)">发送前核验可用图像定位、图像验证或文字验证。添加后将使用新版动作格式，核验未通过不继续发送。</small>
         <div
           class="picker-tabs"
           role="group"
@@ -312,6 +286,7 @@ function choose(type: string) {
               :aria-label="item.name"
               :disabled="
                 (replacing?.kind === 'operation' &&
+                  !replacingLegacy &&
                   replacing.type === item.id) ||
                   (item.firstOnly && (!!branchSteps || position !== 0))
               "

@@ -40,8 +40,9 @@ export const legacySteps: StepCompatibility = {
     return (
       step.kind === "operation" &&
       Object.hasOwn(protectedTitles, step.type) &&
-      (!operation ||
-        (!!step.input_mapping.wait_seconds && !operation.inputs.wait_seconds))
+      (operation
+        ? !!step.input_mapping.wait_seconds && !operation.inputs.wait_seconds
+        : step.type !== "open_qiwei" || !!step.input_mapping.wait_seconds)
     );
   },
   name(type) {
@@ -57,14 +58,10 @@ export const legacySteps: StepCompatibility = {
         : "")
     );
   },
-  issue(flow, s) {
-    const wait = timeoutValue(flow, s);
-    if (
-      typeof wait !== "number" ||
-      !Number.isInteger(wait) ||
-      wait < 1 ||
-      wait > 20
-    )
-      return { field: "wait_seconds", message: "请输入 1 到 20 的整数" };
+  issue() {
+    return {
+      field: "操作",
+      message: "旧版步骤已停用，请更换操作或删除此步骤后保存。",
+    };
   },
 };

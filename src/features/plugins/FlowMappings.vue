@@ -15,7 +15,7 @@ import type {
 const step = defineModel<MapStep>({ required: true });
 
 const props = defineProps<{
-  inputs?: Flow["inputs"]; guard?:boolean;
+  inputs?: Flow["inputs"];
   op: Target;
   describe?: (value: string) => string;
   resources: Resource[];
@@ -29,13 +29,18 @@ const labels: Record<string, string> = {
   region: "识别区域",
   resource: "图片模板",
   confidence: "最低置信度",
-  threshold: "最低置信度", count:"按键次数", interval_ms:"按键间隔（毫秒）",keys:"组合键",
+  threshold: "最低置信度",
+  count: "按键次数",
+  interval_ms: "按键间隔（毫秒）",
+  keys: "组合键",
   match: "点击位置",
   expect: "期望文字",
   expected_present: "期望存在",
 };
-function label(name:string) {
-  return name==="threshold" && step.value.kind==="operation"?"二值化阈值":(labels[name] ?? name)
+function label(name: string) {
+  return name === "threshold" && step.value.kind === "operation"
+    ? "二值化阈值"
+    : (labels[name] ?? name);
 }
 const exits = computed(() =>
   Object.keys(props.op.outputs).filter(
@@ -53,14 +58,14 @@ const fields = computed(() =>
     const available = props.resources.filter(
       (r) => !!r.version && r.definition.content.type === param.type,
     );
-    const options = props.guard ? [] : props
+    const options = props
       .sources(step.value.id, param.type)
       .filter((o) => !composite(param.type) || shapeMatches(o, param));
-    const optional = props.guard?[]:Object.entries(props.inputs ?? {}).filter(
+    const optional = Object.entries(props.inputs ?? {}).filter(
       ([, input]) => !input.required && compatible(param.type, input.type),
     );
     return {
-      reusable: props.guard?[]:props.reusableInputs?.(step.value.id, param) ?? [],
+      reusable: props.reusableInputs?.(step.value.id, param) ?? [],
       optional,
       name,
       param,

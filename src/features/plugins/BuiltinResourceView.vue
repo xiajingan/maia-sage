@@ -20,6 +20,7 @@ const action = (id: string) =>
 function stepName(id: string, key: string) {
   const step = action(id)?.steps.find((s) => s.id === key);
   return (
+    (Object.hasOwn(protectedTitles, key) ? protectedTitles[key] : undefined) ||
     step?.name ||
     (step && "type" in step ? protectedTitles[step.type] : undefined) ||
     key

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from "vue";
 import type { Action, Flow, Operation, Resource } from "./action-flow";
-import { protectedFlows } from "./action-entries";
 import { legacySteps } from "./legacy-action";
 import { publicOperations } from "./work-labels";
 import LegacyStepMappings from "./LegacyStepMappings.vue";
 import ActionFlowEditor from "./ActionFlowEditor.vue";
-defineProps<{
+const props = defineProps<{
   operations: Operation[];
   fragments?: Action[];
   resources: Resource[];
@@ -18,8 +17,17 @@ defineProps<{
 }>();
 const flow = defineModel<Flow>({ required: true });
 const editor = useTemplateRef("editor");
-const context = computed(() =>
-  flow.value.builtin ? protectedFlows[flow.value.builtin] : undefined,
+const firstLegacy = computed(() =>
+  flow.value.builtin
+    ? flow.value.steps.find(
+        (s) =>
+          s.kind === "operation" &&
+          legacySteps.match(
+            s,
+            props.operations.find((op) => op.id === s.type),
+          ),
+      )?.id
+    : undefined,
 );
 defineExpose({
   focusIssue: (publishing = true) =>
@@ -30,24 +38,21 @@ defineExpose({
   <ActionFlowEditor
     ref="editor"
     v-model="flow"
-    :operations="publicOperations(operations)"
+    :operations="publicOperations(operations, !flow.kind)"
     :fragments="fragments"
     :resources="resources"
     :read-only="readOnly"
     :problems="problems"
-    :context="context"
-    :initial-node="context ? flow.steps[0]?.id : undefined"
-    :compatibility="context ? legacySteps : undefined"
+    :initial-node="firstLegacy"
+    :compatibility="flow.builtin ? legacySteps : undefined"
   >
-    <template #legacy="{ step, describe, select }">
+    <template #legacy="{ step, describe }">
       <LegacyStepMappings
-        v-model="flow"
         :step="step"
         :describe="describe"
         :action-id="actionId"
         :step-resources="stepResources"
         :resource-path="resourcePath"
-        @select="select"
       />
     </template>
   </ActionFlowEditor>

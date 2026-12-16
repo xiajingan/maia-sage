@@ -3,7 +3,6 @@ import type { Step } from "./action-flow";
 import { metadata, directions, changeWait, waitMode } from "./step-settings";
 const step = defineModel<Step>({ required: true });
 defineProps<{
-  guard?: boolean;
   composed?: boolean;
   last?: boolean;
   canRetry: boolean;
@@ -96,7 +95,6 @@ function toggleRetry(enabled: boolean) {
     <template v-if="composed">
       <label class="flow-check"><input
         type="checkbox"
-        :disabled="guard && step.fail_fast !== false"
         :checked="step.fail_fast !== false"
         @change="step.fail_fast = ($event.target as HTMLInputElement).checked"
       >失败即结束</label>
@@ -154,9 +152,7 @@ function toggleRetry(enabled: boolean) {
       </template>
     </div>
     <small v-if="composed && step.kind === 'operation' && canRetry">最多执行
-      {{
-        (step.retry_count || 0) + 1
-      }}
+      {{ (step.retry_count || 0) + 1 }}
       次。成功或用完重试次数后才有结果，失败即结束不影响重试。</small>
   </fieldset>
 </template>

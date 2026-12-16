@@ -16,7 +16,7 @@ import { useWorkDirectory } from "./work-directory";
 import BuiltinResourceView from "./BuiltinResourceView.vue";
 import { useMemberMove, adaptation } from "./work-move";
 import { sectionPath, sections, type Section } from "./plugin-route";
-import { protectedFlows } from "./action-entries";
+import { systemEntries } from "./action-entries";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { WorkApi } from "../../api/work-plugins";
@@ -118,8 +118,8 @@ const builtin = computed(() => flow.value?.builtin);
 const source = computed(() =>
   builtin.value ? (selected.value as Action | undefined)?.baseline : undefined,
 );
-const protectedInfo = computed(() =>
-  builtin.value ? protectedFlows[builtin.value] : undefined,
+const entryInfo = computed(() =>
+  builtin.value ? systemEntries[builtin.value] : undefined,
 );
 const flow = ref<Flow>(),
   resource = ref<Resource["definition"]>();
@@ -139,10 +139,21 @@ const status = computed(() =>
     ? "修改未保存"
     : selected.value?.hasDraft
       ? "草稿已保存"
-      : selected.value?.version
-        ? "已发布"
-        : "尚未保存",
+      : initialAction.value
+        ? "待配置"
+        : selected.value?.version
+          ? "已发布"
+          : "尚未保存",
 );
+const initialAction = computed(
+  () =>
+    !!builtin.value &&
+    source.value?.template &&
+    selected.value?.version === 2 &&
+    !selected.value.hasDraft &&
+    flow.value?.kind === "action",
+);
+const canSave = computed(() => dirty.value || initialAction.value);
 const locked = computed(() => submitting.value || unknown.value);
 const timeline = ref(false);
 const sampleOpen = ref(false);
@@ -633,7 +644,7 @@ async function save(leaveAfter = false) {
     builtinResource.value ||
     !draft.value ||
     locked.value ||
-    !dirty.value ||
+    !canSave.value ||
     unavailable.value
   )
     return;
@@ -761,7 +772,7 @@ defineExpose({ guard });
             form="work-definition"
             :class="{ primary: dirty || !selected?.hasDraft }"
             type="submit"
-            :disabled="locked || !dirty || unavailable"
+            :disabled="locked || !canSave || unavailable"
           >
             保存草稿
           </button>
@@ -805,7 +816,7 @@ defineExpose({ guard });
         </select>
       </label>
       <small v-else>{{
-        builtin ? "所属插件 default · 内置动作" : "所属插件 " + pluginId
+        builtin ? "所属插件 default · 内置主动作" : "所属插件 " + pluginId
       }}</small>
       <span
         v-if="flow"
@@ -906,11 +917,17 @@ defineExpose({ guard });
         ></label>
       </fieldset>
     </details>
-    <small
-      v-if="protectedInfo"
-      class="muted"
-    >{{ protectedInfo.entry }} · {{ protectedInfo.hint }}</small>
-
+    <div
+      v-if="entryInfo"
+      role="status"
+    >
+      <strong>系统入口目前仅支持只读预检，发布不会实际{{
+        entryInfo.effect
+      }}。</strong>
+      <small v-if="initialAction">初始配置尚未接通「{{ entryInfo.purpose }}」。{{
+        entryInfo.remaining
+      }}</small>
+    </div>
     <div
       v-if="draft && result"
       class="flow-bar"
@@ -918,7 +935,13 @@ defineExpose({ guard });
       <div class="actions">
         <StatusText
           :label="status"
-          :tone="dirty ? 'warning' : selected ? 'success' : 'neutral'"
+          :tone="
+            dirty || initialAction
+              ? 'warning'
+              : selected
+                ? 'success'
+                : 'neutral'
+          "
         />
         <small>{{
           source?.template
@@ -1332,6 +1355,11 @@ defineExpose({ guard });
           离开后将丢弃未保存的输入。
         </p>
         <template v-if="confirming === 'publish'">
+          <p v-if="entryInfo">
+            发布仅更新动作定义。请核对「{{
+              entryInfo.purpose
+            }}」的完整步骤，预检通过不能证明业务已完成。
+          </p>
           <p v-if="moving">
             从 {{ result.versionLabel ?? pluginId }} 移除，添加到
             {{
@@ -1361,7 +1389,7 @@ defineExpose({ guard });
           </p>
           <p>
             {{
-              protectedInfo?.entry ??
+              entryInfo?.entry ??
                 (flow?.kind === "sub_action"
                   ? "仅供动作引用"
                   : flow
