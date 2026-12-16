@@ -225,6 +225,12 @@ function toggleLoop(event: globalThis.Event) {
         : "此操作无需填写参数。"
     }}
   </p>
+  <small v-if="step.kind === 'operation' && step.type === 'click'">
+    普通任务可点击已获准工作环境内可复核的控件。敏感提交须另获本轮授权。
+  </small>
+  <small v-if="step.kind === 'operation' && step.type === 'key_input' && op.inputs.key?.enum?.includes('enter')">
+    回车仅用于获准的发送或绑定提交，按键次数请留空或设为 1。
+  </small>
   <template
     v-for="{
       name,

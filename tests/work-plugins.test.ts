@@ -2102,3 +2102,118 @@ test("旧动作不展示只有新版操作能产生的字段，升级定义后�
   expect(paths()).toContain("$open.output.activated");
   expect(editor.operation("key_input")!.inputs.count).toBeDefined();
 });
+
+import { operationGroups } from "../src/features/plugins/work-labels";
+test("TC-SAGE-017 旧动作不提供新版定位，普通动作可定位点击，Enter 仅供授权提交", () => {
+  const ops = [
+    ...operations,
+    { ...operations[1]!, id: "uia_locate" },
+    {
+      ...operations[1]!,
+      id: "key_input",
+      inputs: {
+        key: { type: "string", required: true, enum: ["left", "enter"] },
+        count: { type: "integer", required: false, minimum: 1, maximum: 10 },
+      },
+    },
+  ] as Operation[];
+  const flow = ref(sample());
+  const editor = useActionFlow(
+    flow,
+    () => ops,
+    () => [],
+  );
+  const ids = () =>
+    operationGroups(ops, flow.value).flatMap((g) => g.items.map((o) => o.id));
+  const keys = () => editor.operation("key_input")!.inputs.key!.enum;
+  expect(ids()).not.toContain("uia_locate");
+  expect(keys()).toEqual(["left"]);
+  flow.value = {
+    ...flow.value,
+    kind: "action",
+    inputs: {},
+    outputs: {},
+    steps: [],
+  };
+  expect(ids()).toEqual(expect.arrayContaining(["uia_locate", "click"]));
+  expect(keys()).toEqual(["left"]);
+  flow.value.builtin = "bind";
+  expect(keys()).toContain("enter");
+  flow.value.builtin = "send";
+  expect(keys()).toContain("enter");
+  const step = editor.insert(0, "operation", "key_input");
+  if (step?.kind !== "operation") throw Error("按键步骤缺失");
+  step.input_mapping = {
+    key: { kind: "literal", value: "enter" },
+    count: { kind: "literal", value: 2 },
+  };
+  expect(editor.issues.value).toContainEqual(
+    expect.objectContaining({ field: "count" }),
+  );
+  step.input_mapping.count = { kind: "literal", value: 1 };
+  expect(editor.issues.value).toEqual([]);
+});
+
+test("TC-SAGE-017 按控件属性定位显示名称、角色与窗口范围，允许映射动作输入", async () => {
+  const flow = ref<Flow>({
+    ...sample(),
+    kind: "action",
+    steps: [],
+    outputs: {},
+    inputs: {
+      target: { type: "string", required: true, description: "目标名称" },
+    },
+  });
+  const locate: Operation = {
+    ...operations[1]!,
+    id: "uia_locate",
+    inputs: {
+      role: { type: "string", required: true },
+      name: { type: "string", required: true },
+      scope: {
+        type: "string",
+        required: false,
+        enum: ["workbench", "sidebar"],
+      },
+      name_match: {
+        type: "string",
+        required: false,
+        enum: ["exact", "prefix"],
+      },
+    },
+  };
+  const editor = useActionFlow(
+    flow,
+    () => [locate, ...operations],
+    () => [],
+  );
+  const step = editor.insert(0, "operation", "uia_locate");
+  if (step?.kind !== "operation") throw Error("缺少定位步骤");
+  step.input_mapping = {
+    name: { kind: "ref", value: "$input.target" },
+    role: { kind: "literal", value: "Button" },
+    scope: { kind: "literal", value: "sidebar" },
+    name_match: { kind: "literal", value: "prefix" },
+  };
+  const html = await renderToString(
+    h(FlowMappings, {
+      modelValue: step,
+      op: locate,
+      resources: [],
+      sources: editor.sources,
+    }),
+  );
+  for (const value of [
+    "控件角色来源",
+    "控件名称来源",
+    "$input.target",
+    "窗口范围来源",
+    "侧边栏",
+    "前缀匹配",
+  ])
+    expect(html).toContain(value);
+  const press = editor.insert(1, "operation", "click")!;
+  expect(editor.sources(press.id, "match").map((item) => item.path)).toEqual([
+    "$uia_locate.output.match",
+  ]);
+});

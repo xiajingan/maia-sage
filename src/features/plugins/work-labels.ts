@@ -1,6 +1,14 @@
 import type { Flow, Operation } from "./action-flow";
 const labels: Record<string, string> = {
   control: "目标控件",
+  scope: "窗口范围",
+  role: "控件角色",
+  name: "控件名称",
+  name_match: "名称匹配方式",
+  exact: "完全匹配",
+  source: "受保护值",
+  captured: "是否已采集",
+  written: "是否已写入",
   expected_state: "期望登录状态",
   logged_in: "是否已登录",
   state: "状态",
@@ -37,6 +45,15 @@ const controls = new Map([
   ["login_window", "登录窗口"],
   ["visible_workbench_app_result", "工作台唯一应用结果"],
 ]);
+const windowScopes = new Map([
+  ["main", "主窗口"],
+  ["workbench", "工作台"],
+  ["sidebar", "侧边栏"],
+  ["menu", "菜单"],
+  ["settings", "设置窗口"],
+  ["dialog", "对话框"],
+  ["search_popup", "搜索浮窗"],
+]);
 const loginStates = new Map([
   ["any", "仅读取"],
   ["signed_in", "要求已登录"],
@@ -44,6 +61,12 @@ const loginStates = new Map([
 ]);
 export function optionLabel(key: string, value: unknown) {
   const raw = String(value);
+  if (key === "scope") return windowScopes.get(raw) ?? raw;
+  if (key === "name_match" && raw === "exact") return "完全匹配";
+  if (key === "name_match" && raw === "prefix") return "前缀匹配";
+  if (key === "key" && raw === "enter") return "回车（Enter）";
+  if (key === "source" && raw === "binding_code") return "本轮绑定码";
+  if (key === "source" && raw === "message") return "待发正文";
   if (key === "expected_state") return loginStates.get(raw) ?? raw;
   return key === "control" ? (controls.get(raw) ?? raw) : raw;
 }
@@ -65,14 +88,14 @@ export function operationGroups(items: Operation[], flow: Flow, search = "") {
     (op) =>
       op.available &&
       (flow.kind ||
-        ![
-          "cv_text_locate",
-          "cv_text_contain",
-          "check_session_active",
-          "get_session_info",
-          "complex_key_input",
-          "wecom_locate",
-          "wecom_login_state",
+        [
+          "open_qiwei",
+          "cv_locate",
+          "cv_contain",
+          "ocr_verify",
+          "click",
+          "key_input",
+          "paste",
         ].includes(op.id)) &&
       (op.scope === "common" || op.environment === flow.environment) &&
       [op.name, op.description, op.id].join(" ").toLowerCase().includes(query),

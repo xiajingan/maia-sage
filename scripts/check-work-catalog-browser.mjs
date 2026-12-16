@@ -4,6 +4,19 @@ import { expect } from "@playwright/test";
 import { join } from "node:path";
 import { common, environment } from "./check-work-plugins-browser.mjs";
 
+const windowScope = {
+  type: "string",
+  required: false,
+  enum: [
+    "main",
+    "workbench",
+    "sidebar",
+    "menu",
+    "settings",
+    "dialog",
+    "search_popup",
+  ],
+};
 const modifiedAt = "2026-12-13T11:00:00Z";
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -19,6 +32,7 @@ const builtin = (id, name, key) => ({
   ...member(id, {
     name,
     builtin: key,
+    ...(key === "exit" && { exitPhase: "confirmed" }),
     kind: "action",
     environment: "wecom",
     description: "核对企微登录状态后处理窗口",
@@ -39,7 +53,7 @@ const builtin = (id, name, key) => ({
         kind: "operation",
         input_mapping: {},
       },
-      key === "exit"
+      key.startsWith("exit")
         ? {
             id: "profile",
             type: "wecom_locate",
@@ -68,16 +82,20 @@ const builtin = (id, name, key) => ({
           },
     ],
   }),
-  baseline: {
-    pluginVersion: 5,
-    template: true,
-    manifestDigest: "a".repeat(64),
-    branches: [1, 2].map((version) => ({
-      version,
-      file: "wecom/" + key + "-" + version + ".json",
-      digest: "b".repeat(64),
-    })),
-  },
+  ...(key === "exit_preview"
+    ? { version: null }
+    : {
+        baseline: {
+          pluginVersion: 5,
+          template: true,
+          manifestDigest: "a".repeat(64),
+          branches: [1, 2].map((version) => ({
+            version,
+            file: "wecom/" + key + "-" + version + ".json",
+            digest: "b".repeat(64),
+          })),
+        },
+      }),
 });
 const image = member("91", {
   name: "工作台图标",
@@ -131,7 +149,8 @@ export async function checkCatalog(page, origin) {
       [
         builtin("1", "发送企微消息", "send"),
         builtin("2", "绑定企微账号", "bind"),
-        builtin("3", "退出企微", "exit"),
+        builtin("3", "确认后退出企微", "exit"),
+        builtin("17", "退出企微确认", "exit_preview"),
         regular,
       ],
       [
@@ -223,6 +242,34 @@ export async function checkCatalog(page, origin) {
                   },
                   outputs: { found: "boolean", match: "match" },
                 },
+                {
+                  ...common,
+                  id: "uia_locate",
+                  name: "按控件属性定位",
+                  inputs: {
+                    role: { type: "string", required: true },
+                    name: { type: "string", required: true },
+                    name_match: {
+                      type: "string",
+                      required: false,
+                      enum: ["exact", "prefix"],
+                    },
+                    scope: windowScope,
+                    region: { type: "region", required: false },
+                  },
+                  outputs: { found: "boolean", match: "match" },
+                },
+                {
+                  ...common,
+                  id: "ocr_locate",
+                  name: "文字定位",
+                  inputs: {
+                    text: { type: "string", required: true },
+                    scope: windowScope,
+                    region: common.inputs.region,
+                  },
+                  outputs: { found: "boolean", match: "match" },
+                },
                 ...["cv_text_locate", "cv_text_contain"].map((id, i) => ({
                   ...common,
                   id,
@@ -250,6 +297,11 @@ export async function checkCatalog(page, origin) {
                   id: "key_input",
                   name: "输入按键",
                   inputs: {
+                    key: {
+                      type: "string",
+                      required: true,
+                      enum: ["left", "enter"],
+                    },
                     count: {
                       type: "integer",
                       required: false,
@@ -469,6 +521,13 @@ export async function checkCatalog(page, origin) {
   await field("筛选所属插件").selectOption({ label: "全部插件" });
   await expect(main.getByText("绑定码已提交，待核验")).toBeVisible();
   await expect(main.locator(".compact-header h1")).toHaveText("插件动作");
+  for (const name of [
+    "发送企微消息",
+    "绑定企微账号",
+    "退出企微确认",
+    "确认后退出企微",
+  ])
+    await expect(link("编辑 " + name)).toBeVisible();
   await capture("actions");
   await page.setViewportSize({ width: 360, height: 800 });
   await capture("actions360");
@@ -482,15 +541,15 @@ export async function checkCatalog(page, origin) {
   await expect(main.locator(".flow-grid").getByLabel("动作名称")).toHaveCount(
     0,
   );
-  await expect(main).toContainText("Celt 0.3.28");
-  await expect(main).toContainText("不发送消息");
+  await expect(main).toContainText("Celt 0.3.29");
+  await expect(main).toContainText("核验新增消息");
   await expect(field("仅作为子动作")).toHaveCount(0);
   await expect(button("保存草稿")).toBeEnabled();
   await capture("builtin-head");
   await button("保存草稿").click();
   await expect(button("发布")).toBeEnabled();
   await expect(button("保存草稿")).toBeDisabled();
-  await expect(main).toContainText("不发送消息");
+  await expect(main).toContainText("核验新增消息");
   await button("发布").click();
   await expect(page.getByRole("dialog")).toContainText("发布仅更新动作定义");
   await button("取消").click();
@@ -582,12 +641,18 @@ export async function checkCatalog(page, origin) {
   assert.equal(submitted.post_wait_max_ms, 350);
   for (const [name, id] of [
     ["绑定企微账号", "bind"],
-    ["退出企微", "exit"],
+    ["退出企微确认", "exit_preview"],
+    ["确认后退出企微", "exit"],
   ]) {
     await link("编辑 " + name).click();
     await expect(main).toContainText(
-      id === "bind" ? "不提交绑定码" : "核验登录页",
+      id === "bind"
+        ? "核验绑定结果"
+        : id === "exit_preview"
+          ? "不会退出企微"
+          : "重新定位",
     );
+    await expect(button("保存草稿")).toBeEnabled();
     await node("检查企微登录状态").click();
     await button("删除步骤").click();
     await node("打开企微").click();
@@ -595,13 +660,30 @@ export async function checkCatalog(page, origin) {
     await button("更换操作").click();
     await button("输入按键").click();
     await button("确认更换").click();
+    await main.getByLabel("按键来源").selectOption("literal");
+    if (id === "bind") {
+      await main.getByLabel("常量值").selectOption({ label: "回车（Enter）" });
+    } else {
+      await expect(
+        main.getByRole("option", { name: "回车（Enter）" }),
+      ).toHaveCount(0);
+    }
     await button("保存草稿").click();
     await expect(button("发布")).toBeEnabled();
     assert.equal(calls.at(-1).definition.builtin, id);
+    assert.equal(
+      calls.at(-1).definition.exitPhase,
+      id === "exit" ? "confirmed" : undefined,
+    );
     assert.equal(calls.at(-1).definition.steps[1].type, "key_input");
+    assert.equal(
+      calls.at(-1).definition.steps[1].input_mapping.key.value,
+      id === "bind" ? "enter" : "left",
+    );
     await button("返回插件动作").click();
   }
   const old = plugins[0].actions[2];
+  delete old.definition.exitPhase;
   delete old.definition.kind;
   old.definition.steps = ["open_qiwei", "open_profile"].map((type) => ({
     id: type,
@@ -610,7 +692,8 @@ export async function checkCatalog(page, origin) {
     input_mapping: { wait_seconds: { kind: "literal", value: 5 } },
   }));
   const prior = calls.length;
-  await link("编辑 退出企微").click();
+  await link("编辑 确认后退出企微").click();
+  await expect(main).toContainText("旧版退出");
   await expect(main.getByText("旧版步骤已停用", { exact: true })).toBeVisible();
   await button("升级当前草稿为新版动作").click();
   await button("保存草稿").click();
@@ -625,6 +708,7 @@ export async function checkCatalog(page, origin) {
   await button("保存草稿").click();
   await expect(button("发布")).toBeEnabled();
   assert.equal(calls.length, prior + 1);
+  assert.equal(calls.at(-1).definition.exitPhase, undefined);
   assert.deepEqual(calls.at(-1).definition.steps, [
     {
       id: "open_qiwei",
@@ -782,6 +866,23 @@ export async function checkCatalog(page, origin) {
   );
   await expect(main.getByText("$cv_text_locate.output.match")).toHaveCount(1);
   await expect(main.getByLabel("二值化阈值来源")).toHaveCount(0);
+  await operation.selectOption("uia_locate");
+  await button("确认更换").click();
+  await main.getByLabel("控件角色来源").selectOption("literal");
+  await main.getByLabel("常量值").fill("Button");
+  await main.getByLabel("控件名称来源").selectOption("literal");
+  await main.getByLabel("常量值").nth(1).fill("打开任务会话");
+  await main.getByLabel("名称匹配方式来源").selectOption("literal");
+  await main.getByLabel("常量值").nth(2).selectOption({ label: "前缀匹配" });
+  await main.getByLabel("窗口范围来源").selectOption("literal");
+  await main.getByLabel("常量值").nth(3).selectOption({ label: "工作台" });
+  await main.getByLabel("识别区域来源").selectOption("92/2");
+  await operation.selectOption("ocr_locate");
+  await expect(replace).toContainText("控件名称");
+  await button("确认更换").click();
+  await expect(main.getByLabel("常量值")).toHaveValue("workbench");
+  await expect(main.getByLabel("识别区域来源")).toHaveValue("92/2");
+  await expect(main.getByLabel("控件角色来源")).toHaveCount(0);
   await button("添加步骤").click();
   await button("输入组合键").click();
   await main.getByLabel("组合键来源").selectOption("literal");

@@ -89,11 +89,22 @@ export function useActionFlow(
 ) {
   function operation(type: string) {
     const op = operations().find((item) => item.id === type);
-    if (!op || flow.value.kind) return op;
+    if (!op) return;
+    const key = op.inputs.key;
+    if (flow.value.kind && type !== "key_input") return op;
     // Match the signed legacy schema until the user upgrades this definition.
     const inputs = { ...op.inputs };
     delete inputs.expected_present;
     if (type === "key_input") {
+      const { kind, builtin } = flow.value;
+      if (
+        key?.enum &&
+        kind !== "sub_action" &&
+        builtin !== "bind" &&
+        builtin !== "send"
+      )
+        inputs.key = { ...key, enum: key.enum.filter((v) => v !== "enter") };
+      if (kind) return { ...op, inputs };
       delete inputs.count;
       delete inputs.interval_ms;
     }
@@ -851,6 +862,20 @@ export function useActionFlow(
           id: s.id,
           field: "提前退出",
           message: "请选择当前操作的布尔输出，或执行全部轮次",
+        });
+      const { key, count } = s.input_mapping;
+      if (
+        s.kind === "operation" &&
+        s.type === "key_input" &&
+        key?.kind === "literal" &&
+        key.value === "enter" &&
+        count &&
+        (count.kind !== "literal" || count.value !== 1)
+      )
+        list.push({
+          id: s.id,
+          field: "count",
+          message: "回车提交只允许一次，请留空或设为常量 1。",
         });
       for (const [field, param] of Object.entries(op.inputs)) {
         if (

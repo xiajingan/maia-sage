@@ -16,7 +16,7 @@ import { useWorkDirectory } from "./work-directory";
 import BuiltinResourceView from "./BuiltinResourceView.vue";
 import { useMemberMove, adaptation } from "./work-move";
 import { sectionPath, sections, type Section } from "./plugin-route";
-import { systemEntries } from "./action-entries";
+import { legacyExit, systemEntries } from "./action-entries";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { WorkApi } from "../../api/work-plugins";
@@ -119,7 +119,9 @@ const source = computed(() =>
   builtin.value ? (selected.value as Action | undefined)?.baseline : undefined,
 );
 const entryInfo = computed(() =>
-  builtin.value ? systemEntries[builtin.value] : undefined,
+  builtin.value === "exit" && !flow.value?.exitPhase
+    ? legacyExit
+    : builtin.value ? systemEntries[builtin.value] : undefined,
 );
 const flow = ref<Flow>(),
   resource = ref<Resource["definition"]>();
@@ -148,7 +150,8 @@ const status = computed(() =>
 const initialAction = computed(
   () =>
     !!builtin.value &&
-    source.value?.template &&
+    (source.value?.template ||
+      (builtin.value === "exit_preview" && selected.value?.version === null)) &&
     !selected.value?.hasDraft &&
     flow.value?.kind === "action",
 );
@@ -497,7 +500,7 @@ async function loadHistory() {
       } else if (!page.nextCursor) {
         origin.value = undefined;
         if (
-          builtin.value &&
+          source.value &&
           ![...(prev?.items ?? []), ...items].some(
             (item) => item.memberVersion === 2,
           )
@@ -920,7 +923,8 @@ defineExpose({ guard });
       v-if="entryInfo"
       role="status"
     >
-      <strong>{{ entryInfo.purpose }}（Celt 0.3.28）</strong>
+      <strong>{{ entryInfo.purpose }}</strong>
+      <span v-if="entryInfo !== legacyExit">（新版示例需 Celt 0.3.29 或以上）</span>
       {{ entryInfo.scope }}
       <small v-if="initialAction">当前为初始示例，请核对步骤并保存草稿。</small>
     </div>
