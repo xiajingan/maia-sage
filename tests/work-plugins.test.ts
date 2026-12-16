@@ -1883,3 +1883,27 @@ test.each(["send", "bind", "exit"] as const)(
     );
   },
 );
+
+test("旧动作不展示只有新版操作能产生的字段，升级定义后可用", () => {
+  const flow = ref(sample());
+  const registry = [
+    { ...operations[0]!, outputs: { activated: "boolean" } },
+    {
+      ...operations[0]!, id: "key_input",
+      inputs: {
+        key: { type: "string", required: true },
+        count: { type: "integer", required: false },
+        interval_ms: { type: "integer", required: false },
+      },
+      outputs: { count: "integer" },
+    },
+  ] as Operation[];
+  const editor = useActionFlow(flow, () => registry, () => []);
+  const paths = () => editor.produced(flow.value.steps[0]!).map((o) => o.path);
+  expect(paths()).not.toContain("$prev.open.output.activated");
+  expect(Object.keys(editor.operation("key_input")!.inputs)).toEqual(["key"]);
+  expect(editor.operation("key_input")!.outputs).toEqual({});
+  flow.value.kind = "action";
+  expect(paths()).toContain("$open.output.activated");
+  expect(editor.operation("key_input")!.inputs.count).toBeDefined();
+});

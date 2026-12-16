@@ -586,9 +586,19 @@ onMounted(() => props.returnPosition
             v-for="[field, input] in actionInputs"
             :key="field"
           >
-            <small v-if="'description' in input && input.description">{{input.description}}</small>
-            <StructuredValue v-if="input.type==='array'||input.type==='object'" v-model="inputValues[field]" :shape="input" :label="input.label || field" :optional="!input.required" :disabled="publishing||!!pending"/>
-            <label v-else :for="'publish-input-' + field">{{ input.label || field }}</label>
+            <small v-if="'description' in input && input.description">{{ input.description }}</small>
+            <StructuredValue
+              v-if="input.type==='array'||input.type==='object'"
+              v-model="inputValues[field]"
+              :shape="input"
+              :label="input.label || field"
+              :optional="!input.required"
+              :disabled="publishing||!!pending"
+            />
+            <label
+              v-else
+              :for="'publish-input-' + field"
+            >{{ input.label || field }}</label>
             <select
               v-if="input.type === 'boolean'"
               :id="'publish-input-' + field"

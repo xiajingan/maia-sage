@@ -87,7 +87,21 @@ export function useActionFlow(
   compatibility?: () => StepCompatibility | undefined,
   fragments: () => Action[] = () => [],
 ) {
-  const operation = (type: string) => operations().find((op) => op.id === type);
+  function operation(type: string) {
+    const op = operations().find((item) => item.id === type);
+    if (!op || flow.value.kind) return op;
+    // Match the signed legacy schema until the user upgrades this definition.
+    const inputs = { ...op.inputs };
+    delete inputs.expected_present;
+    if (type === "key_input") {
+      delete inputs.count;
+      delete inputs.interval_ms;
+    }
+    const outputs = ["open_qiwei", "click", "key_input", "paste"].includes(type)
+      ? {}
+      : op.outputs;
+    return { ...op, inputs, outputs };
+  }
   const candidates = computed(() =>
     fragments().filter(
       (a) =>
