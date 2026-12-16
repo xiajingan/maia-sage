@@ -653,6 +653,7 @@ export async function checkCatalog(page, origin) {
           : "重新定位",
     );
     await expect(button("保存草稿")).toBeEnabled();
+    await expect(button("改为确认后退出")).toHaveCount(0);
     await node("检查企微登录状态").click();
     await button("删除步骤").click();
     await node("打开企微").click();
@@ -683,7 +684,36 @@ export async function checkCatalog(page, origin) {
     await button("返回插件动作").click();
   }
   const old = plugins[0].actions[2];
+  old.version = 3;
+  old.hasDraft = false;
+  old.baseline.template = false;
   delete old.definition.exitPhase;
+  const before = globalThis.structuredClone(old.definition);
+  const saves = calls.length;
+  await link("编辑 确认后退出企微").click();
+  const convert = button("改为确认后退出");
+  await expect(convert).toBeEnabled();
+  await convert.click();
+  const conversion = page.getByRole("dialog", { name: "改为确认后退出？" });
+  await expect(conversion).toContainText("独立运行");
+  await expect(conversion).toContainText("保留所有现有步骤");
+  await button("取消").click();
+  await expect(button("保存草稿")).toBeDisabled();
+  await convert.click();
+  await button("确认转换").click();
+  await expect(convert).toHaveCount(0);
+  await expect(main).toContainText("重新定位");
+  await expect(button("发布")).toBeDisabled();
+  assert.equal(calls.length, saves);
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.equal(calls.length, saves + 1);
+  assert.deepEqual(calls.at(-1).definition, {
+    ...before,
+    exitPhase: "confirmed",
+  });
+  await button("返回插件动作").click();
+  old.definition = before;
   delete old.definition.kind;
   old.definition.steps = ["open_qiwei", "open_profile"].map((type) => ({
     id: type,
@@ -694,6 +724,7 @@ export async function checkCatalog(page, origin) {
   const prior = calls.length;
   await link("编辑 确认后退出企微").click();
   await expect(main).toContainText("旧版退出");
+  await expect(convert).toHaveCount(0);
   await expect(main.getByText("旧版步骤已停用", { exact: true })).toBeVisible();
   await button("升级当前草稿为新版动作").click();
   await button("保存草稿").click();
@@ -939,5 +970,8 @@ export async function checkCatalog(page, origin) {
   );
   await page.evaluate(() => (document.documentElement.style.fontSize = ""));
   await page.setViewportSize({ width: 1280, height: 900 });
+  await link("查看 确认后退出企微").click();
+  await expect(main).toContainText("旧版退出");
+  await expect(convert).toHaveCount(0);
   await page.unroute(/\/api\/mud\/v1\/work-plugins/);
 }

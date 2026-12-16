@@ -2,6 +2,7 @@
   <label>预览状态
     <select id="plugin-preview-state">
       <option value="work">工作插件</option>
+      <option value="legacyExit">旧版退出企微</option>
       <option value="list">签名包与历史版本</option>
       <option value="member">仅使用权</option>
       <option value="empty">空目录</option>
@@ -39,6 +40,12 @@ function render(mode) {
     view.innerHTML=title('工作插件','<button data-view="list">签名包登记与历史版本</button>')+links+panel('<h2>default</h2><p>default-2026-12-13-19:00:00 · 有草稿</p><button data-view="workDetail">5 项动作</button><button data-view="workResources">2 项资源</button><button data-view="workHistory">版本历史</button>')+panel('<h2>ops</h2><p>从未发布</p>');
   } else if (['workDetail','workResources','workHistory'].includes(mode)) {
     view.innerHTML=title(mode==='workResources'?'插件资源':mode==='workHistory'?'版本时间线':'插件动作')+links+panel(mode==='workResources'?'<h2>图片模板与识别区域</h2><p>工作台 · 模板图片 · default v2</p><p>导航区 · 窗口比例 · default v1</p>':mode==='workHistory'?'<p>default-2026-12-13-19:00:00 · 检查工作台 · v2</p><p>default-2026-12-12-18:40:10 · 检查工作台 · v1</p>':'<h2>发送企微消息 · 绑定企微账号</h2><p>提交前须获本轮授权</p><h2>退出企微确认 · 确认后退出企微</h2><p>分别编辑。先预览身份，确认后再按同版定义退出</p><h2>检查工作台</h2><p>企业微信 · 最低置信度 → 是否通过 · 最近执行部分完成 · 拟移至 ops</p><button data-view="workEdit">编辑</button>');
+  } else if (mode === 'legacyExit') {
+    view.innerHTML = title('退出企微 · v3') + panel('<p>此版本在一次执行中预览和确认退出。</p><button data-view="convertExit">改为确认后退出</button>');
+  } else if (mode === 'convertExit') {
+    view.innerHTML = title('改为确认后退出？') + panel('<p>「退出企微确认」将独立运行，先生成身份预览。操作者确认后，才会运行当前动作。</p><p>转换会保留所有现有步骤。请检查并移除重复的预览步骤，确认退出前会重新定位。</p><button data-view="legacyExit">取消</button><button class="primary" data-view="confirmedExit">确认转换</button>');
+  } else if (mode === 'confirmedExit') {
+    view.innerHTML = title('退出企微 · 修改未保存') + panel('<p>确认后退出企微。保存草稿并发布后才生效，请确保同一插件版本包含两个动作。</p><button data-view="legacyExit">放弃修改</button>');
   } else if (mode==='workEdit'){
     view.innerHTML=title('检查工作台','<button data-view="workHistory">版本时间线</button>','<button data-view="workDetail">返回插件动作</button>')+panel('<h2>步骤流程</h2><p>Action 输入 · 最低置信度（数字）</p><p>01 打开企微 · 企微专属</p><p>02 图像定位 · 最多 3 次 · 最低置信度</p><p>03 条件判断 · 第 2 步是否找到</p><p>04 点击 · 第 2 步匹配位置</p><p>Action 输出 · 是否已点击</p>');
   } else if (mode === 'detail') {
