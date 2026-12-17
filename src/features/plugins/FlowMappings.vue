@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActionTextValue from "../../ui/ActionTextValue.vue";
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { composite, initial, shapeMatches } from "../../ui/action-values";
 import { computed } from "vue";
@@ -374,6 +375,12 @@ function toggleLoop(event: globalThis.Event) {
             <option :value="true">是</option>
             <option :value="false">否</option>
           </select>
+          <ActionTextValue
+            v-else-if="param.type === 'string' && (step.kind === 'action_ref' || (step.type === 'paste' && name === 'text'))"
+            v-model="value.value"
+            rows="3"
+            :required="param.required"
+          />
           <input
             v-else
             v-model="value.value"

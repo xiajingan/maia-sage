@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActionTextValue from "../../ui/ActionTextValue.vue";
 import StructuredValue from "../../ui/StructuredValue.vue";
 import type { Flow } from "./action-flow";
 const input = defineModel<Flow["inputs"][string]>({ required: true });
@@ -21,11 +22,17 @@ defineProps<{ label?: string }>();
       <option :value="true">是</option>
       <option :value="false">否</option>
     </select>
+    <ActionTextValue
+      v-else-if="input.type === 'string'"
+      v-model="input.default"
+      rows="2"
+      @change="input.default === '' && delete input.default"
+    />
     <input
       v-else
       :key="input.type"
       v-model="input.default"
-      :type="input.type === 'string' ? 'text' : 'number'"
+      type="number"
       :step="input.type === 'integer' ? 1 : 'any'"
       @change="input.default === '' && delete input.default"
     >

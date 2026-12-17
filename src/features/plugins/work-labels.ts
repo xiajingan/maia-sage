@@ -25,6 +25,8 @@ const labels: Record<string, string> = {
   interval_ms: "按键间隔（毫秒）",
   keys: "组合键",
   text: "文本",
+  text_length: "文本长度",
+  multiline: "是否包含换行",
   expect: "期望文字",
   expected_present: "期望存在",
   successed: "是否成功",

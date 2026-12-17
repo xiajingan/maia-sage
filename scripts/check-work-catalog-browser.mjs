@@ -296,6 +296,17 @@ export async function checkCatalog(page, origin) {
                   },
                 })),
                 {
+                  ...common,
+                  id: "paste",
+                  name: "粘贴",
+                  evidence: "focused_control",
+                  risk: "input",
+                  retry: "never",
+                  contract: { ...common.contract, retryable: false, effects: ["向当前已核实的输入控件粘贴文本"] },
+                  inputs: { text: { type: "string", required: true } },
+                  outputs: { text_length: "integer", multiline: "boolean" },
+                },
+                {
                   ...environment,
                   id: "complex_key_input",
                   name: "输入组合键",
@@ -947,6 +958,12 @@ export async function checkCatalog(page, origin) {
   await main.getByLabel("按键间隔（毫秒）来源").selectOption("literal");
   await expect(main.getByLabel("常量值").first()).toHaveValue("1");
   await expect(main.getByLabel("常量值").last()).toHaveValue("100");
+  await button("添加步骤").click();
+  await button("粘贴").click();
+  await main.getByLabel("文本来源").selectOption("literal");
+  const lines = "第一行\n 第二行 ";
+  await main.getByLabel("常量值").fill(lines);
+  await expect(main.getByLabel("常量值")).toHaveValue(lines);
   await link("可用操作").click();
   await button("放弃离开").click();
   await page.reload();

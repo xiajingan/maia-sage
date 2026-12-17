@@ -554,3 +554,33 @@ test("新版发送步骤不足时提示重新编排，不自动改写历史步�
   );
   expect(await view()).not.toContain("需更新发送步骤");
 });
+
+// TC-SAGE-017
+test("通用粘贴保留多行常量与动作输入，焦点核验区分新旧契约", async () => {
+  const op: Operation = {
+    ...read, id: "paste", name: "粘贴", risk: "input", retry: "never", evidence: "focused_control",
+    inputs: { text: { type: "string", required: true } }, outputs: { multiline: "boolean" },
+    contract: { ...read.contract, retryable: false, defaults: {} },
+  };
+  const detail = (operation: Operation) => renderToString(h(WorkOperationDetail, { op: operation, scope: "通用" }));
+  expect(await detail(op)).toContain("核验依据 · 当前输入控件焦点");
+  expect(await detail({ ...op, evidence: "search_focus" })).toContain("核验依据 · 搜索框焦点");
+  const text = "第一行\n 第二行 ";
+  const flow = ref<Flow>({
+    name: "输入备注", kind: "action", environment: "wecom", inputs: {
+      note: { type: "string", description: "多行备注", required: true, default: text },
+    }, outputs: {}, steps: [],
+  });
+  const editor = useActionFlow(flow, () => [op], () => []);
+  const step = editor.insert(0, "operation", op.id);
+  if (step?.kind !== "operation") throw Error("缺少粘贴步骤");
+  step.input_mapping.text = { kind: "literal", value: text };
+  const html = await renderToString(h(FlowMappings, {
+    modelValue: step, op, resources: [], sources: editor.sources,
+  }));
+  expect(html).toContain("<textarea");
+  expect(html).toContain(text);
+  expect(editor.issues.value).toEqual([]);
+  step.input_mapping.text = { kind: "ref", value: "$input.note" };
+  expect(editor.issues.value).toEqual([]);
+});

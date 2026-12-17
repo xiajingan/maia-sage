@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActionTextValue from "../../ui/ActionTextValue.vue";
 import { defineAsyncComponent } from "vue"
 import {accepts,shapeMatches,type Value} from "../../ui/action-values"
 import {flowDefaults,flowCommand,type FlowOption} from "./action-flow-task"
@@ -616,13 +617,20 @@ onMounted(() => props.returnPosition
                 否
               </option>
             </select>
+            <ActionTextValue
+              v-else-if="input.type === 'string'"
+              :id="'publish-input-' + field"
+              v-model="inputValues[field]"
+              rows="2"
+              :disabled="publishing || !!pending"
+              :required="input.required"
+            />
             <input
               v-else-if="input.type!=='array' && input.type!=='object'"
               :id="'publish-input-' + field"
               v-model="inputValues[field]"
-              :type="input.type === 'string' ? 'text' : 'number'"
+              type="number"
               :step="input.type === 'integer' ? '1' : 'any'"
-              :maxlength="input.type === 'string' ? 1000 : undefined"
               :disabled="publishing || !!pending"
               :required="input.required"
             >

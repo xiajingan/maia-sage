@@ -1151,7 +1151,10 @@ try {
   const typePicker = page.getByRole("combobox", { name: "任务类型" });
   await typePicker.selectOption("action:801:2");
   await page.getByLabel("联系人名称").fill("企鹅");
-  await page.getByLabel("消息文本").fill("用于核对资格的合成文本");
+  const input = page.getByLabel("消息文本");
+  await input.fill("首行\n 第二行 ");
+  await expect(input).toHaveValue("首行\n 第二行 ");
+  await input.fill("用于核对资格的合成文本");
   await button("立即执行").click();
   await expect(page.getByText("当前终端缺少此动作所需的 Plugin 版本。", { exact: false })).toBeVisible();
   await expect(typePicker).toBeEnabled();

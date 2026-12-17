@@ -17,6 +17,7 @@ const evidence: Record<string, string> = {
   model: "已获准的模型",
   verified_control: "控件和匹配位置",
   search_focus: "搜索框焦点",
+  focused_control: "当前输入控件焦点",
 };
 const meta = [
   ["success", "是否成功", "boolean"],
