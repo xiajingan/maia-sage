@@ -23,7 +23,9 @@ type Options = Awaited<ReturnType<FixedTaskApi["getFixedTaskOptions"]>>;
 type TaskPage = Awaited<ReturnType<FixedTaskApi["listFixedTasks"]>>;
 type PublishInput = Parameters<FixedTaskApi["publishFixedTask"]>[1];
 type ActionOption = NonNullable<Options["actions"]>[number];
-type PendingMetadata = Pick<PublishInput, "requestId" | "accountId" | "type"> & {
+type PendingMetadata = Pick<PublishInput, "requestId" | "type"> & {
+  accountId?: string;
+  terminalId?: string;
   action?: Pick<ActionOption, "id" | "version">;
   plugin?: Pick<FlowOption,"pluginId"|"pluginVersion">;
 };
@@ -47,6 +49,10 @@ const flowAccountPage=useWorkspaceRead<Options>(props.controller,props.workspace
 const extraFlows=ref<FlowOption[]>([])
 const extraAccounts=ref<Options["accounts"]>([])
 const flows=computed(()=>[...(options.result.value?.flows??[]),...extraFlows.value])
+const flowGroups = computed(() => [
+  { label: "工作插件 · Windows", items: flows.value.filter(item => item.environment === "windows") },
+  { label: "工作插件 · 企业微信", items: flows.value.filter(item => item.environment === "wecom") },
+].filter(group => group.items.length));
 const flowCursor=computed(()=>(flowPage.result.value??options.result.value)?.nextFlowCursor)
 const flowAccountCursor=computed(()=>(flowAccountPage.result.value??options.result.value)?.nextFlowAccountCursor)
 const flowKey=(item:Pick<FlowOption,"id"|"version"|"pluginId"|"pluginVersion">)=>`flow:${item.pluginId}:${item.pluginVersion}:${item.id}:${item.version}`
@@ -69,6 +75,42 @@ const publishOpen = ref(false);
 const publishTitle = useTemplateRef("publishTitle");
 const publishType = useTemplateRef("publishType");
 const selectedAccount = ref("");
+const selectedTerminal = ref("");
+const windows = computed(() => flow.value?.environment === "windows");
+const terminals = ref<{ terminalId: string; label: string }[]>([]);
+const terminalCursor = ref<string>();
+const terminalBusy = ref(false);
+const terminalError = ref(false);
+let terminalRequest: globalThis.AbortController | undefined;
+async function loadTerminals() {
+  if (terminalBusy.value) return;
+  const { signal } = terminalRequest = new globalThis.AbortController();
+  terminalBusy.value = true;
+  terminalError.value = false;
+  try {
+    const page = await props.controller.listTerminals(terminalCursor.value, signal);
+    if (!page || signal.aborted) return;
+    const owned = page.items.filter(item => item.access?.state === "registered" &&
+      item.access.allowedActions.length > 0 && !terminals.value.some(t => t.terminalId === item.terminalId));
+    terminals.value.push(...owned.map(item => ({
+      terminalId: item.terminalId, label: item.displayName ?? item.hostname,
+    })));
+    terminalCursor.value = page.nextCursor ?? undefined;
+  } catch {
+    if (!signal.aborted) terminalError.value = true;
+  } finally {
+    if (!signal.aborted) terminalBusy.value = false;
+  }
+}
+watch([windows, publishOpen], ([forWindows, open]) => {
+  terminalRequest?.abort();
+  terminalBusy.value = false;
+  terminalError.value = false;
+  terminals.value = [];
+  terminalCursor.value = undefined;
+  if (forWindows && open) void loadTerminals();
+});
+onScopeDispose(() => terminalRequest?.abort());
 const selectedType = ref("");
 const requestId = ref("");
 const pending = ref<PublishInput>();
@@ -81,8 +123,8 @@ const publishedId = ref<string>();
 const accountChoices = useTemplateRef("accountChoices");
 const taskRows = useTemplateRef("taskRows");
 const taskList = useTemplateRef("taskList");
-const publishedAccountIds = computed(() => tasks.result.value?.items.map((item) => item.accountId) ?? []);
-const optionAccountIds = computed(() => publishOpen.value
+const publishedAccountIds = computed(() => tasks.result.value?.items.flatMap((item) => item.accountId ? [item.accountId] : []) ?? []);
+const optionAccountIds = computed(() => publishOpen.value && !windows.value
   ? accounts.value.map((item) => item.accountId) : []);
 const names = useWorkAccountNames(
   props.controller,
@@ -146,7 +188,10 @@ watch(selectedType, () => {
   if(!accounts.value.some(item=>item.accountId===selectedAccount.value))selectedAccount.value=accounts.value[0]?.accountId??""
 }, { flush: "sync" });
 const account = computed(() => accounts.value.find(({ accountId }) => accountId === selectedAccount.value));
-const canPublish = computed(() => Boolean(account.value && (taskType.value||flow.value) && requestId.value &&
+const targetReady = computed(() => windows.value
+  ? terminals.value.some(t => t.terminalId === selectedTerminal.value)
+  : !!account.value);
+const canPublish = computed(() => Boolean(targetReady.value && (taskType.value||flow.value) && requestId.value &&
   !publishing.value && (!action.value || pending.value || validInputs.value)));
 const previewText = computed(() => taskType.value && requestId.value
   ? `${taskType.value.text} #${requestId.value.slice(-6).toUpperCase()}`
@@ -194,10 +239,14 @@ function loadPending(key: string | undefined) {
     const value: unknown = JSON.parse(globalThis.sessionStorage.getItem(key) ?? "null");
     if (value && typeof value === "object" && "requestId" in value &&
         typeof value.requestId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.requestId) &&
-        "accountId" in value && typeof value.accountId === "string" && /^[1-9]\d{0,18}$/.test(value.accountId) &&
         "type" in value && (value.type === "fixed_test_send"||value.type==="action_flow"))
     {
-      const data: PendingMetadata = { requestId: value.requestId, accountId: value.accountId, type: value.type };
+      const data: PendingMetadata = { requestId: value.requestId, type: value.type };
+      if (value.type === "action_flow" && "terminalId" in value && typeof value.terminalId === "string" && /^[1-9]\d{0,18}$/.test(value.terminalId))
+        data.terminalId = value.terminalId;
+      else if ("accountId" in value && typeof value.accountId === "string" && /^[1-9]\d{0,18}$/.test(value.accountId))
+        data.accountId = value.accountId;
+      else return;
       if (value.type==="action_flow"){
         if(!("plugin" in value)||!value.plugin||typeof value.plugin!=="object"||!("pluginId" in value.plugin)||!("pluginVersion" in value.plugin)||typeof value.plugin.pluginId!=="string"||typeof value.plugin.pluginVersion!=="number"||!Number.isSafeInteger(value.plugin.pluginVersion))return
         data.plugin={pluginId:value.plugin.pluginId,pluginVersion:value.plugin.pluginVersion}
@@ -273,7 +322,7 @@ async function refreshChoices(){
   await loadOptions()
   if(!publishOpen.value||options.failure.value||!options.result.value)return
   refreshOffered.value=false
-  publishMessage.value="已刷新发布选项。请核对执行账号、版本和参数后再提交。"
+  publishMessage.value="已刷新发布选项。请核对执行目标、版本和参数后再提交。"
   if(!prior)return
   const next=flows.value.find(item=>item.id===prior.id&&item.pluginId===prior.pluginId)
   selectedType.value=next?flowKey(next):""
@@ -294,6 +343,7 @@ async function openPublish() {
   const original = pendingMetadata.value;
   requestId.value = original?.requestId ?? globalThis.crypto.randomUUID();
   selectedAccount.value = original?.accountId ?? "";
+  selectedTerminal.value = original?.terminalId ?? "";
   selectedType.value = original?.action ? original.plugin?flowKey({...original.action,...original.plugin}):actionKey(original.action) : original?.type ?? "";
   if(!pending.value)inputValues.value={}
   if (pending.value && "inputs" in pending.value) inputValues.value = { ...pending.value.inputs };
@@ -321,11 +371,12 @@ async function publish() {
   };
   const selected = action.value;
   const values = Object.fromEntries(Object.entries(inputValues.value).filter(([, value]) => value !== ""));
-  const input: PublishInput = pending.value ?? (flow.value?flowCommand(flow.value,base.accountId,base.requestId,values):selected
+  const input: PublishInput = pending.value ?? (flow.value?flowCommand(flow.value,windows.value ? selectedTerminal.value : base.accountId,base.requestId,values):selected
     ? { ...base, action: { id: selected.id, version: selected.version }, inputs: Object.fromEntries(Object.entries(values).filter((entry):entry is [string,string|number|boolean]=>typeof entry[1]!=="object")) }
     : base);
   pending.value = input;
-  const metadata: PendingMetadata = { requestId: input.requestId, accountId: input.accountId, type: input.type,
+  const metadata: PendingMetadata = { requestId: input.requestId, type: input.type,
+    ...("terminalId" in input ? { terminalId: input.terminalId } : { accountId: input.accountId }),
     ...(flow.value&&{plugin:{pluginId:flow.value.pluginId,pluginVersion:flow.value.pluginVersion}}),
     ...(selected && { action: { id: selected.id, version: selected.version } }) };
   pendingMetadata.value = metadata;
@@ -449,7 +500,7 @@ onMounted(() => props.returnPosition
       </div>
     </template>
     <template v-else-if="!options.result.value||!flows.length&&!flowCursor&&(!options.result.value.accounts.length||!options.result.value.types.length)">
-      <p>当前没有可用的绑定账号和任务类型。</p>
+      <p>当前没有可发布的任务或插件动作。</p>
       <div>
         <Button
           label="关闭发布表单"
@@ -466,6 +517,52 @@ onMounted(() => props.returnPosition
     >
       <div class="publish-fields">
         <fieldset
+          v-if="windows"
+          class="account-choices"
+          :disabled="publishing"
+        >
+          <legend>执行终端</legend>
+          <label
+            v-for="item in terminals"
+            :key="item.terminalId"
+            class="account-choice"
+          >
+            <input
+              v-model="selectedTerminal"
+              type="radio"
+              name="publish-terminal"
+              :value="item.terminalId"
+              :disabled="locked"
+              required
+            >
+            {{ item.label }} · {{ item.terminalId }}
+          </label>
+          <p
+            v-if="terminalBusy"
+            role="status"
+          >
+            正在读取终端…
+          </p>
+          <p
+            v-else-if="terminalError"
+            role="alert"
+          >
+            读取执行终端失败。
+          </p>
+          <p v-else-if="!terminals.length">
+            当前列表没有已接入的自有终端。
+          </p>
+          <button
+            v-if="terminalCursor || terminalError"
+            type="button"
+            :disabled="terminalBusy"
+            @click="loadTerminals"
+          >
+            {{ terminalError ? "重试读取" : "加载更多终端" }}
+          </button>
+        </fieldset>
+        <fieldset
+          v-else
           ref="accountChoices"
           class="account-choices"
           :disabled="publishing || locked"
@@ -495,7 +592,7 @@ onMounted(() => props.returnPosition
           </label>
         </fieldset>
         <button
-          v-if="flowSelected&&flowAccountCursor"
+          v-if="!windows&&flowSelected&&flowAccountCursor"
           type="button"
           :disabled="flowAccountPage.busy.value||publishing"
           @click="loadFlows(true)"
@@ -503,7 +600,7 @@ onMounted(() => props.returnPosition
           加载更多执行账号
         </button>
         <p
-          v-if="flowAccountPage.failure.value"
+          v-if="!windows&&flowAccountPage.failure.value"
           role="alert"
         >
           账号读取失败，请重试。
@@ -517,11 +614,12 @@ onMounted(() => props.returnPosition
           required
         >
           <optgroup
-            v-if="flows.length"
-            label="工作插件 · 企业微信"
+            v-for="group in flowGroups"
+            :key="group.label"
+            :label="group.label"
           >
             <option
-              v-for="item in flows"
+              v-for="item in group.items"
               :key="flowKey(item)"
               :value="flowKey(item)"
             >
@@ -650,7 +748,10 @@ onMounted(() => props.returnPosition
           <dd>{{ previewText }}</dd>
         </div>
       </dl>
-      <p v-if="flow">
+      <p v-if="windows">
+        请确认所选终端已安装该插件版本并支持动作所需的 Windows 操作。
+      </p>
+      <p v-else-if="flow">
         按以上账号和固定版本执行。请先核对终端上的插件安装状态。
       </p>
       <p v-else>
@@ -806,7 +907,7 @@ onMounted(() => props.returnPosition
               任务名称
             </th>
             <th scope="col">
-              执行账号
+              执行目标
             </th>
             <th scope="col">
               任务状态
@@ -832,13 +933,15 @@ onMounted(() => props.returnPosition
                 class="task-kind muted"
               >{{ typeLabel[task.type] }}</small>
             </th>
-            <td data-column="执行账号">
+            <td data-column="执行目标">
               <WecomName
+                v-if="task.accountId"
                 :active="!!names.config.value"
                 :corp-id="names.config.value?.corpId"
                 :reference="names.reference(task.accountId)"
                 :fallback="names.unavailable(task.accountId)"
               />
+              <span v-else>终端 {{ task.terminalId }}</span>
             </td>
             <td data-column="状态">
               <StatusText

@@ -21,14 +21,14 @@ export function flowDefaults(flow: FlowOption) {
   return result;
 }
 export function flowCommand(
-  { id, version, pluginId, pluginVersion }: FlowOption,
-  accountId: string,
+  { id, version, pluginId, pluginVersion, environment }: FlowOption,
+  targetId: string,
   requestId: string,
   inputs: FlowRequest["inputs"],
 ): FlowRequest {
   return {
     type: "action_flow",
-    accountId,
+    ...(environment === "windows" ? { terminalId: targetId } : { accountId: targetId }),
     requestId,
     action: { id, version, pluginId, pluginVersion },
     inputs,
