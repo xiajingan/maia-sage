@@ -35,10 +35,10 @@ const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
   workspaceId: string;
   returnPosition?: ListPosition;
-  listTasks: FixedTaskApi["listFixedTasks"];
-  getOptions?: FixedTaskApi["getFixedTaskOptions"];
-  publishTask?: FixedTaskApi["publishFixedTask"];
-  getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
+  listTasks(...args: Parameters<FixedTaskApi["listFixedTasks"]>): Promise<TaskPage>;
+  getOptions?(...args: Parameters<FixedTaskApi["getFixedTaskOptions"]>): Promise<Options>;
+  publishTask?(...args: Parameters<FixedTaskApi["publishFixedTask"]>): ReturnType<FixedTaskApi["publishFixedTask"]>;
+  getNameConfig?(...args: Parameters<AccountResourceApi["getWorkAccountNameConfig"]>): ReturnType<AccountResourceApi["getWorkAccountNameConfig"]>;
 }>();
 const emit = defineEmits<{ openTask: [taskId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">] }>();
 const tasks = useWorkspaceRead<TaskPage>(props.controller, props.workspaceId);
@@ -56,6 +56,7 @@ const flowGroups = computed(() => [
 const flowCursor=computed(()=>(flowPage.result.value??options.result.value)?.nextFlowCursor)
 const flowAccountCursor=computed(()=>(flowAccountPage.result.value??options.result.value)?.nextFlowAccountCursor)
 const flowKey=(item:Pick<FlowOption,"id"|"version"|"pluginId"|"pluginVersion">)=>`flow:${item.pluginId}:${item.pluginVersion}:${item.id}:${item.version}`
+const selectedType = ref("");
 const flow=computed(()=>flows.value.find(item=>flowKey(item)===selectedType.value))
 const flowSelected=computed(()=>selectedType.value.startsWith("flow:"))
 const accounts=computed(()=>flowSelected.value?[...options.result.value?.flowAccounts??[],...extraAccounts.value]:options.result.value?.accounts??[])
@@ -111,7 +112,6 @@ watch([windows, publishOpen], ([forWindows, open]) => {
   if (forWindows && open) void loadTerminals();
 });
 onScopeDispose(() => terminalRequest?.abort());
-const selectedType = ref("");
 const requestId = ref("");
 const pending = ref<PublishInput>();
 const pendingMetadata = ref<PendingMetadata>();
