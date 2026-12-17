@@ -32,7 +32,6 @@ const builtin = (id, name, key) => ({
   ...member(id, {
     name,
     builtin: key,
-    ...(key === "exit" && { exitPhase: "confirmed" }),
     kind: "action",
     environment: "wecom",
     description: "核对企微登录状态后处理窗口",
@@ -564,7 +563,7 @@ export async function checkCatalog(page, origin) {
   await expect(main.locator(".flow-grid").getByLabel("动作名称")).toHaveCount(
     0,
   );
-  await expect(main).toContainText("新版示例需 Celt 0.3.31 或以上");
+  await expect(main).toContainText("发布后需 Celt 0.3.32 或以上");
   await expect(main.getByLabel("发送步骤升级提示")).toBeVisible();
   await expect(main).toContainText("核验新增消息");
   await expect(field("仅作为子动作")).toHaveCount(0);
@@ -705,10 +704,7 @@ export async function checkCatalog(page, origin) {
     await button("保存草稿").click();
     await expect(button("发布")).toBeEnabled();
     assert.equal(calls.at(-1).definition.builtin, id);
-    assert.equal(
-      calls.at(-1).definition.exitPhase,
-      id === "exit" ? "confirmed" : undefined,
-    );
+    assert.equal(calls.at(-1).definition.exitPhase, undefined);
     assert.equal(calls.at(-1).definition.steps[1].type, "key_input");
     assert.equal(
       calls.at(-1).definition.steps[1].input_mapping.key.value,
@@ -725,26 +721,10 @@ export async function checkCatalog(page, origin) {
   const saves = calls.length;
   await link("编辑 确认后退出企微").click();
   const convert = button("改为确认后退出");
-  await expect(convert).toBeEnabled();
-  await convert.click();
-  const conversion = page.getByRole("dialog", { name: "改为确认后退出？" });
-  await expect(conversion).toContainText("独立运行");
-  await expect(conversion).toContainText("保留所有现有步骤");
-  await button("取消").click();
-  await expect(button("保存草稿")).toBeDisabled();
-  await convert.click();
-  await button("确认转换").click();
   await expect(convert).toHaveCount(0);
-  await expect(main).toContainText("重新定位");
-  await expect(button("发布")).toBeDisabled();
+  await expect(main).toContainText("检查企微登录状态");
+  await expect(button("保存草稿")).toBeDisabled();
   assert.equal(calls.length, saves);
-  await button("保存草稿").click();
-  await expect(button("发布")).toBeEnabled();
-  assert.equal(calls.length, saves + 1);
-  assert.deepEqual(calls.at(-1).definition, {
-    ...before,
-    exitPhase: "confirmed",
-  });
   await button("返回插件动作").click();
   old.definition = before;
   delete old.definition.kind;
@@ -756,7 +736,7 @@ export async function checkCatalog(page, origin) {
   }));
   const prior = calls.length;
   await link("编辑 确认后退出企微").click();
-  await expect(main).toContainText("旧版退出");
+  await expect(main).toContainText("检查企微登录状态");
   await expect(convert).toHaveCount(0);
   await expect(main.getByText("旧版步骤已停用", { exact: true })).toBeVisible();
   await button("升级当前草稿为新版动作").click();
@@ -1017,7 +997,7 @@ export async function checkCatalog(page, origin) {
   await page.evaluate(() => (document.documentElement.style.fontSize = ""));
   await page.setViewportSize({ width: 1280, height: 900 });
   await link("查看 确认后退出企微").click();
-  await expect(main).toContainText("旧版退出");
+  await expect(main).toContainText("检查企微登录状态");
   await expect(convert).toHaveCount(0);
   await page.unroute(/\/api\/mud\/v1\/work-plugins/);
 }

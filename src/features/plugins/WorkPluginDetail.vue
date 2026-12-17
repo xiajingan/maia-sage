@@ -16,7 +16,7 @@ import { useWorkDirectory } from "./work-directory";
 import BuiltinResourceView from "./BuiltinResourceView.vue";
 import { useMemberMove, adaptation } from "./work-move";
 import { sectionPath, sections, type Section } from "./plugin-route";
-import { legacyExit, systemEntries } from "./action-entries";
+import { systemEntries } from "./action-entries";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { WorkApi } from "../../api/work-plugins";
@@ -119,9 +119,7 @@ const source = computed(() =>
   builtin.value ? (selected.value as Action | undefined)?.baseline : undefined,
 );
 const entryInfo = computed(() =>
-  builtin.value === "exit" && !flow.value?.exitPhase
-    ? legacyExit
-    : builtin.value ? systemEntries[builtin.value] : undefined,
+  builtin.value ? systemEntries[builtin.value] : undefined,
 );
 const flow = ref<Flow>(),
   resource = ref<Resource["definition"]>();
@@ -157,19 +155,10 @@ const initialAction = computed(
 );
 const canSave = computed(() => dirty.value || initialAction.value);
 const locked = computed(() => submitting.value || unknown.value);
-const canConvertExit = computed(
-  () =>
-    result.value?.canManage &&
-    pluginId === "default" &&
-    selected.value?.id === "3" &&
-    flow.value?.kind === "action" &&
-    flow.value.builtin === "exit" &&
-    flow.value.exitPhase === undefined,
-);
 const timeline = ref(false);
 const sampleOpen = ref(false);
 const confirming = ref<
-  "discard" | "restore" | "publish" | "leave" | "refresh" | "convertExit"
+  "discard" | "restore" | "publish" | "leave" | "refresh"
 >();
 const from = shallowRef<Release>();
 const records = shallowRef<Action>();
@@ -624,11 +613,6 @@ async function confirm() {
   const cmd = confirming.value;
   confirming.value = undefined;
   if (!cmd) return;
-  if (cmd === "convertExit") {
-    if (canConvertExit.value && !locked.value && flow.value)
-      flow.value.exitPhase = "confirmed";
-    return;
-  }
   if (
     cmd === "publish" &&
     (unavailable.value || dirty.value || actionEditor.value?.focusIssue())
@@ -938,16 +922,8 @@ defineExpose({ guard });
       role="status"
     >
       <strong>{{ entryInfo.purpose }}</strong>
-      <span v-if="entryInfo !== legacyExit">（新版示例需 Celt {{ flow?.builtin === "send" ? "0.3.31" : "0.3.29" }} 或以上）</span>
+      <span>（发布后需 Celt 0.3.32 或以上）</span>
       {{ entryInfo.scope }}
-      <button
-        v-if="canConvertExit"
-        type="button"
-        :disabled="locked"
-        @click="confirming = 'convertExit'"
-      >
-        改为确认后退出
-      </button>
       <small v-if="initialAction">当前为初始示例，请核对步骤并保存草稿。</small>
     </div>
     <div
@@ -1348,9 +1324,7 @@ defineExpose({ guard });
                 ? '还原到草稿？'
                 : confirming === 'refresh'
                   ? '重新读取？'
-                  : confirming === 'convertExit'
-                    ? '改为确认后退出？'
-                    : '丢弃草稿？'
+                  : '丢弃草稿？'
         "
         @update:visible="confirming = undefined"
       >
@@ -1360,15 +1334,6 @@ defineExpose({ guard });
             selected?.editRevision
           }}，生成新的工作插件版本。已提交任务继续使用原版本。
         </p>
-        <template v-else-if="confirming === 'convertExit'">
-          <p>
-            「退出企微确认」将独立运行，先生成身份预览。操作者确认后，才会运行当前动作。
-          </p>
-          <p>
-            转换会保留所有现有步骤。请检查并移除重复的预览步骤，确认退出前会重新定位。
-            本次只修改编辑器中的定义，保存草稿并发布后才生效。请确保同一插件版本包含两个动作。
-          </p>
-        </template>
         <p v-else-if="confirming === 'restore'">
           将「{{ from?.name }}」从
           {{ from?.versionLabel }}
@@ -1471,9 +1436,7 @@ defineExpose({ guard });
                     ? "还原"
                     : confirming === "refresh"
                       ? "重新读取"
-                      : confirming === "convertExit"
-                        ? "转换"
-                        : "丢弃"
+                      : "丢弃"
               }}
             </button>
           </template>
