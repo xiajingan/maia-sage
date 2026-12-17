@@ -818,8 +818,18 @@ defineExpose({ guard });
       <small v-else>{{
         builtin ? "所属插件 default · 内置主动作" : "所属插件 " + pluginId
       }}</small>
+      <label v-if="flow?.kind && !builtin">工作环境
+        <select
+          v-model="flow.environment"
+          :disabled="!result.canManage || locked"
+        >
+          <option value="windows">Windows 通用</option>
+          <option value="wecom">企业微信</option>
+        </select>
+        <small v-if="flow.environment === 'windows'">会话查询可独立运行。操作桌面时，第一步选择已授权前台窗口。</small>
+      </label>
       <span
-        v-if="flow"
+        v-else-if="flow"
         class="muted"
       >工作环境 · 企业微信</span>
       <div v-if="flow?.kind && !builtin">
@@ -922,7 +932,7 @@ defineExpose({ guard });
       role="status"
     >
       <strong>{{ entryInfo.purpose }}</strong>
-      <span>（发布后需 Celt 0.3.32 或以上）</span>
+      <span>（发布后需 Celt 0.3.33 或以上）</span>
       {{ entryInfo.scope }}
       <small v-if="initialAction">当前为初始示例，请核对步骤并保存草稿。</small>
     </div>

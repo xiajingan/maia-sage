@@ -259,6 +259,9 @@ watch(directory.result, async (value) => {
           <option :value="undefined">
             全部环境
           </option>
+          <option value="windows">
+            Windows 通用
+          </option>
           <option value="wecom">
             企业微信
           </option>

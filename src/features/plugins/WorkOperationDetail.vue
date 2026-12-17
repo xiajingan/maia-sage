@@ -19,11 +19,6 @@ const evidence: Record<string, string> = {
   search_focus: "搜索框焦点",
   focused_control: "当前输入控件焦点",
 };
-const meta = [
-  ["success", "是否成功", "boolean"],
-  ["status", "执行状态", "string"],
-  ["duration_ms", "耗时（毫秒）", "integer"],
-] as const;
 </script>
 <template>
   <dialog
@@ -137,7 +132,6 @@ const meta = [
                 <small>{{ typeName(type) }}{{ op.contract?.optionalOutputs.includes(key) ? " · 可选输出" : "" }}</small>
               </h4>
               <code>$step_id.output.{{ key }}</code>
-              <small>旧版 <code>$prev.step_id.output.{{ key }}</code></small>
               <p v-if="op.outputDescriptions?.[key]">
                 {{ op.outputDescriptions[key] }}
               </p>
@@ -151,14 +145,7 @@ const meta = [
       <section aria-label="步骤执行信息">
         <h3>步骤执行信息</h3>
         <p>是否成功 · 布尔 <code>$step_id.successed</code></p>
-        <small>操作成功或用完重试次数后才有结果。下列路径仅适用于旧版动作。</small>
-        <div
-          v-for="[key, label, type] in meta"
-          :key="key"
-          class="operation-meta"
-        >
-          <span>{{ label }} · {{ typeName(type) }}</span><code>$prev.step_id.{{ key }}</code>
-        </div>
+        <small>操作成功或用完重试次数后才有结果，再按「失败即结束」决定是否继续。</small>
       </section>
     </div>
   </dialog>

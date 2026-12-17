@@ -354,7 +354,7 @@ try {
   await page.setViewportSize({width:360,height:760})
   await page.evaluate(()=>document.documentElement.style.fontSize="125%")
   const detail = section.getByRole("dialog", {name:/图像定位/})
-  await expect(detail.getByText("$prev.step_id.output.match")).toBeVisible()
+  await expect(detail.getByText("$step_id.output.match")).toBeVisible()
   await expect(detail.getByText("0.8 至 1", {exact:false})).toBeVisible()
   assert.equal(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth),true)
   await detail.getByRole("button",{name:"关闭"}).click()

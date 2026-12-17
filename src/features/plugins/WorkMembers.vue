@@ -143,7 +143,7 @@ function fields(row: Row, key: "inputs" | "outputs") {
         <template v-if="section === 'actions'">
           <td data-key="工作环境">
             <div>
-              企业微信<small>{{
+              {{ row.environment === "windows" ? "Windows 通用" : "企业微信" }}<small>{{
                 row.actionKind === "sub_action"
                   ? "子动作 · 仅供引用"
                   : row.builtin

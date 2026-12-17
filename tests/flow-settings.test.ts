@@ -545,7 +545,7 @@ test("详情展示入口、默认值、可选输出和交接影响，枚举值�
 test("新版发送步骤不足时提示重新编排，不自动改写历史步骤", async () => {
   const draft: Flow = { name: "发送", environment: "wecom", kind: "action", builtin: "send", inputs: {}, outputs: {}, steps: [] };
   const view = () => renderToString(h(PluginActionEditor, { modelValue:draft, resources:[], operations:[handoff] }));
-  expect(await view()).toContain("Celt 0.3.31");
+  expect(await view()).toContain("此流程缺少发送许可步骤");
   expect(draft.steps).toEqual([]);
   draft.steps.push(
     {id:"prepare", kind:"operation", type:"prepare_handoff", input_mapping:{anchor:{ kind:"literal", value:"open_chat" }}},

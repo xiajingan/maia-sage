@@ -77,3 +77,9 @@ Sage 消费 Mud 的 `ListWorkOperationsResponse`。操作详情及步骤表单�
 ## 验证
 
 [插件原型](../prototypes/plugins.html) · [目录和移动样稿](../../../docs/iterations/2026-12-plugin-action/prototype/plugin-workspace.html) · [已确认的编辑样稿](../../../docs/iterations/2026-12-plugin-action/prototype/action-editor.html) · [旧版定义原型](../prototypes/plugin-authoring.html) · [TC-SAGE-017](../test-cases/TC-SAGE-017.md)。浏览器检查采用合成响应，真实跨工程联验单独记录。
+
+## 操作选择与运行目标
+
+可用操作在同一页按通用、Windows 桌面、已授权的企微环境分区。动作编辑按工作环境和入口过滤操作。切换操作后更新字段映射。图像与文字的查询可用实际存在性分支，断言按预期决定重试，定位唯一命中后才能引用点击目标。绑定准备的授权阶段使用中文标签，启动、激活、关闭及等待进程退出在步骤中独立展示。
+
+任务候选保留动作工作环境。执行范围由服务端计算，`session` 和 `desktop` 选择本人终端。仅查询企微登录状态时无需先选已登录账号。涉及企微身份、业务目标的任务仍按账号授权选择。

@@ -77,7 +77,7 @@ const publishTitle = useTemplateRef("publishTitle");
 const publishType = useTemplateRef("publishType");
 const selectedAccount = ref("");
 const selectedTerminal = ref("");
-const windows = computed(() => flow.value?.environment === "windows");
+const windows = computed(() => !!flow.value?.executionScope || flow.value?.environment === "windows");
 const terminals = ref<{ terminalId: string; label: string }[]>([]);
 const terminalCursor = ref<string>();
 const terminalBusy = ref(false);
@@ -749,7 +749,7 @@ onMounted(() => props.returnPosition
         </div>
       </dl>
       <p v-if="windows">
-        请确认所选终端已安装该插件版本并支持动作所需的 Windows 操作。
+        请确认所选终端已安装该插件版本，并支持所需的{{ flow?.executionScope === "session" ? "会话查询" : "桌面操作" }}。
       </p>
       <p v-else-if="flow">
         按以上账号和固定版本执行。请先核对终端上的插件安装状态。

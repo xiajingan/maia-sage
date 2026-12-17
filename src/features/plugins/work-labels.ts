@@ -1,5 +1,17 @@
 import type { Flow, Operation } from "./action-flow";
 const labels: Record<string, string> = {
+  app_ref: "已登记应用标识",
+  present: "实际存在",
+  passed: "符合预期",
+  selected: "已选定窗口",
+  query_image: "应用名称图片",
+  result_image: "唯一结果图片",
+  theme: "已登记主题",
+  draft_region: "附加草稿核验区域",
+  template_height: "模板顶部高度（像素）",
+  dark_threshold: "深色背景净化阈值",
+  event: "授权阶段",
+  performed: "已执行",
   anchor: "业务锚点",
   prepared: "交接已准备",
   started: "已获开始许可",
@@ -47,6 +59,7 @@ const controls = new Map([
   ["settings_control", "设置入口"],
   ["sign_out_control", "退出登录按钮"],
   ["confirm_sign_out_control", "确认退出按钮"],
+  // 历史只读定义仍按原枚举展示，不加入目录。
   ["login_window", "登录窗口"],
   ["visible_workbench_app_result", "工作台唯一应用结果"],
 ]);
@@ -57,7 +70,6 @@ const windowScopes = new Map([
   ["menu", "菜单"],
   ["settings", "设置窗口"],
   ["dialog", "对话框"],
-  ["search_popup", "搜索浮窗"],
 ]);
 const loginStates = new Map([
   ["any", "仅读取"],
@@ -66,8 +78,19 @@ const loginStates = new Map([
 ]);
 export function optionLabel(key: string, value: unknown) {
   const raw = String(value);
+  if (key === "event")
+    return (
+      new Map([
+        ["absent", "应用未运行"],
+        ["background", "登录窗口在后台"],
+        ["scan", "扫码后"],
+        ["existing", "复核已有会话"],
+        ["expired", "服务端确认二维码过期"],
+      ]).get(raw) ?? raw
+    );
   if (key === "anchor" && raw === "open_chat") return "打开任务会话（工作台）";
-  if (key === "anchor" && raw === "sidebar_draft") return "填入聊天输入框（单聊侧边栏）";
+  if (key === "anchor" && raw === "sidebar_draft")
+    return "填入聊天输入框（单聊侧边栏）";
   if (typeof value === "boolean") return value ? "是" : "否";
   if (key === "scope") return windowScopes.get(raw) ?? raw;
   if (key === "name_match" && raw === "exact") return "完全匹配";
@@ -90,7 +113,10 @@ const types: Record<string, string> = {
   match: "匹配框",
 };
 export const typeName = (key: string) => types[key] ?? key;
-export function matchesEntry(contract: Operation["contract"] | undefined, flow: Flow) {
+export function matchesEntry(
+  contract: Operation["contract"] | undefined,
+  flow: Flow,
+) {
   // Old catalogs have no entry metadata. A fragment is checked in the
   // context of the caller by Mud when the main action is published.
   if (!contract) return true;
@@ -99,13 +125,16 @@ export function matchesEntry(contract: Operation["contract"] | undefined, flow: 
     : contract.entryPoints.includes(flow.builtin ?? "ordinary");
 }
 export function retryable(operation: Operation | undefined) {
-  return operation?.retry === "read_only" && (operation.contract?.retryable ?? true);
+  return (
+    operation?.retry === "read_only" && (operation.contract?.retryable ?? true)
+  );
 }
 export function operationGroups(items: Operation[], flow: Flow, search = "") {
   const query = search.trim().toLowerCase();
   const rows = items.filter(
     (op) =>
-      op.available && matchesEntry(op.contract, flow) &&
+      op.available &&
+      matchesEntry(op.contract, flow) &&
       (flow.kind ||
         [
           "open_qiwei",
@@ -122,7 +151,7 @@ export function operationGroups(items: Operation[], flow: Flow, search = "") {
   return [
     { label: "通用操作", items: rows.filter((op) => op.scope === "common") },
     {
-      label: "环境专属操作",
+      label: flow.environment === "windows" ? "Windows 桌面" : "环境专属操作",
       items: rows.filter((op) => op.scope === "environment"),
     },
   ].filter((g) => g.items.length);

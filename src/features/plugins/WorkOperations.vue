@@ -22,6 +22,7 @@ watch(current, (op) => {
 });
 function groupName(op: Operation) {
   if (op.scope === "common") return "通用";
+  if (op.environment === "windows") return "Windows 桌面";
   return !op.environment || op.environment === "wecom"
     ? "企微专属"
     : (op.environment ?? "工作环境") + "专属";
@@ -31,7 +32,11 @@ function help(op: Operation) {
 }
 function fields(op: Operation, side: "inputs" | "outputs") {
   return Object.keys(op[side]).map((k) =>
-    side === "outputs" && k === "confidence" ? "匹配分数" : k==="threshold"?"二值化阈值":fieldName(k),
+    side === "outputs" && k === "confidence"
+      ? "匹配分数"
+      : k === "threshold"
+        ? "二值化阈值"
+        : fieldName(k),
   );
 }
 const groups = computed(() => {
@@ -109,7 +114,9 @@ const groups = computed(() => {
             <small>{{
               name === "通用"
                 ? "可以在不同工作环境的动作中使用"
-                : "仅在已接入且有查看权限的工作环境中提供"
+                : name === "Windows 桌面"
+                  ? "仅适用于已授权的 Windows 应用窗口"
+                  : "仅在已接入且有查看权限的工作环境中提供"
             }}</small>
           </div>
         </th>

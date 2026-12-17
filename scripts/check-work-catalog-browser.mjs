@@ -563,7 +563,7 @@ export async function checkCatalog(page, origin) {
   await expect(main.locator(".flow-grid").getByLabel("动作名称")).toHaveCount(
     0,
   );
-  await expect(main).toContainText("发布后需 Celt 0.3.32 或以上");
+  await expect(main).toContainText("发布后需 Celt 0.3.33 或以上");
   await expect(main.getByLabel("发送步骤升级提示")).toBeVisible();
   await expect(main).toContainText("核验新增消息");
   await expect(field("仅作为子动作")).toHaveCount(0);
@@ -965,8 +965,7 @@ export async function checkCatalog(page, origin) {
   await expect(detail).toContainText("$step_id.successed");
   assert.equal(page.viewportSize().width, 360);
   assert(await detail.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await expect(detail).toContainText("$prev.step_id.output.match");
-  await expect(detail).toContainText("$prev.step_id.status");
+  await expect(detail).not.toContainText("$prev.");
   await page.keyboard.press("Escape");
   await expect(inspect).toBeFocused();
   await expect(field("搜索操作名称")).toHaveValue("匹配分数");
