@@ -938,7 +938,7 @@ defineExpose({ guard });
       role="status"
     >
       <strong>{{ entryInfo.purpose }}</strong>
-      <span v-if="entryInfo !== legacyExit">（新版示例需 Celt 0.3.29 或以上）</span>
+      <span v-if="entryInfo !== legacyExit">（新版示例需 Celt {{ flow?.builtin === "send" ? "0.3.31" : "0.3.29" }} 或以上）</span>
       {{ entryInfo.scope }}
       <button
         v-if="canConvertExit"

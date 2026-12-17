@@ -9,6 +9,13 @@ export const common = {
   risk: "read",
   evidence: "template",
   retry: "read_only",
+  contract: {
+    revision: 1,
+    entryPoints: ["ordinary", "send", "bind", "exit_preview", "exit"],
+    preconditions: ["已选择可信窗口"], effects: ["读取窗口画面"],
+    postconditions: ["返回匹配结果"], failures: ["无法核实窗口"],
+    optionalOutputs: [], defaults: {}, minimumClient: "0.3.24", retryable: true,
+  },
   inputs: {
     resource: { type: "image", required: true },
     region: { type: "region", required: true },
@@ -31,6 +38,7 @@ export const environment = {
   risk: "focus",
   evidence: "foreground",
   retry: "never",
+  contract: { ...common.contract, effects: ["将企微切换至前台"], retryable: false },
   inputs: {},
   outputs: {},
 };

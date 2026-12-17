@@ -1,17 +1,16 @@
 import { computed, ref, shallowRef } from "vue";
 import type { TaskExecutionApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
-import { TaskSdkFailure, type TaskHost } from "./task-host";
+import { TaskSdkFailure } from "./task-host";
+import { executeTaskAnchor, resolveAnchor, type ApplyAnchor, type TaskHost } from "./task-anchors";
 
 type Api = Pick<TaskExecutionApi, "getWecomTaskExecution" | "launchWecomTaskStep" | "confirmWecomTaskStep">;
 type View = Awaited<ReturnType<Api["getWecomTaskExecution"]>>;
 type Task = NonNullable<View["currentTask"]>;
 type Config = NonNullable<View["hostConfig"]>;
-type Step = Parameters<Api["launchWecomTaskStep"]>[0]["step"];
-type Launch = Awaited<ReturnType<Api["launchWecomTaskStep"]>>["launch"];
 type Host = {
   inspect(config: Config, signal: AbortSignal, recipient: string): Promise<TaskHost>;
-  apply(launch: Launch, signal: AbortSignal, step: Step, text: string, dispatch: () => void): Promise<void>;
+  apply: ApplyAnchor;
 };
 
 export function createTaskExecutionPage(api: Api, context: string, identity: View["account"], adapter: Host) {
@@ -26,10 +25,8 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
   const action = computed(() => {
     const current = task.value;
     if (phase.value !== "active" || busy.value || !current ||
-        current.type !== "fixed_test_send" || current.actionType !== "wecom.send_message" || consumed.value === key(current)) return undefined;
-    if (current.step === "open_chat" && current.stage === "preparing" && host.value === "workbench") return current.step;
-    if (current.actionVersion === 2 && current.step === "sidebar_draft" && current.stage === "running" && host.value === "sidebar") return current.step;
-    return undefined;
+        consumed.value === key(current)) return undefined;
+    return resolveAnchor(current, host.value);
   });
   let read: AbortController | undefined;
   let inspection: AbortController | undefined;
@@ -113,7 +110,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       if (sign || view.hostConfig || config?.execution !== current.executionId)
         config = view.hostConfig ? { execution: current.executionId, value: view.hostConfig } : undefined;
       if (busy.value) return;
-      if (current.type !== "fixed_test_send" || current.actionType !== "wecom.send_message") return;
+      if (!resolveAnchor(current)) return;
       if (!config || config.execution !== current.executionId || config.value.expiresAt <= Date.now()) {
         inspection?.abort();
         inspection = undefined;
@@ -121,7 +118,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
         hostIssue.value = "暂未取得当前页面的企微应用签名。";
         return;
       }
-      if (current.step === "none" || inspection) return;
+      if (inspection) return;
       const checking = new AbortController();
       inspection = checking;
       read = undefined;
@@ -160,7 +157,6 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     const step = action.value;
     if (!foreground || stopped || !current || !step) return;
     read?.abort();
-    const input = { context, taskId: current.taskId, executionId: current.executionId, step };
     const request = new AbortController();
     operation = request;
     busy.value = true;
@@ -168,17 +164,11 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     message.value = "";
     const { signal } = request;
     try {
-      const { launch } = await api.launchWecomTaskStep(input, signal);
-      signal.throwIfAborted();
-      if (launch.recipientRef !== current.recipientRef) throw new Error("目标已变更");
-      await adapter.apply(launch, signal, step, current.text, () => {
-        signal.throwIfAborted();
+      const result = await executeTaskAnchor(api, context, current, host.value, signal, adapter.apply, () => {
         dispatched = true;
         consumed.value = key(current);
       });
-      signal.throwIfAborted();
-      await api.confirmWecomTaskStep({ ...input, handoffReceipt: launch.handoffReceipt }, signal);
-      if (!signal.aborted) message.value = step === "open_chat" ? "已打开任务会话。" : "已提交填入，等待 Celt 核对草稿。";
+      if (!signal.aborted) message.value = result;
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof ApiFailure && [401, 403, 410].includes(error.status)) return deny();

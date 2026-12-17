@@ -132,3 +132,43 @@ test.each([
   expect(confirm).toHaveBeenCalledTimes(expected);
   page.dispose();
 });
+
+// TC-SAGE-010
+test("任务阶段不允许该锚点时，不登记宿主能力、不领取业务凭据", async () => {
+  const inspect = vi.fn().mockResolvedValue("sidebar");
+  const launch = vi.fn();
+  const page = createTaskExecutionPage({
+    getWecomTaskExecution: vi.fn().mockResolvedValue({
+      ...fixture, currentTask: { ...task, step: "sidebar_draft" },
+    }), launchWecomTaskStep: launch, confirmWecomTaskStep: vi.fn(),
+  }, "context", account, { inspect, apply: vi.fn() });
+  await page.refresh();
+  await page.perform();
+  expect(page.action.value).toBeUndefined();
+  expect(launch).not.toHaveBeenCalled();
+  page.dispose();
+  expect(inspect).not.toHaveBeenCalled();
+});
+
+// TC-SAGE-010
+test("侧栏 JSSDK 已调用、确认丢失，刷新后同一次执行不再触发", async () => {
+  const launch = { ...fixture.hostConfig, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
+  const start = vi.fn().mockResolvedValue({ launch });
+  const confirm = vi.fn().mockRejectedValue(new Error("timeout"));
+  const apply = vi.fn(async (_launch, _signal, _step, _text, dispatch) => dispatch());
+  const page = createTaskExecutionPage({
+    getWecomTaskExecution: vi.fn().mockResolvedValue({
+      ...fixture, currentTask: { ...task, stage: "running", step: "sidebar_draft" },
+    }), launchWecomTaskStep: start, confirmWecomTaskStep: confirm,
+  }, "context", account, { inspect: async () => "sidebar", apply });
+  await page.refresh();
+  await page.perform();
+  expect(page.message.value).toContain("结果待核实");
+  await page.refresh();
+  await page.perform();
+  expect(page.action.value).toBeUndefined();
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(apply).toHaveBeenCalledTimes(1);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  page.dispose();
+});

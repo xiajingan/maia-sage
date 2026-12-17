@@ -157,6 +157,7 @@ try {
   await expect(page).toHaveTitle("任务执行");
   const open = button("打开任务会话：周宁（执行 701）");
   await expect(open).toBeVisible();
+  await expect(open).toHaveAttribute("data-anchor", "open_chat");
   await expect(open).toBeInViewport();
   assert.equal(executionPages.at(-1), "/account/exec/");
   await expect(page.getByText("林禾", { exact: true })).toBeVisible();
@@ -177,6 +178,7 @@ try {
   await page.goto(origin+"/task-execution");
   const fill = button("填入聊天输入框（执行 701）");
   await expect(fill).toBeVisible();
+  await expect(fill).toHaveAttribute("data-anchor", "sidebar_draft");
   assert.equal(authorizations.at(-1), "/task-execution");
   profileAvailable = false;
   await page.goto(origin+"/task-execution");
@@ -193,6 +195,7 @@ try {
   assert.equal(confirmations.length, 1);
   await refresh.click();
   await expect(fill).toHaveCount(0);
+  await expect(page.locator("[data-anchor]")).toHaveCount(0);
   await page.evaluate(() => { globalThis.customer = "customer-a"; globalThis.dispatchEvent(new globalThis.Event("focus")); });
   await expect(fill).toBeVisible();
   await fill.click();
@@ -200,6 +203,7 @@ try {
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), [task.text]);
   await refresh.click();
   await expect(fill).toHaveCount(0);
+  await expect(page.locator("[data-anchor]")).toHaveCount(0);
   assert.equal(confirmations.length, 2);
   status = 503;
   await refresh.click();

@@ -13,7 +13,7 @@ import {
   type Branch,
 } from "./flow-branches";
 import { upgradeBlocker, upgradedPath } from "./flow-upgrade";
-import { fieldName } from "./work-labels";
+import { fieldName, matchesEntry, retryable } from "./work-labels";
 import { settingIssues } from "./step-settings";
 import { computed, shallowRef, type Ref } from "vue";
 import type {
@@ -29,7 +29,7 @@ export type Flow = Action["definition"];
 export type Operation = ListWorkOperationsResponse["items"][number] & {
   firstOnly?: boolean;
 };
-export type Target = { inputs: Record<string, Parameter> } & Pick<
+export type Target = { inputs: Record<string, Parameter>; contract?: Operation["contract"] } & Pick<
   Operation,
   | "outputs"
   | "name"
@@ -272,11 +272,11 @@ export function useActionFlow(
     if (
       kind !== "condition" &&
       kind !== "action_ref" &&
-      (!action?.available ||
+      (!action?.available || !matchesEntry(action.contract, flow.value) ||
         (action.firstOnly && (steps !== flow.value.steps || index !== 0)) ||
         (action.scope === "environment" &&
           action.environment !== flow.value.environment) ||
-        (kind === "loop" && action.retry !== "read_only"))
+        (kind === "loop" && !retryable(action)))
     )
       return;
     const id =
@@ -306,6 +306,8 @@ export function useActionFlow(
           : kind === "loop"
             ? { id, kind, type, input_mapping: {}, loop: { repeat: 3 } }
             : { id, kind, type, input_mapping: {} };
+    if (step.kind === "operation" && type === "prepare_handoff" && action?.inputs.anchor?.enum?.[0])
+      step.input_mapping.anchor = { kind: "literal", value: action.inputs.anchor.enum[0] };
     if (previous) {
       if (
         previous.kind === "operation" &&
@@ -586,13 +588,14 @@ export function useActionFlow(
             continue;
           if (outputs?.[result.path.split(".").at(-1)!]?.required === false)
             continue;
-          if (
-            step.kind === "operation" &&
-            ["cv_contain", "cv_text_contain"].includes(step.type) &&
-            result.type === "match" &&
-            !known.has("$" + step.id + ".output.found")
-          )
-            continue;
+          if (step.kind === "operation") {
+            const optional = operation(step.type)?.contract?.optionalOutputs;
+            const conditional = optional
+              ? optional.includes(result.path.split(".").at(-1)!)
+              : ["cv_contain", "cv_text_contain"].includes(step.type) && result.type === "match";
+            if (conditional && !(result.type === "match" && known.has("$" + step.id + ".output.found")))
+              continue;
+          }
         }
         all.push(result);
       }
@@ -671,7 +674,7 @@ export function useActionFlow(
     return (
       !isLegacyStep(step) &&
       (step.kind === "operation" || step.kind === "loop") &&
-      operation(step.type)?.retry === "read_only"
+      retryable(operation(step.type))
     );
   }
   const issues = computed(() => {
@@ -851,6 +854,8 @@ export function useActionFlow(
         list.push({ id: s.id, field: "操作", message: "操作不可用" });
         continue;
       }
+      if (!matchesEntry(op.contract, flow.value))
+        list.push({ id: s.id, field: "操作", message: "当前动作入口不可使用此操作，请更换操作。", incomplete: true });
       if (op.firstOnly && s !== flow.value.steps[0])
         list.push({ id: s.id, field: "操作", message: "该操作只能放在第一步" });
       if (

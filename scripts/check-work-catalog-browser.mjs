@@ -208,9 +208,19 @@ export async function checkCatalog(page, origin) {
                 environment,
                 {
                   ...environment,
+                  id: "prepare_handoff",
+                  name: "准备业务锚点",
+                  risk: "authorization",
+                  contract: { ...environment.contract, effects: ["申请本轮交接凭据"], entryPoints: ["send"], minimumClient: "0.3.31" },
+                  inputs: { anchor: { type: "string", required: true, enum: ["open_chat", "sidebar_draft"] } },
+                  outputs: { prepared: "boolean" },
+                },
+                {
+                  ...environment,
                   id: "wecom_login_state",
                   name: "检查企微登录状态",
                   retry: "read_only",
+                  contract: common.contract,
                   inputs: {
                     expected_state: {
                       type: "string",
@@ -229,6 +239,7 @@ export async function checkCatalog(page, origin) {
                   id: "wecom_locate",
                   name: "定位企微控件",
                   retry: "read_only",
+                  contract: common.contract,
                   inputs: {
                     control: {
                       type: "string",
@@ -321,6 +332,7 @@ export async function checkCatalog(page, origin) {
                   id: "check_session_active",
                   name: "检查会话",
                   retry: "read_only",
+                  contract: common.contract,
                 },
                 { ...environment, id: "get_session_info", name: "读取会话" },
               ]
@@ -541,7 +553,8 @@ export async function checkCatalog(page, origin) {
   await expect(main.locator(".flow-grid").getByLabel("动作名称")).toHaveCount(
     0,
   );
-  await expect(main).toContainText("Celt 0.3.29");
+  await expect(main).toContainText("新版示例需 Celt 0.3.31 或以上");
+  await expect(main.getByLabel("发送步骤升级提示")).toBeVisible();
   await expect(main).toContainText("核验新增消息");
   await expect(field("仅作为子动作")).toHaveCount(0);
   await expect(button("保存草稿")).toBeEnabled();
@@ -613,6 +626,14 @@ export async function checkCatalog(page, origin) {
   );
   await capture("builtin360");
   await page.setViewportSize({ width: 1440, height: 900 });
+  await button("添加步骤").click();
+  await button("准备业务锚点").click();
+  await main.getByText("适用入口与操作影响").click();
+  await expect(main.getByText("申请本轮交接凭据")).toBeVisible();
+  const anchor = main.getByLabel("常量值");
+  await expect(anchor).toHaveValue("open_chat");
+  await anchor.selectOption({ label: "填入聊天输入框（单聊侧边栏）" });
+  await expect(field("失败重试")).toHaveCount(0);
   await node("Action 输出").click();
   await button("添加输出").click();
   await field("字段标识").fill("found");
@@ -628,6 +649,7 @@ export async function checkCatalog(page, origin) {
   const action = calls.at(-1).definition;
   assert.equal(action.kind, "action");
   assert.equal(action.builtin, "send");
+  assert.equal(action.steps.find(s => s.type === "prepare_handoff").input_mapping.anchor.value, "sidebar_draft");
   assert.equal(action.inputs.score.default, 0.85);
   assert.equal(action.outputs.found.source, "$composer.successed");
   assert.equal(action.steps[3].input_mapping.confidence.value, "$input.score");
@@ -871,6 +893,7 @@ export async function checkCatalog(page, origin) {
   await link("新建动作").click();
   await field("动作名称").fill("保留未保存输入");
   await button("添加步骤").click();
+  await expect(button("准备业务锚点")).toHaveCount(0);
   await expect(button("打开企微")).toHaveCount(1);
   connected = false;
   await page.evaluate(() =>
@@ -937,8 +960,14 @@ export async function checkCatalog(page, origin) {
   await inspect.click();
   await capture("operation-detail");
   const detail = page.getByRole("dialog", { name: /图像定位/ });
+  await expect(detail).toContainText("已选择可信窗口");
+  await expect(detail).toContainText("无法核实窗口");
   await expect(detail).toContainText("要求越严格");
   await expect(detail).toContainText("匹配框的位置与尺寸");
+  await expect(detail).toContainText("$step_id.output.match");
+  await expect(detail).toContainText("$step_id.successed");
+  assert.equal(page.viewportSize().width, 360);
+  assert(await detail.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await expect(detail).toContainText("$prev.step_id.output.match");
   await expect(detail).toContainText("$prev.step_id.status");
   await page.keyboard.press("Escape");

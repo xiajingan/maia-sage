@@ -1,5 +1,8 @@
 import type { Flow, Operation } from "./action-flow";
 const labels: Record<string, string> = {
+  anchor: "业务锚点",
+  prepared: "交接已准备",
+  started: "已获开始许可",
   control: "目标控件",
   scope: "窗口范围",
   role: "控件角色",
@@ -61,6 +64,9 @@ const loginStates = new Map([
 ]);
 export function optionLabel(key: string, value: unknown) {
   const raw = String(value);
+  if (key === "anchor" && raw === "open_chat") return "打开任务会话（工作台）";
+  if (key === "anchor" && raw === "sidebar_draft") return "填入聊天输入框（单聊侧边栏）";
+  if (typeof value === "boolean") return value ? "是" : "否";
   if (key === "scope") return windowScopes.get(raw) ?? raw;
   if (key === "name_match" && raw === "exact") return "完全匹配";
   if (key === "name_match" && raw === "prefix") return "前缀匹配";
@@ -82,11 +88,22 @@ const types: Record<string, string> = {
   match: "匹配框",
 };
 export const typeName = (key: string) => types[key] ?? key;
+export function matchesEntry(contract: Operation["contract"] | undefined, flow: Flow) {
+  // Old catalogs have no entry metadata. A fragment is checked in the
+  // context of the caller by Mud when the main action is published.
+  if (!contract) return true;
+  return flow.kind === "sub_action"
+    ? contract.entryPoints.length > 0
+    : contract.entryPoints.includes(flow.builtin ?? "ordinary");
+}
+export function retryable(operation: Operation | undefined) {
+  return operation?.retry === "read_only" && (operation.contract?.retryable ?? true);
+}
 export function operationGroups(items: Operation[], flow: Flow, search = "") {
   const query = search.trim().toLowerCase();
   const rows = items.filter(
     (op) =>
-      op.available &&
+      op.available && matchesEntry(op.contract, flow) &&
       (flow.kind ||
         [
           "open_qiwei",

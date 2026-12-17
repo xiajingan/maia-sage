@@ -8,7 +8,8 @@ import {
 } from "./work-labels";
 import Dialog from "primevue/dialog";
 import ParameterDialog from "./ParameterDialog.vue";
-import type { Side } from "./flow-branches";
+import { outline, type Side } from "./flow-branches";
+import OperationContract from "./OperationContract.vue";
 import StepPicker from "./StepPicker.vue";
 import FlowCondition from "./FlowCondition.vue";
 import FieldShape from "./FieldShape.vue";
@@ -70,6 +71,33 @@ const {
   () => props.compatibility,
   () => props.fragments ?? [],
 );
+// This is an advisory for signed legacy definitions. A fragment can provide
+// either handoff, and a mapped value may be resolved only by the terminal.
+const needsSendUpgrade = computed(() => {
+  if (flow.value.builtin !== "send") return false;
+  const pending = new Set(["open_chat", "sidebar_draft"]);
+  const seen = new Set<Flow>();
+  let mapped = 0;
+  let start = false;
+  function inspect(definition: Flow) {
+    if (seen.has(definition)) return;
+    seen.add(definition);
+    for (const { step } of outline(definition)) {
+      if (step.kind === "action_ref") {
+        const child = fragment(step);
+        if (child) inspect(child.definition);
+      } else if (step.kind === "operation") {
+        if (step.type === "start_task") start = true;
+        if (step.type !== "prepare_handoff") continue;
+        const anchor = step.input_mapping.anchor;
+        if (anchor?.kind === "ref") mapped++;
+        if (anchor?.kind === "literal") pending.delete(String(anchor.value));
+      }
+    }
+  }
+  inspect(flow.value);
+  return !start || pending.size > mapped;
+});
 const current = computed(() => row(selected.value));
 const index = computed(() => current.value?.index ?? -1);
 const step = computed(() => current.value?.step);
@@ -103,7 +131,10 @@ const operationName = (s: Step) =>
 const title = (s: Step) => s.name || operationName(s);
 function outputDescription(s: Step, path: string) {
   if (s.kind === "condition" || !path.includes(".output.")) return;
-  return target(s)?.outputDescriptions?.[path.split(".").at(-1)!];
+  const current = target(s);
+  const name = path.split(".").at(-1)!;
+  const optional = current?.contract?.optionalOutputs.includes(name);
+  return [optional && "可选输出", current?.outputDescriptions?.[name]].filter(Boolean).join(" · ");
 }
 function caption(id: string) {
   if (id === "inputs") return "动作输入";
@@ -303,6 +334,7 @@ const currentOperation = computed(() => {
     value: selectable ? s.type : "",
     name: operationName(s),
     description: legacyStep.value ? undefined : op?.description,
+    contract: legacyStep.value ? undefined : op?.contract,
     windows: ["check_session_active", "get_session_info"].includes(s.type),
   };
 });
@@ -505,6 +537,18 @@ defineExpose({ focusIssue });
       "
     />
     <section
+      v-if="needsSendUpgrade"
+      class="panel notice work-stack flow-errors"
+      aria-label="发送步骤升级提示"
+    >
+      <h2>需更新发送步骤</h2>
+      <p>
+        Celt 0.3.31 起无法用旧流程发送。请添加「准备业务锚点」并选择「打开任务会话」，
+        核对目标会话后添加「申请任务开始许可」，再添加「准备业务锚点」并选择「填入聊天输入框」。检查步骤后重新发布并安装。
+      </p>
+      <small>缺少显式交接或开始许可。可继续编辑，系统不会自动改写原动作。</small>
+    </section>
+    <section
       v-if="(publication || reported.length) && displayed.length"
       class="panel notice work-stack flow-errors"
       aria-label="发布前检查"
@@ -661,6 +705,10 @@ defineExpose({ focusIssue });
         </label>
         <small aria-live="polite"><code>{{ currentOperation.id }}</code><template v-if="currentOperation.description">
           · {{ currentOperation.description }}</template></small>
+        <details v-if="currentOperation.contract">
+          <summary>适用入口与操作影响</summary>
+          <OperationContract :contract="currentOperation.contract" />
+        </details>
         <small v-if="currentOperation.windows">Windows 会话仅反映桌面状态，不能证明企业微信已登录。</small>
         <small v-if="!flow.kind && !readOnly">旧版动作仅列出兼容操作。升级草稿后可选新版操作。</small>
       </div>

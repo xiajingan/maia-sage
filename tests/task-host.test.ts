@@ -52,3 +52,25 @@ test("客户基础信息权限错误保留接口名，且不会分发发送", as
   expect(dispatch).not.toHaveBeenCalled();
   expect(wx.invoke.mock.calls.map(([name]) => name)).toEqual(["getContext", "getCurExternalContact"]);
 });
+
+// TC-SAGE-010
+test.each(["__proto__", "constructor", "sendChatMessage", "https://example.invalid"])("未登记的锚点 %s 在注册 JSSDK 之前拒绝", async id => {
+  const wx = sdk("normal", "customer-a");
+  await expect(applyTaskStep(wx, { ...signature, recipientRef: "customer-a" }, signal,
+    id as Parameters<typeof applyTaskStep>[3], true, "正文")).rejects.toThrow("未登记");
+  expect(wx.config).not.toHaveBeenCalled();
+  expect(wx.invoke).not.toHaveBeenCalled();
+  expect(wx.openEnterpriseChat).not.toHaveBeenCalled();
+});
+
+// TC-SAGE-010
+test("准备阶段只向获准的工作台客户打开会话", async () => {
+  const wx = sdk("normal", "customer-a");
+  const dispatch = vi.fn();
+  const launch = { ...signature, recipientRef: "customer-a" };
+  await applyTaskStep(wx, launch, signal, "open_chat", true, "正文", dispatch);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(wx.openEnterpriseChat).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ externalUserIds: "customer-a" }));
+  expect(wx.invoke.mock.calls.map(([name]) => name)).toEqual(["getContext"]);
+});

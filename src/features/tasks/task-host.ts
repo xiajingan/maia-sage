@@ -1,8 +1,9 @@
+import { taskAnchor, type AnchorId, type TaskHost } from "./task-anchors";
 import { configureTaskSdk, type Wx } from "../contacts/wecom-sdk";
 
 type Signature = Parameters<typeof configureTaskSdk>[1];
 type SignedCall = Awaited<ReturnType<typeof configureTaskSdk>>;
-export type TaskHost = "workbench" | "sidebar" | "different_chat" | "other";
+export type { TaskHost } from "./task-anchors";
 
 export class TaskSdkFailure extends Error {}
 
@@ -53,18 +54,35 @@ export async function inspectTaskHost(wx: Wx, signature: Signature, signal: Abor
   return inspect(wx, await configure(wx, signature, signal, reads), recipient, windows);
 }
 
-export async function applyTaskStep(wx: Wx, launch: Signature & { recipientRef: string }, signal: AbortSignal,
-  action: "open_chat" | "sidebar_draft", windows: boolean, text: string, onDispatch?: () => void) {
-  const apis = [...reads, action === "open_chat" ? "openEnterpriseChat" : "sendChatMessage"];
-  const step = await configure(wx, launch, signal, apis);
-  const host = await inspect(wx, step, launch.recipientRef, windows);
-  if (action === "sidebar_draft" && host === "sidebar") {
-    await invoke(wx, step, "sendChatMessage", { msgtype: "text", text: { content: text } }, onDispatch);
-  } else if (action === "open_chat" && host === "workbench" && wx.openEnterpriseChat) {
+type Invocation = {
+  wx: Wx;
+  step: SignedCall;
+  recipient: string;
+  text: string;
+  onDispatch?: () => void;
+};
+const methods = {
+  async openEnterpriseChat({ wx, step, recipient, onDispatch }: Invocation) {
+    if (!wx.openEnterpriseChat) throw new TaskSdkFailure("当前企微入口不支持打开会话。");
     await step(callbacks => {
       onDispatch?.();
-      wx.openEnterpriseChat!({ ...callbacks, cancel: callbacks.fail, externalUserIds: launch.recipientRef });
+      wx.openEnterpriseChat!({ ...callbacks, cancel: callbacks.fail, externalUserIds: recipient });
     });
-  } else throw new TaskSdkFailure(host === "different_chat"
+  },
+  async sendChatMessage({ wx, step, text, onDispatch }: Invocation) {
+    await invoke(wx, step, "sendChatMessage", { msgtype: "text", text: { content: text } }, onDispatch);
+  },
+};
+
+export async function applyTaskStep(wx: Wx, launch: Signature & { recipientRef: string }, signal: AbortSignal,
+  action: AnchorId, windows: boolean, text: string, onDispatch?: () => void) {
+  const anchor = taskAnchor(action);
+  if (!anchor) throw new TaskSdkFailure("未登记的任务锚点。");
+  const apis = [...reads, anchor.method];
+  const step = await configure(wx, launch, signal, apis);
+  const host = await inspect(wx, step, launch.recipientRef, windows);
+  signal.throwIfAborted();
+  if (host !== anchor.host) throw new TaskSdkFailure(host === "different_chat"
     ? "当前单聊与任务客户不一致。" : "当前企微入口与本次操作不匹配。");
+  await methods[anchor.method]({ wx, step, recipient: launch.recipientRef, text, onDispatch });
 }

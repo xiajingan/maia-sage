@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, useTemplateRef } from "vue";
 import type { Operation } from "./action-flow";
-import { fieldName, optionLabel, typeName } from "./work-labels";
+import OperationContract from "./OperationContract.vue";
+import { fieldName, optionLabel, typeName, retryable } from "./work-labels";
 import StatusText from "../../ui/StatusText.vue";
 const props = defineProps<{ op: Operation; scope: string }>();
 defineEmits<{ close: [] }>();
@@ -53,7 +54,7 @@ const meta = [
             :tone="op.available ? 'success' : 'warning'"
           />
           <span>{{
-            op.retry === "read_only" ? "只读操作，可配置重试" : "不自动重试"
+            retryable(op) ? "只读操作，可配置重试" : "不自动重试"
           }}</span>
           <span v-if="evidence[op.evidence]">核验依据 · {{ evidence[op.evidence] }}</span>
         </div>
@@ -65,6 +66,10 @@ const meta = [
           }}
         </p>
       </section>
+      <OperationContract
+        v-if="op.contract"
+        :contract="op.contract"
+      />
       <section aria-label="输入参数">
         <h3>
           输入参数 <small>{{ inputs.length }} 项</small>
@@ -93,6 +98,9 @@ const meta = [
                 · 最小 {{ field.minimum }}</template>
               <template v-else-if="field.maximum !== undefined">
                 · 最大 {{ field.maximum }}</template>
+            </small>
+            <small v-if="op.contract?.defaults[key] !== undefined">
+              默认值 {{ optionLabel(key, op.contract.defaults[key]) }}
             </small>
             <p v-if="op.inputDescriptions?.[key]">
               {{ op.inputDescriptions[key] }}
@@ -125,7 +133,7 @@ const meta = [
             >
               <h4>
                 {{ key === "confidence" ? "匹配分数" : fieldName(key) }}
-                <small>{{ typeName(type) }}</small>
+                <small>{{ typeName(type) }}{{ op.contract?.optionalOutputs.includes(key) ? " · 可选输出" : "" }}</small>
               </h4>
               <code>$step_id.output.{{ key }}</code>
               <small>旧版 <code>$prev.step_id.output.{{ key }}</code></small>

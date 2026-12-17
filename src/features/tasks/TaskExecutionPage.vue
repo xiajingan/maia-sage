@@ -7,6 +7,7 @@ import { useAccountProfile } from "../terminals/account-profile";
 import "../../styles/wecom-mobile.css";
 import { loadWecomSdk } from "../contacts/wecom-sdk";
 import { legacyTaskExecutionPath, readWecomAccountEntry, taskExecutionPath, wecomAccountPath, wecomAuthorizationDestination } from "../terminals/wecom-binding-route";
+import { taskAnchor } from "./task-anchors";
 import { applyTaskStep, inspectTaskHost } from "./task-host";
 import { createTaskExecutionPage } from "./task-execution-page";
 
@@ -33,11 +34,10 @@ const task = computed(() => canShowExecution.value ? page.value?.task.value : un
 const phase = computed(() => page.value?.phase.value);
 watch(phase, (next) => { if (next === "unauthorized") emit("sessionLost"); });
 const action = computed(() => canShowExecution.value ? page.value?.action.value : undefined);
+const anchor = computed(() => taskAnchor(action.value));
 const guidance = computed(() => {
   if (!task.value || page.value?.busy.value || page.value?.message.value) return "";
-  if (action.value === "open_chat") return task.value.actionVersion === 2
-    ? "打开目标单聊后，在该会话的侧边栏填入正文。" : "点击联系人名称打开目标单聊。";
-  if (action.value === "sidebar_draft") return "已核对目标单聊，可填入正文。";
+  if (anchor.value) return anchor.value.guidance(task.value);
   if (page.value?.hostIssue.value) return page.value.hostIssue.value;
   if (task.value.actionVersion !== 2) return "本次执行由 Celt 按原版本处理。";
   if (task.value.step === "none") return "等待 Celt 核对本次执行。";
@@ -144,7 +144,8 @@ onBeforeUnmount(() => {
           :key="task.executionId"
           type="button"
           class="mobile-target"
-          :aria-label="`打开任务会话：${task.recipient}（执行 ${task.executionId}）`"
+          :data-anchor="action"
+          :aria-label="anchor?.label(task)"
           @click="page?.perform()"
         >
           <strong>{{ task.recipient }}</strong><span>打开会话 ›</span>
@@ -165,7 +166,8 @@ onBeforeUnmount(() => {
           type="button"
           class="mobile-primary primary"
           :disabled="action !== 'sidebar_draft'"
-          :aria-label="action === 'sidebar_draft' ? `填入聊天输入框（执行 ${task.executionId}）` : undefined"
+          :data-anchor="action === 'sidebar_draft' ? action : undefined"
+          :aria-label="action === 'sidebar_draft' ? anchor?.label(task) : undefined"
           @click="page?.perform()"
         >
           填入聊天输入框
@@ -201,7 +203,10 @@ onBeforeUnmount(() => {
           <p role="status">
             {{ profile?.bindingState === "identity_conflict" ? "当前企微绑定身份错误。" : "当前企微账号尚未绑定。" }}
           </p>
-          <a :href="wecomAccountPath" @click.prevent="emit('account')">返回企微账号</a>
+          <a
+            :href="wecomAccountPath"
+            @click.prevent="emit('account')"
+          >返回企微账号</a>
         </template>
         <p
           v-else-if="phase === 'unavailable'"

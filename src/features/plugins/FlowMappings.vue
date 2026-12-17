@@ -116,7 +116,7 @@ function choose(name: string, event: globalThis.Event) {
       kind: "literal",
       value: composite(param.type)
         ? initial(param.type)
-        : (param.enum?.[0] ??
+        : (props.op.contract?.defaults[name] ?? param.enum?.[0] ??
           (param.type === "boolean"
             ? false
             : param.type === "string"
@@ -258,6 +258,9 @@ function toggleLoop(event: globalThis.Event) {
         {{ label(name) }} · {{ typeName(param.type)
         }}{{ param.required ? "（必填）" : "" }}
       </legend>
+      <small v-if="op.contract?.defaults[name] !== undefined">
+        默认值 {{ optionLabel(name, op.contract.defaults[name]) }}
+      </small>
       <small v-if="op.inputDescriptions?.[name]">{{
         op.inputDescriptions[name]
       }}</small>
