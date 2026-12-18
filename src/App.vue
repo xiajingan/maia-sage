@@ -13,7 +13,6 @@ import type {
   TerminalAccessApi,
   WecomExitApi,
   PluginApi,
-  PluginInstallationApi,
 } from "./api/mud";
 import WecomWorkspace from "./features/wecom/WecomWorkspace.vue";
 import WecomInstanceWorkspace from "./features/wecom/WecomInstanceWorkspace.vue";
@@ -35,7 +34,7 @@ import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & PluginApi & PluginInstallationApi & PluginAuthoringApi>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & PluginApi & PluginAuthoringApi>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(
@@ -510,6 +509,7 @@ watch(
           :key="path"
           :controller="controller"
           :get-task="api.getFixedTask"
+          :retry-task="api.retryFixedTask"
           :workspace-id="fixedTaskRoute[1]!"
           :task-id="fixedTaskRoute[2]!"
           :object-name="listEntry && positions.get(listEntry)?.itemId === fixedTaskRoute[2] ? positions.get(listEntry)?.objectName : undefined"

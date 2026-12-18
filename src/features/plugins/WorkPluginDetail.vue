@@ -10,11 +10,12 @@ import {
 } from "vue";
 import Dialog from "primevue/dialog";
 import PageNavigation from "../../ui/PageNavigation.vue";
+import ActionReadiness from "./ActionReadiness.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { useWorkDirectory } from "./work-directory";
 import BuiltinResourceView from "./BuiltinResourceView.vue";
-import { useMemberMove, adaptation } from "./work-move";
+import { useMemberMove, adaptation, moveDependencies } from "./work-move";
 import { sectionPath, sections, type Section } from "./plugin-route";
 import { systemEntries } from "./action-entries";
 import type { createSessionController } from "../../auth/session";
@@ -32,6 +33,7 @@ import { useWorkPlugin } from "./work-plugin";
 import type { Action, Resource, Release, Flow, Detail } from "./action-flow";
 import PluginActionEditor from "./PluginActionEditor.vue";
 import WorkResourceEditor from "./WorkResourceEditor.vue";
+import PluginManagement from "./PluginManagement.vue";
 import WorkTimeline from "./WorkTimeline.vue";
 import FlowSample from "./FlowSample.vue";
 import LatestExecution from "./LatestExecution.vue";
@@ -66,6 +68,14 @@ const {
   submit,
   reconcile,
 } = useWorkPlugin(session, api, workspaceId, pluginId);
+function audience(detail:Detail){
+ const owner=detail.ownerUserId?"用户 "+detail.ownerUserId:"工作空间 "+detail.ownerWorkspaceId;
+ return owner+" 所有 · "+(detail.grants?.map(grant=>"userId" in grant?"用户 "+grant.userId:"工作空间 "+grant.workspaceId+(grant.includeDescendants?" 及下级":" 本级")).join("、")||"仅所有者可用");
+}
+function entryResources(action:Action,detail:Detail){
+ return moveDependencies(action.definition,detail.resources,[]).map(pin=>pin.name).join("、");
+}
+const editable = computed(()=>result.value?.canManage === true && result.value.source !== "external");
 const history = useWorkspaceRead<Awaited<ReturnType<WorkApi["history"]>>>(
   session,
   workspaceId,
@@ -380,7 +390,7 @@ async function load() {
   const item = rows.value.find((row) => row.id === member);
   missing.value =
     !!(item && "content" in item.definition && (item as Resource).pendingFor) ||
-    (!item && (!member.startsWith("new") || !result.value.canManage));
+    (!item && (!member.startsWith("new") || !editable.value));
   if (missing.value) return;
   if (!item || !("builtinSource" in item) || !item.builtinSource)
     void loadPublished();
@@ -636,7 +646,7 @@ async function confirm() {
   }
   timeline.value = false;
   await complete(
-    await submit(cmd, selected.value, undefined, from.value?.memberVersion),
+    await submit(cmd, selected.value, undefined, from.value?.memberVersion, undefined, target.result.value?.accessRevision),
   );
 }
 async function save(leaveAfter = false) {
@@ -720,7 +730,7 @@ defineExpose({ guard });
       :description="draft ? undefined : (result?.versionLabel ?? '从未发布')"
     >
       <template
-        v-if="flow && result?.canManage"
+        v-if="flow && editable"
         #title
       >
         <label class="action-title">
@@ -760,7 +770,7 @@ defineExpose({ guard });
         >
           {{ draft ? "版本时间线" : "版本历史" }}
         </button>
-        <template v-if="draft && result.canManage && !builtinResource">
+        <template v-if="draft && editable && !builtinResource">
           <button
             v-if="selected?.hasDraft && !selected.version"
             :disabled="locked"
@@ -784,11 +794,6 @@ defineExpose({ guard });
             发布
           </button>
         </template>
-        <a
-          v-else-if="!draft && result.publishedVersion && result.canManage"
-          class="action-link"
-          href="/terminals"
-        >终端安装与状态</a>
       </template>
     </PageHeader>
     <div
@@ -796,7 +801,7 @@ defineExpose({ guard });
       class="flow-bar work-metadata"
     >
       <label
-        v-if="result.canManage && !builtin && !builtinResource"
+        v-if="editable && !builtin && !builtinResource"
         class="owner-field"
       >所属插件
         <select
@@ -807,7 +812,7 @@ defineExpose({ guard });
           <option :value="pluginId">{{ pluginId }}</option>
           <option
             v-for="plugin in directory.plugins.value.filter(
-              (p) => p.canManage && p.id !== pluginId,
+              (p) => p.canManage && p.source !== 'external' && p.id !== pluginId,
             )"
             :key="plugin.id"
           >
@@ -821,7 +826,7 @@ defineExpose({ guard });
       <label v-if="flow?.kind && !builtin">工作环境
         <select
           v-model="flow.environment"
-          :disabled="!result.canManage || locked"
+          :disabled="!editable || locked"
         >
           <option value="windows">Windows 通用</option>
           <option value="wecom">企业微信</option>
@@ -839,7 +844,7 @@ defineExpose({ guard });
           role="switch"
           true-value="sub_action"
           false-value="action"
-          :disabled="!result.canManage || locked"
+          :disabled="!editable || locked"
         >仅作为子动作</label>
         <small>{{
           flow.kind === "sub_action"
@@ -865,7 +870,7 @@ defineExpose({ guard });
         class="actions"
       >
         <button
-          v-if="result.canManage"
+          v-if="editable"
           :disabled="locked"
           @click="showTimeline(true)"
         >
@@ -900,7 +905,7 @@ defineExpose({ guard });
       <summary>动作说明、分类与标签</summary>
       <fieldset
         class="flow-column"
-        :disabled="!result?.canManage || locked"
+        :disabled="!editable || locked"
       >
         <label>动作说明<input
           v-model.trim="flow.description"
@@ -965,6 +970,17 @@ defineExpose({ guard });
         v-if="flow && selected?.version"
         class="actions"
       >
+        <ActionReadiness
+          v-if="result.canManage && result.publishedVersion && flow.kind === 'action'"
+          :key="[workspaceId, pluginId, result.publishedVersion, selected.id, selected.version].join('/')"
+          :session="session"
+          :api="api"
+          :plugin-id="pluginId"
+          :plugin-version="result.publishedVersion"
+          :action-id="selected.id"
+          :action-version="selected.version"
+          :workspace-id="workspaceId"
+        />
         <small>最近执行</small>
         <LatestExecution
           :workspace-id="workspaceId"
@@ -1022,6 +1038,15 @@ defineExpose({ guard });
         重新读取
       </button>
     </div>
+    <PluginManagement
+      v-if="!draft && result?.canManage && result.source && result.ownerWorkspaceId"
+      :key="result.id"
+      :plugin="result"
+      :workspace-id="workspaceId"
+      :api="api"
+      :session="session"
+      @refresh="refresh"
+    />
     <template v-if="result">
       <div
         v-if="live.failure.value"
@@ -1059,7 +1084,7 @@ defineExpose({ guard });
         >
           <summary>查看初始版本与来源</summary>
           <small>default v{{ source.pluginVersion }} ·
-            初始定义。当前运行版本以终端安装记录为准。</small>
+            初始定义。当前加载版本以终端最新报告为准。</small>
           <p
             v-for="branch in source.branches"
             :key="branch.file"
@@ -1202,7 +1227,7 @@ defineExpose({ guard });
             class="work-definition"
             :disabled="
               locked ||
-                (!!resource && !result.canManage) ||
+                (!!resource && !editable) ||
                 !!(flow && operations.busy.value)
             "
           >
@@ -1213,7 +1238,7 @@ defineExpose({ guard });
               v-model="flow"
               :operations="operations.result.value?.items ?? []"
               :fragments="fragments"
-              :read-only="!result.canManage || locked"
+              :read-only="!editable || locked"
               :problems="dirty ? [] : validation"
               :resources="resources"
               :step-resources="builtin ? result.resources : undefined"
@@ -1275,7 +1300,7 @@ defineExpose({ guard });
           :items="history.result.value.items"
           :member="resourcePicker ? undefined : selected"
           :resource-picker="resourcePicker"
-          :can-manage="result.canManage && !builtinResource"
+          :can-manage="editable && !builtinResource"
           :dirty="dirty"
           :more="!!history.result.value.nextCursor || !!origin"
           :busy="history.busy.value || preview.busy.value"
@@ -1339,6 +1364,7 @@ defineExpose({ guard });
         @update:visible="confirming = undefined"
       >
         <p v-if="confirming === 'publish'">
+          <strong v-if="pluginId === 'default' && !result?.publishedVersion">首次发布将同时启用发送、绑定、退出预览、确认退出四个动作及其依赖。</strong>
           发布「{{ draft?.name }}」的草稿修订
           {{
             selected?.editRevision
@@ -1353,7 +1379,7 @@ defineExpose({ guard });
           丢弃「{{ draft?.name }}」的草稿和未保存修改。{{
             selected?.version
               ? "重新载入当前发布版本，已提交任务不变。"
-              : "此成员尚未发布，删除后无法恢复。"
+              : "此项尚未发布，删除后无法恢复。"
           }}
         </p>
         <p v-else-if="confirming === 'refresh'">
@@ -1363,8 +1389,23 @@ defineExpose({ guard });
           离开后将丢弃未保存的输入。
         </p>
         <template v-if="confirming === 'publish'">
+          <ul v-if="pluginId==='default' && !result.publishedVersion">
+            <li
+              v-for="entry in result.actions.filter(item=>item.definition.builtin)"
+              :key="entry.id"
+            >
+              {{ entry.definition.name }} · {{ entry.hasDraft ? "我的草稿修订 "+entry.editRevision : "仓库参考定义" }}
+              <small v-if="entryResources(entry,result)">使用资源 {{ entryResources(entry,result) }}</small>
+            </li>
+          </ul>
+          <p v-if="result.ownerWorkspaceId">
+            当前插件 {{ audience(result) }}
+          </p>
+          <p v-if="moving && target.result.value?.ownerWorkspaceId">
+            目标插件 {{ audience(target.result.value) }}。移动后按目标插件的范围共享。
+          </p>
           <p v-if="entryInfo">
-            发布仅更新动作定义。请核对「{{
+            请核对「{{
               entryInfo.purpose
             }}」的完整步骤。{{ entryInfo.scope }}
           </p>
@@ -1404,7 +1445,7 @@ defineExpose({ guard });
                     ? "普通任务"
                     : "插件资源")
             }}
-            · 发布后需另选兼容终端安装。
+            · 确认后立即生效，获准的终端将自动同步。
           </p>
         </template>
         <p v-if="confirming === 'publish' && resource">

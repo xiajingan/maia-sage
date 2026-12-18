@@ -25,7 +25,7 @@ const controller = createSessionController({
   oidc: {
     signIn: async () => {},
     callback: async () => ({
-      subject: "2",
+      subject: document.getElementById("app")?.dataset.fixtureUser ?? "2",
       expiresAt: authNow + 300_000,
       accessToken: "browser-fixture",
       idToken: "browser-fixture",

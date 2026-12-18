@@ -46,6 +46,8 @@ function tone(status: string) {
       <span v-if="step.conditionMet !== undefined">{{
         step.conditionMet ? "成立分支" : "不成立分支"
       }}</span>
+      <span v-else-if="step.attemptCount === null">次数未知</span>
+      <span v-else-if="step.attemptCount !== undefined">尝试 {{ step.attemptCount }} 次</span>
       <span v-else-if="step.attempts">尝试 {{ step.attempts }} 次</span>
       <span v-else-if="step.iteration || step.failFast === undefined">{{
         step.iteration ? "第 " + step.iteration + " 轮" : "单次"
@@ -55,8 +57,32 @@ function tone(status: string) {
         :tone="tone(step.status)"
       />
       <small v-if="step.failFast === false">失败后继续</small>
-      <span>{{ step.durationMs }} 毫秒</span>
+      <span>{{
+        step.durationMs == null ? "耗时未知" : step.durationMs + " 毫秒"
+      }}</span>
       <small v-if="step.reason">原因 · {{ step.reason }}</small>
+      <small v-if="step.detailsExpired && step.attemptCount !== 0">逐次明细已到期</small>
+      <details
+        v-else-if="step.attemptDetails?.length"
+        class="attempts"
+      >
+        <summary>查看逐次明细</summary>
+        <ol>
+          <li
+            v-for="attempt in step.attemptDetails"
+            :key="attempt.attemptNo"
+          >
+            第 {{ attempt.attemptNo }} 次 · {{ labels[attempt.outcome] }} ·
+            {{
+              attempt.endOffsetMs == null
+                ? "耗时未知"
+                : attempt.endOffsetMs - attempt.startOffsetMs + " 毫秒"
+            }}
+            <span v-if="attempt.reason"> · {{ attempt.reason }}</span>
+          </li>
+        </ol>
+      </details>
+      <small v-else-if="step.attemptCount">尚未收到逐次明细</small>
     </div>
   </section>
 </template>
@@ -69,6 +95,16 @@ function tone(status: string) {
   border-top: var(--line-thin) solid var(--color-line);
   padding-block: var(--space-3);
   overflow-wrap: anywhere;
+}
+.attempts {
+  flex-basis: 100%;
+}
+.attempts summary {
+  cursor: pointer;
+}
+.attempts ol {
+  list-style: none;
+  padding-inline-start: var(--space-4);
 }
 .execution-line strong {
   flex: 1;

@@ -82,7 +82,7 @@ const filters = ref<NonNullable<ListPosition["workFilters"]>>({
   pluginId: position ? position.workFilters?.pluginId : props.filter,
 });
 const actions = section === "actions";
-const manageable = computed(() => plugins.value.filter((p) => p.canManage));
+const manageable = computed(() => plugins.value.filter((p) => p.canManage && p.source !== "external"));
 const owner = computed(() =>
   filters.value.pluginId
     ? manageable.value.find((p) => p.id === filters.value.pluginId)
@@ -347,7 +347,7 @@ watch(directory.result, async (value) => {
             @click="open($event, pluginArchivePath(workspaceId))"
           >签名包登记与历史版本</a>
           <CreateWorkPlugin
-            v-if="manageable.length"
+            v-if="directory.result.value"
             :session="session"
             :workspace-id="workspaceId"
             :create="api.create"

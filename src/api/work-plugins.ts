@@ -7,6 +7,32 @@ type Command<Data extends { body: unknown }, Result> = (
   signal: AbortSignal,
 ) => Promise<Result>;
 export interface WorkApi {
+  setAccess: Command<
+    Client.SetWorkPluginAccessData,
+    Client.SetWorkPluginAccessResponse
+  >;
+  reconcileSync: Command<
+    Client.ReconcilePluginSyncData,
+    Client.ReconcilePluginSyncResponse
+  >;
+  readiness(
+    token: string,
+    pluginId: string,
+    query: Client.GetWorkPluginReadinessData["query"],
+    signal: AbortSignal,
+  ): Promise<Client.GetWorkPluginReadinessResponse>;
+  sync(
+    token: string,
+    pluginId: string,
+    query: Client.ListPluginSyncData["query"],
+    signal: AbortSignal,
+  ): Promise<Client.ListPluginSyncResponse>;
+  users(
+    token: string,
+    workspaceId: string,
+    signal: AbortSignal,
+    cursor?: string,
+  ): Promise<Client.ListMembersResponse>;
   create(
     token: string,
     body: Client.CreateWorkPluginData["body"],

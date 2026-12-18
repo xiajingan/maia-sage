@@ -4,7 +4,7 @@ const lock = readFileSync(
   new URL("../pnpm-lock.yaml", import.meta.url),
   "utf8",
 );
-const current = "0.58.0";
+const current = "0.61.0";
 for (const [version, sha256, sha512] of [
   [
     "0.5.0",
@@ -68,6 +68,7 @@ for (const [version, sha256, sha512] of [
   ["0.57.0","396a7b4fcda72f651bc7953e25acee3139032d23b81647e68560be92cd7544b6","280209fe1577cffe86ac5f6b9f7bc5252b1a6ec3e55d970f2572955e9a3893b6a964cd3aef316925af074a464c78be14c266b1599f31bc49b27682c1cc7a85ac"],
   ["0.58.0","fd3eb5121ea7ab3b8759f268f7f5e566bc9681a0f16df7aea8ffc58379955576","5733749a0d1912c5ef5d53c69863fe8e21e9587630771618f14d19e4088030ccd9ef42fdc0f1f9cff25595285ac3bf48bfb5ea774273cbb018cd08ab09a2b858"],
   ["0.56.0","5f3887f014b2b8bf9776dd85c49bdc07ae823e17758a43c4c76a2cb419dd797e","081a1ca91f43c3b2a9f7cb39edb09d62eba3f2fca692f1e260dab3f6c366435c0ddec083f77132c3b9f59a1b039d9258832958b94bfb507881a7a490170273fe"],
+  ["0.61.0","c71ee2ef3e62b9ce1620ec4a2096eb76daa574d91c5510c63c98bce9b079d725","11d87a6ccc3413b82e376cea636df24aa4f7c2bd967f0bd3028bbddbb758b4fb82c7121f5d09757392f2ec87f5613e63729f5631367fd61f40c3d85301270c52"],
 ]) {
   const data = readFileSync(
     new URL(`../vendor/maia-mud-client-${version}.tgz`, import.meta.url),
@@ -94,7 +95,7 @@ for (const key of [
   "createClient",
   "getSession",
   "listPlugins",
-  "createWorkPlugin","listWorkMembers","listWorkPlugins","listWorkOperations","getWorkPlugin","getWorkRelease","listWorkHistory","saveWorkAction","saveWorkResource","publishWorkMember","restoreWorkMember","discardWorkDraft",
+  "createWorkPlugin","listWorkMembers","setTerminalSharing","getTerminalSharing","getWorkPluginReadiness","listPluginSync","setWorkPluginAccess","reconcilePluginSync","retryFixedTask","listWorkPlugins","listWorkOperations","getWorkPlugin","getWorkRelease","listWorkHistory","saveWorkAction","saveWorkResource","publishWorkMember","restoreWorkMember","discardWorkDraft",
   "listPluginInstallations",
   "installPluginVersion",
   "listPluginActionVersions",
@@ -183,7 +184,7 @@ for (const key of [
   "PluginVersionParamsSchema",
   "PluginCatalogItemSchema",
   "PluginCatalogSchema",
-  "WorkPluginListSchema","WorkOperationsSchema","WorkPluginDetailSchema","WorkHistorySchema","WorkResourceSchema","WorkActionSchema","WorkReleaseSchema","WorkErrorSchema",
+  "TerminalSharingSchema","PluginReadinessSchema","PluginSyncPageSchema","WorkPluginListSchema","WorkOperationsSchema","WorkPluginDetailSchema","WorkHistorySchema","WorkResourceSchema","WorkActionSchema","WorkReleaseSchema","WorkErrorSchema",
   "WecomPluginOperationsSchema",
   "BoundNameComponentConfigSchema",
   "TerminalBindingNameConfigSchema",

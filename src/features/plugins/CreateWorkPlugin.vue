@@ -35,9 +35,9 @@ async function submit() {
     return;
   if (
     !Check(PluginVersionParamsSchema.properties.pluginId, name.value) ||
-    name.value === "default"
+    ["default", "members", "operations"].includes(name.value)
   ) {
-    error.value = "请输入小写字母开头的有效标识，不能使用 default。";
+    error.value = "请输入小写字母开头的有效标识，不能使用 default、members 或 operations。";
     return;
   }
   if (!unknown.value) commandId = globalThis.crypto.randomUUID();
@@ -102,7 +102,7 @@ async function submit() {
       @submit.prevent="submit"
     >
       <p class="muted">
-        新插件创建后为空。首次发布动作或资源时才生成版本和安装包。
+        新插件归{{ session.state.session?.membership.role === "manager" ? "当前工作空间" : "你个人" }}所有。首次发布动作或资源时才生成版本和安装包。
       </p>
       <label
         class="work-field"

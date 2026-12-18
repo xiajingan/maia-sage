@@ -135,6 +135,7 @@ const catalog = (id, actions, resources, version) => ({
   actions,
   resources,
   publishedVersion: version,
+  accessRevision: id === "default" ? "7" : "8",
   canManage: true,
   actionCount: actions.length,
   resourceCount: resources.length,
@@ -483,6 +484,8 @@ export async function checkCatalog(page, origin) {
       });
     }
     assert.equal(path, "/default/publish");
+    assert.equal(body.accessRevision, "7");
+    assert.equal(body.targetAccessRevision, "8");
     const destination = plugins.at(-1);
     source.actions = source.actions.filter((a) => a.id !== body.id);
     destination.actions.push({
@@ -574,7 +577,7 @@ export async function checkCatalog(page, origin) {
   await expect(button("保存草稿")).toBeDisabled();
   await expect(main).toContainText("核验新增消息");
   await button("发布").click();
-  await expect(page.getByRole("dialog")).toContainText("发布仅更新动作定义");
+  await expect(page.getByRole("dialog")).toContainText("确认后立即生效");
   await button("取消").click();
   await button("添加输入").click();
   await field("字段标识").fill("score");

@@ -60,6 +60,8 @@ const server = createServer(async (request, response) => {
     [
       "/",
       "/terminals",
+      "/workspaces/1/plugins",
+      "/workspaces/1/plugins/follow-up",
       "/home",
       "/account",
       "/wecom/terminal-binding",
@@ -1163,7 +1165,7 @@ try {
   await button("关闭发布表单").click();
   await expect(page.getByRole("table", { name: "任务" })).toContainText("等待终端上线");
   await expect(page.getByRole("table", { name: "任务" })).toContainText("截止");
-  await expect(page.getByRole("table", { name: "任务" }).getByRole("columnheader")).toHaveText(["任务名称", "执行账号", "任务状态", "发布时间"]);
+  await expect(page.getByRole("table", { name: "任务" }).getByRole("columnheader")).toHaveText(["任务名称", "执行目标", "任务状态", "发布时间"]);
   await page.setViewportSize({ width: 375, height: 812 });
   for (const size of ["24px", "32px"]) {
     await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size);
@@ -1208,6 +1210,36 @@ try {
     await expect(detail).toContainText("可刷新任务详情，核对同一任务的执行结果。");
     await expect(detail.getByText("已完成", { exact: true })).toHaveCount(0);
   }
+  await expect(button("按原版本重试")).toHaveCount(0);
+  let retried = false;
+  await page.route(endpoint + "/501{,?*}", route => route.fulfill({ json: {
+    taskId:"501",status:retried?"queued":"failed",canRetry:!retried,
+    todo:{todoId:"601",status:retried?"queued":"failed",reason:null},
+    execution:retried?null:{executionId:"701",status:"failed",startedAt:"2026-12-05T08:01:00.000Z",
+      actionStatus:"failed",steps:[
+        {stepId:"locate",iteration:0,durationMs:7,status:"failed",attemptCount:2,detailsExpired:true},
+        {stepId:"click",iteration:0,durationMs:3,status:"failed",attemptCount:1,
+          attemptDetails:[{attemptNo:1,startOffsetMs:0,endOffsetMs:3,outcome:"failed",reason:"NOT_FOUND"}]}
+      ]}
+  } }));
+  await page.route(endpoint+"/retry",route=>{
+    assert.deepEqual(route.request().postDataJSON(),{taskId:"501",executionId:"701"});
+    assert.equal(retried,false);
+    retried=true;
+    return route.fulfill({json:{taskId:"501",todoId:"601"}});
+  });
+  await button("刷新任务详情").click();
+  await expect(detail).toContainText("尝试 2 次");
+  await expect(detail).toContainText("逐次明细已到期");
+  await page.getByText("查看逐次明细").click();
+  await expect(detail).toContainText("第 1 次 · 失败 · 3 毫秒");
+  await button("按原版本重试").click();
+  await button("取消").click();
+  assert.equal(retried,false);
+  await button("按原版本重试").click();
+  await button("确认重试").click();
+  await expect.poll(()=>retried).toBe(true);
+  await expect(button("按原版本重试")).toHaveCount(0);
   await button("返回任务列表").click();
   await expect(page).toHaveURL(taskPath);
   // Third-page item is discoverable from page one. Search and counts come from the same authorized collection.

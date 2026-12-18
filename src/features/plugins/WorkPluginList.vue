@@ -37,7 +37,7 @@ const path = (id: string) =>
           插件资源
         </th>
         <th scope="col">
-          版本与安装
+          版本与同步
         </th>
       </tr>
     </thead>
@@ -49,6 +49,7 @@ const path = (id: string) =>
         <td data-key="插件名称">
           <div>
             <h2>{{ item.id }}</h2>
+            <small v-if="item.source">{{ item.source==="external"?"外部签名包":"自建插件" }} · {{ item.ownerUserId?"用户 "+item.ownerUserId:"工作空间 "+item.ownerWorkspaceId }}</small>
             <StatusText
               v-if="item.hasDraft"
               label="有草稿"
@@ -80,19 +81,14 @@ const path = (id: string) =>
           }}
             项</a>
         </td>
-        <td data-key="版本与安装">
+        <td data-key="版本与同步">
           <div>
             <a
               :href="path(item.id)"
               :aria-label="'查看工作插件 ' + item.id"
               :data-list-action="path(item.id)"
               @click="emit('open', $event, path(item.id))"
-            >版本历史</a>
-            <a
-              v-if="item.publishedVersion && item.canManage"
-              href="/terminals"
-              @click="emit('open', $event, '/terminals')"
-            >终端安装</a>
+            >{{ item.canManage ? "管理与同步" : "版本历史" }}</a>
           </div>
         </td>
       </tr>

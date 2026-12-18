@@ -12,6 +12,7 @@ import { impactReason } from "./fixed-task-read";
 
 const props = defineProps<{
   getTask: FixedTaskApi["getFixedTask"];
+  retryTask?: FixedTaskApi["retryFixedTask"];
   controller: ReturnType<typeof createSessionController>;
   workspaceId: string;
   taskId: string;
@@ -72,6 +73,18 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   timeStyle: "medium",
 });
 
+const retrying=useWorkspaceRead<Awaited<ReturnType<FixedTaskApi["retryFixedTask"]>>>(props.controller,props.workspaceId);
+const confirming=ref<string>();
+watch(result,()=>{confirming.value=undefined;retrying.clear()});
+async function retry(){
+  const task=result.value;
+  const send=props.retryTask;
+  if(!send||!task?.canRetry||!task.execution||task.execution.executionId!==confirming.value||busy.value||retrying.busy.value)return;
+  const body={taskId:props.taskId,executionId:task.execution.executionId};
+  confirming.value=undefined;
+  await retrying.read((token,signal)=>send(token,body,signal));
+  if(retrying.result.value?.taskId===props.taskId)await load();
+}
 function load(background = false) {
   return read(async (token, signal) => {
     const task = await props.getTask(token, props.taskId, signal);
@@ -122,7 +135,7 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
         :label="failure ? '重试读取' : '刷新任务详情'"
         severity="secondary"
         outlined
-        :disabled="busy"
+        :disabled="busy || retrying.busy.value"
         @click="refreshTask"
       />
     </template>
@@ -132,6 +145,35 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
     aria-label="任务状态"
     :aria-busy="busy"
   >
+    <div
+      v-if="result?.canRetry && retryTask && result.execution && !failure"
+      class="actions"
+    >
+      <p
+        v-if="retrying.failure.value"
+        role="alert"
+      >
+        无法确认重试结果，请先刷新任务详情，核对最新执行。
+      </p>
+      <template v-else-if="confirming">
+        <p>再次执行当前失败的待办。系统将核对权限，缺少原版插件时等待自动补装。</p>
+        <Button
+          label="确认重试"
+          :disabled="busy"
+          @click="retry"
+        />
+        <Button
+          label="取消"
+          @click="confirming=undefined"
+        />
+      </template>
+      <Button
+        v-else
+        label="按原版本重试"
+        :disabled="busy||retrying.busy.value"
+        @click="confirming=result.execution.executionId"
+      />
+    </div>
     <div class="notice">
       <div
         v-if="busy && !result"

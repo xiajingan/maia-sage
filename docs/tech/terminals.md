@@ -120,8 +120,8 @@ Sage 展示 Celt 回报的检查、启动、取码、刷新、工作台和输码
 
 ## Plugin 安装
 
-在「终端」打开「Plugin 安装状态」，选择一个已启用的签名版本，然后在原终端列表逐台勾选。已观测有接入管理权限且处于登记状态的终端可选。选择跨终端分页保留，单批最多 32 台，可在提交前移除。Mud 逐台核对 Own 和目标版本的 Use，安装状态读取同样按当前权限过滤。
+终端自动同步所有者获准的插件。个人终端按所有者的使用权计算，团队终端只接收团队拥有或获共享的内容。在终端详情的[归属与使用范围](../../src/features/terminals/TerminalSharing.vue)查看和调整工作空间及点名用户。管理员移交前先暂停终端并解绑，核对接收人和新范围后确认。移交使终端进入新的使用期，企微换号只清账号相关记录。
 
-[安装页面状态](../../src/features/terminals/plugin-installations.ts) 通过 Mud 生成客户端的 `installPluginVersion` 提交期望版本，另以 `listPluginInstallations` 翻页读取结果。普通刷新只读，失败后的「重新安装」随请求提交原失败安装 ID，结果未知时继续读取原目标。页面分别显示期望与实际 Plugin 版本和最近观测的 Celt 版本。在线等待领取由终端实际处理，动作就绪继续在同一终端详情核对。
+从「终端 → 插件自动同步」或「工作插件 → 管理与同步」打开[插件管理](../../src/features/plugins/PluginManagement.vue)。应装版本由权限和当前发布确定，实际加载取自终端观测，动作能否执行还需要核对环境与账号。重新核对只请求服务端重算状态，安装和旧版补装由终端完成。终端离线或服务不可达时显示待核对。失去查看权后清除已读取的记录。
 
-[麦芽安装原型](../prototypes/plugin-installation.html) · [TC-SAGE-013](../test-cases/TC-SAGE-013.md) · `pnpm check:terminal-browser`
+[TC-SAGE-013](../test-cases/TC-SAGE-013.md) · `pnpm check:terminal-browser`

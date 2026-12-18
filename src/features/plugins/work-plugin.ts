@@ -57,10 +57,12 @@ export function useWorkPlugin(
     definition?: Flow | Resource["definition"],
     version?: number,
     move?: Action["move"],
+    targetAccessRevision?: string,
   ) {
     const detail = page.result.value;
     if (
       !detail?.canManage ||
+      detail.source === "external" ||
       pending ||
       submitting.value ||
       session.state.session?.rootWorkspace.id !== workspaceId
@@ -105,11 +107,45 @@ export function useWorkPlugin(
       const kind: Release["kind"] =
         "steps" in member.definition ? "action" : "resource";
       const body = { ...base, id: member.id, kind };
-      if (cmd === "restore" && version && api.restore) {
+      if (cmd === "publish" && api.publish) {
+        const command: Parameters<WorkApi["publish"]>[2] = { ...body };
+        if (detail.accessRevision)
+          command.accessRevision = detail.accessRevision;
+        if (member.move) {
+          if (!targetAccessRevision || !detail.accessRevision) {
+            notice.value = "无法确认两边插件的使用范围，请重新读取后再发布。";
+            return;
+          }
+          command.targetAccessRevision = targetAccessRevision;
+        }
+        if (pluginId === "default" && !detail.publishedVersion) {
+          const entries = detail.actions.filter(
+            (item) => item.definition.builtin,
+          );
+          const [a, b, c, d] = entries.map((item) => ({
+            id: item.id,
+            editRevision: item.hasDraft ? item.editRevision : 0,
+          }));
+          if (
+            entries.length !== 4 ||
+            !a ||
+            !b ||
+            !c ||
+            !d ||
+            new Set(entries.map((item) => item.definition.builtin)).size !== 4
+          ) {
+            notice.value = "首次发布需要完整的四个参考动作，请先核对定义。";
+            return;
+          }
+          command.entryRevisions = [a, b, c, d];
+        }
+        const publish = api.publish;
+        pending = (token, signal) => publish(token, pluginId, command, signal);
+      } else if (cmd === "restore" && version && api.restore) {
         const restore = api.restore;
         pending = (token, signal) =>
           restore(token, pluginId, { ...body, memberVersion: version }, signal);
-      } else if (cmd === "discard" || cmd === "publish") {
+      } else if (cmd === "discard") {
         const send = api[cmd];
         if (send)
           pending = (token, signal) => send(token, pluginId, body, signal);
@@ -150,7 +186,7 @@ export function useWorkPlugin(
               response.targetPluginId +
               " v" +
               response.targetVersion +
-              "。终端需另行安装。"
+              "。获准的终端将自动同步。"
             : "");
         await page.read((token, s) =>
           api.detail(token, workspaceId, pluginId, s),
