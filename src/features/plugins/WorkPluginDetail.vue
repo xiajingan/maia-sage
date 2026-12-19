@@ -998,6 +998,7 @@ defineExpose({ guard });
         <ActionReadiness
           v-if="result.canManage && result.publishedVersion && flow.kind === 'action'"
           :key="[workspaceId, pluginId, result.publishedVersion, selected.id, selected.version].join('/')"
+          :builtin="builtin"
           :session="session"
           :api="api"
           :plugin-id="pluginId"

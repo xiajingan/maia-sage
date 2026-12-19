@@ -37,7 +37,7 @@ const states: Record<string, string> = {
           最近同步
         </th>
         <th scope="col">
-          当前状态
+          插件版本状态
         </th>
         <th scope="col">
           操作
@@ -70,10 +70,10 @@ const states: Record<string, string> = {
           <span v-if="row.operation === 'retain'">补装旧版 · </span>{{ states[row.state] ?? "待核对"
           }}<small v-if="row.reason">{{ row.reason }}</small>
         </td>
-        <td data-key="当前状态">
+        <td data-key="插件版本状态">
           <StatusText
             :label="
-              row.ready == null ? '待核对' : row.ready ? '已就绪' : '未就绪'
+              row.ready == null ? '待核对' : row.ready ? '版本已加载' : '版本未就绪'
             "
             :tone="
               row.ready == null ? 'neutral' : row.ready ? 'success' : 'warning'

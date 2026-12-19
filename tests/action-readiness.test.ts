@@ -1,0 +1,70 @@
+import { expect, it } from "vitest";
+import {
+  combineReadiness,
+  stage,
+} from "../src/features/plugins/action-readiness";
+
+it("distinguishes starting preparation from completing the action", () => {
+  expect(stage.bind).toContain("可启动绑定");
+  expect(stage.exit_preview).toContain("可发起退出预览");
+  expect(stage.send).toContain("准备");
+});
+
+it("groups first blockers across pages without double-counting unknown terminals", () => {
+  const counts = combineReadiness([
+    {
+      total: 2,
+      ready: 1,
+      unknown: 1,
+      nextCursor: "1",
+      reasons: [{ code: "offline", count: 1 }],
+    },
+    {
+      total: 2,
+      ready: 0,
+      unknown: 1,
+      nextCursor: null,
+      reasons: [
+        { code: "offline", count: 1 },
+        { code: "sidebar_unavailable", count: 1 },
+      ],
+    },
+  ]);
+  expect(counts).toMatchObject({ total: 4, ready: 1, unknown: 2 });
+  expect(counts.waiting).toEqual([
+    "终端离线（2 台）",
+    "缺少已验证的侧栏交接能力（1 台）",
+  ]);
+});
+
+it("requires explicit confirmation for a live preview", () => {
+  expect(
+    combineReadiness([
+      {
+        total: 1,
+        ready: 0,
+        unknown: 0,
+        nextCursor: null,
+        reasons: [{ code: "confirmation_required", count: 1 }],
+      },
+    ]).waiting,
+  ).toEqual(["待本人确认退出"]);
+});
+
+it("preserves generic and empty results without inventing reasons", () => {
+  expect(
+    combineReadiness([{ total: 1, ready: 0, unknown: 1, nextCursor: null }])
+      .waiting,
+  ).toEqual([]);
+  expect(combineReadiness([]).total).toBe(0);
+});
+
+it("does not present legacy capability counts as permission to exit", () => {
+  const legacy = { total: 1, ready: 1, unknown: 0, nextCursor: null };
+  expect(combineReadiness([legacy], "exit")).toMatchObject({
+    ready: 0,
+    unknown: 1,
+    waiting: ["缺少当前终端状态，请稍后再核对"],
+  });
+  expect(combineReadiness([legacy]).ready).toBe(1);
+});

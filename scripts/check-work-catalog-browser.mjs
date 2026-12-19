@@ -1037,8 +1037,13 @@ export async function checkCatalog(page, origin) {
       const path = new URL(req.url()).pathname.split("/default")[1];
       const send = (json) => route.fulfill({ json });
       if (path === "/sync") return send({ items: [], nextCursor: null });
-      if (path === "/readiness")
-        return send({ total: 2, ready: 1, unknown: 1, nextCursor: null });
+      if (path === "/readiness") {
+        const id = new URL(req.url()).searchParams.get("actionId");
+        const code = {"1":"sidebar_unavailable","2":"offline","17":"login_required","3":"confirmation_required"}[id];
+        if (id === "3") return send({total:2,ready:0,unknown:0,nextCursor:null,
+          reasons:[{code,count:1},{code:"preview_required",count:1}]});
+        return send({total:2,ready:1,unknown:id==="2"?1:0,nextCursor:null,reasons:[{code,count:1}]});
+      }
       if (path === "/publish") {
         const body = req.postDataJSON();
         publications.push(body);
@@ -1092,8 +1097,21 @@ export async function checkCatalog(page, origin) {
     "2",
     "3",
   ]);
-  await button("核对已发布版本").first().click();
-  await expect(main).toContainText("终端就绪 1/2");
+  const checks = button("核对已发布版本");
+  await expect(checks).toHaveCount(4);
+  for (const b of await checks.all()) {
+    const row = b.locator("xpath=ancestor::tr");
+    await b.click();
+    await expect(row.locator(".action-readiness")).toBeVisible();
+  }
+  for (const text of [
+    "可启动绑定 1/2", "需本人完成登录", "终端离线（1 台）",
+    "可进入发送准备 1/2", "缺少已验证的侧栏交接能力（1 台）",
+    "可发起退出预览 1/2", "需先登录企微（1 台）",
+    "待本人确认退出（1 台）", "需先发起退出预览（1 台）",
+  ]) await expect(main).toContainText(text);
+  await expect(main).not.toContainText("终端就绪");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 360));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.unroute(/\/api\/mud\/v1\/work-plugins\/default(?:\?|\/|$)/);
   await page.unroute(/\/api\/mud\/v1\/work-plugins/);

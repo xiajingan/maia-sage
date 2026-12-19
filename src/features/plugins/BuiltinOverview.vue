@@ -90,7 +90,7 @@ const rows = computed(() =>
       </p>
     </template>
     <p v-else>
-      终端自动同步后，可逐项核对已发布的动作。草稿中的修改要再次发布才会生效。
+      核对结果反映当前能否开始这一步。每台终端只列首个等待条件，处理后请重新核对。草稿发布后生效。
     </p>
     <table
       class="work-table"
@@ -160,7 +160,8 @@ const rows = computed(() =>
           >
             <ActionReadiness
               v-if="item.version"
-              :key="[plugin.publishedVersion, item.id, item.version].join('/')"
+              :key="[workspaceId, plugin.id, plugin.publishedVersion, item.id, item.version].join('/')"
+              :builtin="item.definition.builtin"
               :api="api"
               :session="session"
               :workspace-id="workspaceId"
