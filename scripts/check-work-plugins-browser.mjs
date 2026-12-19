@@ -797,7 +797,6 @@ export async function checkWork(page, origin) {
   });
   await page.goto(origin + "/workspaces/1/fixed-tasks");
   await button("发布任务").click();
-  await page.getByRole("combobox", { name: "任务类型" }).selectOption({ label: "default · 检查工作台 · v2" });
   await expect(page.getByRole("radio")).toBeChecked();
   await expect(page.getByText("收件人")).toHaveCount(0);
   await expect(field("置信度")).toHaveValue("0.92");

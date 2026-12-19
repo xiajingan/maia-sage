@@ -525,7 +525,6 @@ watch(
           :list-tasks="api.listFixedTasks"
           :get-options="api.getFixedTaskOptions"
           :publish-task="api.publishFixedTask"
-          :search-recipients="api.searchWecomRecipients"
           :get-name-config="wecomNamesEnabled ? api.getWorkAccountNameConfig : undefined"
           @open-task="openFixedTask"
         />

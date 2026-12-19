@@ -90,9 +90,6 @@ import {
   type ChangeTerminalAccessResponse,
   listAffectedFixedTasks,
   getFixedTaskOptions,
-  searchWecomRecipients,
-  type SearchWecomRecipientsData,
-  type SearchWecomRecipientsResponse,
   publishFixedTask,
   listFixedTasks,
   type GetFixedTaskOptionsResponse,
@@ -189,7 +186,6 @@ import {
   AffectedTaskResponseSchema,
   FixedTaskDetailResponseSchema,
   FixedTaskOptionsSchema,
-  WecomRecipientPageSchema,
   FixedTaskListViewSchema,
   FixedTaskCreatedSchema,
   BindingOperationViewSchema,
@@ -457,7 +453,6 @@ export interface TerminalBindingApi {
   ): Promise<CompleteTerminalBindingPageResponse>;
 }
 export interface FixedTaskApi {
-  searchWecomRecipients(token: string, body: SearchWecomRecipientsData["body"], signal: AbortSignal): Promise<SearchWecomRecipientsResponse>;
   retryFixedTask(token:string,body:RetryFixedTaskData["body"],signal:AbortSignal):Promise<RetryFixedTaskResponse>;
   getFixedTaskOptions(token: string, signal: AbortSignal, configured?: true, actionCursor?: string,flowCursor?:string,flowAccountCursor?:string): Promise<GetFixedTaskOptionsResponse>;
   publishFixedTask(token: string, body: PublishFixedTaskData["body"], signal: AbortSignal): Promise<PublishFixedTaskResponse>;
@@ -1218,11 +1213,6 @@ export function createMudApi(
         TerminalAccessViewSchema,
         TerminalErrorViewSchema,
       );
-    },
-    async searchWecomRecipients(token, body, signal) {
-      return read<SearchWecomRecipientsResponse>(await searchWecomRecipients({
-        client, auth: token, body, cache: "no-store", signal: requestSignal(signal),
-      }), WecomRecipientPageSchema);
     },
     async getFixedTaskOptions(token, signal, configured, actionCursor,flowCursor,flowAccountCursor) {
       return read<GetFixedTaskOptionsResponse>(await getFixedTaskOptions({

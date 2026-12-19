@@ -3,7 +3,7 @@ import type { GetFixedTaskResponse, ListAffectedFixedTasksResponse, ListFixedTas
 export const manualSendMessage = "未自动完成，请本人核对会话和发送记录后在企微手动发送。";
 
 export function requiresManualSend(task: GetFixedTaskResponse | ListFixedTasksResponse["items"][number]) {
-  return task.status === "failed" && "manualSendRequired" in task && task.manualSendRequired === true &&
+  return task.status === "failed" && task.manualSendRequired === true &&
     (!("todo" in task) || (task.todo.status === "failed" && task.execution?.status === "failed"));
 }
 

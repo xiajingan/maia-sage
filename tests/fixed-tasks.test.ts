@@ -115,21 +115,3 @@ test("任务查询显式读取跨页计数，0 与计数缺失分别处理", asy
     await expect(api.listFixedTasks("access", {}, signal)).rejects.toMatchObject({ status: 0 });
   }
 });
-
-test("企微收件人搜索按本人账号发起 POST，拒绝超出契约的联系人详情", async () => {
-  const fetch = vi.spyOn(globalThis, "fetch");
-  const api = createMudApi("https://localhost");
-  const signal = new AbortController().signal;
-  const query = { accountId: "125", kind: "external", q: "小周" } as const;
-  const item = { targetId: "510", label: "小周", remark: "东区" };
-  fetch.mockResolvedValueOnce(Response.json({ items: [item] }));
-  await expect(api.searchWecomRecipients("access", query, signal)).resolves.toEqual({ items: [item] });
-  const request = fetch.mock.calls[0]?.[0] as Request;
-  expect(request.method).toBe("POST");
-  expect(request.cache).toBe("no-store");
-  expect(request.url).toBe("https://localhost/api/mud/v1/fixed-tasks/recipients");
-  expect(request.headers.get("authorization")).toBe("Bearer access");
-  expect(await request.json()).toEqual(query);
-  fetch.mockResolvedValueOnce(Response.json({ items: [{ ...item, rawName: "敏感字段" }] }));
-  await expect(api.searchWecomRecipients("access", query, signal)).rejects.toMatchObject({ status: 0 });
-});

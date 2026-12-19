@@ -7,7 +7,6 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
-import { checkWecomSend } from "./check-wecom-send.mjs";
 import { checkAffectedTasks } from "./check-affected-tasks.mjs";
 import { checkTerminalAccess } from "./check-terminal-access.mjs";
 import { checkTerminalBindingControls } from "./check-terminal-binding-controls.mjs";
@@ -125,7 +124,6 @@ try {
   });
   const origin = `http://127.0.0.1:${server.address().port}`;
   const button = (name) => page.getByRole("button", { name, exact: true });
-  await checkWecomSend(browser, origin);
   const sample = {
     terminalId: "101",
     hostname: "机器".repeat(32),
@@ -1303,6 +1301,7 @@ try {
   await thirdPageTask.click();
   await expect(page.getByRole("heading", { name: "独立核验任务" })).toBeFocused();
   await expect(page.getByRole("region", { name: "任务结果" })).toContainText("结果未知");
+  await expect(page.getByRole("region", { name: "任务结果" })).not.toContainText("手动发送");
   await button("返回任务列表").click();
   await expect(query).toHaveValue("222");
   await expect(accountSearch).toHaveValue("222");
@@ -1322,6 +1321,48 @@ try {
   await expect(toolbar).toContainText("0 项任务");
   await expect(priority).toHaveText(/需要处理\s*0/);
   await expect(page.getByText("没有匹配的任务。可修改搜索词或切换状态。")).toBeVisible();
+
+  // 上游任务只读。排队、普通失败和未知结果均不代表可以手动重发。
+  const manualNotice = "未自动完成，请本人核对会话和发送记录后在企微手动发送。";
+  const upstream = {
+    taskId: "901", name: "企微单聊", type: "send_message", accountId: "125",
+    createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
+  };
+  let manual = false;
+  await page.route(endpoint + "{,?*}", route => route.fulfill({ json: {
+    totalCount: 2, needsAttentionCount: 0, items: [
+      { ...upstream, ...(manual ? { status: "failed", manualSendRequired: true }
+        : { status: "queued", waitingReason: "terminal_offline" }) },
+      { ...upstream, taskId: "902", name: "普通失败", status: "failed" },
+    ],
+  } }));
+  await page.route(endpoint + "/901{,?*}", route => route.fulfill({ json: manual ? {
+    taskId: "901", status: "failed", manualSendRequired: true,
+    todo: { todoId: "801", status: "failed", reason: null },
+    execution: { executionId: "903", status: "failed", startedAt: null },
+  } : {
+    taskId: "901", status: "queued", todo: { todoId: "801", status: "queued", reason: null }, execution: null,
+  } }));
+  await page.goto(taskPath);
+  const messages = page.getByRole("table", { name: "任务" });
+  await expect(messages).toContainText("等待终端上线");
+  await expect(messages).not.toContainText("手动发送");
+  await page.getByRole("link", { name: "企微单聊" }).click();
+  const result = page.getByRole("region", { name: "任务结果" });
+  await expect(result).toContainText("排队中");
+  await expect(result).not.toContainText("手动发送");
+  manual = true;
+  await button("刷新任务详情").click();
+  await expect(result).toContainText(manualNotice);
+  await expect(result).not.toContainText("已完成");
+  await expect(button("按原版本重试")).toHaveCount(0);
+  await button("返回任务列表").click();
+  await expect(messages.getByRole("row", { name: /企微单聊/ })).toContainText(manualNotice);
+  await expect(messages.getByRole("row", { name: /普通失败/ })).not.toContainText("手动发送");
+  await expect(messages).not.toContainText("已完成");
+  await button("发布任务").click();
+  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("fixed_test_send");
+  await expect(page.getByRole("button", { name: "搜索收件人" })).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
     `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微账号页、企微退出确认、专属 ZIP、键盘与移动布局通过`,

@@ -18,8 +18,11 @@ story: US-012, US-098, US-099
 1. 分别从无可见任务、已失去范围访问权及有两条可见记录的终端打开「受影响任务」。第一种显示空状态，第二种显示拒绝，第三种只显示可见的两条记录及对应计数。该终端可翻页并返回任务列表首页。
 2. 从列表打开待办结果未知的任务，查看任务、待办和执行记录各自的状态。终端恢复在线后再次打开原任务，待办与执行仍显示「结果未知」，页面仅提供查看和刷新。
 3. 详情中失去访问权后刷新，原任务内容消失。直接打开有权任务的地址可读取相同详情，使用其他根空间地址时显示拒绝。
+4. 上游指定收件人及正文的企微任务在终端离线时显示排队原因和截止时间。仅在服务返回失败且 `manualSendRequired=true` 的终止结果后，列表和详情显示「未自动完成，请本人核对会话和发送记录后在企微手动发送」。无执行重试按钮，不显示已完成。排队、结果未知及普通失败均不提示手动发送。原发布表单保留固定任务，不提供收件人搜索。
 
 ## 测试代码
+
+- [scripts/check-terminal-browser.mjs](../../scripts/check-terminal-browser.mjs) 覆盖固定任务发起及上游企微任务的排队、终止与手动处理。
 
 - [scripts/check-affected-tasks.mjs](../../scripts/check-affected-tasks.mjs) 由 `pnpm check:terminal-browser` 执行，使用 Chrome、真实 Vue 页面及 Mud 生成客户端。
 - [scripts/check-binding-prototype.mjs](../../scripts/check-binding-prototype.mjs) 可在合成绑定确认后打开账号状态原型，核对下一步并返回终端。
