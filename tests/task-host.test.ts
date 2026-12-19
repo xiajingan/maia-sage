@@ -25,7 +25,7 @@ test("按 JSSDK 识别 Windows 侧栏及本次客户", async () => {
 // TC-SAGE-010
 test("执行步骤重新核对宿主和收件人，然后将正文提交给 JSSDK 一次", async () => {
   const wx = sdk("single_chat_tools", "customer-a");
-  const launch = { ...signature, recipientRef: "customer-a" };
+  const launch = { ...signature, recipientKind: "external" as const, recipientRef: "customer-a" };
   const dispatch = vi.fn();
   await expect(applyTaskStep(wx, launch, signal, "sidebar_draft", false, "验收正文", dispatch)).rejects.toThrow();
   await expect(applyTaskStep(wx, { ...launch, recipientRef: "customer-b" }, signal, "sidebar_draft", true, "验收正文", dispatch)).rejects.toThrow();
@@ -46,7 +46,7 @@ test("客户基础信息权限错误保留接口名，且不会分发发送", as
       : { err_msg: "getCurExternalContact:fail no permission" });
   });
   const dispatch = vi.fn();
-  const launch = { ...signature, recipientRef: "customer-a" };
+  const launch = { ...signature, recipientKind: "external" as const, recipientRef: "customer-a" };
   await expect(applyTaskStep(wx, launch, signal, "sidebar_draft", true, "验收正文", dispatch))
     .rejects.toThrow("getCurExternalContact：请核对应用签名和客户基础信息权限。");
   expect(dispatch).not.toHaveBeenCalled();
@@ -56,7 +56,7 @@ test("客户基础信息权限错误保留接口名，且不会分发发送", as
 // TC-SAGE-010
 test.each(["__proto__", "constructor", "sendChatMessage", "https://example.invalid"])("未登记的锚点 %s 在注册 JSSDK 之前拒绝", async id => {
   const wx = sdk("normal", "customer-a");
-  await expect(applyTaskStep(wx, { ...signature, recipientRef: "customer-a" }, signal,
+  await expect(applyTaskStep(wx, { ...signature, recipientKind: "external" as const, recipientRef: "customer-a" }, signal,
     id as Parameters<typeof applyTaskStep>[3], true, "正文")).rejects.toThrow("未登记");
   expect(wx.config).not.toHaveBeenCalled();
   expect(wx.invoke).not.toHaveBeenCalled();
@@ -67,10 +67,27 @@ test.each(["__proto__", "constructor", "sendChatMessage", "https://example.inval
 test("准备阶段只向获准的工作台客户打开会话", async () => {
   const wx = sdk("normal", "customer-a");
   const dispatch = vi.fn();
-  const launch = { ...signature, recipientRef: "customer-a" };
+  const launch = { ...signature, recipientKind: "external" as const, recipientRef: "customer-a" };
   await applyTaskStep(wx, launch, signal, "open_chat", true, "正文", dispatch);
   expect(dispatch).toHaveBeenCalledTimes(1);
   expect(wx.openEnterpriseChat).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ externalUserIds: "customer-a" }));
   expect(wx.invoke.mock.calls.map(([name]) => name)).toEqual(["getContext"]);
+});
+
+test("单聊使用成员标识开聊，禁止分号列表或把客户侧栏证据当成内部成员身份", async () => {
+  const wx = sdk("normal", "colleague");
+  const launch = { ...signature, recipientKind: "internal" as const, recipientRef: "colleague" };
+  const dispatch = vi.fn();
+  await applyTaskStep(wx, launch, signal, "open_chat", true, "正文", dispatch);
+  expect(wx.openEnterpriseChat).toHaveBeenCalledWith(expect.objectContaining({userIds:"colleague"}));
+  expect(wx.openEnterpriseChat.mock.calls[0]?.[0]).not.toHaveProperty("externalUserIds");
+  for (const recipientRef of ["colleague;other", " ", "a\nb"]) {
+    await expect(applyTaskStep(wx, {...launch, recipientRef}, signal, "open_chat", true, "正文", dispatch)).rejects.toThrow();
+  }
+  expect(wx.openEnterpriseChat).toHaveBeenCalledTimes(1);
+  const sidebar = sdk("single_chat_tools", "colleague");
+  await expect(applyTaskStep(sidebar, launch, signal, "sidebar_draft", true, "正文", dispatch)).rejects.toThrow();
+  expect(sidebar.invoke.mock.calls.map(([name])=>name)).not.toContain("sendChatMessage");
+  expect(dispatch).toHaveBeenCalledTimes(1);
 });

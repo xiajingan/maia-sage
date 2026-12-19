@@ -42,6 +42,7 @@ const guidance = computed(() => {
   if (task.value.actionVersion !== 2) return "本次执行由 Celt 按原版本处理。";
   if (task.value.step === "none") return "等待 Celt 核对本次执行。";
   switch (page.value?.host.value) {
+    case "member_unverified": return "当前侧边栏不能核实内部成员身份，已停止自动填入和发送。";
     case "different_chat": return "当前单聊与任务客户不一致。";
     case "workbench": return "请在任务客户的单聊侧边栏继续。";
     case "sidebar": return "请从企微工作台打开任务会话。";
@@ -65,8 +66,8 @@ async function enter() {
     emit("authenticated", result);
     const windows = /\bWindows NT\b/i.test(globalThis.navigator.userAgent);
     page.value = createTaskExecutionPage(api, result.context, result.account, {
-      inspect: async (config, request, recipient) =>
-        inspectTaskHost((await loadWecomSdk()).wx, config, request, recipient, windows),
+      inspect: async (config, request, recipient, kind) =>
+        inspectTaskHost((await loadWecomSdk()).wx, config, request, recipient, windows, kind),
       apply: async (launch, request, step, text, dispatch) =>
         applyTaskStep((await loadWecomSdk()).wx, launch, request, step, windows, text, dispatch),
     });

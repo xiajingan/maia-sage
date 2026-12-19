@@ -4,7 +4,7 @@ import type { TaskExecutionApi } from "../src/api/mud";
 afterEach(() => vi.useRealTimers());
 const account = { state: "bound", accountId: "125", memberId: "member", connection: "online" } as const;
 const task = { taskId: "501", executionId: "701", actionVersion: 2, actionType: "wecom.send_message", step: "open_chat", type: "fixed_test_send",
-  name: "固定发送", recipient: "客户 A", recipientRef: "customer-a", text: "正文", stage: "preparing" } as const;
+  name: "固定发送", recipient: "客户 A", recipientKind: "external", recipientRef: "customer-a", text: "正文", stage: "preparing" } as const;
 const fixture = { account, currentTask: task, hostConfig: { expiresAt: Date.now()+600_000,
   corpId: "corp", agentId: "agent", nonceStr: "nonce", timestamp: 1, corpSignature: "c", agentSignature: "a" } };
 
@@ -80,7 +80,7 @@ test("进入立即读取、每四秒只读；强刷替换请求、迟到的旧�
 // TC-SAGE-010
 test("服务端切换账号或同任务换执行后，迟到的步骤许可不能操作宿主", async () => {
   const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValue(fixture);
-  const launch = { ...fixture.hostConfig, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
+  const launch = { ...fixture.hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
   let finish!: (value: { launch: typeof launch }) => void;
   const start = vi.fn<TaskExecutionApi["launchWecomTaskStep"]>(() => new Promise(resolve => { finish = resolve; }));
   const confirm = vi.fn();
@@ -113,7 +113,7 @@ test.each([
   vi.useFakeTimers();
   const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValueOnce(fixture)
     .mockResolvedValue({ ...fixture, currentTask: { ...task, executionId, stage, step: "none" } });
-  const launch = { ...fixture.hostConfig, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
+  const launch = { ...fixture.hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
   const confirm = vi.fn();
   let success!: () => void;
   const page = createTaskExecutionPage({ getWecomTaskExecution: read,
@@ -152,7 +152,7 @@ test("任务阶段不允许该锚点时，不登记宿主能力、不领取业�
 
 // TC-SAGE-010
 test("侧栏 JSSDK 已调用、确认丢失，刷新后同一次执行不再触发", async () => {
-  const launch = { ...fixture.hostConfig, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
+  const launch = { ...fixture.hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
   const start = vi.fn().mockResolvedValue({ launch });
   const confirm = vi.fn().mockRejectedValue(new Error("timeout"));
   const apply = vi.fn(async (_launch, _signal, _step, _text, dispatch) => dispatch());
@@ -170,5 +170,22 @@ test("侧栏 JSSDK 已调用、确认丢失，刷新后同一次执行不再触�
   expect(start).toHaveBeenCalledTimes(1);
   expect(apply).toHaveBeenCalledTimes(1);
   expect(confirm).toHaveBeenCalledTimes(1);
+  page.dispose();
+});
+
+test("发送许可的收件人类型变化，即使 ID 相同也不能继续", async () => {
+  const currentTask = { ...task, type: "send_message" as const, recipientKind: "internal" as const };
+  const launch = { ...fixture.hostConfig, recipientKind: "external" as const,
+    recipientRef: currentTask.recipientRef, handoffReceipt: "e".repeat(64) };
+  const confirm = vi.fn(), apply = vi.fn();
+  const page = createTaskExecutionPage({
+    getWecomTaskExecution: async () => ({ ...fixture, currentTask }),
+    launchWecomTaskStep: async () => ({ launch }), confirmWecomTaskStep: confirm,
+  }, "context", account, { inspect: async () => "workbench", apply });
+  await page.refresh();
+  expect(page.action.value).toBe("open_chat");
+  await page.perform();
+  expect(apply).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
   page.dispose();
 });

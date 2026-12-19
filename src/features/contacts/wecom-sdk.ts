@@ -31,7 +31,7 @@ export type NameRenderStatus = {
 type Callbacks = { success: () => void; fail: () => void };
 export interface Wx {
   invoke?(method: string, data: object, callback: (result: Record<string, unknown>) => void): void;
-  openEnterpriseChat?(input: Callbacks & ({ externalUserIds: string } | { chatId: string })
+  openEnterpriseChat?(input: Callbacks & ({ externalUserIds: string } | { userIds: string } | { chatId: string })
     & { cancel: () => void }): void;
   config(input: {
     beta: true;

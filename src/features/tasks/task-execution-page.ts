@@ -9,7 +9,7 @@ type View = Awaited<ReturnType<Api["getWecomTaskExecution"]>>;
 type Task = NonNullable<View["currentTask"]>;
 type Config = NonNullable<View["hostConfig"]>;
 type Host = {
-  inspect(config: Config, signal: AbortSignal, recipient: string): Promise<TaskHost>;
+  inspect(config: Config, signal: AbortSignal, recipient: string, kind: Task["recipientKind"]): Promise<TaskHost>;
   apply: ApplyAnchor;
 };
 
@@ -75,7 +75,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     try {
       const sign = force || !config || config.value.expiresAt <= Date.now();
       const query = (include: boolean) => api.getWecomTaskExecution({
-        context, ...(include && { includeHostConfig: true }),
+        context, includeInternal: true, ...(include && { includeHostConfig: true }),
       }, signal);
       let view = await query(sign);
       if (signal.aborted) return;
@@ -95,7 +95,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       const sameAttempt = previous && current && previous.taskId === current.taskId &&
         previous.executionId === current.executionId && previous.stage === current.stage &&
         previous.actionType === current.actionType && previous.actionVersion === current.actionVersion &&
-        previous.recipientRef === current.recipientRef && previous.text === current.text;
+        previous.recipientKind === current.recipientKind && previous.recipientRef === current.recipientRef && previous.text === current.text;
       // Mud withdraws the one-use step as soon as it issues the launch.
       // Its in-flight callback can still confirm this exact attempt.
       if (!sameAttempt || (previous.step !== current.step && !(operation && current.step === "none"))) clearWork();
@@ -110,6 +110,10 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       if (sign || view.hostConfig || config?.execution !== current.executionId)
         config = view.hostConfig ? { execution: current.executionId, value: view.hostConfig } : undefined;
       if (busy.value) return;
+      if (current.recipientKind === "internal" && current.step === "sidebar_draft") {
+        host.value = "member_unverified";
+        return;
+      }
       if (!resolveAnchor(current)) return;
       if (!config || config.execution !== current.executionId || config.value.expiresAt <= Date.now()) {
         inspection?.abort();
@@ -124,7 +128,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       read = undefined;
       schedule();
       try {
-        const detected = await adapter.inspect(config.value, checking.signal, current.recipientRef);
+        const detected = await adapter.inspect(config.value, checking.signal, current.recipientRef, current.recipientKind);
         if (!checking.signal.aborted) {
           host.value = detected;
           hostIssue.value = "";

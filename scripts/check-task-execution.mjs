@@ -14,9 +14,9 @@ const context = "b".repeat(64);
 const receipt = "e".repeat(64);
 const provider = "https://open.weixin.qq.com/connect/oauth2/authorize?state=" + state;
 const account = { state: "bound", accountId: "125", memberId: "合成成员甲", connection: "online" };
-let task = { taskId: "501", executionId: "701", name: "发送客户消息", type: "fixed_test_send",
-  actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat", recipient: "周宁",
-  recipientRef: "customer-a", text: "周宁，您好。周五的项目沟通安排在下午三点，请问您方便参加吗？" };
+let task = { taskId: "501", executionId: "701", name: "发送客户消息", type: "send_message",
+  actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat", recipient: "企鹅",
+  recipientKind: "external", recipientRef: "customer-a", text: "maia 任务实测 #D17EF2" };
 const hostConfig = { corpId: "corp", agentId: "agent", nonceStr: "nonce", timestamp: 1,
   corpSignature: "corp-signature", agentSignature: "agent-signature", expiresAt: Date.now() + 600000 };
 const browser = await chromium.launch({ executablePath: process.env.SAGE_CHROME || undefined });
@@ -57,7 +57,7 @@ try {
     if (url.origin === "https://res.wx.qq.com") return route.fulfill({ contentType: "application/javascript", body: `
       window.entry=${JSON.stringify(entry)}; window.customer="customer-a"; window.sdkWrites=[];
       window.wx={config(){}, ready(done){done()}, error(){}, agentConfig({success}){success()},
-        openEnterpriseChat({externalUserIds,success}){window.sdkWrites.push(externalUserIds);success()},
+        openEnterpriseChat({externalUserIds,userIds,success}){window.sdkWrites.push(userIds ? "member/"+userIds : externalUserIds);success()},
         invoke(name,input,done){if(name==="sendChatMessage")window.sdkWrites.push(input.text.content);
           done({err_msg:name+":ok",entry:window.entry,userId:window.customer});}};` });
     if (url.origin === "https://open.work.weixin.qq.com") return route.fulfill({ contentType: "application/javascript", body: `
@@ -104,12 +104,13 @@ try {
         case "complete": return route.fulfill({ json: { context, account } });
         case "execution":
           assert.equal(body.context, context);
+          assert.equal(body.includeInternal,true);
           executionPages.push(route.request().headers()["x-maia-wecom-page"]);
           reads++;
           return route.fulfill({ status, json: { account, currentTask: task, ...(body.includeHostConfig && task && { hostConfig }) } });
         case "execution/step":
           launches.push(body);
-          return route.fulfill({ json: { launch: { ...hostConfig, recipientRef: task.recipientRef, handoffReceipt: receipt } } });
+          return route.fulfill({ json: { launch: { ...hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: receipt } } });
         case "execution/confirm":
           confirmations.push(body);
           return route.fulfill({ json: { confirmed: true } });
@@ -155,7 +156,7 @@ try {
   assert.equal(await page.evaluate(() => globalThis.accountDocument), true);
   assert.deepEqual(authorizations, []);
   await expect(page).toHaveTitle("任务执行");
-  const open = button("打开任务会话：周宁（执行 701）");
+  const open = button("打开任务会话：企鹅（执行 701）");
   await expect(open).toBeVisible();
   await expect(open).toHaveAttribute("data-anchor", "open_chat");
   await expect(open).toBeInViewport();
@@ -169,7 +170,7 @@ try {
   assert.equal(launches.length, 0);
   await open.click();
   await expect.poll(() => confirmations.length).toBe(1);
-  assert.deepEqual(launches[0], { context, taskId: "501", executionId: "701", step: "open_chat" });
+  assert.deepEqual(launches[0], { context, taskId: "501", executionId: "701", recipientKind: "external", step: "open_chat" });
   assert.deepEqual(confirmations[0], { ...launches[0], handoffReceipt: receipt });
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), ["customer-a"]);
   await expect(open).toHaveCount(0);
@@ -217,9 +218,24 @@ try {
   await capture("idle");
   task = { taskId: "502", executionId: "702", name: "新任务", type: "fixed_test_send",
     actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat",
-    recipient: "周宁", recipientRef: "customer-a", text: "新任务正文" };
+    recipient: "周宁", recipientKind: "external", recipientRef: "customer-a", text: "新任务正文" };
   await expect(page.getByRole("heading", { name: "新任务" })).toBeVisible({timeout: 9000});
   assert.equal(confirmations.length, 2);
+  task = { ...task, taskId:"503", executionId:"703", type:"send_message", recipientKind:"internal",
+    recipientRef:"customer-a", recipient:"成员甲", text:"本次调用正文" };
+  entry = "normal";
+  await page.goto(origin + "/task-execution");
+  await page.locator('[data-anchor="open_chat"]').click();
+  await expect.poll(() => confirmations.length).toBe(3);
+  assert.equal(confirmations[2].recipientKind,"internal");
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites),["member/customer-a"]);
+  entry = "single_chat_tools";
+  task = { ...task, stage:"running", step:"sidebar_draft" };
+  await page.goto(origin + "/task-execution");
+  await expect(page.getByText(/不能核实内部成员身份/)).toBeVisible();
+  await expect(page.locator("[data-anchor]")).toHaveCount(0);
+  assert.equal(await page.evaluate(() => typeof globalThis.wx),"undefined");
+  assert.deepEqual(launches.filter(l=>l.recipientKind==="internal").map(l=>l.step), ["open_chat"]);
   status = 403;
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
   await expect(page.getByRole("alert")).toContainText("企微授权已失效");
