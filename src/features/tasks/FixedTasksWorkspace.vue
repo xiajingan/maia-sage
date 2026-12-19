@@ -124,6 +124,7 @@ const pending = ref<PublishInput>();
 const pendingMetadata = ref<PendingMetadata>();
 const inputValues = ref<ActionInputs>({});
 const publishing = ref(false);
+const reviewed = ref(false);
 const publishMessage = ref("");
 const refreshOffered=ref(false);
 const publishedId = ref<string>();
@@ -382,6 +383,7 @@ async function refreshChoices(){
 async function openPublish() {
   if (publishOpen.value) return;
   refreshOffered.value=false
+  reviewed.value = false;
   pendingMetadata.value ??= loadPending(pendingKey());
   const original = pendingMetadata.value;
   requestId.value = original?.requestId ?? globalThis.crypto.randomUUID();
@@ -420,6 +422,8 @@ async function publish() {
   const input: PublishInput = pending.value ?? sendCommand.value ?? (flow.value?flowCommand(flow.value,windows.value ? selectedTerminal.value : base.accountId,base.requestId,values):selected
     ? { ...base, action: { id: selected.id, version: selected.version }, inputs: Object.fromEntries(Object.entries(values).filter((entry):entry is [string,string|number|boolean]=>typeof entry[1]!=="object")) }
     : base);
+  const recoveringSend = pendingMetadata.value?.type === "wecom_send";
+  reviewed.value = false;
   pending.value = input;
   const metadata: PendingMetadata = { requestId: input.requestId, type: input.type,
     ...(input.type === "wecom_send" && { targetId: input.targetId }),
@@ -452,6 +456,13 @@ async function publish() {
     void load();
   } catch (error) {
     if (signal.aborted) return;
+    if (recoveringSend && error instanceof ApiFailure && [400, 403, 404, 409, 422].includes(error.status)) {
+      // A rejected retry says nothing about the response lost on the first submit.
+      pending.value = undefined;
+      recipient.value = undefined;
+      publishMessage.value = "无法确认原任务是否已经创建。请先核对任务列表和企微记录，避免重复发送。";
+      return;
+    }
     if (error instanceof ApiFailure && error.code!=="RESULT_UNKNOWN" &&
         ([400,403,404,409,422].includes(error.status) || error.code === "INCOMPATIBLE")) {
       pending.value = undefined;
@@ -498,6 +509,12 @@ function clearPublish() {
   publishOpen.value = false;
   publishedId.value = undefined;
   publishMessage.value = "";
+}
+function finishReview() {
+  if (!reviewed.value || publishing.value || pendingMetadata.value?.type !== "wecom_send") return;
+  savePending(pendingKey());
+  clearPublish();
+  closePublish();
 }
 function closePublish() {
   if (!pending.value) {
@@ -904,6 +921,23 @@ onMounted(() => props.returnPosition
     >
       刷新发布选项
     </button>
+    <div v-if="pendingMetadata?.type === 'wecom_send' && !publishing">
+      <p>结束核对只会清除本页的待确认记录，不会取消已创建的任务或发送消息。</p>
+      <label>
+        <input
+          v-model="reviewed"
+          type="checkbox"
+        >
+        已核对任务列表和企微记录，无需继续提交原请求
+      </label>
+      <Button
+        type="button"
+        severity="secondary"
+        label="结束本次核对"
+        :disabled="!reviewed"
+        @click="finishReview"
+      />
+    </div>
     <p
       v-if="publishMessage"
       role="status"

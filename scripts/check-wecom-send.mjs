@@ -57,10 +57,10 @@ export async function checkWecomSend(browser, origin) {
   });
   await page.route(endpoint + "/publish", route => {
     sent.push(route.request().postDataJSON());
-    if (sent.length === 1) return route.fulfill({ status: 503, json: {
+    if (sent.length === 1 || sent.length === 5) return route.fulfill({ status: 503, json: {
       code: "RESULT_UNKNOWN", message: "原始报错", requestId: "lost-response", recovery: "check",
     } });
-    if (sent.length === 4) return route.fulfill({ status: 403, json: {
+    if (sent.length === 4 || sent.length === 6) return route.fulfill({ status: 403, json: {
       code: "FORBIDDEN", message: "原始报错", requestId: "access-denied", recovery: "refresh",
     } });
     published = true;
@@ -213,6 +213,21 @@ export async function checkWecomSend(browser, origin) {
   await expect(text).toHaveValue("请核对账号");
   await expect(west).toHaveCount(0);
   assert.equal(sent.length, 4);
+  await lookup.click();
+  await west.check();
+  await send.click();
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect(page.getByText(/无法确认原任务是否已经创建/)).toBeVisible();
+  const dismiss = button("结束本次核对");
+  await expect(dismiss).toBeDisabled();
+  await page.getByRole("checkbox", { name: /已核对任务列表/ }).check();
+  await dismiss.click();
+  await button("发布任务").click();
+  await expect(send).toBeDisabled();
+  await expect(text).toHaveValue(/^maia 任务实测 #[A-F0-9]{6}$/);
+  assert.equal(sent.length, 6);
+  assert.deepEqual(sent[4], sent[5]);
   assert.deepEqual(errors, []);
   await page.close();
   console.log("TC-SAGE-016 本人企微账号、外部客户消歧、原固定客户和原请求恢复检查通过");
