@@ -140,7 +140,7 @@ const bindingReason = computed(() => ({
   wecom_observation_unavailable: "终端暂时无法判断企业微信的登录状态。",
   exit_session_unverified: "目标终端的企微已登录，尚未进入待扫码状态。请先独立核对并退出企微，再发起绑定。",
   wecom_exit_unavailable: "目标终端的企微已登录，尚未进入待扫码状态。请先独立核对并退出企微，再发起绑定。",
-  login_qr_unavailable: "终端未能取得有效的企业微信登录二维码。",
+  login_qr_unavailable: "终端未能取得有效的企业微信登录二维码。请保持登录窗口在前台且无遮挡，并确认终端的 Windows 显示缩放为 100%。如已调整缩放，请从系统托盘退出并重新启动企业微信，再重试。",
 }));
 const preparationText = {
   checking_wecom: "正在检查终端上的企业微信…",
@@ -148,7 +148,7 @@ const preparationText = {
   checking_login: "正在检查企业微信登录状态…",
   awaiting_exit: "目标终端的企微已登录，尚未进入待扫码状态。请先独立核对并退出企微，再发起绑定。",
   exiting_wecom: "正在退出已确认的企业微信会话…",
-  preparing_qr: "正在准备登录二维码…",
+  preparing_qr: "正在准备登录二维码…请保持终端上的企业微信登录窗口在前台且无遮挡。当前仅支持 Windows 显示缩放 100%。",
   refreshing_qr: "正在刷新登录二维码…",
   scan_confirmed: props.relogin ? "已收到扫码登录，正在核验原绑定账号…" : "企业微信已登录，正在继续账号绑定…",
   opening_workbench: "正在打开企业微信工作台…",
@@ -332,7 +332,7 @@ onBeforeUnmount(() => {
                   : qrStatus === "expired"
                     ? `二维码已过期。如尚未扫码，请关闭并重新打开${activity}窗口获取新码。`
                     : qrStatus === "timedOut"
-                      ? "暂未收到终端的登录二维码。可关闭窗口后重新打开。"
+                      ? "暂未收到终端的登录二维码。请确认终端的 Windows 显示缩放为 100%，并保持企业微信登录窗口在前台且无遮挡。页面会自动更新。"
                       : "正在等待终端返回登录二维码或本轮成员核验结果。页面会自动更新。"
           }}
         </p>

@@ -771,6 +771,8 @@ try {
       bindingIssues.push(route.request().postDataJSON());
       if (bindingIssues.at(-1).instanceId === "21")
         return route.fulfill({ status: 409, json: {} });
+      if (refuseBinding && failureReason === "login_qr_unavailable")
+        return route.fulfill({ json: { ...refused, loginQr: null, preparation: { stage: "preparing_qr" } } });
       return route.fulfill({ json: refuseBinding ? refused : binding });
     },
   );
@@ -824,6 +826,7 @@ try {
   await expect(bindingDialog).toContainText("正在等待终端返回登录二维码");
   await page.clock.fastForward(21_000);
   await expect(bindingDialog).toContainText("暂未收到终端的登录二维码");
+  await expect(bindingDialog).toContainText("100%");
   activeQr = { ...refused.loginQr };
   loginQrAvailable = true;
   await page.clock.fastForward(3000);
@@ -862,6 +865,7 @@ try {
   await expect(loginQr).toBeVisible();
   await page.clock.fastForward(3000);
   await expect(bindingDialog).toContainText("本轮需绑定「青禾科技」");
+  await expect(bindingDialog).not.toContainText("100%");
   await expect(loginQr).toHaveCount(0);
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
 
@@ -893,6 +897,18 @@ try {
   await expect(issueBinding).toBeEnabled();
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
   instanceChoices = [instance];
+  failureReason = "login_qr_unavailable";
+  await card("101").getByRole("button", { name: "绑定企微账号" }).click();
+  await expect(bindingDialog).toContainText("正在准备登录二维码");
+  await expect(bindingDialog).toContainText("100%");
+  await expect(loginQr).toHaveCount(0);
+  await page.clock.fastForward(3000);
+  await expect(bindingDialog).toContainText("未能取得有效的企业微信登录二维码");
+  await expect(bindingDialog).toContainText("100%");
+  await expect(bindingDialog).toContainText("重新启动企业微信");
+  await expect(loginQr).toHaveCount(0);
+  await bindingDialog.getByRole("button", { name: "关闭" }).click();
+
   const priorBindingIssues = bindingIssues.length;
   await card("101").getByRole("button", { name: "绑定企微账号" }).click();
   await expect.poll(() => bindingIssues.length).toBe(priorBindingIssues + 1);
