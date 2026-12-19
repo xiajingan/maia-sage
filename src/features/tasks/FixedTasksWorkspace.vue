@@ -17,6 +17,7 @@ import StatusText from "../../ui/StatusText.vue";
 import WecomName from "../contacts/WecomName.vue";
 import { useWorkAccountNames } from "../contacts/work-account-names";
 import { fixedTaskPath, manualSendMessage, requiresManualSend } from "./fixed-task-read";
+import WecomRecipientPicker from "./WecomRecipientPicker.vue";
 
 const StructuredValue = defineAsyncComponent(() => import("../../ui/StructuredValue.vue"))
 type Options = Awaited<ReturnType<FixedTaskApi["getFixedTaskOptions"]>>;
@@ -25,6 +26,7 @@ type PublishInput = Parameters<FixedTaskApi["publishFixedTask"]>[1];
 type ActionOption = NonNullable<Options["actions"]>[number];
 type PendingMetadata = Pick<PublishInput, "requestId" | "type"> & {
   accountId?: string;
+  targetId?: string;
   terminalId?: string;
   action?: Pick<ActionOption, "id" | "version">;
   plugin?: Pick<FlowOption,"pluginId"|"pluginVersion">;
@@ -38,6 +40,7 @@ const props = defineProps<{
   listTasks(...args: Parameters<FixedTaskApi["listFixedTasks"]>): Promise<TaskPage>;
   getOptions?(...args: Parameters<FixedTaskApi["getFixedTaskOptions"]>): Promise<Options>;
   publishTask?(...args: Parameters<FixedTaskApi["publishFixedTask"]>): ReturnType<FixedTaskApi["publishFixedTask"]>;
+  searchRecipients?: FixedTaskApi["searchWecomRecipients"];
   getNameConfig?(...args: Parameters<AccountResourceApi["getWorkAccountNameConfig"]>): ReturnType<AccountResourceApi["getWorkAccountNameConfig"]>;
 }>();
 const emit = defineEmits<{ openTask: [taskId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">] }>();
@@ -59,7 +62,11 @@ const flowKey=(item:Pick<FlowOption,"id"|"version"|"pluginId"|"pluginVersion">)=
 const selectedType = ref("");
 const flow=computed(()=>flows.value.find(item=>flowKey(item)===selectedType.value))
 const flowSelected=computed(()=>selectedType.value.startsWith("flow:"))
-const accounts=computed(()=>flowSelected.value?[...options.result.value?.flowAccounts??[],...extraAccounts.value]:options.result.value?.accounts??[])
+const sending = computed(() => selectedType.value === "wecom_send");
+const personalAccounts = computed(() => [...options.result.value?.flowAccounts ?? [], ...extraAccounts.value]);
+const sendAvailable = computed(() => !!props.searchRecipients && !!(personalAccounts.value.length || flowAccountCursor.value));
+const accounts = computed(() => flowSelected.value || sending.value ? personalAccounts.value : options.result.value?.accounts ?? []);
+const recipient = ref<Awaited<ReturnType<FixedTaskApi["searchWecomRecipients"]>>["items"][number]>();
 const extraActions = ref<ActionOption[]>([]);
 const moreActionsCursor = computed(() =>
   (actionPage.result.value ?? options.result.value)?.nextActionCursor,
@@ -182,17 +189,37 @@ const validInputs = computed(() => actionInputs.value.every(([field, input]) => 
   if (value === undefined || value === "") return !input.required;
   return accepts(input,value);
 }));
+function defaultMessage(id: string) {
+  return `maia 任务实测 #${id.slice(-6).toUpperCase()}`;
+}
+function initialInputs(): ActionInputs {
+  if (sending.value) return { text: defaultMessage(requestId.value) };
+  return flow.value ? flowDefaults(flow.value) : {};
+}
 watch(selectedType, () => {
   if(locked.value)return
-  inputValues.value = flow.value?flowDefaults(flow.value):{};
+  recipient.value = undefined;
+  inputValues.value = initialInputs();
   if(!accounts.value.some(item=>item.accountId===selectedAccount.value))selectedAccount.value=accounts.value[0]?.accountId??""
+}, { flush: "sync" });
+watch(selectedAccount, () => {
+  if (!locked.value) recipient.value = undefined;
 }, { flush: "sync" });
 const account = computed(() => accounts.value.find(({ accountId }) => accountId === selectedAccount.value));
 const targetReady = computed(() => windows.value
   ? terminals.value.some(t => t.terminalId === selectedTerminal.value)
   : !!account.value);
-const canPublish = computed(() => Boolean(targetReady.value && (taskType.value||flow.value) && requestId.value &&
-  !publishing.value && (!action.value || pending.value || validInputs.value)));
+const sendCommand = computed(() => {
+  const text = inputValues.value.text;
+  const targetId = recipient.value?.targetId;
+  if (!sending.value || !sendAvailable.value || !targetId || typeof text !== "string" ||
+      !text.trim() || text.length > 1000) return;
+  const original = pendingMetadata.value;
+  if (original && (original.targetId !== targetId || original.accountId !== selectedAccount.value)) return;
+  return { type: "wecom_send" as const, accountId: selectedAccount.value, targetId, text, requestId: requestId.value };
+});
+const canPublish = computed(() => Boolean(targetReady.value && requestId.value && !publishing.value &&
+  (sending.value ? sendCommand.value : (taskType.value || flow.value) && (!action.value || pending.value || validInputs.value))));
 const previewText = computed(() => taskType.value && requestId.value
   ? `${taskType.value.text} #${requestId.value.slice(-6).toUpperCase()}`
   : "");
@@ -239,7 +266,7 @@ function loadPending(key: string | undefined) {
     const value: unknown = JSON.parse(globalThis.sessionStorage.getItem(key) ?? "null");
     if (value && typeof value === "object" && "requestId" in value &&
         typeof value.requestId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.requestId) &&
-        "type" in value && (value.type === "fixed_test_send"||value.type==="action_flow"))
+        "type" in value && (value.type === "fixed_test_send" || value.type === "action_flow" || value.type === "wecom_send"))
     {
       const data: PendingMetadata = { requestId: value.requestId, type: value.type };
       if (value.type === "action_flow" && "terminalId" in value && typeof value.terminalId === "string" && /^[1-9]\d{0,18}$/.test(value.terminalId))
@@ -247,6 +274,11 @@ function loadPending(key: string | undefined) {
       else if ("accountId" in value && typeof value.accountId === "string" && /^[1-9]\d{0,18}$/.test(value.accountId))
         data.accountId = value.accountId;
       else return;
+      if (value.type === "wecom_send") {
+        if ("targetId" in value && typeof value.targetId === "string" && /^[1-9]\d{0,18}$/.test(value.targetId))
+          return { ...data, targetId: value.targetId };
+        return;
+      }
       if (value.type==="action_flow"){
         if(!("plugin" in value)||!value.plugin||typeof value.plugin!=="object"||!("pluginId" in value.plugin)||!("pluginVersion" in value.plugin)||typeof value.plugin.pluginId!=="string"||typeof value.plugin.pluginVersion!=="number"||!Number.isSafeInteger(value.plugin.pluginVersion))return
         data.plugin={pluginId:value.plugin.pluginId,pluginVersion:value.plugin.pluginVersion}
@@ -301,7 +333,7 @@ async function loadFlows(accountPage=false){
  await page.read((token,signal)=>get(token,signal,true,undefined,accountPage?undefined:cursor,accountPage?cursor:undefined),true)
  if(page.failure.value==="denied"){clearFlows();options.clear();options.failure.value="denied";return}
  if(page.failure.value||!page.result.value)return
- if(accountPage)extraAccounts.value.push(...(page.result.value.flowAccounts??[]).filter(item=>!accounts.value.some(a=>a.accountId===item.accountId)))
+ if(accountPage)extraAccounts.value.push(...(page.result.value.flowAccounts??[]).filter(item=>!personalAccounts.value.some(a=>a.accountId===item.accountId)))
  else extraFlows.value.push(...(page.result.value.flows??[]).filter(item=>!flows.value.some(a=>flowKey(a)===flowKey(item))))
 }
 async function loadOptions() {
@@ -312,17 +344,28 @@ async function loadOptions() {
   extraActions.value = [];
   await options.read((token, signal) => get(token, signal, true));
   if (!publishOpen.value || locked.value) return;
-  selectedType.value = options.result.value?.accounts.length&&options.result.value.types.length?options.result.value.types[0]!.type:flows.value[0]?flowKey(flows.value[0]):"";
+  selectedType.value = sendAvailable.value ? "wecom_send"
+    : options.result.value?.accounts.length && options.result.value.types.length ? options.result.value.types[0]!.type
+    : flows.value[0] ? flowKey(flows.value[0]) : "";
+  recipient.value = undefined;
   selectedAccount.value = accounts.value[0]?.accountId ?? "";
-  inputValues.value=flow.value?flowDefaults(flow.value):{};
+  inputValues.value = initialInputs();
 }
 
 async function refreshChoices(){
+  const wasSending = sending.value;
   const prior=flow.value, accountId=selectedAccount.value, values={...inputValues.value}
   await loadOptions()
   if(!publishOpen.value||options.failure.value||!options.result.value)return
   refreshOffered.value=false
   publishMessage.value="已刷新发布选项。请核对执行目标、版本和参数后再提交。"
+  if (wasSending) {
+    selectedType.value = sendAvailable.value ? "wecom_send" : "";
+    selectedAccount.value = personalAccounts.value.some(item => item.accountId === accountId) ? accountId : "";
+    if (sending.value) inputValues.value = values;
+    publishMessage.value = sending.value ? "请重新核对执行账号并搜索客户。" : "当前没有可用于固定测试发送的账号。";
+    return;
+  }
   if(!prior)return
   const next=flows.value.find(item=>item.id===prior.id&&item.pluginId===prior.pluginId)
   selectedType.value=next?flowKey(next):""
@@ -345,10 +388,13 @@ async function openPublish() {
   selectedAccount.value = original?.accountId ?? "";
   selectedTerminal.value = original?.terminalId ?? "";
   selectedType.value = original?.action ? original.plugin?flowKey({...original.action,...original.plugin}):actionKey(original.action) : original?.type ?? "";
-  if(!pending.value)inputValues.value={}
+  if(!pending.value) {
+    inputValues.value = {};
+    recipient.value = undefined;
+  }
   if (pending.value && "inputs" in pending.value) inputValues.value = { ...pending.value.inputs };
   publishMessage.value = original
-    ? original.action && !pending.value
+    ? (original.action || original.type === "wecom_send") && !pending.value
       ? "上次发布结果待确认。核对任务列表，继续原请求时请重新输入原内容。"
       : "上次发布结果待确认，继续提交将核对原请求。"
     : "";
@@ -361,7 +407,7 @@ async function openPublish() {
 
 async function publish() {
   const submit = props.publishTask;
-  if (!submit || !canPublish.value || (!flow.value&&taskType.value?.type !== "fixed_test_send")) return;
+  if (!submit || !canPublish.value || (!sendCommand.value && !flow.value && taskType.value?.type !== "fixed_test_send")) return;
   const key = pendingKey();
   if (!key) return;
   const base = {
@@ -371,11 +417,12 @@ async function publish() {
   };
   const selected = action.value;
   const values = Object.fromEntries(Object.entries(inputValues.value).filter(([, value]) => value !== ""));
-  const input: PublishInput = pending.value ?? (flow.value?flowCommand(flow.value,windows.value ? selectedTerminal.value : base.accountId,base.requestId,values):selected
+  const input: PublishInput = pending.value ?? sendCommand.value ?? (flow.value?flowCommand(flow.value,windows.value ? selectedTerminal.value : base.accountId,base.requestId,values):selected
     ? { ...base, action: { id: selected.id, version: selected.version }, inputs: Object.fromEntries(Object.entries(values).filter((entry):entry is [string,string|number|boolean]=>typeof entry[1]!=="object")) }
     : base);
   pending.value = input;
   const metadata: PendingMetadata = { requestId: input.requestId, type: input.type,
+    ...(input.type === "wecom_send" && { targetId: input.targetId }),
     ...("terminalId" in input ? { terminalId: input.terminalId } : { accountId: input.accountId }),
     ...(flow.value&&{plugin:{pluginId:flow.value.pluginId,pluginVersion:flow.value.pluginVersion}}),
     ...(selected && { action: { id: selected.id, version: selected.version } }) };
@@ -396,6 +443,7 @@ async function publish() {
     pending.value = undefined;
     pendingMetadata.value = undefined;
     inputValues.value = {};
+    recipient.value = undefined;
     savePending(key);
     publishedId.value = result.taskId;
     publishOpen.value = false;
@@ -411,6 +459,18 @@ async function publish() {
       savePending(key);
       requestId.value=globalThis.crypto.randomUUID()
       refreshOffered.value=true
+      if (input.type === "wecom_send") {
+        if (input.text === defaultMessage(input.requestId)) inputValues.value.text = defaultMessage(requestId.value);
+        recipient.value = undefined;
+        publishMessage.value = [403, 404].includes(error.status)
+          ? "账号或客户已不可用，请刷新发布选项后重新选择。"
+          : error.code === "INCOMPATIBLE"
+          ? "当前账号的终端缺少所需的插件版本，请核对终端安装状态。"
+          : error.status === 409
+          ? "发布请求发生冲突，请先核对任务列表。"
+          : "请重新选择客户并核对消息正文。";
+        return;
+      }
       publishMessage.value = [403,404].includes(error.status)?"当前无法使用该账号发布任务。":error.code === "INCOMPATIBLE"
         ? "当前终端缺少此动作所需的 Plugin 版本。可更换动作或账号，或先更新终端。"
         : error.status===409?"发布版本或请求发生冲突。已保留本次输入，请刷新发布选项后核对。":flow.value?"动作输入或版本不符，请核对动作定义。":"动作输入与发布定义不符，请检查字段及当前收件人。";
@@ -433,12 +493,17 @@ function clearPublish() {
   pending.value = undefined;
   pendingMetadata.value = undefined;
   inputValues.value = {};
+  recipient.value = undefined;
   publishing.value = false;
   publishOpen.value = false;
   publishedId.value = undefined;
   publishMessage.value = "";
 }
 function closePublish() {
+  if (!pending.value) {
+    recipient.value = undefined;
+    inputValues.value = {};
+  }
   publishOpen.value = false;
   void nextTick(() => globalThis.document.getElementById("publish-task-toggle")?.focus());
 }
@@ -499,8 +564,11 @@ onMounted(() => props.returnPosition
         />
       </div>
     </template>
-    <template v-else-if="!options.result.value||!flows.length&&!flowCursor&&(!options.result.value.accounts.length||!options.result.value.types.length)">
+    <template v-else-if="!options.result.value || !sendAvailable && !flows.length && !flowCursor && (!options.result.value.accounts.length || !options.result.value.types.length)">
       <p>当前没有可发布的任务或插件动作。</p>
+      <p v-if="searchRecipients">
+        固定测试发送需要本人已绑定的企微账号，请在账号页核对绑定状态。
+      </p>
       <div>
         <Button
           label="关闭发布表单"
@@ -513,9 +581,52 @@ onMounted(() => props.returnPosition
     <form
       v-else
       class="publish-form"
-      @submit.prevent="publish"
+      autocomplete="off"
+      @submit.prevent="!sending && publish()"
     >
       <div class="publish-fields">
+        <label for="publish-type">任务类型</label>
+        <select
+          id="publish-type"
+          ref="publishType"
+          v-model="selectedType"
+          :disabled="publishing || locked"
+          required
+        >
+          <option
+            v-if="sendAvailable || sending"
+            value="wecom_send"
+          >
+            固定测试发送
+          </option>
+          <optgroup
+            v-for="group in flowGroups"
+            :key="group.label"
+            :label="group.label"
+          >
+            <option
+              v-for="item in group.items"
+              :key="flowKey(item)"
+              :value="flowKey(item)"
+            >
+              {{ item.pluginId }} · {{ item.name }} · v{{ item.version }}
+            </option>
+          </optgroup>
+          <option
+            v-for="item in options.result.value.types"
+            :key="item.type"
+            :value="item.type"
+          >
+            {{ sendAvailable && item.type === "fixed_test_send" ? "原固定客户 · " + item.recipient : item.label }}
+          </option>
+          <option
+            v-for="item in actionChoices"
+            :key="actionKey(item)"
+            :value="actionKey(item)"
+          >
+            {{ item.name }} · v{{ item.version }}
+          </option>
+        </select>
         <fieldset
           v-if="windows"
           class="account-choices"
@@ -589,10 +700,11 @@ onMounted(() => props.returnPosition
               :reference="names.reference(item.accountId)"
               :fallback="item.label"
             />
+            <small v-if="sending">账号 {{ item.accountId }}</small>
           </label>
         </fieldset>
         <button
-          v-if="!windows&&flowSelected&&flowAccountCursor"
+          v-if="!windows && (flowSelected || sending) && flowAccountCursor"
           type="button"
           :disabled="flowAccountPage.busy.value||publishing"
           @click="loadFlows(true)"
@@ -600,47 +712,41 @@ onMounted(() => props.returnPosition
           加载更多执行账号
         </button>
         <p
-          v-if="!windows&&flowAccountPage.failure.value"
+          v-if="!windows && (flowSelected || sending) && flowAccountPage.failure.value"
           role="alert"
         >
           账号读取失败，请重试。
         </p>
-        <label for="publish-type">任务类型</label>
-        <select
-          id="publish-type"
-          ref="publishType"
-          v-model="selectedType"
-          :disabled="publishing || locked"
-          required
-        >
-          <optgroup
-            v-for="group in flowGroups"
-            :key="group.label"
-            :label="group.label"
+        <template v-if="sending && searchRecipients">
+          <p
+            v-if="locked && !account"
+            role="status"
           >
-            <option
-              v-for="item in group.items"
-              :key="flowKey(item)"
-              :value="flowKey(item)"
-            >
-              {{ item.pluginId }} · {{ item.name }} · v{{ item.version }}
-            </option>
-          </optgroup>
-          <option
-            v-for="item in options.result.value.types"
-            :key="item.type"
-            :value="item.type"
-          >
-            {{ item.label }}
-          </option>
-          <option
-            v-for="item in actionChoices"
-            :key="actionKey(item)"
-            :value="actionKey(item)"
-          >
-            {{ item.name }} · v{{ item.version }}
-          </option>
-        </select>
+            {{ flowAccountCursor ? "请加载更多执行账号，找回原账号。" : "原账号当前不可用，请核对任务列表。" }}
+          </p>
+          <WecomRecipientPicker
+            v-if="!pending"
+            v-model="recipient"
+            :controller="controller"
+            :workspace-id="workspaceId"
+            :account-id="account?.accountId ?? ''"
+            :original-target-id="pendingMetadata?.targetId"
+            :search="searchRecipients"
+            :disabled="publishing"
+          />
+          <label for="wecom-message">消息正文</label>
+          <small v-if="locked && !pending">
+            请重新输入原正文。该请求的默认正文为「{{ defaultMessage(requestId) }}」。
+          </small>
+          <ActionTextValue
+            id="wecom-message"
+            v-model="inputValues.text"
+            rows="3"
+            autocomplete="off"
+            :disabled="publishing || !!pending"
+            required
+          />
+        </template>
         <button
           v-if="flowCursor"
           type="button"
@@ -748,7 +854,24 @@ onMounted(() => props.returnPosition
           <dd>{{ previewText }}</dd>
         </div>
       </dl>
-      <p v-if="windows">
+      <p
+        v-if="sending"
+        role="status"
+        class="send-review"
+      >
+        <template v-if="account && recipient">
+          账号 {{ account.accountId }} 将向 <bdi>{{ recipient.label }}</bdi>
+          <template v-if="recipient.remark">
+            · <bdi>{{ recipient.remark }}</bdi>
+          </template>
+          · {{ recipient.targetId }} 发送以上正文。
+          请核对后再执行。终端未就绪时，任务会先排队。
+        </template>
+        <template v-else>
+          请选择执行账号和一位外部客户，核对正文后再执行。
+        </template>
+      </p>
+      <p v-else-if="windows">
         请确认所选终端已安装该插件版本，并支持所需的{{ flow?.executionScope === "session" ? "会话查询" : "桌面操作" }}。
       </p>
       <p v-else-if="flow">
@@ -760,9 +883,10 @@ onMounted(() => props.returnPosition
       <div class="actions">
         <Button
           :label="locked ? '继续提交原请求' : '立即执行'"
-          type="submit"
+          :type="sending ? 'button' : 'submit'"
           :disabled="!canPublish"
           :loading="publishing"
+          @click="sending && publish()"
         />
         <Button
           label="关闭发布表单"
@@ -999,6 +1123,7 @@ th[scope="row"] {
   background: var(--color-soft);
   outline: var(--line-thin) solid var(--color-action);
 }
+.send-review { overflow-wrap: anywhere; }
 .publish-panel {
   margin-block-end: var(--space-4);
 }
@@ -1011,10 +1136,13 @@ th[scope="row"] {
 }
 .publish-fields {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
   gap: var(--space-2);
   max-inline-size: var(--reading-width);
 }
 .account-choices {
+  min-inline-size: 0;
   display: grid;
   gap: var(--space-2);
   margin: 0;
@@ -1024,6 +1152,8 @@ th[scope="row"] {
 }
 .account-choice {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: var(--space-2);
   min-block-size: var(--control-height);

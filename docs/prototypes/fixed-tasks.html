@@ -820,16 +820,23 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   <section id="publish-form-panel" class="panel notice" aria-labelledby="publish-title" hidden>
     <h2 id="publish-title" tabindex="-1">发布任务</h2>
     <form id="publish-example">
-      <fieldset><legend>执行账号</legend><label><input type="radio" name="account" checked> 示例账号</label></fieldset>
       <label for="task-type">任务类型</label>
-      <select id="task-type"><option value="fixed">固定测试发送</option></select>
+      <select id="task-type"><option value="wecom">固定测试发送</option><option value="fixed">原固定客户 · 企鹅</option></select>
+      <fieldset><legend>执行账号</legend><label><input type="radio" name="account" checked> 示例账号 · 125</label></fieldset>
+      <fieldset id="wecom"><legend>外部客户</legend>
+        <input id="find" type="search" aria-label="客户姓名或备注" placeholder="客户姓名或备注" maxlength="80" autocomplete="off">
+        <button type="button" id="search">搜索客户</button>
+        <div id="choices"></div>
+        <label>消息正文<textarea id="message" maxlength="1000" rows="3" autocomplete="off">maia 任务实测 #7ACB16</textarea></label>
+        <p id="review">请先选择一位客户。</p>
+      </fieldset>
       <button id="more-actions" type="button">加载更多已发布动作</button>
       <div id="action-arguments" hidden>
         <label for="recipient">联系人名称</label><input id="recipient" type="text">
         <label for="task-text">消息文本</label><input id="task-text" type="text">
       </div>
-      <p>收件人：企鹅</p>
-      <button class="primary" type="submit">立即执行</button>
+      <p id="fixed-recipient" hidden>收件人：企鹅</p>
+      <button id="publish-now" class="primary" type="submit" disabled>立即执行</button>
       <button id="close-publish" type="button">关闭发布表单</button>
       <p id="publish-example-status" role="status"></p>
     </form>
@@ -898,14 +905,54 @@ byId("account-query").oninput = filterTasks;
 byId("status").onchange = filterTasks;
 byId("priority").onclick = () => { byId("status").value = byId("status").value === "需要处理" ? "全部状态" : "需要处理"; filterTasks(); };
 const publishPanel = byId("publish-form-panel");
-byId("show-publish").onclick = () => { publishPanel.hidden = false; byId("publish-title").focus(); };
+byId("show-publish").onclick = () => {
+  byId("publish-example").reset();
+  byId("task-type").onchange();
+  byId("publish-example-status").textContent = "";
+  publishPanel.hidden = false; byId("publish-title").focus(); };
 byId("close-publish").onclick = () => { publishPanel.hidden = true; byId("show-publish").focus(); };
 byId("more-actions").onclick = () => {
   byId("task-type").add(new Option("已发布的校验发送 · v2", "configured"));
   byId("more-actions").hidden = true;
   byId("task-type").focus();
 };
+function validateSend() {
+  const recipient = byId("choices").querySelector(":checked");
+  byId("review").textContent = recipient ? "账号 125 将向 " + recipient.parentNode.textContent + " 发送以上正文。" : "请先选择一位客户。";
+  byId("publish-now").disabled = !byId("wecom").hidden &&
+    (!byId("message").value.trim() || !recipient);
+}
+function clearRecipients() {
+  byId("choices").replaceChildren();
+  validateSend();
+}
+byId("find").oninput = clearRecipients;
+byId("find").onkeydown = event => {
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    byId("search").click();
+  }
+};
+byId("message").oninput = byId("choices").onchange = validateSend;
+byId("search").onclick = () => {
+  clearRecipients();
+  const people = ["周宁 · 东区 · 501", "周宁 · 西区 · 502"];
+  for (const name of people.filter(name => name.includes(byId("find").value.trim()))) {
+    const label = document.createElement("label");
+    const choice = document.createElement("input");
+    choice.type = "radio";
+    choice.name = "recipient";
+    label.append(choice, name);
+    byId("choices").append(label);
+  }
+  if (!byId("choices").childElementCount) byId("choices").textContent = "没有匹配的客户，请修改关键词或切换账号。";
+};
 byId("task-type").onchange = () => {
+  byId("message").value = byId("message").defaultValue;
+  byId("find").value = "";
+  byId("wecom").hidden = byId("task-type").value !== "wecom";
+  byId("fixed-recipient").hidden = !byId("wecom").hidden;
+  clearRecipients();
   const configured = byId("task-type").value === "configured";
   byId("action-arguments").hidden = !configured;
   byId("recipient").required = configured;
@@ -913,6 +960,7 @@ byId("task-type").onchange = () => {
 };
 byId("publish-example").onsubmit = (event) => {
   event.preventDefault();
+  byId("publish-now").disabled = true;
   byId("publish-example-status").textContent = "示例任务已发布。";
 };
 window.addEventListener("hashchange", route);
