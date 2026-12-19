@@ -825,11 +825,12 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
       <select id="task-type"><option value="wecom">发送企微消息</option><option value="fixed">固定测试发送</option></select>
       <fieldset id="wecom"><legend>收件人</legend>
         <select id="kind" aria-label="收件人类型"><option>跟进的外部客户</option><option>内部同事</option></select>
-        <p id="unverified" hidden>当前无法自动核验内部同事的会话身份。未核验时，终端不会填入或自动发送消息。</p>
+        <p id="unverified" hidden>无法核验内部同事的会话身份时，终端不会填入或自动发送消息。仅在任务提示“未自动完成”后，请本人核对会话和发送记录，再在企微手动发送。</p>
         <input id="find" type="search" aria-label="搜索收件人" maxlength="80">
         <button type="button" id="search">搜索收件人</button>
         <div id="choices"></div>
         <label>消息正文<textarea id="message" maxlength="1000" rows="3"></textarea></label>
+        <p>只要账号绑定有效，终端离线、企微未登录或插件未安装时可先排队。执行前会重新核验账号、收件人和终端状态。</p>
       </fieldset>
       <button id="more-actions" type="button">加载更多已发布动作</button>
       <div id="action-arguments" hidden>
@@ -837,7 +838,7 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
         <label for="task-text">消息文本</label><input id="task-text" type="text">
       </div>
       <p id="fixed-recipient" hidden>收件人：企鹅</p>
-      <button id="publish-now" class="primary" type="submit" disabled>立即执行</button>
+      <button id="publish-now" class="primary" type="submit" disabled>提交任务</button>
       <button id="close-publish" type="button">关闭发布表单</button>
       <p id="publish-example-status" role="status"></p>
     </form>
@@ -864,6 +865,7 @@ const tasks = [
   { id: "501", name: "发送客户回访消息", account: "125", status: "需要处理", reason: "执行期间终端连接中断。可刷新原任务核对结果。" },
   { id: "502", name: "发送到访提醒", account: "126", status: "执行中", reason: "终端正在发送消息，等待执行回执。" },
   { id: "503", name: "发送交付确认消息", account: "125", status: "已完成", reason: "终端已回报该任务执行成功。" },
+  { id: "504", name: "发送企微消息", account: "125", status: "失败", reason: "未自动完成，请本人核对会话和发送记录后在企微手动发送。" },
 ];
 let lastId;
 function filterTasks() {
@@ -943,6 +945,7 @@ byId("search").onclick = () => {
 };
 byId("task-type").onchange = () => {
   byId("wecom").hidden = byId("task-type").value !== "wecom";
+  byId("publish-now").textContent = byId("wecom").hidden ? "立即执行" : "提交任务";
   byId("fixed-recipient").hidden = !byId("wecom").hidden;
   clearRecipients();
   const configured = byId("task-type").value === "configured";
@@ -952,7 +955,9 @@ byId("task-type").onchange = () => {
 };
 byId("publish-example").onsubmit = (event) => {
   event.preventDefault();
-  byId("publish-example-status").textContent = "示例任务已发布。";
+  byId("publish-example-status").textContent = !byId("wecom").hidden && byId("kind").selectedIndex
+    ? "示例任务尚在排队。请等待任务结果，暂勿手动发送。若需本人处理，任务详情会提示“未自动完成”。"
+    : "示例任务已发布。";
 };
 window.addEventListener("hashchange", route);
 route();

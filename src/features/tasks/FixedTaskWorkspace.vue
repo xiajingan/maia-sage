@@ -8,7 +8,7 @@ import type { FixedTaskApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
-import { impactReason } from "./fixed-task-read";
+import { impactReason, manualSendMessage, requiresManualSend } from "./fixed-task-read";
 
 const props = defineProps<{
   getTask: FixedTaskApi["getFixedTask"];
@@ -49,6 +49,7 @@ const taskTone = {
   failed: "danger",
   needs_attention: "warning",
 } as const satisfies Record<GetFixedTaskResponse["status"], string>;
+const manualSend = computed(() => !!result.value && requiresManualSend(result.value));
 const nextSteps = computed(() => {
   const task = result.value;
   if (!task) return [];
@@ -79,7 +80,7 @@ watch(result,()=>{confirming.value=undefined;retrying.clear()});
 async function retry(){
   const task=result.value;
   const send=props.retryTask;
-  if(!send||!task?.canRetry||!task.execution||task.execution.executionId!==confirming.value||busy.value||retrying.busy.value)return;
+  if(!send||!task?.canRetry||manualSend.value||!task.execution||task.execution.executionId!==confirming.value||busy.value||retrying.busy.value)return;
   const body={taskId:props.taskId,executionId:task.execution.executionId};
   confirming.value=undefined;
   await retrying.read((token,signal)=>send(token,body,signal));
@@ -146,7 +147,7 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
     :aria-busy="busy"
   >
     <div
-      v-if="result?.canRetry && retryTask && result.execution && !failure"
+      v-if="result?.canRetry && !manualSend && retryTask && result.execution && !failure"
       class="actions"
     >
       <p
@@ -201,11 +202,20 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
         >
           <h2>
             <StatusText
+              v-if="manualSend"
+              label="需要本人处理"
+              tone="warning"
+            />
+            <StatusText
+              v-else
               :label="result.todo.status === 'outcome_unknown' || result.execution?.status === 'outcome_unknown' ? statusLabel[result.status] + ' · 结果未知' : statusLabel[result.status]"
               :tone="taskTone[result.status]"
             />
           </h2>
-          <p v-if="result.todo.reason">
+          <p v-if="manualSend">
+            {{ manualSendMessage }}
+          </p>
+          <p v-else-if="result.todo.reason">
             {{ result.todo.reason === 'terminal_paused' && result.todo.status === 'queued' ? '等待终端：' : '' }}{{ impactReason[result.todo.reason] }}
           </p>
           <p

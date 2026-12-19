@@ -19,7 +19,7 @@ const props = defineProps<{
   disabled: boolean;
 }>();
 const selected = defineModel<Page["items"][number] | undefined>({ required: true });
-const kind = ref<Parameters<Search>[1]["kind"]>("external");
+const kind = defineModel<Parameters<Search>[1]["kind"]>("kind", { required: true });
 const query = ref("");
 const cursor = ref<string>();
 const { result, busy, failure, read, clear } = useWorkspaceRead<Page>(
@@ -65,7 +65,7 @@ function searchOnEnter(event: globalThis.KeyboardEvent) {
       v-if="kind === 'internal'"
       role="status"
     >
-      当前无法自动核验内部同事的会话身份。未核验时，终端不会填入或自动发送消息。
+      无法核验内部同事的会话身份时，终端不会填入或自动发送消息。仅在任务提示“未自动完成”后，请本人核对会话和发送记录，再在企微手动发送。
     </p>
     <div class="actions">
       <select

@@ -1,4 +1,11 @@
-import type { ListAffectedFixedTasksResponse } from "maia-mud-client";
+import type { GetFixedTaskResponse, ListAffectedFixedTasksResponse, ListFixedTasksResponse } from "maia-mud-client";
+
+export const manualSendMessage = "未自动完成，请本人核对会话和发送记录后在企微手动发送。";
+
+export function requiresManualSend(task: GetFixedTaskResponse | ListFixedTasksResponse["items"][number]) {
+  return task.status === "failed" && "manualSendRequired" in task && task.manualSendRequired === true &&
+    (!("todo" in task) || (task.todo.status === "failed" && task.execution?.status === "failed"));
+}
 
 export const impactReason = {
   authority_denied: "执行授权已失效",

@@ -16,7 +16,7 @@ import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import WecomName from "../contacts/WecomName.vue";
 import { useWorkAccountNames } from "../contacts/work-account-names";
-import { fixedTaskPath } from "./fixed-task-read";
+import { fixedTaskPath, manualSendMessage, requiresManualSend } from "./fixed-task-read";
 import WecomRecipientPicker from "./WecomRecipientPicker.vue";
 
 const StructuredValue = defineAsyncComponent(() => import("../../ui/StructuredValue.vue"))
@@ -67,6 +67,7 @@ const personalAccounts = computed(() => [...options.result.value?.flowAccounts ?
 const sendAvailable = computed(() => !!props.searchRecipients && !!(personalAccounts.value.length || flowAccountCursor.value));
 const accounts = computed(() => flowSelected.value || sending.value ? personalAccounts.value : options.result.value?.accounts ?? []);
 const recipient = ref<Awaited<ReturnType<FixedTaskApi["searchWecomRecipients"]>>["items"][number]>();
+const recipientKind = ref<Parameters<FixedTaskApi["searchWecomRecipients"]>[1]["kind"]>("external");
 const extraActions = ref<ActionOption[]>([]);
 const moreActionsCursor = computed(() =>
   (actionPage.result.value ?? options.result.value)?.nextActionCursor,
@@ -127,6 +128,18 @@ const publishing = ref(false);
 const publishMessage = ref("");
 const refreshOffered=ref(false);
 const publishedId = ref<string>();
+const sendFeedback = computed(() => {
+  if (!publishedId.value || !sending.value) return;
+  const task = tasks.result.value?.items.find(item => item.taskId === publishedId.value);
+  if (task && requiresManualSend(task)) return manualSendMessage;
+  if (task?.status === "succeeded") return;
+  if (task?.status === "failed" || task?.status === "needs_attention")
+    return "请先查看任务详情，核对执行结果，避免重复发送。";
+  const state = task?.status === "queued" ? "任务尚在排队。" : task?.status === "running" ? "任务正在执行。" : "";
+  return state + (recipientKind.value === "internal"
+    ? "请等待任务结果，暂勿手动发送。若需本人处理，任务详情会提示“未自动完成”。"
+    : "请在任务详情核对执行结果，避免重复发送。");
+});
 const accountChoices = useTemplateRef("accountChoices");
 const taskRows = useTemplateRef("taskRows");
 const taskList = useTemplateRef("taskList");
@@ -191,6 +204,7 @@ const validInputs = computed(() => actionInputs.value.every(([field, input]) => 
 }));
 watch(selectedType, () => {
   if(locked.value)return
+  recipientKind.value = "external";
   recipient.value = undefined;
   inputValues.value = flow.value?flowDefaults(flow.value):{};
   if(!accounts.value.some(item=>item.accountId===selectedAccount.value))selectedAccount.value=accounts.value[0]?.accountId??""
@@ -379,6 +393,7 @@ async function openPublish() {
   if(!pending.value) {
     inputValues.value = {};
     recipient.value = undefined;
+    recipientKind.value = "external";
   }
   if (pending.value && "inputs" in pending.value) inputValues.value = { ...pending.value.inputs };
   publishMessage.value = original
@@ -716,6 +731,7 @@ onMounted(() => props.returnPosition
           <WecomRecipientPicker
             v-else
             v-model="recipient"
+            v-model:kind="recipientKind"
             :controller="controller"
             :workspace-id="workspaceId"
             :account-id="account?.accountId ?? ''"
@@ -841,7 +857,7 @@ onMounted(() => props.returnPosition
         </div>
       </dl>
       <p v-if="sending">
-        请核对账号、收件人和正文。发布后可在任务详情查看执行结果。
+        只要账号绑定有效，终端离线、企微未登录或插件未安装时可先排队。执行前会重新核验账号、收件人和终端状态。
       </p>
       <p v-else-if="windows">
         请确认所选终端已安装该插件版本，并支持所需的{{ flow?.executionScope === "session" ? "会话查询" : "桌面操作" }}。
@@ -854,7 +870,7 @@ onMounted(() => props.returnPosition
       </p>
       <div class="actions">
         <Button
-          :label="locked ? '继续提交原请求' : '立即执行'"
+          :label="locked ? '继续提交原请求' : sending ? '提交任务' : '立即执行'"
           type="submit"
           :disabled="!canPublish"
           :loading="publishing"
@@ -888,6 +904,9 @@ onMounted(() => props.returnPosition
     role="status"
   >
     <p>任务已发布。</p>
+    <p v-if="sendFeedback">
+      {{ sendFeedback }}
+    </p>
     <div>
       <a
         :href="fixedTaskPath(workspaceId, publishedId)"
@@ -1040,6 +1059,12 @@ onMounted(() => props.returnPosition
             </td>
             <td data-column="状态">
               <StatusText
+                v-if="requiresManualSend(task)"
+                :label="manualSendMessage"
+                tone="warning"
+              />
+              <StatusText
+                v-else
                 :label="statusLabel[task.status]"
                 :tone="statusTone[task.status]"
               />

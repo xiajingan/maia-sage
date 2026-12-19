@@ -25,7 +25,8 @@ export async function checkWecomSend(browser, origin) {
   const sent = [];
   const searches = [];
   let rejected = false;
-  let published = false;
+  let published;
+  let manual = false;
   const release = Promise.withResolvers();
   await page.route(endpoint + "/recipients", async route => {
     const query = route.request().postDataJSON();
@@ -58,22 +59,33 @@ export async function checkWecomSend(browser, origin) {
     if (sent.length === 4) return route.fulfill({ status: 403, json: {
       code: "FORBIDDEN", message: "原始报错", requestId: "access-denied", recovery: "refresh",
     } });
-    published = true;
-    return route.fulfill({ json: { taskId: "901", todoId: "801" } });
+    published = sent.at(-1).targetId === "702" ? "901" : "902";
+    return route.fulfill({ json: { taskId: published, todoId: "801" } });
   });
   await page.route(endpoint + "{,?*}", route => route.fulfill({ json: {
     totalCount: published ? 1 : 0, needsAttentionCount: 0,
     items: published ? [{
-      taskId: "901", name: "企微单聊", type: "send_message", accountId: "126", status: "succeeded",
+      taskId: published, name: "企微单聊", type: "send_message", accountId: sent.at(-1).accountId,
+      ...(published === "902" ? { status: "succeeded" } : manual
+        ? { status: "failed", manualSendRequired: true }
+        : { status: "queued", waitingReason: "terminal_offline" }),
       createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
     }] : [],
+  } }));
+  await page.route(endpoint + "/901{,?*}", route => route.fulfill({ json: manual ? {
+    taskId: "901", status: "failed", manualSendRequired: true,
+    todo: { todoId: "801", status: "failed", reason: null },
+    execution: { executionId: "903", status: "failed", startedAt: null },
+  } : {
+    taskId: "901", status: "queued", todo: { todoId: "801", status: "queued", reason: null }, execution: null,
   } }));
   await page.goto(origin + "/workspaces/1/fixed-tasks");
   await button("发布任务").click({ timeout: 5000 });
   await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("wecom_send");
+  await expect(page.getByText(/终端离线、企微未登录或插件未安装时可先排队/)).toBeVisible();
   const search = page.getByRole("searchbox", { name: "客户名称或备注" });
   const lookup = button("搜索收件人");
-  const send = button("立即执行");
+  const send = button("提交任务");
   const text = page.getByLabel("消息正文");
   const west = page.getByRole("radio", { name: /周宁.*西区.*502/ });
   await search.fill("周宁");
@@ -110,6 +122,7 @@ export async function checkWecomSend(browser, origin) {
   await expect(page.getByText(/旧账号联系人/)).toHaveCount(0);
   await page.getByLabel("收件人类型").selectOption("internal");
   await expect(page.getByText(/不会填入或自动发送消息/)).toBeVisible();
+  await expect(page.getByText(/仅在任务提示“未自动完成”后/)).toBeVisible();
   await expect(west).toHaveCount(0);
   await expect(send).toBeDisabled();
   await page.getByRole("searchbox", { name: "成员标识或职位" }).fill("运营");
@@ -144,6 +157,22 @@ export async function checkWecomSend(browser, origin) {
   const table = page.getByRole("table", { name: "任务" });
   await expect(table).toContainText("发送企微消息");
   await expect(table).not.toContainText("测试");
+  const instruction = "未自动完成，请本人核对会话和发送记录后在企微手动发送。";
+  await expect(table).toContainText("等待终端上线");
+  await expect(page.getByText(/任务尚在排队.*暂勿手动发送/)).toBeVisible();
+  await expect(page.getByText(instruction, { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "查看已发布任务" }).click();
+  const details = page.getByRole("region", { name: "任务结果" });
+  await expect(details).toContainText("排队中");
+  await expect(details).not.toContainText("手动发送");
+  manual = true;
+  await button("刷新任务详情").click();
+  await expect(details).toContainText(instruction);
+  await expect(details).not.toContainText("已完成");
+  await expect(button("按原版本重试")).toHaveCount(0);
+  await button("返回任务列表").click();
+  await expect(table).toContainText(instruction);
+  await expect(table).not.toContainText("已完成");
   await button("发布任务").click();
   await expect(text).toHaveValue("");
   await lookup.click();
@@ -154,6 +183,8 @@ export async function checkWecomSend(browser, origin) {
   assert.deepEqual(sent[2], { accountId: "125", type: "wecom_send", requestId: sent[2].requestId,
     targetId: "502", text: "回访消息" });
   assert.notEqual(sent[0].requestId, sent[2].requestId);
+  await expect(table).toContainText("已完成");
+  await expect(table).not.toContainText("手动发送");
   await button("发布任务").click();
   await lookup.click();
   await west.check();
