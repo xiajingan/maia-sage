@@ -16,8 +16,9 @@ import StatusText from "../../ui/StatusText.vue";
 import { useWorkDirectory } from "./work-directory";
 import BuiltinResourceView from "./BuiltinResourceView.vue";
 import { useMemberMove, adaptation, moveDependencies } from "./work-move";
-import { sectionPath, sections, type Section } from "./plugin-route";
-import { systemEntries } from "./action-entries";
+import { pluginCatalogPath, sectionPath, sections, type Section } from "./plugin-route";
+import BuiltinOverview from "./BuiltinOverview.vue";
+import { inspectBuiltins, systemEntries } from "./action-entries";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { WorkApi } from "../../api/work-plugins";
@@ -150,7 +151,7 @@ const status = computed(() =>
     : selected.value?.hasDraft
       ? "草稿已保存"
       : initialAction.value
-        ? "待配置"
+        ? "参考定义"
         : selected.value?.version
           ? "已发布"
           : "尚未保存",
@@ -375,8 +376,17 @@ function loadOperations() {
     api.operations(token, workspaceId, signal),
   );
 }
+const overviewPath = pluginCatalogPath(workspaceId) + "/default";
+const initial = computed(() =>
+  pluginId === "default" && editable.value && !props.member && result.value?.publishedVersion === null,
+);
+const inspection = computed(() => initial.value && result.value && operations.result.value
+  ? inspectBuiltins(result.value, operations.result.value.items) : undefined);
+const canRelease = computed(() => !!inspection.value && !inspection.value.issue &&
+  !operations.busy.value && !locked.value && !busy.value);
+watch(initial, first => { if (first) void loadOperations(); });
 function recheck() {
-  if (flow.value && result.value && !submitting.value && !unknown.value)
+  if ((flow.value || initial.value) && result.value && !submitting.value && !unknown.value)
     void loadOperations();
 }
 onMounted(() => globalThis.window.addEventListener("focus", recheck));
@@ -617,12 +627,21 @@ async function complete(response: Awaited<ReturnType<typeof submit>>) {
   }
 }
 async function completeFromPending() {
-  await complete(await reconcile());
+  const response = await reconcile();
+  if (props.member) await complete(response);
 }
 async function confirm() {
   const cmd = confirming.value;
   confirming.value = undefined;
   if (!cmd) return;
+  if (cmd === "publish" && !props.member) {
+    if (!canRelease.value) {
+      notice.value = "请重新核对内置动作、操作和资源后再发布。";
+      return;
+    }
+    await submit("publish");
+    return;
+  }
   if (
     cmd === "publish" &&
     (unavailable.value || dirty.value || actionEditor.value?.focusIssue())
@@ -939,7 +958,13 @@ defineExpose({ guard });
       <strong>{{ entryInfo.purpose }}</strong>
       <span>（发布后需 Celt 0.3.33 或以上）</span>
       {{ entryInfo.scope }}
-      <small v-if="initialAction">当前为初始示例，请核对步骤并保存草稿。</small>
+      <small v-if="editable && !result?.publishedVersion">
+        可以保存个人修改，或直接采用参考定义。
+        <a
+          :href="overviewPath"
+          @click="emit('open', $event, overviewPath)"
+        >前往整包发布</a>
+      </small>
     </div>
     <div
       v-if="draft && result"
@@ -1024,6 +1049,14 @@ defineExpose({ guard });
       role="status"
     >
       {{ notice }}
+      <ul v-if="!member && validation.length">
+        <li
+          v-for="(issue, index) in validation"
+          :key="index"
+        >
+          {{ issue.stepId ? "步骤 " + issue.stepId + " · " : "" }}请核对字段 {{ issue.field }}
+        </li>
+      </ul>
       <button
         v-if="unknown"
         :disabled="submitting"
@@ -1038,9 +1071,23 @@ defineExpose({ guard });
         重新读取
       </button>
     </div>
+    <BuiltinOverview
+      v-if="!member && result && editable && pluginId === 'default'"
+      :plugin="result"
+      :workspace-id="workspaceId"
+      :api="api"
+      :session="session"
+      :can-release="canRelease"
+      :inspection="inspection"
+      :loading="operations.busy.value"
+      :locked="locked"
+      @refresh="load"
+      @publish="confirming = 'publish'"
+      @open="(event, path) => emit('open', event, path)"
+    />
     <PluginManagement
       v-if="!draft && result?.canManage && result.source && result.ownerWorkspaceId"
-      :key="result.id"
+      :key="[result.id, result.publishedVersion].join('/')"
       :plugin="result"
       :workspace-id="workspaceId"
       :api="api"
@@ -1354,7 +1401,7 @@ defineExpose({ guard });
           confirming === 'leave'
             ? '离开编辑器？'
             : confirming === 'publish'
-              ? '发布草稿？'
+              ? initial ? '首次发布内置动作？' : '发布草稿？'
               : confirming === 'restore'
                 ? '还原到草稿？'
                 : confirming === 'refresh'
@@ -1365,10 +1412,12 @@ defineExpose({ guard });
       >
         <p v-if="confirming === 'publish'">
           <strong v-if="pluginId === 'default' && !result?.publishedVersion">首次发布将同时启用发送、绑定、退出预览、确认退出四个动作及其依赖。</strong>
-          发布「{{ draft?.name }}」的草稿修订
-          {{
-            selected?.editRevision
-          }}，生成新的工作插件版本。已提交任务继续使用原版本。
+          <template v-if="!initial">
+            发布「{{ draft?.name }}」的草稿修订 {{ selected?.editRevision }}，生成新的工作插件版本。已提交任务继续使用原版本。
+          </template>
+          <template v-else>
+            请核对下列版本。只纳入你已保存的内置动作草稿，其余采用参考定义。
+          </template>
         </p>
         <p v-else-if="confirming === 'restore'">
           将「{{ from?.name }}」从
@@ -1438,7 +1487,7 @@ defineExpose({ guard });
           </p>
           <p>
             {{
-              entryInfo?.entry ??
+              initial ? "内置动作整包" : entryInfo?.entry ??
                 (flow?.kind === "sub_action"
                   ? "仅供动作引用"
                   : flow
@@ -1478,6 +1527,7 @@ defineExpose({ guard });
               取消
             </button><button
               :class="confirming === 'discard' ? 'work-destructive' : 'primary'"
+              :disabled="confirming === 'publish' && !member && !canRelease"
               @click="confirm"
             >
               确认{{

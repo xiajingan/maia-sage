@@ -16,6 +16,9 @@ const plugins = computed(() =>
 );
 const path = (id: string) =>
   pluginCatalogPath(props.workspaceId) + "/" + encodeURIComponent(id);
+function firstRelease(item: ListWorkPluginsResponse["items"][number]) {
+  return item.canManage && item.id === "default" && item.source !== "external" && !item.publishedVersion;
+}
 </script>
 <template>
   <table
@@ -85,10 +88,15 @@ const path = (id: string) =>
           <div>
             <a
               :href="path(item.id)"
-              :aria-label="'查看工作插件 ' + item.id"
+              :aria-label="firstRelease(item)
+                ? '核对内置动作并发布 default' : '查看工作插件 ' + item.id"
               :data-list-action="path(item.id)"
               @click="emit('open', $event, path(item.id))"
-            >{{ item.canManage ? "管理与同步" : "版本历史" }}</a>
+            >{{
+              !item.canManage ? "版本历史" :
+              firstRelease(item)
+                ? "核对内置动作并发布" : "管理与同步"
+            }}</a>
           </div>
         </td>
       </tr>

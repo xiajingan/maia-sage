@@ -868,6 +868,12 @@ export function useActionFlow(
           field: "提前退出",
           message: "请选择当前操作的布尔输出，或执行全部轮次",
         });
+      if(s.kind!=="action_ref" && s.type==="send_webhook"){
+        const code=s.input_mapping.notification;
+        if(code?.kind!=="literal" || typeof code.value!=="string" || !/^[a-z][a-z0-9_-]{0,47}$/.test(code.value) ||
+           (s.kind==="loop" && "item_param" in s.loop && s.loop.item_param==="notification"))
+          list.push({ id:s.id,field:"notification",message:"请填写预先批准的通知代号。小写字母开头，限小写字母、数字、短横线和下划线，最多 48 位。"});
+      }
       const { key, count } = s.input_mapping;
       if (
         s.kind === "operation" &&
@@ -889,6 +895,7 @@ export function useActionFlow(
           s.loop.item_param === field
         )
           continue;
+        if (s.kind !== "action_ref" && s.type === "send_webhook" && field === "notification") continue;
         const m = s.input_mapping[field];
         if (!m) {
           if (param.required)
@@ -906,7 +913,7 @@ export function useActionFlow(
           param.type === "match" &&
           m.kind === "ref" &&
           s.kind === "operation" &&
-          s.type === "click"
+          ["click", "double_click", "right_click"].includes(s.type)
         ) {
           const prior = scope(s.id);
           const origin = prior.find(

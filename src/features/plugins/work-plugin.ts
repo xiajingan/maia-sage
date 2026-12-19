@@ -1,4 +1,5 @@
 import { ref, watch, onScopeDispose } from "vue";
+import { builtinEntries } from "./action-entries";
 import { WorkFailure, type WorkApi } from "../../api/work-plugins";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
@@ -68,6 +69,11 @@ export function useWorkPlugin(
       session.state.session?.rootWorkspace.id !== workspaceId
     )
       return;
+    const initial = pluginId==="default" && detail.publishedVersion===null;
+    if(cmd==="publish" && !member && initial) {
+      member = detail.actions.find(item=>item.definition.builtin==="send");
+      if(!member) return;
+    }
     const base = {
       workspaceId,
       commandId: globalThis.crypto.randomUUID(),
@@ -118,10 +124,9 @@ export function useWorkPlugin(
           }
           command.targetAccessRevision = targetAccessRevision;
         }
-        if (pluginId === "default" && !detail.publishedVersion) {
-          const entries = detail.actions.filter(
-            (item) => item.definition.builtin,
-          );
+        if (initial) {
+          const entries = builtinEntries(detail);
+          if(!member.hasDraft)command.editRevision=0;
           const [a, b, c, d] = entries.map((item) => ({
             id: item.id,
             editRevision: item.hasDraft ? item.editRevision : 0,
@@ -132,7 +137,8 @@ export function useWorkPlugin(
             !b ||
             !c ||
             !d ||
-            new Set(entries.map((item) => item.definition.builtin)).size !== 4
+            new Set(entries.map((item) => item.id)).size !== 4 ||
+            detail.actions.filter(item=>item.definition.builtin).length!==4
           ) {
             notice.value = "首次发布需要完整的四个参考动作，请先核对定义。";
             return;

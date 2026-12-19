@@ -53,8 +53,12 @@ function exitLabel(key: string) {
   if (key === "verified") return "验证通过时退出";
   return fieldName(key) + " 为真时退出";
 }
+const notification = computed(() => step.value.kind !== "action_ref" && step.value.type === "send_webhook");
+function setNotification(event: globalThis.Event) {
+  step.value.input_mapping.notification = { kind: "literal", value: (event.target as globalThis.HTMLInputElement).value };
+}
 const fields = computed(() =>
-  Object.entries(props.op.inputs).map(([name, param]) => {
+  notification.value ? [] : Object.entries(props.op.inputs).map(([name, param]) => {
     const value = step.value.input_mapping[name];
     const available = props.resources.filter(
       (r) => !!r.version && r.definition.content.type === param.type,
@@ -96,7 +100,7 @@ const fields = computed(() =>
 );
 const elements = computed(() =>
   Object.entries(props.op.inputs)
-    .filter(([, p]) => p.type === "string")
+    .filter(([, p]) => p.type === "string" && !notification.value)
     .map(([name]) => name),
 );
 function choose(name: string, event: globalThis.Event) {
@@ -209,7 +213,23 @@ function toggleLoop(event: globalThis.Event) {
     </select></label>
   </fieldset>
   <h3>输入参数</h3>
-  <small v-if="fields.length">只列出类型匹配的动作输入和可用的前序结果。<button
+  <fieldset
+    v-if="notification"
+    data-field="notification"
+  >
+    <legend>通知代号（必填）</legend>
+    <label>预先批准的通知代号
+      <input
+        type="text"
+        maxlength="48"
+        required
+        :value="step.input_mapping.notification?.kind === 'literal' ? step.input_mapping.notification.value : ''"
+        @input="setNotification"
+      >
+    </label>
+    <small>使用终端管理员配置的通知代号。不能填写网址或引用变量。</small>
+  </fieldset>
+  <small v-else-if="fields.length">只列出类型匹配的动作输入和可用的前序结果。<button
     type="button"
     class="text-action"
     @click="emit('select', 'inputs')"
@@ -217,7 +237,7 @@ function toggleLoop(event: globalThis.Event) {
     管理动作输入 ↗
   </button></small>
   <p
-    v-if="!fields.length"
+    v-else
     class="muted"
   >
     {{
@@ -226,7 +246,7 @@ function toggleLoop(event: globalThis.Event) {
         : "此操作无需填写参数。"
     }}
   </p>
-  <small v-if="step.kind === 'operation' && step.type === 'click'">
+  <small v-if="step.kind === 'operation' && ['click', 'double_click', 'right_click'].includes(step.type)">
     普通任务可点击已获准工作环境内可复核的控件。敏感提交须另获本轮授权。
   </small>
   <small v-if="step.kind === 'operation' && step.type === 'key_input' && op.inputs.key?.enum?.includes('enter')">

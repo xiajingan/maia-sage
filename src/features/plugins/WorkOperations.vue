@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import StatusText from "../../ui/StatusText.vue";
 import ListToolbar from "../../ui/ListToolbar.vue";
-import { fieldName, publicOperations } from "./work-labels";
+import { fieldName, publicOperations, outputLabel, terminalRequirement } from "./work-labels";
 import type { Operation } from "./action-flow";
 import WorkOperationDetail from "./WorkOperationDetail.vue";
 import "./work-table.css";
@@ -32,8 +32,8 @@ function help(op: Operation) {
 }
 function fields(op: Operation, side: "inputs" | "outputs") {
   return Object.keys(op[side]).map((k) =>
-    side === "outputs" && k === "confidence"
-      ? "匹配分数"
+    side === "outputs"
+      ? outputLabel(k, op.id)
       : k === "threshold"
         ? "二值化阈值"
         : fieldName(k),
@@ -73,6 +73,9 @@ const groups = computed(() => {
       <slot />
     </template>
   </ListToolbar>
+  <p v-if="items.length && !items.some(item => item.environment === 'wecom')">
+    查看企微操作需要接入企业微信，并具备对应的使用权限。
+  </p>
   <table
     v-if="groups.length"
     class="work-table operation-index"
@@ -138,6 +141,7 @@ const groups = computed(() => {
         </td>
         <td data-key="使用说明">
           {{ help(op) }}
+          <small v-if="op.available && terminalRequirement(op.id)">{{ terminalRequirement(op.id) }}</small>
         </td>
         <td data-key="输入参数">
           {{ fields(op, "inputs").join("、") || "无需填写" }}

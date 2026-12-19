@@ -51,9 +51,31 @@ const labels: Record<string, string> = {
   attempts: "尝试次数",
   threshold: "最低置信度",
   clicked: "是否已点击",
+  notification: "通知代号",
+  sent: "是否已通知",
+  groups: "群组列表",
+  width: "宽度（像素）",
+  height: "高度（像素）",
+  x: "横坐标（像素）",
+  y: "纵坐标（像素）",
+  button: "鼠标按键",
   wait_seconds: "等待时间（秒）",
 };
 export const fieldName = (key: string) => labels[key] ?? key;
+export function outputLabel(key: string, operation: string) {
+  if(key === "count" && operation === "scrm_super_broadcast_query")return "群组数量";
+  return key==="confidence" ? "匹配分数" : fieldName(key);
+}
+export function terminalRequirement(id:string) {
+  switch(id) {
+    case "send_webhook": return "需在终端配置并预先批准通知代号。不能填写网址或引用变量。";
+    case "llm_recognize": return "需在终端配置并授权本机识别模型。";
+    case "scrm_super_broadcast_query": return "需在终端配置并授权群组查询服务，仅查询群组。";
+    case "app_screenshot":
+    case "screenshot": return "截图仅在终端本地处理，返回采集状态和尺寸。";
+    default:return "";
+  }
+}
 const controls = new Map([
   ["profile_control", "头像菜单"],
   ["settings_control", "设置入口"],

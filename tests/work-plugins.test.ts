@@ -406,6 +406,91 @@ const published = {
   hasDraft: false,
   modifiedAt: "2026-12-01T01:00:00Z",
 };
+
+import { inspectBuiltins } from "../src/features/plugins/action-entries";
+const initialPlugin = {
+  id: "default",
+  canManage: true,
+  source: "local" as const,
+  actionCount: 4,
+  resourceCount: 0,
+  hasDraft: false,
+  versionLabel: null,
+  publishedVersion: null,
+  accessRevision: "5",
+  actions: (["send", "bind", "exit_preview", "exit"] as const).map(
+    (builtin, index) => ({
+      ...published,
+      id: String(index + 1),
+      version: null,
+      editRevision: 3,
+      definition: { ...sample(), kind: "action" as const, builtin },
+    }),
+  ),
+  resources: [],
+};
+test("四个内置动作可直接整包确认，携带当前草稿和授权范围修订，发布后重新读取", async () => {
+  const scope = effectScope();
+  const plugin = structuredClone(initialPlugin);
+  plugin.actions[1]!.hasDraft = true;
+  const publish = vi
+    .fn()
+    .mockResolvedValue({ versionLabel: "default-v1", version: 1 });
+  const page = scope.run(() =>
+    useWorkPlugin(
+      session(),
+      {
+        detail: vi
+          .fn()
+          .mockResolvedValueOnce(plugin)
+          .mockResolvedValueOnce({ ...plugin, publishedVersion: 1 }),
+        publish,
+      },
+      "1",
+      "default",
+    ),
+  )!;
+  await page.refresh();
+  expect(inspectBuiltins(page.result.value!, operations).issue).toBe("");
+  await page.submit("publish");
+  expect(publish).toHaveBeenCalledTimes(1);
+  expect(publish.mock.calls[0]![2]).toMatchObject({
+    workspaceId: "1",
+    accessRevision: "5",
+    id: "1",
+    kind: "action",
+    editRevision: 0,
+    baseVersion: null,
+    entryRevisions: plugin.actions.map((a) => ({
+      id: a.id,
+      editRevision: a.hasDraft ? 3 : 0,
+    })),
+  });
+  expect(page.result.value?.publishedVersion).toBe(1);
+  await page.submit("publish");
+  expect(publish).toHaveBeenCalledTimes(1);
+  scope.stop();
+});
+test("校验内置动作身份、操作权限和真实资源版本，目录缺失时不误报就绪", () => {
+  const plugin = structuredClone(initialPlugin);
+  expect(inspectBuiltins(plugin, operations.slice(1)).issue).toContain("企微");
+  expect(
+    inspectBuiltins(
+      plugin,
+      operations.map((op) => ({ ...op, available: false })),
+    ).issue,
+  ).toContain("操作");
+  const step = plugin.actions[0]!.definition.steps[1]!;
+  if (step.kind !== "condition")
+    step.input_mapping.resource = {
+      kind: "resource",
+      resourceId: "123",
+      resourceVersion: 1,
+    };
+  expect(inspectBuiltins(plugin, operations).issue).toContain("资源");
+  plugin.actions.pop();
+  expect(inspectBuiltins(plugin, operations).issue).toContain("四个");
+});
 const detail = {
   id: "default",
   canManage: true,
@@ -2217,3 +2302,94 @@ test("TC-SAGE-017 按控件属性定位显示名称、角色与窗口范围，�
     "$uia_locate.output.match",
   ]);
 });
+
+test("Webhook 仅接收终端预先批准的通知代号，不接受网址或动作参数", async () => {
+  const op: Operation = {
+    ...operations[1]!,
+    name: "发送 Webhook 通知",
+    id: "send_webhook",
+    inputs: { notification: { type: "string", required: true } },
+    outputs: { sent: "boolean" },
+  };
+  const flow = ref<Flow>({
+    name: "通知",
+    kind: "action",
+    environment: "windows",
+    inputs: { code: { type: "string", required: true } },
+    steps: [
+      {
+        kind: "operation",
+        type: op.id,
+        id: "notify",
+        input_mapping: {
+          notification: { kind: "literal", value: "https://example.com" },
+        },
+      },
+    ],
+    outputs: {},
+  });
+  const editor = useActionFlow(
+    flow,
+    () => [op],
+    () => [],
+  );
+  const step = flow.value.steps[0]!;
+  if (step.kind !== "operation") throw Error();
+  expect(
+    editor.issues.value.some((issue) => issue.field === "notification"),
+  ).toBe(true);
+  step.input_mapping.notification = { kind: "ref", value: "$input.code" };
+  expect(
+    editor.issues.value.some((issue) => issue.field === "notification"),
+  ).toBe(true);
+  const html = await renderToString(
+    h(FlowMappings, {
+      modelValue: step,
+      op,
+      resources: [],
+      sources: editor.sources,
+    }),
+  );
+  expect(html).toContain("预先批准的通知代号");
+  expect(html).not.toContain("$input.code");
+  expect(html).not.toContain("<select");
+  step.input_mapping.notification = { kind: "literal", value: "report-done_1" };
+  expect(
+    editor.issues.value.filter((issue) => issue.field === "notification"),
+  ).toEqual([]);
+});
+test("操作目录区分终端配置和可选操作，未接入企微提示权限条件", async () => {
+  const html = await renderToString(
+    h(WorkOperations, {
+      items: [
+        { ...operations[1]!, id: "send_webhook", name: "发送 Webhook 通知" },
+      ],
+    }),
+  );
+  expect(html).toContain("预先批准");
+  expect(html).toContain("接入企业微信");
+});
+
+test.each(["double_click", "right_click"])(
+  "%s 引用定位结果时遵循三秒有效期",
+  (type) => {
+    const flow = ref<Flow>({ ...sample(), kind: "action" });
+    const step = flow.value.steps[2]!;
+    if (step.kind !== "operation") throw Error();
+    step.type = type;
+    step.input_mapping.match = { kind: "ref", value: "$find.output.match" };
+    step.pre_wait_ms = 3000;
+    const editor = useActionFlow(
+      flow,
+      () => [...operations, { ...operations[2]!, id: type }],
+      () => [],
+    );
+    expect(editor.issues.value.some((i) => i.message.includes("3 秒"))).toBe(
+      true,
+    );
+    step.pre_wait_ms = 100;
+    expect(editor.issues.value.some((i) => i.message.includes("3 秒"))).toBe(
+      false,
+    );
+  },
+);

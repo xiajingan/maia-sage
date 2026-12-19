@@ -52,8 +52,13 @@ function refresh() {
   <small
     v-if="result"
     role="status"
-  >终端就绪 {{ result.ready }}/{{ result.total }}，待核对
-    {{ result.unknown }}</small>
+  >
+    <template v-if="!result.total">暂无可用终端，请先核对终端登记和插件使用范围。</template>
+    <template v-else>
+      终端就绪 {{ result.ready }}/{{ result.total }}，待核对 {{ result.unknown }}
+      <span v-if="result.ready < result.total">请检查终端在线状态、实装版本与操作授权。</span>
+    </template>
+  </small>
   <small
     v-else-if="failure"
     role="status"

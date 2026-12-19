@@ -2,7 +2,7 @@
 import { computed, onMounted, useTemplateRef } from "vue";
 import type { Operation } from "./action-flow";
 import OperationContract from "./OperationContract.vue";
-import { fieldName, optionLabel, typeName, retryable } from "./work-labels";
+import { fieldName, optionLabel, typeName, retryable, terminalRequirement, outputLabel } from "./work-labels";
 import StatusText from "../../ui/StatusText.vue";
 const props = defineProps<{ op: Operation; scope: string }>();
 defineEmits<{ close: [] }>();
@@ -54,6 +54,9 @@ const evidence: Record<string, string> = {
           }}</span>
           <span v-if="evidence[op.evidence]">核验依据 · {{ evidence[op.evidence] }}</span>
         </div>
+        <p v-if="op.available && terminalRequirement(op.id)">
+          {{ terminalRequirement(op.id) }}
+        </p>
         <p v-if="!op.available">
           {{
             op.reason === "MODEL_UNAVAILABLE"
@@ -128,7 +131,7 @@ const evidence: Record<string, string> = {
               :key="key"
             >
               <h4>
-                {{ key === "confidence" ? "匹配分数" : fieldName(key) }}
+                {{ outputLabel(key, op.id) }}
                 <small>{{ typeName(type) }}{{ op.contract?.optionalOutputs.includes(key) ? " · 可选输出" : "" }}</small>
               </h4>
               <code>$step_id.output.{{ key }}</code>

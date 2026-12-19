@@ -211,8 +211,19 @@ export async function checkCatalog(page, origin) {
                   id: "prepare_handoff",
                   name: "准备业务锚点",
                   risk: "authorization",
-                  contract: { ...environment.contract, effects: ["申请本轮交接凭据"], entryPoints: ["send"], minimumClient: "0.3.31" },
-                  inputs: { anchor: { type: "string", required: true, enum: ["open_chat", "sidebar_draft"] } },
+                  contract: {
+                    ...environment.contract,
+                    effects: ["申请本轮交接凭据"],
+                    entryPoints: ["send"],
+                    minimumClient: "0.3.31",
+                  },
+                  inputs: {
+                    anchor: {
+                      type: "string",
+                      required: true,
+                      enum: ["open_chat", "sidebar_draft"],
+                    },
+                  },
                   outputs: { prepared: "boolean" },
                 },
                 {
@@ -302,7 +313,11 @@ export async function checkCatalog(page, origin) {
                   evidence: "focused_control",
                   risk: "input",
                   retry: "never",
-                  contract: { ...common.contract, retryable: false, effects: ["向当前已核实的输入控件粘贴文本"] },
+                  contract: {
+                    ...common.contract,
+                    retryable: false,
+                    effects: ["向当前已核实的输入控件粘贴文本"],
+                  },
                   inputs: { text: { type: "string", required: true } },
                   outputs: { text_length: "integer", multiline: "boolean" },
                 },
@@ -662,7 +677,11 @@ export async function checkCatalog(page, origin) {
   const action = calls.at(-1).definition;
   assert.equal(action.kind, "action");
   assert.equal(action.builtin, "send");
-  assert.equal(action.steps.find(s => s.type === "prepare_handoff").input_mapping.anchor.value, "sidebar_draft");
+  assert.equal(
+    action.steps.find((s) => s.type === "prepare_handoff").input_mapping.anchor
+      .value,
+    "sidebar_draft",
+  );
   assert.equal(action.inputs.score.default, 0.85);
   assert.equal(action.outputs.found.source, "$composer.successed");
   assert.equal(action.steps[3].input_mapping.confidence.value, "$input.score");
@@ -1001,5 +1020,81 @@ export async function checkCatalog(page, origin) {
   await link("查看 确认后退出企微").click();
   await expect(main).toContainText("检查企微登录状态");
   await expect(convert).toHaveCount(0);
+  const first = catalog(
+    "default",
+    plugins[0].actions
+      .filter((a) => a.definition.builtin)
+      .map((a) => ({ ...a, version: null, editRevision: 0, hasDraft: false })),
+    [image, region],
+    null,
+  );
+  Object.assign(first, { source: "local", ownerWorkspaceId: "1" });
+  const publications = [];
+  await page.route(
+    /\/api\/mud\/v1\/work-plugins\/default(?:\?|\/|$)/,
+    async (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname.split("/default")[1];
+      const send = (json) => route.fulfill({ json });
+      if (path === "/sync") return send({ items: [], nextCursor: null });
+      if (path === "/readiness")
+        return send({ total: 2, ready: 1, unknown: 1, nextCursor: null });
+      if (path === "/publish") {
+        const body = req.postDataJSON();
+        publications.push(body);
+        Object.assign(first, {
+          publishedVersion: 1,
+          versionLabel: "default-v1",
+        });
+        for (const action of first.actions) action.version = 1;
+        return send({
+          version: 1,
+          versionLabel: first.versionLabel,
+          modifiedAt,
+          publishedAt: modifiedAt,
+          kind: "action",
+          id: body.id,
+          memberVersion: 1,
+          name: first.actions[0].definition.name,
+        });
+      }
+      return send(first);
+    },
+  );
+  await page.goto(origin + "/workspaces/1/plugins/default");
+  const review = button("核对并发布整包");
+  await expect(review).toBeDisabled();
+  await expect(main).toContainText("请先接入企业微信");
+  connected = true;
+  await button("重新核对").click();
+  await expect(review).toBeEnabled();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(
+    main.getByRole("table", { name: "内置动作及依赖" }).getByRole("link"),
+  ).toHaveCount(4);
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    360,
+  );
+  await review.click();
+  await expect(page.getByRole("dialog")).toContainText("发送企微消息");
+  await button("取消").click();
+  assert.equal(publications.length, 0);
+  await review.click();
+  await button("确认发布").click();
+  await expect(main).toContainText("已发布 default-v1");
+  await expect(review).toHaveCount(0);
+  assert.equal(publications.length, 1);
+  assert.equal(publications[0].baseVersion, null);
+  assert.deepEqual(publications[0].entryRevisions.map((e) => e.id).sort(), [
+    "1",
+    "17",
+    "2",
+    "3",
+  ]);
+  await button("核对已发布版本").first().click();
+  await expect(main).toContainText("终端就绪 1/2");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.unroute(/\/api\/mud\/v1\/work-plugins\/default(?:\?|\/|$)/);
   await page.unroute(/\/api\/mud\/v1\/work-plugins/);
 }

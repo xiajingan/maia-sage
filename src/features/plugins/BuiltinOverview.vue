@@ -1,0 +1,177 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import type { WorkApi } from "../../api/work-plugins";
+import type { createSessionController } from "../../auth/session";
+import {
+  builtinEntries,
+  type inspectBuiltins,
+  systemEntries,
+} from "./action-entries";
+import type { Detail } from "./action-flow";
+import { moveDependencies } from "./work-move";
+import { sectionPath } from "./plugin-route";
+import ActionReadiness from "./ActionReadiness.vue";
+import "./work-table.css";
+
+const props = defineProps<{
+  plugin: Detail;
+  api: WorkApi;
+  session: ReturnType<typeof createSessionController>;
+  workspaceId: string;
+  inspection?: ReturnType<typeof inspectBuiltins>;
+  canRelease: boolean;
+  loading: boolean;
+  locked: boolean;
+}>();
+const emit = defineEmits<{
+  publish: [];
+  refresh: [];
+  open: [event: globalThis.MouseEvent, path: string];
+}>();
+const rows = computed(() =>
+  builtinEntries(props.plugin).map((item) => ({
+    item,
+    purpose:
+      item.definition.builtin && systemEntries[item.definition.builtin].purpose,
+    dependencies: moveDependencies(item.definition, props.plugin.resources, []),
+    path: sectionPath(props.workspaceId, "actions", props.plugin.id, item.id),
+  })),
+);
+</script>
+<template>
+  <section
+    class="work-stack panel"
+    aria-label="内置动作"
+  >
+    <div class="flow-bar">
+      <h2>内置动作</h2>
+      <template v-if="!plugin.publishedVersion">
+        <button
+          type="button"
+          :disabled="locked || loading"
+          @click="emit('refresh')"
+        >
+          重新核对
+        </button>
+        <button
+          type="button"
+          class="primary"
+          :disabled="!canRelease"
+          @click="emit('publish')"
+        >
+          核对并发布整包
+        </button>
+      </template>
+    </div>
+    <template v-if="!plugin.publishedVersion">
+      <p>
+        首次发布会同时启用四个动作。可以直接采用参考定义，已保存的个人修改会随整包发布。
+      </p>
+      <p role="status">
+        <template v-if="loading">
+          正在核对操作与资源…
+        </template>
+        <template v-else-if="!inspection">
+          暂时无法读取操作目录，请重新核对。
+        </template>
+        <template v-else-if="inspection.issue">
+          {{ inspection.issue }}
+        </template>
+        <template v-else>
+          已核对 {{ inspection.entries.length }} 个动作、{{
+            inspection.resources
+          }}
+          份资源和
+          {{
+            inspection.operations
+          }}
+          个操作。确认后将校验并签发，终端同步后可核对执行条件。
+        </template>
+      </p>
+    </template>
+    <p v-else>
+      终端自动同步后，可逐项核对已发布的动作。草稿中的修改要再次发布才会生效。
+    </p>
+    <table
+      class="work-table"
+      aria-label="内置动作及依赖"
+    >
+      <thead>
+        <tr>
+          <th scope="col">
+            业务入口
+          </th>
+          <th scope="col">
+            动作定义
+          </th>
+          <th scope="col">
+            引用资源
+          </th>
+          <th
+            v-if="plugin.publishedVersion"
+            scope="col"
+          >
+            执行条件
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr
+          v-for="{ item, purpose, dependencies, path } in rows"
+          :key="item.id"
+        >
+          <td data-key="业务入口">
+            {{ purpose }}
+          </td>
+          <td data-key="动作定义">
+            <div>
+              <a
+                :href="path"
+                @click="emit('open', $event, path)"
+              >{{
+                item.definition.name
+              }}</a>
+              <small>{{
+                item.hasDraft
+                  ? "我的草稿修订 " + item.editRevision
+                  : item.version
+                    ? "已发布 v" + item.version
+                    : "参考定义"
+              }}</small>
+            </div>
+          </td>
+          <td data-key="引用资源">
+            <details v-if="dependencies.length">
+              <summary>{{ dependencies.length }} 份资源</summary>
+              <ul>
+                <li
+                  v-for="pin in dependencies"
+                  :key="pin.key"
+                >
+                  {{ pin.name }}
+                </li>
+              </ul>
+            </details>
+            <span v-else>无需资源</span>
+          </td>
+          <td
+            v-if="plugin.publishedVersion"
+            data-key="执行条件"
+          >
+            <ActionReadiness
+              v-if="item.version"
+              :key="[plugin.publishedVersion, item.id, item.version].join('/')"
+              :api="api"
+              :session="session"
+              :workspace-id="workspaceId"
+              :plugin-id="plugin.id"
+              :plugin-version="plugin.publishedVersion"
+              :action-id="item.id"
+              :action-version="item.version"
+            />
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</template>
