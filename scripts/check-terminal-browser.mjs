@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
+import { checkWecomSend } from "./check-wecom-send.mjs";
 import { checkAffectedTasks } from "./check-affected-tasks.mjs";
 import { checkTerminalAccess } from "./check-terminal-access.mjs";
 import { checkTerminalBindingControls } from "./check-terminal-binding-controls.mjs";
@@ -124,6 +125,7 @@ try {
   });
   const origin = `http://127.0.0.1:${server.address().port}`;
   const button = (name) => page.getByRole("button", { name, exact: true });
+  await checkWecomSend(browser, origin);
   const sample = {
     terminalId: "101",
     hostname: "机器".repeat(32),

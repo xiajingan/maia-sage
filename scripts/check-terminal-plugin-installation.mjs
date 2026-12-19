@@ -144,11 +144,11 @@ export async function checkPluginInstallation({ page, origin, sample }) {
   await page.getByRole("link", { name: "查看工作插件 follow-up" }).click();
   const table = page.getByRole("table", { name: "终端同步状态" });
   await expect(table).toContainText("安装成功");
-  await expect(table).not.toContainText("已就绪");
+  await expect(table).not.toContainText("版本已加载");
   await button("更多终端").click();
   await expect(table).toContainText("移除中");
   await button("重新核对终端 101").click();
-  await expect(table).toContainText("已就绪");
+  await expect(table).toContainText("版本已加载");
   await button("调整使用范围").click();
   await page.getByLabel("共享对象类型 1").selectOption("user");
   await page.getByLabel("用户编号 1").fill("42");
