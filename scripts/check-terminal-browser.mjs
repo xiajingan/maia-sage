@@ -932,7 +932,7 @@ try {
     ? { ...item, wecomLogin: { state: "signed_in", observedAt } }
     : item);
   await page.clock.fastForward(3000);
-  await expect(card("101")).toContainText("企微已登录");
+  await expect(card("101")).toContainText("检测到企微主窗口");
   await page.route("**/api/mud/v1/terminals/101/binding-operations", (route) => {
     const body = route.request().postDataJSON();
     preparationRequests.push(body);

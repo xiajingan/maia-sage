@@ -7,7 +7,7 @@ import type { createSessionController } from "../../auth/session";
 import StatusText from "../../ui/StatusText.vue";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
 import TerminalReadinessFacts from "./TerminalReadinessFacts.vue";
-import { terminalWecomLoginStatus, type TerminalStatus } from "./terminal-list-status";
+import { terminalVerificationStatus, terminalWecomLoginStatus, type TerminalStatus } from "./terminal-list-status";
 
 const props = defineProps<{
   terminal: GetTerminalResponse;
@@ -19,6 +19,7 @@ const props = defineProps<{
   canOpenTask?: boolean;
   publishFixedTaskConfiguration?: TerminalAccessApi["publishFixedTaskConfiguration"];
 }>();
+const verification = computed(() => terminalVerificationStatus(props.terminal, props.current));
 const emit = defineEmits<{ configurationPublished: []; openTask: [taskId: string] }>();
 const queue = useWorkspaceRead<GetTerminalTaskQueueResponse>(props.controller, props.controller.state.session!.rootWorkspace.id);
 watch(() => [props.terminal, props.current, props.controller.state.session] as const, () => {
@@ -107,7 +108,7 @@ const capabilityLabels: Record<string, string> = {
       </dd>
     </div>
     <div>
-      <dt>企微登录</dt>
+      <dt>企微窗口</dt>
       <dd><StatusText v-bind="terminalWecomLoginStatus(terminal, current)" /></dd>
       <dd
         v-if="terminal.wecomLogin"
@@ -117,7 +118,13 @@ const capabilityLabels: Record<string, string> = {
       </dd>
     </div>
     <div v-if="terminal.binding?.state === 'bound'">
-      <dt>企微账号</dt>
+      <dt>已绑定的企微账号</dt>
+      <dd v-if="verification">
+        <StatusText v-bind="verification" />
+      </dd>
+      <dd class="muted">
+        窗口状态无法确认当前账号，执行前还需核验身份。
+      </dd>
       <dd v-if="terminal.binding.accountId">
         <WorkAccountName
           :key="terminal.binding.accountId"

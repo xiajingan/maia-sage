@@ -699,6 +699,10 @@ onBeforeUnmount(() => {
                   />
                   <StatusText v-bind="status.wecomLogin" />
                   <StatusText
+                    v-if="status.verification"
+                    v-bind="status.verification"
+                  />
+                  <StatusText
                     v-if="terminal.binding?.state === 'bound'"
                     label="已绑定"
                     tone="success"

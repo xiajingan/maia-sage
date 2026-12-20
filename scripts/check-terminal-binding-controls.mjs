@@ -160,7 +160,7 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   publish();
   await page.evaluate(() => sessionStorage.removeItem("sage.wecom-relogin.pending.1.2"));
   await page.reload();
-  await expect(row.getByText("企微登录未核验", { exact: true })).toBeVisible();
+  await expect(row.getByText("绑定账号待核验", { exact: true })).toBeVisible();
   await expect(row.getByText("企微已登录", { exact: true })).toHaveCount(0);
   let reverifyStarts = 0;
   const verifying = { ...reloginRound, verifyExisting: true };
@@ -192,7 +192,8 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   await page.clock.fastForward(3000);
   await expect(verifyDialog).toContainText("已核验为原绑定企微账号");
   await button(verifyDialog, "关闭").click();
-  await expect(row.getByText("企微已登录", { exact: true })).toBeVisible();
+  await expect(row.getByText("检测到企微主窗口", { exact: true })).toBeVisible();
+  await expect(row.getByText("上次重登已核验", { exact: true })).toBeVisible();
   await expect(verify).toHaveCount(0);
   assert.equal(reverifyStarts, 2);
   assert.equal(changes.length, 0);

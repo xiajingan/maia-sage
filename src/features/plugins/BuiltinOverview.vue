@@ -11,7 +11,9 @@ import {
 } from "./action-entries";
 import type { Detail } from "./action-flow";
 import { sectionPath } from "./plugin-route";
-import ActionReadiness from "./ActionReadiness.vue";
+import { useActionCheck } from "./action-check";
+import ReadinessObservation from "./ReadinessObservation.vue";
+import ActionReadinessResult from "./ActionReadinessResult.vue";
 import "./work-table.css";
 
 const upgrading = ref(false);
@@ -34,11 +36,36 @@ const emit = defineEmits<{
 const rows = computed(() =>
   releaseMembers(props.plugin).map((item) => ({
     item,
-    purpose:
-      item.definition.builtin ? systemEntries[item.definition.builtin].purpose : "可编辑片段",
+    purpose: item.definition.builtin
+      ? systemEntries[item.definition.builtin].purpose
+      : "可编辑片段",
     dependencies: entryDependencies(props.plugin, item.definition),
     path: sectionPath(props.workspaceId, "actions", props.plugin.id, item.id),
   })),
+);
+const entries = computed(() =>
+  rows.value.flatMap(({ item }) =>
+    item.definition.builtin && item.version
+      ? [
+          {
+            kind: item.definition.builtin,
+            actionId: item.id,
+            actionVersion: item.version,
+          },
+        ]
+      : [],
+  ),
+);
+const { busy, failure, result, expired, refresh } = useActionCheck(
+  props.session,
+  props.workspaceId,
+  () => ({
+    api: props.api,
+    pluginId: props.plugin.id,
+    pluginVersion: props.plugin.publishedVersion ?? 0,
+    all: true,
+    entries: entries.value,
+  }),
 );
 </script>
 <template>
@@ -48,6 +75,14 @@ const rows = computed(() =>
   >
     <div class="flow-bar">
       <h2>内置动作</h2>
+      <button
+        v-if="plugin.publishedVersion && entries.length"
+        type="button"
+        :disabled="locked || busy"
+        @click="refresh"
+      >
+        {{ busy ? "核对中…" : "核对已发布版本" }}
+      </button>
       <template v-if="!plugin.publishedVersion">
         <button
           type="button"
@@ -70,7 +105,10 @@ const rows = computed(() =>
       v-if="canUpgradeReferences(plugin)"
       aria-label="升级内置动作"
     >
-      <p>新版将同时更新发送、绑定、退出预览和确认退出，增加六个可复用片段。仅支持未修改的旧参考整包。已授权终端需 Celt 0.3.44 或更高版本。</p>
+      <p>
+        新版将同时更新发送、绑定、退出预览和确认退出，增加六个可复用片段。仅支持未修改的旧参考整包。已授权终端需
+        Celt 0.3.44 或更高版本。
+      </p>
       <button
         v-if="!upgrading"
         type="button"
@@ -80,7 +118,10 @@ const rows = computed(() =>
         升级内置动作
       </button>
       <template v-else>
-        <p>确认发布新版 default？发布后立即生效，终端会自动同步。不会执行企微动作。</p>
+        <p>
+          确认发布新版
+          default？发布后立即生效，终端会自动同步。不会执行企微动作。
+        </p>
         <button
           type="button"
           :disabled="locked"
@@ -91,7 +132,10 @@ const rows = computed(() =>
         <button
           type="button"
           :disabled="locked"
-          @click="upgrading = false; emit('upgrade')"
+          @click="
+            upgrading = false;
+            emit('upgrade');
+          "
         >
           确认升级并发布整包
         </button>
@@ -112,13 +156,12 @@ const rows = computed(() =>
           {{ inspection.issue }}
         </template>
         <template v-else>
-          已核对 {{ inspection.entries.length }} 个动作、{{ inspection.pieces.length }} 个片段、{{
-            inspection.resources
+          已核对 {{ inspection.entries.length }} 个动作、{{
+            inspection.pieces.length
           }}
+          个片段、{{ inspection.resources }}
           份资源和
-          {{
-            inspection.operations
-          }}
+          {{ inspection.operations }}
           个操作。确认后将校验并签发，终端同步后可核对执行条件。
         </template>
       </p>
@@ -126,6 +169,11 @@ const rows = computed(() =>
     <p v-else>
       核对结果反映当前能否开始这一步。每台终端只列首个等待条件，处理后请重新核对。草稿发布后生效。
     </p>
+    <ReadinessObservation
+      :snapshot="result?.snapshot"
+      :failure="failure"
+      :expired="expired"
+    />
     <table
       class="work-table"
       aria-label="内置动作及依赖"
@@ -193,18 +241,12 @@ const rows = computed(() =>
             v-if="plugin.publishedVersion"
             data-key="执行条件"
           >
-            <ActionReadiness
-              v-if="item.version"
-              :key="[workspaceId, plugin.id, plugin.publishedVersion, item.id, item.version].join('/')"
+            <ActionReadinessResult
+              v-if="item.version && result"
               :builtin="item.definition.builtin"
-              :api="api"
-              :session="session"
-              :workspace-id="workspaceId"
-              :plugin-id="plugin.id"
-              :plugin-version="plugin.publishedVersion"
-              :action-id="item.id"
-              :action-version="item.version"
+              :result="result.actions.get(item.id)!"
             />
+            <small v-else>{{ item.version ? "待核对" : "尚未发布" }}</small>
           </td>
         </tr>
       </tbody>

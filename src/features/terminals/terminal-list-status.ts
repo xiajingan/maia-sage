@@ -45,16 +45,23 @@ export function terminalRuntimeStatus(terminal: Terminal, current: boolean): Ter
   return { label: "运行情况待确认" };
 }
 
+function wecomObservation(terminal: Terminal, current: boolean) {
+  if (current && terminal.connection === "online" && terminalAccessState(terminal) === "registered")
+    return terminal.wecomLogin?.state;
+}
+
 export function terminalWecomLoginStatus(terminal: Terminal, current: boolean): TerminalStatus {
-  if (current && terminal.connection === "online" && terminalAccessState(terminal) === "registered") {
-    if (terminal.wecomLogin?.state === "signed_in") {
-      if (terminal.binding?.state === "bound" && terminal.binding.loginVerification === "unverified")
-        return { label: "企微登录未核验", tone: "warning" };
-      return { label: "企微已登录", tone: "success" };
-    }
-    if (terminal.wecomLogin?.state === "signed_out") return { label: "企微未登录" };
+  switch (wecomObservation(terminal, current)) {
+    case "signed_in": return { label: "检测到企微主窗口" };
+    case "signed_out": return { label: "检测到企微登录窗口" };
+    default: return { label: "企微窗口待确认" };
   }
-  return { label: "企微登录状态待确认" };
+}
+
+export function terminalVerificationStatus(terminal: Terminal, current: boolean): TerminalStatus | undefined {
+  if (wecomObservation(terminal, current) !== "signed_in" || terminal.binding?.state !== "bound") return;
+  if (terminal.binding.loginVerification === "unverified") return { label: "绑定账号待核验", tone: "warning" };
+  if (terminal.binding.loginVerification === "verified") return { label: "上次重登已核验" };
 }
 
 export function terminalListStatus(terminal: Terminal, current: boolean) {
@@ -81,6 +88,7 @@ export function terminalListStatus(terminal: Terminal, current: boolean) {
     connection: connectionStatus[terminal.connection],
     runtime: terminalRuntimeStatus(terminal, current),
     wecomLogin: terminalWecomLoginStatus(terminal, current),
+    verification: terminalVerificationStatus(terminal, current),
     guidance,
   };
 }

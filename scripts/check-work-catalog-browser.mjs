@@ -1030,6 +1030,7 @@ export async function checkCatalog(page, origin) {
   );
   Object.assign(first, { source: "local", ownerWorkspaceId: "1" });
   const publications = [];
+  let checksRequested = 0;
   await page.route(
     /\/api\/mud\/v1\/work-plugins\/default(?:\?|\/|$)/,
     async (route) => {
@@ -1038,11 +1039,20 @@ export async function checkCatalog(page, origin) {
       const send = (json) => route.fulfill({ json });
       if (path === "/sync") return send({ items: [], nextCursor: null });
       if (path === "/readiness") {
-        const id = new URL(req.url()).searchParams.get("actionId");
-        const code = {"1":"sidebar_unavailable","2":"offline","17":"login_required","3":"confirmation_required"}[id];
-        if (id === "3") return send({total:2,ready:0,unknown:0,nextCursor:null,
-          reasons:[{code,count:1},{code:"preview_required",count:1}]});
-        return send({total:2,ready:1,unknown:id==="2"?1:0,nextCursor:null,reasons:[{code,count:1}]});
+        checksRequested++;
+        const q = new URL(req.url()).searchParams;
+        assert.equal(q.get("includeBuiltins"), "1");
+        const builtins = first.actions.map(({ id, definition, version }) => {
+          const code = {"1":"sidebar_unavailable","2":"offline","17":"login_required","3":"confirmation_required"}[id];
+          return {actionId:id, actionVersion:version, kind:definition.builtin, total:2,
+            ready:id==="3"?0:1, unknown:id==="2"?1:0,
+            reasons:[{code,count:1},...(id==="3"?[{code:"preview_required",count:1}]:[])]};
+        });
+        const {ready,unknown,reasons}=builtins.find(row=>row.actionId===q.get("actionId"));
+        return send({total:2,ready,unknown,reasons,nextCursor:null,builtins,
+          snapshot:{checkedAt:"2026-12-20T20:00:10Z",validUntil:"2026-12-20T20:00:12Z",
+            observedAt:"2026-12-20T20:00:05Z",mainWindow:1,loginWindow:0,
+            unconfirmed:1,missing:0,conflict:1,verified:1}});
       }
       if (path === "/publish") {
         const body = req.postDataJSON();
@@ -1098,12 +1108,13 @@ export async function checkCatalog(page, origin) {
     "3",
   ]);
   const checks = button("核对已发布版本");
-  await expect(checks).toHaveCount(4);
-  for (const b of await checks.all()) {
-    const row = b.locator("xpath=ancestor::tr");
-    await b.click();
-    await expect(row.locator(".action-readiness")).toBeVisible();
-  }
+  await expect(checks).toHaveCount(1);
+  await checks.click();
+  await expect(main.locator(".action-readiness")).toHaveCount(4);
+  assert.equal(checksRequested, 1);
+  await expect(main).toContainText("检测到企微主窗口 1 台");
+  await expect(main).toContainText("读数冲突 1 台");
+  await expect(main).toContainText("已核验绑定账号 1 台");
   for (const text of [
     "可启动绑定 1/2", "需本人完成登录", "终端离线（1 台）",
     "可进入发送准备 1/2", "缺少已验证的侧栏交接能力（1 台）",
@@ -1113,6 +1124,8 @@ export async function checkCatalog(page, origin) {
   await expect(main).not.toContainText("终端就绪");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 360));
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(main).toContainText("核对结果已过期，请重新核对。");
+  await expect(main.locator(".action-readiness")).toHaveCount(0);
   await page.unroute(/\/api\/mud\/v1\/work-plugins\/default(?:\?|\/|$)/);
   await page.unroute(/\/api\/mud\/v1\/work-plugins/);
 }
