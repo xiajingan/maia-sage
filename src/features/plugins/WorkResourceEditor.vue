@@ -2,12 +2,15 @@
 import { computed, ref, useTemplateRef } from "vue";
 import { wecomRegions } from "maia-mud-client";
 import type { Resource } from "./action-flow";
-import { percent, regionSummary } from "./region-percent";
+import { percent, regionPixels, regionSummary } from "./region-percent";
 const resource = defineModel<Resource["definition"]>({ required: true });
 const preset = computed(() => {
   const { content } = resource.value;
   return content.type === "region" ? content.wecomPreset : undefined;
 });
+const availablePresets = computed(() =>
+  wecomRegions.filter((item) => item.id !== "outgoing_v1" || preset.value === item.id),
+);
 const selected = computed(() =>
   wecomRegions.find((item) => item.id === preset.value),
 );
@@ -15,14 +18,18 @@ const frame = computed(() => selected.value?.reference);
 const pixels = computed(() => {
   const ref = frame.value;
   if (!ref) return;
-  const { x_ratio, y_ratio, w_ratio, h_ratio } = box.value;
-  return {
-    x: ref.left + Math.round(x_ratio * ref.width),
-    y: Math.round(y_ratio * 1032),
-    width: Math.round(w_ratio * ref.width),
-    height: Math.round(h_ratio * 1032),
-  };
+  const area = regionPixels(box.value, ref.width, 1032);
+  return { ...area, x: ref.left + area.x };
 });
+const examples = computed(() =>
+  [1126, 1486].map((width) => {
+    const area = regionPixels(box.value, width, 1032);
+    const detail = area.width && area.height
+      ? `左 ${area.x}，上 ${area.y}，宽 ${area.width}，高 ${area.height} 像素`
+      : "不足一个像素，无法定位";
+    return `${width} × 1032 窗口示例 · ${detail}`;
+  }),
+);
 function choosePreset(id: string) {
   const { content, name } = resource.value;
   if (content.type !== "region") return;
@@ -242,7 +249,7 @@ function apply() {
         >
           <option value="">自定义区域</option>
           <option
-            v-for="item in wecomRegions"
+            v-for="item in availablePresets"
             :key="item.id"
             :value="item.id"
             :disabled="!item.definition"
@@ -344,7 +351,15 @@ function apply() {
               fill-opacity=".28"
             />
           </svg>
-          <div>{{ regionSummary(box) }}</div>
+          <div>
+            {{ regionSummary(box) }}
+            <p
+              v-for="example in examples"
+              :key="example"
+            >
+              {{ example }}
+            </p>
+          </div>
         </div>
       </template>
     </template>

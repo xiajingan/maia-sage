@@ -626,6 +626,11 @@ export async function checkWork(page, origin) {
   await link("插件资源").click();
   await link("新建识别区域").click();
   const presets = page.getByLabel("企微预制区域");
+  await expect(presets).toBeVisible();
+  await expect(presets.locator('option[value="outgoing_v1"]')).toHaveCount(0);
+  await presets.selectOption("outgoing_v2");
+  await expect(page.getByText(/Celt 0.3.41 起/)).toBeVisible();
+  await expect(page.getByRole("img",{name:/己方消息在企微主窗/}).locator("rect").last()).toHaveAttribute("height","758");
   await presets.selectOption("navigation_v1");
   await expect(field("资源名称")).toHaveValue("左侧导航");
   await expect(page.getByText("X 0.35524% · Y 2.713178% · 宽 13.765542% · 高 96.899225%")).toBeVisible();
@@ -669,6 +674,7 @@ export async function checkWork(page, origin) {
   const areaPreview = page.getByRole("img", { name: "自定义区域预览" });
   await field("X（%）").fill("12.5");
   await expect(areaPreview).toBeVisible();
+  await expect(page.getByText("1126 × 1032 窗口示例 · 左 141，上 64，宽 239，高 964 像素")).toBeVisible();
   await expect(areaPreview.locator("rect").last()).toHaveAttribute("x", "12.5");
   await page.setViewportSize({ width: 360, height: 760 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
