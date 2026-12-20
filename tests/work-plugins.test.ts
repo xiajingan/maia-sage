@@ -592,6 +592,11 @@ test("图片模板主图、变体可预览并替换，区域使用窗口比例",
   );
   expect(region).toContain("0.45");
   expect(region).toContain("窗口样图");
+  expect(region).toContain("企微预制区域");
+  expect(region).toContain("会话列表");
+  expect(region).not.toContain("通讯录");
+  expect(region).toMatch(/<option[^>]*disabled[^>]*>[^<]*群管理[^<]*待标定/);
+  expect(html).not.toContain("企微预制区域");
 });
 import { pluginRoute } from "../src/features/plugins/plugin-route";
 test("插件详情以身份寻址，保留老签名版本的直接链接", () => {

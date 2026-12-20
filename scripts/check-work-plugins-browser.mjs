@@ -625,7 +625,23 @@ export async function checkWork(page, origin) {
   await button("返回插件动作").click();
   await link("插件资源").click();
   await link("新建识别区域").click();
+  const presets = page.getByLabel("企微预制区域");
+  await presets.selectOption("navigation_v1");
+  await expect(field("资源名称")).toHaveValue("左侧导航");
+  await expect(page.getByRole("img", {name: "左侧导航在企微主窗中的位置"})).toBeVisible();
+  await expect(presets.locator('option[value="group"]')).toHaveJSProperty("disabled", true);
+  await expect(presets.locator('option[value="sidebar"]')).toHaveJSProperty("disabled", true);
   await field("资源名称").fill("窗口位置");
+  await presets.selectOption("conversations_v1");
+  await expect(field("资源名称")).toHaveValue("窗口位置");
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.deepEqual(bodies.at(-1).definition, {
+    name: "窗口位置", dpi: 96, applicationVersion: "5.0.16.6016",
+    content: { type: "region", wecomPreset: "conversations_v1", x_ratio: 160/1126,
+      y_ratio: 64/1032, w_ratio: 239/1126, h_ratio: 964/1032 },
+  });
+  await presets.selectOption("");
   const image = {
     name: "sample.png",
     mimeType: "image/png",

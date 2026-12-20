@@ -38,6 +38,8 @@ Sage 消费 Mud 的 `ListWorkOperationsResponse`。操作详情及步骤表单�
 
 ## 编辑交互
 
+[识别区域编辑器](../../src/features/plugins/WorkResourceEditor.vue)在 default 和自建插件内共用 Mud 客户端提供的[预设](../../../docs/iterations/2026-12-plugin-action/wecom-regions.md)。选择后可查看位置、像素范围和条件，未标定项禁用。已有自定义名称保留。切回自定义后可框选和修改比例。新预设资源按个人草稿保存，正式发布后才供动作选择。
+
 遵守[页面导航、标题与焦点](workspace-ui.md#页面导航标题与焦点)。工作插件、插件动作、插件资源和可用操作共享紧凑列表结构。新建插件在短表单中填写标识并创建，空插件显示从未发布。
 
 新建、已有和 default 预置动作共用编辑器。独立返回行下方的对象头部允许直接改名，集中展示所属插件、工作环境、草稿与发布、最近执行及版本入口。动作输入只声明参数。动作输出选择类型兼容的来源。先点击添加，再在[参数对话框](../../src/features/plugins/ParameterDialog.vue)中填写，取消不产生空字段。

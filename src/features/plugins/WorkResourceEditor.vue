@@ -1,7 +1,34 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef } from "vue";
+import { wecomRegions } from "maia-mud-client";
 import type { Resource } from "./action-flow";
 const resource = defineModel<Resource["definition"]>({ required: true });
+const preset = computed(() => {
+  const { content } = resource.value;
+  return content.type === "region" ? content.wecomPreset : undefined;
+});
+const selected = computed(() =>
+  wecomRegions.find((item) => item.id === preset.value),
+);
+function choosePreset(event: globalThis.Event) {
+  const id = (event.target as globalThis.HTMLSelectElement).value;
+  const { content, name } = resource.value;
+  if (content.type !== "region") return;
+  if (!id) {
+    delete content.wecomPreset;
+  } else {
+    const definition = wecomRegions.find((item) => item.id === id)?.definition;
+    if (!definition) return;
+    resource.value = {
+      ...definition,
+      content: { ...definition.content },
+      name:
+        !name.trim() || name === selected.value?.name ? definition.name : name,
+    };
+  }
+  first = undefined;
+  sample.value = error.value = "";
+}
 const prefix = "data:image/png;base64,";
 const error = ref(""),
   sample = ref(""),
@@ -56,6 +83,10 @@ function verify() {
     (!variants.value.length || sample.value)
   ) {
     error.value = "请先应用选区，或取消本次裁剪。";
+    return false;
+  }
+  if (preset.value && !selected.value?.definition) {
+    error.value = "当前预设未完成标定，无法保存。";
     return false;
   }
   if (!valid.value) {
@@ -176,8 +207,84 @@ function apply() {
       required
       maxlength="128"
     ></label>
-    <small>当前执行环境只支持企业微信 5.0.16.6016 和 96 DPI。两项均可留空。</small>
-    <div class="authoring-bounds">
+    <template v-if="resource.content.type === 'region'">
+      <label>企微预制区域
+        <select
+          aria-label="企微预制区域"
+          :value="preset ?? ''"
+          @change="choosePreset"
+        >
+          <option value="">自定义区域</option>
+          <option
+            v-for="item in wecomRegions"
+            :key="item.id"
+            :value="item.id"
+            :disabled="!item.definition"
+          >
+            {{ item.name }}{{ item.definition ? "" : "（待标定）" }}
+          </option>
+        </select>
+      </label>
+      <template v-if="selected?.definition">
+        <div class="region-preview">
+          <svg
+            viewBox="0 0 1126 1032"
+            role="img"
+            :aria-label="selected.name + '在企微主窗中的位置'"
+          >
+            <rect
+              width="1126"
+              height="1032"
+              fill="var(--color-surface)"
+            />
+            <path
+              d="M0 28H1126 M160 28V1032"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="4"
+              opacity=".35"
+            />
+            <path
+              v-if="selected.page !== '工作台'"
+              d="M400 28V1032 M160 64H400 M400 865H1126"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="4"
+              opacity=".35"
+            />
+            <rect
+              :x="box.x_ratio * 1126"
+              :y="box.y_ratio * 1032"
+              :width="box.w_ratio * 1126"
+              :height="box.h_ratio * 1032"
+              stroke="var(--color-focus)"
+              stroke-width="5"
+              fill="var(--color-focus)"
+              fill-opacity=".28"
+            />
+          </svg>
+          <div>
+            <strong>{{ selected.name }}</strong>
+            <p>{{ selected.hint }}</p>
+            <p>
+              左 {{ Math.round(box.x_ratio * 1126) }}，上
+              {{ Math.round(box.y_ratio * 1032) }}，宽
+              {{ Math.round(box.w_ratio * 1126) }}，高
+              {{ Math.round(box.h_ratio * 1032) }} 像素
+            </p>
+            <small>企微 5.0.16.6016 · 96 DPI · Celt 0.3.39 起。主窗 1126 ×
+              1032，右侧展开 360
+              像素侧栏时保持原位。切换为自定义后按目标窗口比例计算。</small>
+          </div>
+        </div>
+      </template>
+      <small v-else>可选择已标定区域，或框选目标所在的小范围。群管理和侧边栏应用待标定。</small>
+    </template>
+    <small v-if="!preset">当前执行环境只支持企业微信 5.0.16.6016 和 96 DPI。两项均可留空。</small>
+    <div
+      v-if="!preset"
+      class="authoring-bounds"
+    >
       <label>企微版本<input
         v-model="resource.applicationVersion"
         placeholder="5.0.16.6016"
@@ -232,9 +339,10 @@ function apply() {
     </template>
     <template
       v-if="
-        resource.content.type === 'region' ||
-          variants.length < 4 ||
-          position >= 0
+        !preset &&
+          (resource.content.type === 'region' ||
+            variants.length < 4 ||
+            position >= 0)
       "
     >
       <label>{{
@@ -276,7 +384,7 @@ function apply() {
       />
     </div>
     <div
-      v-if="sample || resource.content.type === 'region'"
+      v-if="!preset && (sample || resource.content.type === 'region')"
       class="authoring-bounds"
     >
       <label
@@ -323,6 +431,23 @@ function apply() {
   </div>
 </template>
 <style scoped>
+.region-preview {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.region-preview svg {
+  width: min(100%, 13rem);
+  border: var(--line-thin) solid currentColor;
+  border-radius: 0.375rem;
+}
+.region-preview div {
+  flex: 1 1 14rem;
+}
+.region-preview p {
+  margin: 0.35rem 0;
+}
 .sample {
   position: relative;
   max-width: 100%;
