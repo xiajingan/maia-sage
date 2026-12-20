@@ -1087,6 +1087,7 @@ defineExpose({ guard });
       :locked="locked"
       @refresh="load"
       @publish="confirming = 'publish'"
+      @upgrade="submit('upgrade')"
       @open="(event, path) => emit('open', event, path)"
     />
     <PluginManagement

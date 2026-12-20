@@ -2673,3 +2673,42 @@ test("定位详情按当前方式说明参数，默认图片不出现控件属�
   expect(html).toContain("图片模板");
   expect(html).not.toContain("控件角色");
 });
+
+test("仅显式升级未改动的旧整包时确认四个已发布入口", async () => {
+  const scope = effectScope();
+  const plugin = {
+    ...initialPlugin,
+    publishedVersion: 1,
+    actions: initialPlugin.actions.map((a) => ({
+      ...a,
+      version: 1,
+      editRevision: 0,
+    })),
+  };
+  const publish = vi
+    .fn()
+    .mockResolvedValue({ versionLabel: "default-v2", version: 2 });
+  const page = scope.run(() =>
+    useWorkPlugin(
+      session(),
+      { detail: vi.fn().mockResolvedValue(plugin), publish },
+      "1",
+      "default",
+    ),
+  )!;
+  await page.refresh();
+  await page.submit("publish");
+  expect(publish).not.toHaveBeenCalled();
+  await page.submit("upgrade");
+  expect(publish).toHaveBeenCalledTimes(1);
+  expect(publish.mock.calls[0]![2]).toMatchObject({
+    baseVersion: 1,
+    accessRevision: "5",
+    id: "1",
+    entryRevisions: plugin.actions.map(({ id }) => ({ id, editRevision: 0 })),
+  });
+  page.result.value!.hasDraft = true;
+  await page.submit("upgrade");
+  expect(publish).toHaveBeenCalledTimes(1);
+  scope.stop();
+});

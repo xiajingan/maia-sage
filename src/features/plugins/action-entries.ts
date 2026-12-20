@@ -136,3 +136,17 @@ export function inspectBuiltins(detail: Detail, operations: Operation[]) {
     issue,
   };
 }
+
+export function canUpgradeReferences(detail: Detail) {
+  return (
+    detail.id === "default" &&
+    detail.canManage &&
+    detail.source === "local" &&
+    detail.publishedVersion === 1 &&
+    !!detail.accessRevision &&
+    !detail.hasDraft &&
+    detail.actions.length === 4 &&
+    builtinEntries(detail).length === 4 &&
+    detail.actions.every((a) => !a.hasDraft && a.version === 1)
+  );
+}

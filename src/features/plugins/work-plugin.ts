@@ -1,5 +1,9 @@
 import { ref, watch, onScopeDispose } from "vue";
-import { initialReleaseIssue, releaseMembers } from "./action-entries";
+import {
+  canUpgradeReferences,
+  initialReleaseIssue,
+  releaseMembers,
+} from "./action-entries";
 import { WorkFailure, type WorkApi } from "../../api/work-plugins";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
@@ -10,7 +14,7 @@ type Session = Pick<
   "state" | "withAccess"
 >;
 type Command =
-  "saveAction" | "saveResource" | "publish" | "discard" | "restore";
+  "upgrade" | "saveAction" | "saveResource" | "publish" | "discard" | "restore";
 function replace<T extends { id: string }>(list: T[], item: T) {
   return list.some((r) => r.id === item.id)
     ? list.map((r) => (r.id === item.id ? item : r))
@@ -70,7 +74,9 @@ export function useWorkPlugin(
     )
       return;
     const initial = pluginId === "default" && detail.publishedVersion === null;
-    if (cmd === "publish" && !member && initial) {
+    const upgrade = cmd === "upgrade";
+    if (upgrade && (member || !canUpgradeReferences(detail))) return;
+    if (upgrade || (cmd === "publish" && !member && initial)) {
       member = detail.actions.find(
         (item) => item.definition.builtin === "send",
       );
@@ -115,7 +121,7 @@ export function useWorkPlugin(
       const kind: Release["kind"] =
         "steps" in member.definition ? "action" : "resource";
       const body = { ...base, id: member.id, kind };
-      if (cmd === "publish" && api.publish) {
+      if ((upgrade || cmd === "publish") && api.publish) {
         const command: Parameters<WorkApi["publish"]>[2] = { ...body };
         if (detail.accessRevision)
           command.accessRevision = detail.accessRevision;
@@ -126,8 +132,8 @@ export function useWorkPlugin(
           }
           command.targetAccessRevision = targetAccessRevision;
         }
-        if (initial) {
-          const issue = initialReleaseIssue(detail);
+        if (initial || upgrade) {
+          const issue = initial && initialReleaseIssue(detail);
           if (issue) {
             notice.value = issue;
             return;

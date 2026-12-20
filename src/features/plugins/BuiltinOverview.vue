@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { WorkApi } from "../../api/work-plugins";
 import type { createSessionController } from "../../auth/session";
 import {
+  canUpgradeReferences,
   releaseMembers,
   type inspectBuiltins,
   systemEntries,
@@ -13,6 +14,7 @@ import { sectionPath } from "./plugin-route";
 import ActionReadiness from "./ActionReadiness.vue";
 import "./work-table.css";
 
+const upgrading = ref(false);
 const props = defineProps<{
   plugin: Detail;
   api: WorkApi;
@@ -25,6 +27,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   publish: [];
+  upgrade: [];
   refresh: [];
   open: [event: globalThis.MouseEvent, path: string];
 }>();
@@ -63,6 +66,37 @@ const rows = computed(() =>
         </button>
       </template>
     </div>
+    <section
+      v-if="canUpgradeReferences(plugin)"
+      aria-label="升级内置动作"
+    >
+      <p>新版将同时更新发送、绑定、退出预览和确认退出，增加六个可复用片段。仅支持未修改的旧参考整包。已授权终端需 Celt 0.3.44 或更高版本。</p>
+      <button
+        v-if="!upgrading"
+        type="button"
+        :disabled="locked"
+        @click="upgrading = true"
+      >
+        升级内置动作
+      </button>
+      <template v-else>
+        <p>确认发布新版 default？发布后立即生效，终端会自动同步。不会执行企微动作。</p>
+        <button
+          type="button"
+          :disabled="locked"
+          @click="upgrading = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          :disabled="locked"
+          @click="upgrading = false; emit('upgrade')"
+        >
+          确认升级并发布整包
+        </button>
+      </template>
+    </section>
     <template v-if="!plugin.publishedVersion">
       <p>
         首次发布会同时启用四个动作及其片段。可以直接采用参考定义，已保存的个人修改会随整包发布。
