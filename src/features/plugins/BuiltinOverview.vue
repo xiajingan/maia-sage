@@ -3,7 +3,7 @@ import { computed } from "vue";
 import type { WorkApi } from "../../api/work-plugins";
 import type { createSessionController } from "../../auth/session";
 import {
-  builtinEntries,
+  releaseMembers,
   type inspectBuiltins,
   systemEntries,
 } from "./action-entries";
@@ -29,10 +29,10 @@ const emit = defineEmits<{
   open: [event: globalThis.MouseEvent, path: string];
 }>();
 const rows = computed(() =>
-  builtinEntries(props.plugin).map((item) => ({
+  releaseMembers(props.plugin).map((item) => ({
     item,
     purpose:
-      item.definition.builtin && systemEntries[item.definition.builtin].purpose,
+      item.definition.builtin ? systemEntries[item.definition.builtin].purpose : "可编辑片段",
     dependencies: moveDependencies(item.definition, props.plugin.resources, []),
     path: sectionPath(props.workspaceId, "actions", props.plugin.id, item.id),
   })),
@@ -65,7 +65,7 @@ const rows = computed(() =>
     </div>
     <template v-if="!plugin.publishedVersion">
       <p>
-        首次发布会同时启用四个动作。可以直接采用参考定义，已保存的个人修改会随整包发布。
+        首次发布会同时启用四个动作及其片段。可以直接采用参考定义，已保存的个人修改会随整包发布。
       </p>
       <p role="status">
         <template v-if="loading">
@@ -78,7 +78,7 @@ const rows = computed(() =>
           {{ inspection.issue }}
         </template>
         <template v-else>
-          已核对 {{ inspection.entries.length }} 个动作、{{
+          已核对 {{ inspection.entries.length }} 个动作、{{ inspection.pieces.length }} 个片段、{{
             inspection.resources
           }}
           份资源和

@@ -95,10 +95,10 @@ function toggleRetry(enabled: boolean) {
     <template v-if="composed">
       <label class="flow-check"><input
         type="checkbox"
-        :checked="step.fail_fast !== false"
-        @change="step.fail_fast = ($event.target as HTMLInputElement).checked"
-      >失败即结束</label>
-      <small v-if="last && step.fail_fast === false">后面没有步骤，最终失败仍将成为动作结果。</small>
+        :checked="step.fail_fast === false"
+        @change="step.fail_fast = !($event.target as HTMLInputElement).checked"
+      >可选步骤</label>
+      <small v-if="last && step.fail_fast === false">可选末步失败仅记录诊断，不改变已达成的动作结果。</small>
       <small v-else>{{
         step.fail_fast === false
           ? "最终失败后继续，后续步骤可判断这一步是否成功。"
@@ -153,7 +153,7 @@ function toggleRetry(enabled: boolean) {
     </div>
     <small v-if="composed && step.kind === 'operation' && canRetry">最多执行
       {{ (step.retry_count || 0) + 1 }}
-      次。成功或用完重试次数后才有结果，失败即结束不影响重试。</small>
+      次。成功或用完重试次数后才有结果，可选设置不影响重试。</small>
   </fieldset>
 </template>
 <style scoped>

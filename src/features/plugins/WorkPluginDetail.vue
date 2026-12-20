@@ -18,7 +18,7 @@ import BuiltinResourceView from "./BuiltinResourceView.vue";
 import { useMemberMove, adaptation, moveDependencies } from "./work-move";
 import { pluginCatalogPath, sectionPath, sections, type Section } from "./plugin-route";
 import BuiltinOverview from "./BuiltinOverview.vue";
-import { inspectBuiltins, systemEntries } from "./action-entries";
+import { isReferencePiece, initialPins, releaseMembers, inspectBuiltins, systemEntries } from "./action-entries";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { WorkApi } from "../../api/work-plugins";
@@ -126,6 +126,8 @@ const builtinResource = computed(() =>
     : undefined,
 );
 const builtin = computed(() => flow.value?.builtin);
+const piece = computed(() => !!(flow.value && selected.value && result.value && isReferencePiece(result.value, selected.value.id)));
+const firstPiece = computed(() => piece.value && result.value?.publishedVersion === null);
 const source = computed(() =>
   builtin.value ? (selected.value as Action | undefined)?.baseline : undefined,
 );
@@ -150,7 +152,7 @@ const status = computed(() =>
     ? "修改未保存"
     : selected.value?.hasDraft
       ? "草稿已保存"
-      : initialAction.value
+      : initialAction.value || firstPiece.value
         ? "参考定义"
         : selected.value?.version
           ? "已发布"
@@ -181,6 +183,7 @@ const pins = useWorkspaceRead<Resource[]>(session, workspaceId);
 const pinnedActions = useWorkspaceRead<Action[]>(session, workspaceId);
 const publishedActions = computed(
   () =>
+    result.value?.id === "default" && result.value.publishedVersion === null ? initialPins(result.value) :
     live.result.value?.actions ??
     result.value?.actions.filter((a) => !a.hasDraft) ??
     [],
@@ -820,7 +823,7 @@ defineExpose({ guard });
       class="flow-bar work-metadata"
     >
       <label
-        v-if="editable && !builtin && !builtinResource"
+        v-if="editable && !builtin && !firstPiece && !builtinResource"
         class="owner-field"
       >所属插件
         <select
@@ -840,7 +843,7 @@ defineExpose({ guard });
         </select>
       </label>
       <small v-else>{{
-        builtin ? "所属插件 default · 内置主动作" : "所属插件 " + pluginId
+        builtin ? "所属插件 default · 内置主动作" : firstPiece ? "所属插件 default · 随首发整包生效" : "所属插件 " + pluginId
       }}</small>
       <label v-if="flow?.kind && !builtin">工作环境
         <select
@@ -863,7 +866,7 @@ defineExpose({ guard });
           role="switch"
           true-value="sub_action"
           false-value="action"
-          :disabled="!editable || locked"
+          :disabled="!editable || locked || piece"
         >仅作为子动作</label>
         <small>{{
           flow.kind === "sub_action"
@@ -1412,7 +1415,7 @@ defineExpose({ guard });
         @update:visible="confirming = undefined"
       >
         <p v-if="confirming === 'publish'">
-          <strong v-if="pluginId === 'default' && !result?.publishedVersion">首次发布将同时启用发送、绑定、退出预览、确认退出四个动作及其依赖。</strong>
+          <strong v-if="pluginId === 'default' && !result?.publishedVersion">首次发布将同时启用发送、绑定、退出预览、确认退出四个动作及下列片段和资源。</strong>
           <template v-if="!initial">
             发布「{{ draft?.name }}」的草稿修订 {{ selected?.editRevision }}，生成新的工作插件版本。已提交任务继续使用原版本。
           </template>
@@ -1441,7 +1444,7 @@ defineExpose({ guard });
         <template v-if="confirming === 'publish'">
           <ul v-if="pluginId==='default' && !result.publishedVersion">
             <li
-              v-for="entry in result.actions.filter(item=>item.definition.builtin)"
+              v-for="entry in releaseMembers(result)"
               :key="entry.id"
             >
               {{ entry.definition.name }} · {{ entry.hasDraft ? "我的草稿修订 "+entry.editRevision : "仓库参考定义" }}

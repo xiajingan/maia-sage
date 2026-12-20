@@ -129,6 +129,9 @@
   color: var(--color-ink);
   overflow-wrap: anywhere;
 }
+.flow-path button.flow-node.sample-node {
+  border-inline-start: var(--space-1) solid var(--color-action);
+}
 .flow-path button.flow-node[aria-pressed="true"] {
   border-color: var(--color-action);
   background: var(--color-soft);

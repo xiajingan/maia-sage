@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {setRecognitionMode} from "./recognition";
 import ActionTextValue from "../../ui/ActionTextValue.vue";
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { composite, initial, shapeMatches } from "../../ui/action-values";
@@ -267,8 +268,28 @@ function toggleLoop(event: globalThis.Event) {
     } in fields"
     :key="name"
   >
+    <label
+      v-if="name==='by' && step.kind==='operation'"
+      data-field="by"
+    >识别方式
+      <select
+        :value="value?.kind==='literal'?value.value:''"
+        required
+        @change="setRecognitionMode(step,($event.target as HTMLSelectElement).value)"
+      >
+        <option
+          disabled
+          value=""
+        >请选择</option>
+        <option
+          v-for="mode in param.enum"
+          :key="mode"
+          :value="mode"
+        >{{ optionLabel(name,mode) }}</option>
+      </select>
+    </label>
     <fieldset
-      v-if="
+      v-else-if="
         step.kind !== 'loop' ||
           !('item_param' in step.loop) ||
           step.loop.item_param !== name
@@ -279,6 +300,7 @@ function toggleLoop(event: globalThis.Event) {
         {{ label(name) }} · {{ typeName(param.type)
         }}{{ param.required ? "（必填）" : "" }}
       </legend>
+      <small v-if="param.minimum !== undefined && param.maximum !== undefined">范围 {{ param.minimum }} 至 {{ param.maximum }}</small>
       <small v-if="op.contract?.defaults[name] !== undefined">
         默认值 {{ optionLabel(name, op.contract.defaults[name]) }}
       </small>

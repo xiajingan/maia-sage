@@ -3,6 +3,7 @@ import { computed, nextTick, ref, useTemplateRef } from "vue";
 import {
   fieldName,
   operationGroups,
+  outputLabel,
   optionLabel,
   typeName,
 } from "./work-labels";
@@ -11,6 +12,7 @@ import ParameterDialog from "./ParameterDialog.vue";
 import { outline, type Side } from "./flow-branches";
 import OperationContract from "./OperationContract.vue";
 import StepPicker from "./StepPicker.vue";
+import {sampleCandidates} from "./sampling";
 import FlowCondition from "./FlowCondition.vue";
 import FieldShape from "./FieldShape.vue";
 import { structure } from "../../ui/action-values";
@@ -157,9 +159,7 @@ function describe(path: string) {
   return (
     caption(id) +
     " · " +
-    (path.endsWith(".output.confidence")
-      ? "匹配分数"
-      : fieldName(path.split(".").at(-1)!)) +
+    outputLabel(path.split(".").at(-1)!,prior?.kind==="operation" ? prior.type : "") +
     (prior ? "（" + title(prior) + "）" : "")
   );
 }
@@ -194,6 +194,15 @@ function emptyMappingText(s: Exclude<Step, { kind: "condition" }>) {
   if (!fields.length) return "无需填写参数";
   return fields.some((f) => f.required) ? "待映射输入" : "未设置可选输入";
 }
+const sampleGroups = computed(() => {
+  const groups = new Map<string,string>();
+  for (const step of flow.value.steps) {
+    if(step.kind!=="condition" || !step.condition.sample) continue;
+    const group=caption(step.id);
+    for(const id of [...step.condition.sample.steps, step.id]) groups.set(id,group);
+  }
+  return groups;
+});
 const nodes = computed(() => [
   {
     id: "inputs",
@@ -220,7 +229,12 @@ const nodes = computed(() => [
       ? (side === "on_true" ? "是" : "否") + (i + 1)
       : String(i + 1).padStart(2, "0"),
     name: s.group ? s.group + " / " + title(s) : title(s),
-    timing: timingSummary(s),
+    timing: [
+      timingSummary(s),
+      s.kind==="condition" && s.condition.sample
+        ? "最多 "+s.condition.sample.limit+" 轮 · 间隔 "+s.condition.sample.interval_ms+" 毫秒"
+        : sampleGroups.value.has(s.id) ? "随"+sampleGroups.value.get(s.id)+"同轮采样" : "",
+    ].filter(Boolean).join(" · "),
     tag:
       s.kind === "operation" && isLegacyStep(s)
         ? "旧版步骤"
@@ -335,7 +349,7 @@ const currentOperation = computed(() => {
     name: operationName(s),
     description: legacyStep.value ? undefined : op?.description,
     contract: legacyStep.value ? undefined : op?.contract,
-    windows: ["check_session_active", "get_session_info"].includes(s.type),
+    windows: ["check_session_active", "get_session_info", "session_info"].includes(s.type),
   };
 });
 function changeOperation(event: globalThis.Event) {
@@ -574,7 +588,7 @@ defineExpose({ focusIssue });
         <button
           v-if="!readOnly"
           type="button"
-          :disabled="rows.length >= 32"
+          :disabled="rows.length >= 64"
           class="primary"
           @click="picking = 'add'"
         >
@@ -607,7 +621,7 @@ defineExpose({ focusIssue });
             :style="{ order: i * 4 }"
             type="button"
             class="flow-node"
-            :class="{ 'branch-node': row(node.id)?.parent }"
+            :class="{ 'branch-node': row(node.id)?.parent, 'sample-node': sampleGroups.has(node.id) }"
             :aria-pressed="node.id === selected"
             @click="select(node.id)"
           >
@@ -636,7 +650,7 @@ defineExpose({ focusIssue });
           }}</small>
         </template>
       </div>
-      <small v-if="!readOnly && rows.length >= 32">每个动作最多 32 个步骤。</small>
+      <small v-if="!readOnly && rows.length >= 64">每个动作最多 64 个步骤。</small>
     </section>
     <fieldset
       ref="inspector"
@@ -881,7 +895,7 @@ defineExpose({ focusIssue });
 
           <button
             type="button"
-            :disabled="rows.length >= 32"
+            :disabled="rows.length >= 64"
             @click="duplicate"
           >
             复制步骤
@@ -916,6 +930,7 @@ defineExpose({ focusIssue });
           :composed="!!flow.kind"
           :sources="sources"
           :options="sources(step.id)"
+          :readers="sampleCandidates(flow.steps,step.id).map(s=>({id:s.id,name:caption(s.id)+' · '+title(s)}))"
           :describe="describe"
           :later="
             flow.steps
@@ -959,6 +974,16 @@ defineExpose({ focusIssue });
             @select="select"
           />
         </template>
+        <section v-else>
+          <h3>原有参数（只读）</h3>
+          <p>当前目录无法解析此步骤。更换操作前请核对映射及下游引用。</p>
+          <p
+            v-for="(mapping,key) in step.input_mapping"
+            :key="key"
+          >
+            {{ fieldName(key) }} · <code>{{ mapping.kind==="resource" ? mapping.resourceId+" · v"+mapping.resourceVersion : mapping.value }}</code>
+          </p>
+        </section>
         <StepSettings
           v-if="!legacyStep"
           :key="'settings:' + step.id"

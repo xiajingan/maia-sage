@@ -404,7 +404,7 @@ export async function checkWork(page, origin) {
   await field("失败重试").check();
   await field("重试次数").fill("2");
   await field("重试间隔（毫秒）").fill("800");
-  await field("失败即结束").uncheck();
+  await field("可选步骤").check();
   await expect(main).toContainText("最多执行 3 次");
   await button("复制步骤").click();
   await confidence.selectOption("literal");
@@ -445,7 +445,7 @@ export async function checkWork(page, origin) {
   await expect(field("失败重试")).toHaveCount(0);
   await field("执行前等待").selectOption("fixed");
   await field("执行前等待时长（毫秒）").fill("200");
-  await field("失败即结束").uncheck();
+  await field("可选步骤").check();
   await button("返回条件与汇合输出 ↗").click();
   await button("添加汇合输出").click();
   const merge = page.getByRole("dialog");
@@ -561,7 +561,7 @@ export async function checkWork(page, origin) {
   await expect(field("执行前等待时长（毫秒）")).toHaveValue("300");
   await expect(field("执行后等待下限（毫秒）")).toHaveValue("100");
   await expect(field("重试次数")).toHaveValue("2");
-  await expect(field("失败即结束")).not.toBeChecked();
+  await expect(field("可选步骤")).toBeChecked();
   await node(/检查入口 · v3/).click();
   await expect(field("最低置信度来源")).toHaveValue("$input.threshold");
   await expect(field("执行前等待时长（毫秒）")).toHaveValue("200");

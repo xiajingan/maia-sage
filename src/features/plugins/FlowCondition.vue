@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { composite } from "../../ui/action-values";
-import { ref } from "vue";
+import { computed,ref } from "vue";
 import ParameterDialog from "./ParameterDialog.vue";
 import BranchValue from "./BranchValue.vue";
 import { sides, type Side } from "./flow-branches";
@@ -14,6 +14,7 @@ import {
 } from "./action-flow";
 const props = defineProps<{
   composed?: boolean;
+  readers?: {id:string;name:string}[];
   id?: string;
   sources?: ReturnType<typeof useActionFlow>["sources"];
   describe?: (path: string) => string;
@@ -23,6 +24,29 @@ const props = defineProps<{
 const emit = defineEmits<{ add: [side: Side]; select: [id: string] }>();
 const condition = defineModel<Condition>({ required: true });
 const merging = ref(false);
+const ranges=computed(()=>{
+  const readers=props.readers??[];
+  return readers.map((reader,i)=>({
+    id:reader.id,
+    value:readers.slice(i).map(s=>s.id).join(","),
+    label:readers.slice(i).map(s=>s.name).join(" → "),
+  }));
+});
+const groups=computed(()=>[
+  {label:"条件", clauses:condition.value.clauses},
+  ...(condition.value.sample?.while ? [{label:"继续等待",clauses:condition.value.sample.while}] : [])
+]);
+function enableSampling(enabled:boolean) {
+  const last=props.readers?.at(-1);
+  if(!enabled) delete condition.value.sample;
+  else if(last)condition.value.sample={steps:[last.id],limit:3,interval_ms:300,timeout_ms:2000};
+}
+function setWhile(enabled:boolean){
+  const config=condition.value.sample;
+  if(!config)return;
+  if(enabled)config.while=[{source:"",operator:"is_true"}];
+  else delete config.while;
+}
 const pending = ref<{ key: Side; action: Condition[Side]["action"] }>();
 function change(
   key: Side,
@@ -95,114 +119,182 @@ function reset(clause: Condition["clauses"][number], changed = false) {
     <option value="or">任意满足（OR）</option>
   </select></label>
   <fieldset
-    v-for="(clause, i) in condition.clauses"
-    :key="i"
+    v-if="composed"
+    data-field="采样"
   >
-    <legend>条件 {{ i + 1 }}</legend>
-    <label>判断来源<select
-      v-model="clause.source"
-      required
-      @change="reset(clause, true)"
+    <legend>采样</legend>
+    <label class="flow-check"><input
+      type="checkbox"
+      :disabled="!condition.sample && !readers?.length"
+      :checked="!!condition.sample"
+      @change="enableSampling(($event.target as HTMLInputElement).checked)"
+    >等待条件成立</label>
+    <small v-if="!readers?.length">请在条件前紧邻放置必需的只读步骤，取消独立重试和等待。</small>
+    <template v-if="condition.sample">
+      <label>只重读这几步
+        <select
+          required
+          :value="condition.sample.steps.join(',')"
+          @change="condition.sample.steps=($event.target as HTMLSelectElement).value.split(',')"
+        >
+          <option
+            value=""
+            disabled
+          >请选择连续的读取步骤</option>
+          <option
+            v-for="range in ranges"
+            :key="range.id"
+            :value="range.value"
+          >
+            {{ range.label }}
+          </option>
+        </select>
+      </label>
+      <label>最大采样轮数<input
+        v-model.number="condition.sample.limit"
+        type="number"
+        min="1"
+        max="11"
+        required
+      ></label>
+      <label>采样间隔（毫秒）<input
+        v-model.number="condition.sample.interval_ms"
+        type="number"
+        min="100"
+        max="5000"
+        required
+      ></label>
+      <label>总时限（毫秒）<input
+        v-model.number="condition.sample.timeout_ms"
+        type="number"
+        min="100"
+        max="60000"
+        required
+      ></label>
+      <small>首次读取计入轮数。成立后立刻结束，未成立时仅重读所选步骤，后续仅使用最后一轮结果。</small>
+      <label class="flow-check"><input
+        type="checkbox"
+        :checked="!!condition.sample.while"
+        @change="setWhile(($event.target as HTMLInputElement).checked)"
+      >仅当继续等待条件全部满足时重读</label>
+    </template>
+  </fieldset>
+  <template
+    v-for="{label,clauses} in groups"
+    :key="label"
+  >
+    <fieldset
+      v-for="(clause, i) in clauses"
+      :key="i"
+      :data-field="label+' '+(i+1)"
     >
-      <option value="">请选择</option>
-      <FlowSourceOptions
-        :options="options"
-        :describe="describe"
-        :selected="clause.source"
-      /></select></label>
-    <button
-      v-if="source(clause.source)"
-      type="button"
-      class="text-action"
-      @click="emit('select', source(clause.source)!.id)"
-    >
-      查看来源 ↗
-    </button>
-    <label>比较方式<select
-      v-model="clause.operator"
-      @change="reset(clause)"
-    >
-      <option
-        v-for="op in operators(source(clause.source)?.type).filter(
-          (op) => composed || op !== 'contains',
-        )"
-        :key="op"
-        :value="op"
+      <legend>{{ label }} {{ i + 1 }}</legend>
+      <label>判断来源<select
+        v-model="clause.source"
+        required
+        @change="reset(clause, true)"
       >
-        {{ names[op] }}
-      </option>
-    </select></label>
-    <template
-      v-if="clause.operator === 'equals' || clause.operator === 'contains'"
-    >
-      <label v-if="composed">期望来源<select
-        :value="
-          typeof clause.expected === 'object' &&
-            clause.expected.kind === 'ref'
-            ? clause.expected.value
-            : 'literal'
-        "
-        @change="
-          ($event.target as HTMLSelectElement).value === 'literal'
-            ? reset(clause)
-            : (clause.expected = {
-              kind: 'ref',
-              value: ($event.target as HTMLSelectElement).value,
-            })
-        "
-      >
-        <option value="literal">常量</option>
+        <option value="">请选择</option>
         <FlowSourceOptions
-          :options="sources?.(id!, source(clause.source)?.type) ?? []"
+          :options="options"
           :describe="describe"
-          :selected="
+          :selected="clause.source"
+        /></select></label>
+      <button
+        v-if="source(clause.source)"
+        type="button"
+        class="text-action"
+        @click="emit('select', source(clause.source)!.id)"
+      >
+        查看来源 ↗
+      </button>
+      <label>比较方式<select
+        v-model="clause.operator"
+        @change="reset(clause)"
+      >
+        <option
+          v-for="op in operators(source(clause.source)?.type).filter(
+            (op) => composed || op !== 'contains',
+          )"
+          :key="op"
+          :value="op"
+        >
+          {{ names[op] }}
+        </option>
+      </select></label>
+      <template
+        v-if="clause.operator === 'equals' || clause.operator === 'contains'"
+      >
+        <label v-if="composed">期望来源<select
+          :value="
             typeof clause.expected === 'object' &&
               clause.expected.kind === 'ref'
               ? clause.expected.value
-              : undefined
+              : 'literal'
           "
-        /></select></label>
-      <StructuredValue
-        v-if="
-          typeof clause.expected === 'object' &&
-            clause.expected.kind === 'literal' &&
-            composite(source(clause.source)?.type ?? '')
-        "
-        v-model="clause.expected.value"
-        :shape="source(clause.source)!"
-        label="期望值"
-      />
-      <label v-if="typeof clause.expected !== 'object'">期望值
-        <select
-          v-if="source(clause.source)?.type === 'boolean'"
-          v-model="clause.expected"
+          @change="
+            ($event.target as HTMLSelectElement).value === 'literal'
+              ? reset(clause)
+              : (clause.expected = {
+                kind: 'ref',
+                value: ($event.target as HTMLSelectElement).value,
+              })
+          "
         >
-          <option :value="true">是</option>
-          <option :value="false">否</option>
-        </select>
-        <input
-          v-else
-          :key="clause.source"
-          v-model="clause.expected"
-          :type="source(clause.source)?.type === 'string' ? 'text' : 'number'"
-          step="any"
-        >
-      </label>
-    </template>
+          <option value="literal">常量</option>
+          <FlowSourceOptions
+            :options="sources?.(id!, source(clause.source)?.type) ?? []"
+            :describe="describe"
+            :selected="
+              typeof clause.expected === 'object' &&
+                clause.expected.kind === 'ref'
+                ? clause.expected.value
+                : undefined
+            "
+          /></select></label>
+        <StructuredValue
+          v-if="
+            typeof clause.expected === 'object' &&
+              clause.expected.kind === 'literal' &&
+              composite(source(clause.source)?.type ?? '')
+          "
+          v-model="clause.expected.value"
+          :shape="source(clause.source)!"
+          label="期望值"
+        />
+        <label v-if="typeof clause.expected !== 'object'">期望值
+          <select
+            v-if="source(clause.source)?.type === 'boolean'"
+            v-model="clause.expected"
+          >
+            <option :value="true">是</option>
+            <option :value="false">否</option>
+          </select>
+          <input
+            v-else
+            :key="clause.source"
+            v-model="clause.expected"
+            :type="source(clause.source)?.type === 'string' ? 'text' : 'number'"
+            step="any"
+          >
+        </label>
+      </template>
+      <button
+        v-if="clauses.length > 1"
+        type="button"
+        @click="clauses.splice(i, 1)"
+      >
+        删除条件
+      </button>
+    </fieldset>
     <button
-      v-if="condition.clauses.length > 1"
       type="button"
-      @click="condition.clauses.splice(i, 1)"
+      :disabled="clauses.length>=16"
+      @click="clauses.push({ source: '', operator: 'is_true' })"
     >
-      删除条件
+      {{ label === "条件" ? "添加条件" : "添加继续等待条件" }}
     </button>
-  </fieldset>
-  <button
-    type="button"
-    @click="condition.clauses.push({ source: '', operator: 'is_true' })"
-  >
-    添加条件
-  </button>
+  </template>
   <template v-if="composed">
     <div class="flow-bar">
       <h3>汇合输出</h3>

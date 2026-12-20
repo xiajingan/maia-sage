@@ -1,3 +1,9 @@
+import { allClauses, sampleIssue } from "./sampling";
+import {
+  recognitionTarget,
+  recognitionIssue,
+  setRecognitionMode,
+} from "./recognition";
 import {
   accepts,
   composite,
@@ -29,7 +35,10 @@ export type Flow = Action["definition"];
 export type Operation = ListWorkOperationsResponse["items"][number] & {
   firstOnly?: boolean;
 };
-export type Target = { inputs: Record<string, Parameter>; contract?: Operation["contract"] } & Pick<
+export type Target = {
+  inputs: Record<string, Parameter>;
+  contract?: Operation["contract"];
+} & Pick<
   Operation,
   | "outputs"
   | "name"
@@ -132,7 +141,14 @@ export function useActionFlow(
     );
   }
   function target(step: MapStep): Target | undefined {
-    if (step.kind !== "action_ref") return operation(step.type);
+    if (step.kind !== "action_ref") {
+      const op = operation(step.type);
+      const by = step.input_mapping.by;
+      return (
+        op &&
+        recognitionTarget(op, by?.kind === "literal" ? String(by.value) : "")
+      );
+    }
     const child = fragment(step)?.definition;
     if (!child) return;
     return {
@@ -252,7 +268,7 @@ export function useActionFlow(
       return;
     if (
       (kind === "loop" && flow.value.kind) ||
-      (!replacing && rows.value.length >= 32) ||
+      (!replacing && rows.value.length >= 64) ||
       index < 0 ||
       index > steps.length
     )
@@ -272,7 +288,8 @@ export function useActionFlow(
     if (
       kind !== "condition" &&
       kind !== "action_ref" &&
-      (!action?.available || !matchesEntry(action.contract, flow.value) ||
+      (!action?.available ||
+        !matchesEntry(action.contract, flow.value) ||
         (action.firstOnly && (steps !== flow.value.steps || index !== 0)) ||
         (action.scope === "environment" &&
           action.environment !== flow.value.environment) ||
@@ -306,8 +323,15 @@ export function useActionFlow(
           : kind === "loop"
             ? { id, kind, type, input_mapping: {}, loop: { repeat: 3 } }
             : { id, kind, type, input_mapping: {} };
-    if (step.kind === "operation" && type === "prepare_handoff" && action?.inputs.anchor?.enum?.[0])
-      step.input_mapping.anchor = { kind: "literal", value: action.inputs.anchor.enum[0] };
+    if (
+      step.kind === "operation" &&
+      type === "prepare_handoff" &&
+      action?.inputs.anchor?.enum?.[0]
+    )
+      step.input_mapping.anchor = {
+        kind: "literal",
+        value: action.inputs.anchor.enum[0],
+      };
     if (previous) {
       if (
         previous.kind === "operation" &&
@@ -352,7 +376,27 @@ export function useActionFlow(
             Object.assign(step, { [key]: previous[key] });
       }
     }
+    if (step.kind === "operation" && action?.inputs.by?.enum) {
+      const by = step.input_mapping.by;
+      const options = action.inputs.by.enum;
+      setRecognitionMode(
+        step,
+        by?.kind === "literal" && options.includes(String(by.value))
+          ? String(by.value)
+          : options[0]!,
+      );
+    }
     steps.splice(index, previous ? 1 : 0, step);
+    if (step.kind === "action_ref" && child) {
+      for (const [name, param] of Object.entries(child.definition.inputs)) {
+        if (!param.required || param.default !== undefined) continue;
+        const choices = sources(id, param.type).filter(
+          (o) => !composite(param.type) || shapeMatches(param, o),
+        );
+        if (choices.length === 1)
+          step.input_mapping[name] = { kind: "ref", value: choices[0]!.path };
+      }
+    }
     return steps[index];
   }
   function previewOperation(
@@ -408,7 +452,18 @@ export function useActionFlow(
     const steps = siblings(id);
     const index = steps.findIndex((s) => s.id === id);
     const original = steps[index];
-    if (!original || index < 0 || rows.value.length >= 32) return;
+    if (!original || index < 0 || rows.value.length >= 64) return;
+    if (
+      original.kind === "condition" &&
+      rows.value.length +
+        1 +
+        sides.reduce(
+          (n, { key }) => n + (original.condition[key].steps?.length ?? 0),
+          0,
+        ) >
+        64
+    )
+      return;
     const step: Step = JSON.parse(JSON.stringify(original));
     step.id = fresh(id);
     if (step.kind === "condition") refreshBranchIds(step.condition, fresh);
@@ -435,24 +490,18 @@ export function useActionFlow(
                 source: m.value,
               });
         }
-        s.condition.clauses.forEach((clause, i) => {
+        for (const { clause, field } of allClauses(s.condition)) {
+          rows.push({ id: s.id, field, source: clause.source });
           if (
             typeof clause.expected === "object" &&
             clause.expected.kind === "ref"
           )
             rows.push({
               id: s.id,
-              field: "期望值 " + (i + 1),
+              field: field.replace("条件", "期望值"),
               source: clause.expected.value,
             });
-        });
-        s.condition.clauses.forEach((clause, i) =>
-          rows.push({
-            id: s.id,
-            field: "条件 " + (i + 1),
-            source: clause.source,
-          }),
-        );
+        }
       } else {
         for (const [field, m] of Object.entries(s.input_mapping))
           if (m.kind === "ref") rows.push({ id: s.id, field, source: m.value });
@@ -592,8 +641,15 @@ export function useActionFlow(
             const optional = operation(step.type)?.contract?.optionalOutputs;
             const conditional = optional
               ? optional.includes(result.path.split(".").at(-1)!)
-              : ["cv_contain", "cv_text_contain"].includes(step.type) && result.type === "match";
-            if (conditional && !(result.type === "match" && known.has("$" + step.id + ".output.found")))
+              : ["cv_contain", "cv_text_contain"].includes(step.type) &&
+                result.type === "match";
+            if (
+              conditional &&
+              !(
+                result.type === "match" &&
+                known.has("$" + step.id + ".output.found")
+              )
+            )
               continue;
           }
         }
@@ -778,7 +834,9 @@ export function useActionFlow(
               });
           }
         }
-        s.condition.clauses.forEach((clause, i) => {
+        const problem = sampleIssue(flow.value.steps, s);
+        if (problem) list.push({ id: s.id, field: "采样", message: problem });
+        allClauses(s.condition).forEach(({ clause, field }) => {
           const source = sources(s.id).find(
             (o) => o.path === canonicalPath(clause.source),
           );
@@ -799,7 +857,7 @@ export function useActionFlow(
           )
             list.push({
               id: s.id,
-              field: "条件 " + (i + 1),
+              field,
               incomplete: !!flow.value.kind,
               message: "请核对条件来源、比较方式与期望值",
             });
@@ -855,7 +913,12 @@ export function useActionFlow(
         continue;
       }
       if (!matchesEntry(op.contract, flow.value))
-        list.push({ id: s.id, field: "操作", message: "当前动作入口不可使用此操作，请更换操作。", incomplete: true });
+        list.push({
+          id: s.id,
+          field: "操作",
+          message: "当前动作入口不可使用此操作，请更换操作。",
+          incomplete: true,
+        });
       if (op.firstOnly && s !== flow.value.steps[0])
         list.push({ id: s.id, field: "操作", message: "该操作只能放在第一步" });
       if (
@@ -868,11 +931,26 @@ export function useActionFlow(
           field: "提前退出",
           message: "请选择当前操作的布尔输出，或执行全部轮次",
         });
-      if(s.kind!=="action_ref" && s.type==="send_webhook"){
-        const code=s.input_mapping.notification;
-        if(code?.kind!=="literal" || typeof code.value!=="string" || !/^[a-z][a-z0-9_-]{0,47}$/.test(code.value) ||
-           (s.kind==="loop" && "item_param" in s.loop && s.loop.item_param==="notification"))
-          list.push({ id:s.id,field:"notification",message:"请填写预先批准的通知代号。小写字母开头，限小写字母、数字、短横线和下划线，最多 48 位。"});
+      if (s.kind !== "action_ref" && s.type === "send_webhook") {
+        const code = s.input_mapping.notification;
+        if (
+          code?.kind !== "literal" ||
+          typeof code.value !== "string" ||
+          !/^[a-z][a-z0-9_-]{0,47}$/.test(code.value) ||
+          (s.kind === "loop" &&
+            "item_param" in s.loop &&
+            s.loop.item_param === "notification")
+        )
+          list.push({
+            id: s.id,
+            field: "notification",
+            message:
+              "请填写预先批准的通知代号。小写字母开头，限小写字母、数字、短横线和下划线，最多 48 位。",
+          });
+      }
+      if (s.kind === "operation" && op.inputs.by) {
+        const issue = recognitionIssue(s);
+        if (issue) list.push({ id: s.id, ...issue });
       }
       const { key, count } = s.input_mapping;
       if (
@@ -895,7 +973,12 @@ export function useActionFlow(
           s.loop.item_param === field
         )
           continue;
-        if (s.kind !== "action_ref" && s.type === "send_webhook" && field === "notification") continue;
+        if (
+          s.kind !== "action_ref" &&
+          s.type === "send_webhook" &&
+          field === "notification"
+        )
+          continue;
         const m = s.input_mapping[field];
         if (!m) {
           if (param.required)

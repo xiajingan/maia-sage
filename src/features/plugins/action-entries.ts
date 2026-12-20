@@ -36,21 +36,62 @@ export function builtinEntries(detail: Detail) {
     .filter((item) => item !== undefined);
 }
 
-// Only an initial release can be checked entirely against the reference package
-// and the author's current drafts. Mud validates the exact versions again at signing.
-export function inspectBuiltins(detail: Detail, operations: Operation[]) {
+// These six reserved IDs are the only draft references that Mud resolves in
+// the same first-release candidate. Never project unrelated drafts as pins.
+const referenceIds = new Set(["18", "19", "20", "21", "22", "23"]);
+export function isReferencePiece(detail: Detail, id: string) {
+  return detail.id === "default" && referenceIds.has(id);
+}
+export function referencePieces(detail: Detail) {
+  return detail.id === "default" && detail.publishedVersion === null
+    ? detail.actions.filter(
+        (a) =>
+          isReferencePiece(detail, a.id) &&
+          !a.definition.builtin &&
+          a.definition.kind === "sub_action" &&
+          a.version === null,
+      )
+    : [];
+}
+export function releaseMembers(detail: Detail) {
+  return [...builtinEntries(detail), ...referencePieces(detail)];
+}
+export function initialPins(detail: Detail) {
+  return referencePieces(detail).map((a) => ({
+    ...a,
+    version: 1,
+    hasDraft: false,
+  }));
+}
+
+export function initialReleaseIssue(detail: Detail) {
   const entries = builtinEntries(detail);
-  const resources = new Set<string>(),
-    used = new Set<string>();
-  const missing = new Set<string>();
-  let issue = "";
+  const pieces = referencePieces(detail);
   if (
     entries.length !== 4 ||
     new Set(entries.map((item) => item.id)).size !== 4 ||
     detail.actions.filter((item) => item.definition.builtin).length !== 4
   )
-    issue = "需要四个不同的内置动作，请重新读取插件。";
-  for (const { definition } of entries) {
+    return "需要四个不同的内置动作，请重新读取插件。";
+  if (
+    pieces.length &&
+    (pieces.length !== referenceIds.size ||
+      new Set(pieces.map((a) => a.id)).size !== referenceIds.size)
+  )
+    return "请重新读取完整的六个参考片段。";
+  return "";
+}
+
+// Only an initial release can be checked entirely against the reference package
+// and the author's current drafts. Mud validates the exact versions again at signing.
+export function inspectBuiltins(detail: Detail, operations: Operation[]) {
+  const entries = builtinEntries(detail);
+  const pieces = referencePieces(detail);
+  const resources = new Set<string>(),
+    used = new Set<string>();
+  const missing = new Set<string>();
+  let issue = initialReleaseIssue(detail);
+  for (const { definition } of [...entries, ...pieces]) {
     if (!definition.steps.length)
       issue ||= "有内置动作缺少步骤，请检查对应定义。";
     for (const pin of moveDependencies(definition, detail.resources, [])) {
@@ -61,7 +102,15 @@ export function inspectBuiltins(detail: Detail, operations: Operation[]) {
     for (const { step } of outline(definition)) {
       if (step.kind === "condition") continue;
       if (step.kind === "action_ref") {
-        issue ||= "首次发布前尚无已发布的片段，请检查动作引用。";
+        if (
+          step.action_ref.version !== 1 ||
+          !pieces.some(
+            (a) =>
+              a.id === step.action_ref.action_id &&
+              a.definition.environment === definition.environment,
+          )
+        )
+          issue ||= "请引用同包首发的参考片段 v1。";
         continue;
       }
       used.add(step.type);
@@ -79,5 +128,11 @@ export function inspectBuiltins(detail: Detail, operations: Operation[]) {
       ? "以下操作不可用或不适用于内置动作，请检查步骤：" +
         Array.from(missing).join("、")
       : "缺少企微操作。请先接入企业微信，并核对当前账号的使用权限。";
-  return { entries, resources: resources.size, operations: used.size, issue };
+  return {
+    entries,
+    pieces,
+    resources: resources.size,
+    operations: used.size,
+    issue,
+  };
 }

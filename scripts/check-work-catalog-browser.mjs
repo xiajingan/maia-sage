@@ -627,13 +627,13 @@ export async function checkCatalog(page, origin) {
   await expect(main.getByLabel("最低置信度来源")).toHaveValue("$input.score");
   await operation.selectOption("cv_locate");
   await expect(main.getByLabel("二值化阈值来源")).toHaveCount(0);
-  await field("失败即结束").uncheck();
+  await field("可选步骤").check();
   await button("添加步骤").click();
   await expect(button("引用子动作")).toBeEnabled();
   await expect(button("判断")).toBeEnabled();
   await expect(button("打开企微")).toBeEnabled();
   await button("检查会话").click();
-  await field("失败即结束").uncheck();
+  await field("可选步骤").check();
   await field("失败重试").check();
   await field("重试次数").fill("2");
   await field("步骤名称").fill("复核当前会话");

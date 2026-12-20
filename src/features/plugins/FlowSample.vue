@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allClauses } from "./sampling";
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { composite, type Shape, type Value } from "../../ui/action-values";
 import { computed, ref, toRef } from "vue";
@@ -30,7 +31,7 @@ const fields = computed(() => {
     entries.set("$input." + key, { ...input, fallback: input.default });
   for (const step of props.flow.steps) {
     if (step.kind !== "condition") continue;
-    for (const clause of step.condition.clauses) {
+    for (const {clause} of allClauses(step.condition)) {
       const expected=typeof clause.expected==="object"&&clause.expected.kind==="ref"?clause.expected.value:undefined
       for(const path of [clause.source,expected]){
         if(!path||entries.has(canonicalPath(path)))continue
@@ -45,8 +46,8 @@ function read(path: string) {
   const key = canonicalPath(path);
   return values.value[key] ?? fields.value.get(key)?.fallback;
 }
-function branch(condition: Condition) {
-  const tests = condition.clauses.map((c) => {
+function evaluate(clauses: Condition["clauses"],logic:Condition["logic"]) {
+  const tests = clauses.map((c) => {
     const value = read(c.source);
     if (value === undefined) return undefined;
     const expected =
@@ -83,9 +84,18 @@ function branch(condition: Condition) {
     if (c.operator === "is_zero") return value === 0;
     return value === (c.operator === "is_true");
   });
-  if (tests.includes(undefined)) return "等待样例值";
-  const yes =
-    condition.logic === "and" ? tests.every(Boolean) : tests.some(Boolean);
+  if(tests.includes(undefined))return;
+  return logic==="and" ? tests.every(Boolean):tests.some(Boolean);
+}
+function branch(condition:Condition) {
+  const yes=evaluate(condition.clauses,condition.logic);
+  if(yes===undefined)return "等待样例值";
+  const sample=condition.sample;
+  if(!yes && sample && sample.limit>1) {
+    const retry=evaluate(sample.while??[],"and");
+    if(retry===undefined)return "等待样例值";
+    if(retry)return "首次未满足 → 时限内重读 "+sample.steps.join("、")+"，最多 "+sample.limit+" 轮";
+  }
   const b = yes ? condition.on_true : condition.on_false;
   const actions = {
     continue: "继续",

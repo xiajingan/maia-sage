@@ -1,5 +1,19 @@
 import type { Flow, Operation } from "./action-flow";
 const labels: Record<string, string> = {
+  by: "识别方式",
+  gesture: "点击方式",
+  area: "采集范围",
+  crop_left: "模板起始列（像素）",
+  crop_right: "模板结束列（不含，像素）",
+  blur: "高斯降噪核大小",
+  split: "明暗分界",
+  background: "模板背景",
+  exclude: "排除图",
+  exclude_confidence: "排除图最低置信度",
+  baseline: "提交前同文条数",
+  opened: "已打开",
+  application: "应用",
+  search_confidence: "搜索按钮最低置信度",
   app_ref: "已登记应用标识",
   present: "实际存在",
   passed: "符合预期",
@@ -63,17 +77,25 @@ const labels: Record<string, string> = {
 };
 export const fieldName = (key: string) => labels[key] ?? key;
 export function outputLabel(key: string, operation: string) {
-  if(key === "count" && operation === "scrm_super_broadcast_query")return "群组数量";
-  return key==="confidence" ? "匹配分数" : fieldName(key);
+  if (key === "count" && operation === "count_messages") return "己方同文条数";
+  if (key === "count" && operation === "scrm_super_broadcast_query")
+    return "群组数量";
+  return key === "confidence" ? "匹配分数" : fieldName(key);
 }
-export function terminalRequirement(id:string) {
-  switch(id) {
-    case "send_webhook": return "需在终端配置并预先批准通知代号。不能填写网址或引用变量。";
-    case "llm_recognize": return "需在终端配置并授权本机识别模型。";
-    case "scrm_super_broadcast_query": return "需在终端配置并授权群组查询服务，仅查询群组。";
+export function terminalRequirement(id: string) {
+  switch (id) {
+    case "send_webhook":
+      return "需在终端配置并预先批准通知代号。不能填写网址或引用变量。";
+    case "llm_recognize":
+      return "需在终端配置并授权本机识别模型。";
+    case "scrm_super_broadcast_query":
+      return "需在终端配置并授权群组查询服务，仅查询群组。";
+    case "capture_check":
     case "app_screenshot":
-    case "screenshot": return "截图仅在终端本地处理，返回采集状态和尺寸。";
-    default:return "";
+    case "screenshot":
+      return "截图仅在终端本地处理，返回采集状态和尺寸。";
+    default:
+      return "";
   }
 }
 const controls = new Map([
@@ -100,6 +122,22 @@ const loginStates = new Map([
 ]);
 export function optionLabel(key: string, value: unknown) {
   const raw = String(value);
+  const choices: Record<string, Record<string, string>> = {
+    by: {
+      image: "图片模板",
+      text_image: "文字图片模板",
+      ocr: "文字识别（OCR）",
+      control: "可访问控件",
+      region: "固定区域",
+      host_target: "受信目标",
+    },
+    background: { auto: "自动", light: "亮背景", dark: "暗背景" },
+    gesture: { left: "单击", double: "双击", right: "右键" },
+    area: { window: "应用窗口", screen: "主屏" },
+    blur: { "1": "关闭", "3": "3 × 3", "5": "5 × 5" },
+    key: { select_all: "全选" },
+  };
+  if (choices[key]?.[raw]) return choices[key][raw];
   if (key === "event")
     return (
       new Map([
