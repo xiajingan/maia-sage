@@ -600,7 +600,9 @@ test("图片模板主图、变体可预览并替换，区域使用窗口比例",
   expect(region).toContain("企微预制区域");
   expect(region).toContain("会话列表");
   expect(region).not.toContain("通讯录");
-  expect(region).toMatch(/<option[^>]*disabled[^>]*>[^<]*群管理[^<]*待标定/);
+  for (const id of ["apps_v1","sidebar_tabs_v1","sidebar_content_v1","group_members_v1","group_management_v1"])
+    expect(region).toContain(`value="${id}"`);
+  expect(region).not.toContain("待标定");
   expect(html).not.toContain("企微预制区域");
 });
 import { pluginRoute } from "../src/features/plugins/plugin-route";

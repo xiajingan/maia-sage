@@ -11,11 +11,27 @@ const preset = computed(() => {
 const selected = computed(() =>
   wecomRegions.find((item) => item.id === preset.value),
 );
+const frame = computed(() => selected.value?.reference);
+const pixels = computed(() => {
+  const ref = frame.value;
+  if (!ref) return;
+  const { x_ratio, y_ratio, w_ratio, h_ratio } = box.value;
+  return {
+    x: ref.left + Math.round(x_ratio * ref.width),
+    y: Math.round(y_ratio * 1032),
+    width: Math.round(w_ratio * ref.width),
+    height: Math.round(h_ratio * 1032),
+  };
+});
 function choosePreset(id: string) {
   const { content, name } = resource.value;
   if (content.type !== "region") return;
   if (!id) {
     const copy = { ...content };
+    if (frame.value && pixels.value && frame.value.left) {
+      copy.x_ratio = pixels.value.x / frame.value.hostWidth;
+      copy.w_ratio = pixels.value.width / frame.value.hostWidth;
+    }
     delete copy.wecomPreset;
     resource.value = { ...resource.value, content: copy };
   } else {
@@ -235,15 +251,15 @@ function apply() {
           </option>
         </select>
       </label>
-      <template v-if="selected?.definition">
+      <template v-if="selected?.definition && frame && pixels">
         <div class="region-preview">
           <svg
-            viewBox="0 0 1126 1032"
+            :viewBox="`0 0 ${frame.hostWidth} 1032`"
             role="img"
             :aria-label="selected.name + '在企微主窗中的位置'"
           >
             <rect
-              width="1126"
+              :width="frame.hostWidth"
               height="1032"
               fill="var(--color-surface)"
             />
@@ -256,17 +272,21 @@ function apply() {
             />
             <path
               v-if="selected.page !== '工作台'"
-              d="M400 28V1032 M160 64H400 M400 865H1126"
+              d="M400 28V1032 M160 64H400 M400 858H1126"
               fill="none"
               stroke="currentColor"
               stroke-width="4"
               opacity=".35"
             />
             <rect
-              :x="box.x_ratio * 1126"
-              :y="box.y_ratio * 1032"
-              :width="box.w_ratio * 1126"
-              :height="box.h_ratio * 1032"
+              v-if="frame.left"
+              :x="frame.left"
+              :width="frame.width"
+              height="1032"
+              fill="var(--color-line)"
+            />
+            <rect
+              v-bind="pixels"
               stroke="var(--color-focus)"
               stroke-width="5"
               fill="var(--color-focus)"
@@ -276,16 +296,15 @@ function apply() {
           <div>
             <strong>{{ selected.name }}</strong>
             <p>{{ selected.hint }}</p>
+            <p>比例基准为{{ frame.left ? selected.page : "主窗" }} {{ frame.width }} × 1032</p>
             <p>{{ regionSummary(box) }}</p>
             <p>
-              左 {{ Math.round(box.x_ratio * 1126) }}，上
-              {{ Math.round(box.y_ratio * 1032) }}，宽
-              {{ Math.round(box.w_ratio * 1126) }}，高
-              {{ Math.round(box.h_ratio * 1032) }} 像素
+              相对主窗左 {{ pixels.x }}，上 {{ pixels.y }}，宽
+              {{ pixels.width }}，高 {{ pixels.height }} 像素
             </p>
-            <small>企微 5.0.16.6016 · 96 DPI · Celt 0.3.39 起。主窗 1126 ×
-              1032，右侧展开 360
-              像素侧栏时保持原位。复制后按目标窗口比例计算。</small>
+            <small>企微 5.0.16.6016 · 96 DPI · Celt {{ selected.minCeltVersion }} 起。
+              {{ frame.pane === "main" ? "展开侧栏时保持原位。" : "需匹配对应页面和布局。" }}
+              复制后按整个目标窗口计算，不保留预设校验。</small>
             <div>
               <button
                 type="button"

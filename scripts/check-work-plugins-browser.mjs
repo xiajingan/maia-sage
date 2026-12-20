@@ -631,8 +631,28 @@ export async function checkWork(page, origin) {
   await expect(page.getByText("X 0.35524% · Y 2.713178% · 宽 13.765542% · 高 96.899225%")).toBeVisible();
   await expect(field("X（%）")).toHaveCount(0);
   await expect(page.getByRole("img", {name: "左侧导航在企微主窗中的位置"})).toBeVisible();
-  await expect(presets.locator('option[value="group"]')).toHaveJSProperty("disabled", true);
-  await expect(presets.locator('option[value="sidebar"]')).toHaveJSProperty("disabled", true);
+  for (const [id, left, top, width, height, host] of [
+    ["apps_v1",176,136,932,824,1126],
+    ["sidebar_tabs_v1",1126,64,356,128,1486],
+    ["group_members_v1",926,80,196,948,1126],
+    ["group_management_v1",766,80,356,948,1126],
+    ["sidebar_content_v1",1126,193,356,835,1486],
+  ]) {
+    await presets.selectOption(id);
+    const preview = page.getByRole("img",{name:/在企微主窗中的位置/});
+    await expect(preview).toHaveAttribute("viewBox", `0 0 ${host} 1032`);
+    await expect(preview.locator("rect").last()).toHaveAttribute("x", String(left));
+    await expect(preview.locator("rect").last()).toHaveAttribute("y", String(top));
+    await expect(preview.locator("rect").last()).toHaveAttribute("width", String(width));
+    await expect(preview.locator("rect").last()).toHaveAttribute("height", String(height));
+    await expect(page.getByText(/Celt 0.3.40 起/)).toBeVisible();
+  }
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.deepEqual(bodies.at(-1).definition.content, {
+    type:"region", wecomPreset:"sidebar_content_v1",
+    x_ratio:0, y_ratio:193/1032, w_ratio:356/360, h_ratio:835/1032,
+  });
   await field("资源名称").fill("窗口位置");
   await presets.selectOption("conversations_v1");
   await expect(field("资源名称")).toHaveValue("窗口位置");
