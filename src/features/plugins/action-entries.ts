@@ -1,4 +1,4 @@
-import type { Detail, Operation } from "./action-flow";
+import type { Detail, Operation, Flow } from "./action-flow";
 import { outline } from "./flow-branches";
 import { matchesEntry } from "./work-labels";
 import { moveDependencies } from "./work-move";
@@ -149,4 +149,36 @@ export function canUpgradeReferences(detail: Detail) {
     builtinEntries(detail).length === 4 &&
     detail.actions.every((a) => !a.hasDraft && a.version === 1)
   );
+}
+
+// Keep move planning local to one action. Only the overview follows pinned calls.
+export function entryDependencies(detail: Detail, entry: Flow) {
+  const pins = new Map<string, ReturnType<typeof moveDependencies>[number]>();
+  const seen = new Set<string>();
+  let complete = true;
+  function collect(flow: Flow) {
+    for (const pin of moveDependencies(flow, detail.resources, []))
+      pins.set(pin.key, pin);
+    for (const { step } of outline(flow)) {
+      if (step.kind !== "action_ref") continue;
+      const { action_id: id, version } = step.action_ref;
+      const key = id + "/" + version;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const piece = detail.actions.find(
+        (a) =>
+          a.id === id &&
+          a.definition.kind === "sub_action" &&
+          ((a.version === version && !a.hasDraft) ||
+            (detail.publishedVersion === null &&
+              a.version === null &&
+              isReferencePiece(detail, id) &&
+              version === 1)),
+      );
+      if (piece) collect(piece.definition);
+      else complete = false;
+    }
+  }
+  collect(entry);
+  return { complete, pins: Array.from(pins.values()) };
 }

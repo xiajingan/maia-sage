@@ -4,12 +4,12 @@ import type { WorkApi } from "../../api/work-plugins";
 import type { createSessionController } from "../../auth/session";
 import {
   canUpgradeReferences,
+  entryDependencies,
   releaseMembers,
   type inspectBuiltins,
   systemEntries,
 } from "./action-entries";
 import type { Detail } from "./action-flow";
-import { moveDependencies } from "./work-move";
 import { sectionPath } from "./plugin-route";
 import ActionReadiness from "./ActionReadiness.vue";
 import "./work-table.css";
@@ -36,7 +36,7 @@ const rows = computed(() =>
     item,
     purpose:
       item.definition.builtin ? systemEntries[item.definition.builtin].purpose : "可编辑片段",
-    dependencies: moveDependencies(item.definition, props.plugin.resources, []),
+    dependencies: entryDependencies(props.plugin, item.definition),
     path: sectionPath(props.workspaceId, "actions", props.plugin.id, item.id),
   })),
 );
@@ -175,18 +175,19 @@ const rows = computed(() =>
             </div>
           </td>
           <td data-key="引用资源">
-            <details v-if="dependencies.length">
-              <summary>{{ dependencies.length }} 份资源</summary>
+            <details v-if="dependencies.pins.length">
+              <summary>{{ dependencies.pins.length }} 份资源</summary>
               <ul>
                 <li
-                  v-for="pin in dependencies"
+                  v-for="pin in dependencies.pins"
                   :key="pin.key"
                 >
                   {{ pin.name }}
                 </li>
               </ul>
             </details>
-            <span v-else>无需资源</span>
+            <span v-else-if="dependencies.complete">无需资源</span>
+            <small v-if="!dependencies.complete">部分片段的引用资源需查看对应发布版本</small>
           </td>
           <td
             v-if="plugin.publishedVersion"

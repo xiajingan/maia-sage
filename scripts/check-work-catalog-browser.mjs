@@ -581,7 +581,7 @@ export async function checkCatalog(page, origin) {
   await expect(main.locator(".flow-grid").getByLabel("动作名称")).toHaveCount(
     0,
   );
-  await expect(main).toContainText("发布后需 Celt 0.3.33 或以上");
+  await expect(main).toContainText("新版参考整包需 Celt 0.3.44 或以上，其他版本以签名清单为准");
   await expect(main.getByLabel("发送步骤升级提示")).toBeVisible();
   await expect(main).toContainText("核验新增消息");
   await expect(field("仅作为子动作")).toHaveCount(0);

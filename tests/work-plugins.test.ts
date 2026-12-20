@@ -408,7 +408,10 @@ const published = {
   modifiedAt: "2026-12-01T01:00:00Z",
 };
 
-import { inspectBuiltins } from "../src/features/plugins/action-entries";
+import {
+  entryDependencies,
+  inspectBuiltins,
+} from "../src/features/plugins/action-entries";
 const initialPlugin = {
   id: "default",
   canManage: true,
@@ -2711,4 +2714,49 @@ test("仅显式升级未改动的旧整包时确认四个已发布入口", async
   await page.submit("upgrade");
   expect(publish).toHaveBeenCalledTimes(1);
   scope.stop();
+});
+
+test("入口按所引用的片段版本合并资源，草稿和其他版本不可代替", () => {
+  const plugin: import("../src/features/plugins/action-flow").Detail =
+    structuredClone(initialPlugin);
+  plugin.publishedVersion = 2;
+  const entry = plugin.actions[0]!.definition;
+  entry.steps = ["one", "two"].map((id) => ({
+    kind: "action_ref",
+    id,
+    action_ref: { action_id: "19", version: 1 },
+    input_mapping: {},
+  }));
+  const piece = {
+    ...published,
+    id: "19",
+    version: 1,
+    definition: { ...sample(), kind: "sub_action" as const },
+  };
+  piece.definition.steps = [
+    {
+      id: "find",
+      kind: "operation",
+      type: "locate",
+      input_mapping: {
+        resource: { kind: "resource", resourceId: "4", resourceVersion: 2 },
+      },
+    },
+  ];
+  plugin.actions.push(piece);
+  expect(entryDependencies(plugin, entry)).toMatchObject({
+    complete: true,
+    pins: [{ key: "4/2" }],
+  });
+  piece.hasDraft = true;
+  expect(entryDependencies(plugin, entry)).toEqual({
+    complete: false,
+    pins: [],
+  });
+  piece.hasDraft = false;
+  piece.version = 2;
+  expect(entryDependencies(plugin, entry)).toEqual({
+    complete: false,
+    pins: [],
+  });
 });
