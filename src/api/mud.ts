@@ -1,3 +1,4 @@
+import { recordLoginTime } from "./terminal-observation";
 import {
   createClient,
   createWorkPlugin,listWorkMembers,setWorkPluginAccess,listPluginSync,getWorkPluginReadiness,reconcilePluginSync,listWorkPlugins,listWorkOperations,listWorkHistory,getWorkPlugin,getWorkRelease,
@@ -1154,18 +1155,18 @@ export function createMudApi(
       }
     },
     async listTerminals(token, cursor, signal) {
-      return read<ListTerminalsResponse>(
-        await listTerminals({
-          client,
-          auth: token,
-          query: { limit: 20, cursor },
-          headers: terminalReadHeaders,
-          cache: "no-store",
-          signal: requestSignal(signal),
-        }),
-        TerminalPageSchema,
-        TerminalErrorViewSchema,
-      );
+      const started = Date.now();
+      const response = await listTerminals({
+        client,
+        auth: token,
+        query: { limit: 20, cursor },
+        headers: terminalReadHeaders,
+        cache: "no-store",
+        signal: requestSignal(signal),
+      });
+      const page = read<ListTerminalsResponse>(response, TerminalPageSchema, TerminalErrorViewSchema);
+      for (const row of page.items) recordLoginTime(row, response.response?.headers.get("date") ?? null, started);
+      return page;
     },
     getTerminalSharing(token, terminalId, signal) {
       return workRead(getTerminalSharing({...workOptions(token,signal),path:{terminalId}}), TerminalSharingSchema);
@@ -1174,18 +1175,17 @@ export function createMudApi(
       return workRead(setTerminalSharing({...workOptions(token,signal),path:{terminalId},body}), TerminalSharingSchema);
     },
     async getTerminal(token, terminalId, signal) {
-      const detail = read<GetTerminalResponse>(
-        await getTerminal({
-          client,
-          auth: token,
-          path: { terminalId },
-          headers: terminalReadHeaders,
-          cache: "no-store",
-          signal: requestSignal(signal),
-        }),
-        TerminalViewSchema,
-        TerminalErrorViewSchema,
-      );
+      const started = Date.now();
+      const response = await getTerminal({
+        client,
+        auth: token,
+        path: { terminalId },
+        headers: terminalReadHeaders,
+        cache: "no-store",
+        signal: requestSignal(signal),
+      });
+      const detail = read<GetTerminalResponse>(response, TerminalViewSchema, TerminalErrorViewSchema);
+      recordLoginTime(detail, response.response?.headers.get("date") ?? null, started);
       if (detail.terminalId !== terminalId) throw new ApiFailure(0);
       return detail;
     },

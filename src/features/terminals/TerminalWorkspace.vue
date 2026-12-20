@@ -31,6 +31,7 @@ import ResourceRow from "../../ui/ResourceRow.vue";
 import ResourceMenu from "../../ui/ResourceMenu.vue";
 import StatusText from "../../ui/StatusText.vue";
 import AffectedTasksDialog from "../tasks/AffectedTasksDialog.vue";
+import { canStartExit, useCurrentTerminals } from "./current-terminals";
 import { createTerminalPage, type UnbindInput } from "./terminal-page";
 import TerminalBindingDialog from "./TerminalBindingDialog.vue";
 import TerminalSharing from "./TerminalSharing.vue";
@@ -65,7 +66,8 @@ const unbindApi = readTerminal && unbindTerminalBinding ? {
     props.controller.withAccess(signal, (token) => unbindTerminalBinding(token, id, input, signal)),
 } : undefined;
 const {
-  result,
+  result: page,
+  refreshing,
   loading,
   listError,
   pollingPaused,
@@ -96,7 +98,12 @@ const {
 const { createWecomExit, getWecomExit, confirmWecomExit, cancelWecomExit } = props.api ?? {};
 const exitRequests = createWecomExit && getWecomExit && confirmWecomExit && cancelWecomExit ? {
   create: (id: string, input: WecomExitIntent & { requestId: string }, signal: globalThis.AbortSignal) =>
-    props.controller.withAccess(signal, (token) => createWecomExit(token, id, input, signal)),
+    props.controller.withAccess(signal, async (token) => {
+      // An access refresh or a resumed request can outlive the row shown at click time.
+      const latest = result.value?.items.find((row) => row.terminalId === id);
+      if (!latest || !canCreateExit(latest, input)) return;
+      return createWecomExit(token, id, input, signal);
+    }),
   get: (id: string, operationId: string, signal: globalThis.AbortSignal) =>
     props.controller.withAccess(signal, (token) => getWecomExit(token, id, operationId, signal)),
   confirm: (id: string, operationId: string, digest: string, signal: globalThis.AbortSignal) =>
@@ -145,6 +152,7 @@ const current = computed(() => !listError.value && !pollingPaused.value);
 const canViewExit = (terminal?: GetTerminalResponse) => !!terminal?.access?.allowedActions.includes("revoke");
 const canManageExit = (terminal?: GetTerminalResponse) =>
   terminal && canViewExit(terminal) && terminalAccessState(terminal) === "registered";
+const result = useCurrentTerminals(page, computed(() => current.value && !refreshing.value));
 const exitCurrent = computed(() => Boolean(canManageExit(result.value?.items.find(
   ({ terminalId }) => terminalId === exitTarget.value?.terminalId,
 ))));
@@ -307,8 +315,16 @@ function closeExit() {
   exitTrigger = undefined;
 }
 
+function canCreateExit(terminal: GetTerminalResponse, intent: WecomExitIntent) {
+  if (!canManageExit(terminal)) return false;
+  if (intent.mode === "relogin_cleanup") return true;
+  return canStartExit(terminal) && (intent.mode === "exit"
+    ? terminal.binding?.state === "unbound" : canUnbind(terminal.terminalId, intent));
+}
+
 function openExit(terminal: GetTerminalResponse, trigger: globalThis.HTMLButtonElement, intent?: WecomExitIntent) {
-  if (!(intent ? canManageExit(terminal) : canViewExit(terminal))) return;
+  const latest = result.value?.items.find((row) => row.terminalId === terminal.terminalId);
+  if (!latest || !(intent ? canCreateExit(latest, intent) : canViewExit(latest))) return;
   exitTrigger = trigger;
   exit.open(terminal.terminalId, terminal.displayName ?? terminal.hostname, intent);
 }
@@ -463,7 +479,7 @@ function rowActions(terminal: GetTerminalResponse) {
         };
       },
     });
-    if (exitRequests && !exitPending && canManageExit(terminal)) actions.push({
+    if (exitRequests && !exitPending && canManageExit(terminal) && canStartExit(terminal)) actions.push({
       label: "解绑并退出企微",
       danger: true,
       disabled: !current.value || terminal.connection !== "online" || !canUnbind(terminal.terminalId, input),
@@ -475,7 +491,7 @@ function rowActions(terminal: GetTerminalResponse) {
     select: (trigger) => openExit(terminal, trigger),
   });
   else if (exitRequests && canManageExit(terminal) && binding?.state === "unbound" &&
-    terminal.wecomLogin?.state === "signed_in" && terminal.connection === "online") actions.push({
+    canStartExit(terminal)) actions.push({
     label: "退出企微",
     danger: true,
     disabled: !current.value,

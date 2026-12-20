@@ -57,3 +57,50 @@ it("区分窗口证据、绑定关系和历史核验，过期不显示已登录"
       .verification,
   ).toBeUndefined();
 });
+
+import { effectScope, shallowRef } from "vue";
+import { vi } from "vitest";
+import { recordLoginTime } from "../src/api/terminal-observation";
+import {
+  useCurrentTerminals,
+  canStartExit,
+} from "../src/features/terminals/current-terminals";
+
+// TC-SAGE-005
+it("窗口读数按服务端时间扣除往返耗时，主动刷新和到期时关闭退出入口", () => {
+  vi.useFakeTimers();
+  const scope = effectScope();
+  const ready = shallowRef(true);
+  const raw = shallowRef({ items: [terminal], nextCursor: null });
+  try {
+    const date = new Date(Date.parse(observedAt) + 42000).toUTCString();
+    recordLoginTime(terminal, date, Date.now() - 500);
+    const result = scope.run(() => useCurrentTerminals(raw, ready))!;
+    expect(canStartExit(result.value!.items[0]!)).toBe(true);
+    ready.value = false;
+    expect(result.value!.items[0]!.wecomLogin?.state).toBe("unknown");
+    ready.value = true;
+    vi.advanceTimersByTime(1500);
+    expect(result.value!.items[0]!.wecomLogin?.state).toBe("unknown");
+    expect(canStartExit(terminal)).toBe(false);
+  } finally {
+    scope.stop();
+    vi.useRealTimers();
+  }
+});
+it("拒绝缺失、冲突、离线和过期读数", () => {
+  const now = new Date().toISOString();
+  for (const row of [
+    { ...terminal, wecomLogin: undefined },
+    { ...terminal, wecomLogin: { state: "unknown" as const, observedAt: now } },
+    { ...terminal, connection: "offline" as const },
+    {
+      ...terminal,
+      wecomLogin: {
+        state: "signed_in" as const,
+        observedAt: new Date(Date.now() - 45000).toISOString(),
+      },
+    },
+  ])
+    expect(canStartExit(row)).toBe(false);
+});

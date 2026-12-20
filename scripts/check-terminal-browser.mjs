@@ -928,8 +928,9 @@ try {
   };
   let preparation = { stage: "checking_login" };
   const preparationRequests = [];
+  const mainObserved = await page.evaluate(() => new Date().toISOString());
   list = list.map((item) => item.terminalId === "101"
-    ? { ...item, wecomLogin: { state: "signed_in", observedAt } }
+    ? { ...item, wecomLogin: { state: "signed_in", observedAt: mainObserved } }
     : item);
   await page.clock.fastForward(3000);
   await expect(card("101")).toContainText("检测到企微主窗口");

@@ -8,7 +8,7 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   const base = "**/api/mud/v1/terminals/101";
   let owner = {
     ...sample, hostname: "前台电脑", access: { state: "registered", version: 4, allowedActions: ["revoke"] },
-    wecomLogin: { state: "signed_out", observedAt: sample.lastSeenAt },
+    wecomLogin: { state: "signed_out", observedAt: await page.evaluate(() => new Date().toISOString()) },
     binding: { state: "bound", channel: "wecom", accountId: "125", bindingVersion: 5, instanceId: "20" },
   };
   const reader = { ...owner, terminalId: "102", access: { ...owner.access, allowedActions: [] },

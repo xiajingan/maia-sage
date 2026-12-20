@@ -58,8 +58,23 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
     phase: "awaiting_confirmation", unbound: false, evidence,
     expiresAt: await page.evaluate(() => new Date(Date.now() + 60_000).toISOString()),
   };
+  const refresh = page.getByRole("button", { name: "刷新终端", exact: true });
+  const now = await page.evaluate(() => Date.now());
+  for (const observation of [undefined, { state: "unknown", observedAt: new Date(now).toISOString() },
+    { state: "signed_in", observedAt: new Date(now - 45000).toISOString() }]) {
+    terminal.wecomLogin = observation;
+    publish();
+    await refresh.click();
+    await expect(row).toContainText("企微窗口待确认");
+    const menu = await openTerminalMenu(page, row);
+    await expect(menu.getByRole("menuitem", { name: "解绑并退出企微" })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "解绑企微账号", exact:true })).toBeEnabled();
+    await menu.press("Escape");
+  }
+  terminal.wecomLogin = {state:"signed_in",observedAt:await page.evaluate(() => new Date().toISOString())};
   publish();
-  await page.getByRole("button", { name: "刷新终端", exact: true }).click();
+  await refresh.click();
+  await expect(row).toContainText("检测到企微主窗口");
   const allowed = await openTerminalMenu(page, row);
   await expect(allowed.getByRole("menuitem", { name: "退出企微", exact: true })).toHaveCount(0);
   await expect(allowed.getByRole("menuitem", { name: "解绑企微账号", exact: true })).toBeEnabled();

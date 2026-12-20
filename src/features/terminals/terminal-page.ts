@@ -48,6 +48,7 @@ export function createTerminalPage(
   const lifetime = new AbortController();
   const result = shallowRef<ListTerminalsResponse>();
   const loading = ref(false);
+  const refreshing = ref(false);
   const listError = shallowRef<{ requestId?: string }>();
   const cursor = ref<string>();
   const pollingPaused = ref(false);
@@ -85,11 +86,12 @@ export function createTerminalPage(
   async function read() {
     if (loading.value || lifetime.signal.aborted) return;
     loading.value = true;
-    pollingPaused.value = false;
     const revision = listRevision;
     try {
       const page = await api.listTerminals(cursor.value, lifetime.signal);
-      if (!page || lifetime.signal.aborted || revision !== listRevision) return;
+      if (lifetime.signal.aborted || revision !== listRevision) return;
+      if (!page) throw new ApiFailure(0);
+      pollingPaused.value = false;
       result.value = page;
       listError.value = undefined;
     } catch (error) {
@@ -121,7 +123,12 @@ export function createTerminalPage(
       cursor.value = next;
     }
     remaining = MAX_POLLS;
-    await read();
+    refreshing.value = true;
+    try {
+      await read();
+    } finally {
+      refreshing.value = false;
+    }
   }
 
   function refreshAfterChange() {
@@ -426,6 +433,7 @@ export function createTerminalPage(
   return {
     result,
     loading,
+    refreshing,
     listError,
     pollingPaused,
     cursor,
