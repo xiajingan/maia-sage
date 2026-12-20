@@ -6,8 +6,9 @@ import type { WecomExitIntent, WecomExitOperation } from "../../api/mud";
 
 type CreateInput = WecomExitIntent & { requestId: string };
 type Result = Promise<WecomExitOperation | undefined>;
+export type ExitDelivery = { recovering: boolean; sent: () => void };
 export type WecomExitRequests = {
-  create: (terminalId: string, input: CreateInput, signal: AbortSignal) => Result;
+  create: (terminalId: string, input: CreateInput, signal: AbortSignal, delivery: ExitDelivery) => Result;
   get: (terminalId: string, operationId: string, signal: AbortSignal) => Result;
   confirm: (terminalId: string, operationId: string, digest: string, signal: AbortSignal) => Result;
   cancel: (terminalId: string, operationId: string, signal: AbortSignal) => Result;
@@ -121,8 +122,16 @@ export function createWecomExitPage(
     record.busy = true;
     if (kind === "confirm") record.confirmSent = true;
     const signal = lifetime.signal;
+    let sent = pending.value.some((item) => item.input.requestId === record.input.requestId);
     try {
-      const updated = !operationId ? await requests.create(record.terminalId, record.input, signal)
+      const updated = !operationId ? await requests.create(record.terminalId, record.input, signal, {
+        recovering: sent,
+        sent: () => {
+          if (sent || signal.aborted) return;
+          sent = true;
+          remember(record);
+        },
+      })
         : kind === "confirm" && digest ? await requests.confirm(record.terminalId, operationId, digest, signal)
         : kind === "cancel" ? await requests.cancel(record.terminalId, operationId, signal)
         : await requests.get(record.terminalId, operationId, signal);
@@ -147,13 +156,16 @@ export function createWecomExitPage(
       if (signal.aborted) return;
       hideEvidence(record);
       const failure = error instanceof ApiFailure ? error : undefined;
+      const notSent = kind === "create" && !sent;
       const missing = kind === "get" && failure?.status === 404;
       const rejected = kind === "create" && [400, 403, 404, 409].includes(failure?.status ?? 0);
       const deviceRejection = failure?.status === 409 && failure.recovery && deviceRejections.has(failure.recovery)
         ? failure.recovery : undefined;
-      record.rejected = missing || rejected || Boolean(deviceRejection);
+      record.rejected = notSent || missing || rejected || Boolean(deviceRejection);
+      if (record.rejected) remember(record, true);
       record.issue = {
-        message: missing ? "原操作已无法查看，请核对当前终端的登录和绑定状态。"
+        message: notSent ? "未发起退出请求，请重新核对终端登录、绑定状态和管理权限。"
+          : missing ? "原操作已无法查看，请核对当前终端的登录和绑定状态。"
           : deviceRejection ? deviceRejection
           : rejected ? failure?.recovery ?? "暂时无法发起企微退出，请核对终端状态和管理权限。"
           : "暂时无法确认退出操作的状态，请查询原操作。",
@@ -182,7 +194,6 @@ export function createWecomExitPage(
       if (!input) return;
       const record = { terminalId, name, input, operationId: saved?.operationId };
       records.set(terminalId, record);
-      remember(record);
     }
     activeId.value = terminalId;
     void check();

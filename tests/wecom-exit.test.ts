@@ -80,7 +80,10 @@ test("只确认当前截图，确认超时后查询原操作并分别更新解�
 
 test("发起超时后重用请求编号，关闭弹窗取消未确认操作并清除截图", async () => {
   vi.useFakeTimers();
-  const create = vi.fn().mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce(awaiting);
+  const create = vi.fn().mockImplementationOnce(async (_id, _input, _signal, delivery) => {
+    delivery.sent();
+    throw new Error("timeout");
+  }).mockResolvedValueOnce(awaiting);
   const get = vi.fn().mockResolvedValue(awaiting);
   const cancel = vi.fn().mockResolvedValue({ ...prepare, phase: "cancelled" });
   const page = createWecomExitPage({ create, get, cancel, confirm: vi.fn() }, vi.fn());
@@ -140,4 +143,62 @@ test("确认提交后关闭保留原操作，供结果待核实时重新查看",
   await vi.advanceTimersByTimeAsync(0);
   expect(page.active.value?.operation?.phase).toBe("unknown");
   page.clear();
+});
+
+// TC-SAGE-005
+test("令牌跳转前未发起请求时不写入待恢复记录，本地拒绝后不锁定仅解绑", async () => {
+  vi.useFakeTimers();
+  const storage = { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() };
+  vi.stubGlobal("sessionStorage", storage);
+  try {
+    const page = createWecomExitPage({
+      create: vi.fn().mockResolvedValue(undefined), get: vi.fn(), confirm: vi.fn(), cancel: vi.fn(),
+    }, vi.fn(), () => "exit");
+    page.open("101", "终端", intent);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.active.value?.rejected).toBe(true);
+    expect(page.active.value?.issue?.message).toContain("未发起");
+    page.close();
+    expect(page.has("101")).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("发起后丢失响应，刷新不自动调用，用户查看时使用原请求号和绑定版本", async () => {
+  vi.useFakeTimers();
+  const saved = new Map<string,string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key:string) => saved.get(key), setItem: (key:string,value:string)=>saved.set(key,value),
+    removeItem: (key:string)=>saved.delete(key),
+  });
+  try {
+    const calls: unknown[]=[];
+    const make = () => createWecomExitPage({
+      create: async (_id, input, _signal, delivery) => {
+        calls.push({input,recovering:delivery.recovering});
+        delivery.sent();
+        if (calls.length === 1)throw Error("timeout");
+        return awaiting;
+      }, get: vi.fn(), confirm: vi.fn(), cancel: vi.fn(),
+    }, vi.fn(), () => "exit");
+    const first=make();
+    first.open("101", "终端", intent);
+    const input=first.active.value!.input;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first.active.value?.issue?.message).toContain("查询原操作");
+    first.clear();
+    const second=make();
+    second.restore();
+    expect(second.has("101")).toBe(true);
+    expect(calls).toHaveLength(1);
+    second.open("101","终端");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toEqual([{input,recovering:false},{input,recovering:true}]);
+    expect(second.active.value?.operationId).toBe("110");
+    second.clear();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

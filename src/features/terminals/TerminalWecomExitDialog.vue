@@ -127,10 +127,10 @@ onBeforeUnmount(() => dialog.value?.close());
         身份截图无法读取，请取消操作后重新发起。
       </p>
       <p
-        v-if="!canManage && ['preparing', 'awaiting_confirmation'].includes(phase)"
+        v-if="!rejected && !canManage && ['preparing', 'awaiting_confirmation'].includes(phase)"
         role="alert"
       >
-        当前无法确认终端管理权限，请核对终端列表。
+        {{ mode === "relogin_cleanup" ? "当前无法确认终端管理权限，请核对终端列表。" : "退出条件已变化，请重新核对终端登录、账号绑定和管理权限。" }}
       </p>
       <p
         v-if="issue"

@@ -40,7 +40,7 @@ import TerminalRenameDialog from "./TerminalRenameDialog.vue";
 import TerminalRevokeDialog from "./TerminalRevokeDialog.vue";
 import TerminalUnbindDialog from "./TerminalUnbindDialog.vue";
 import TerminalWecomExitDialog from "./TerminalWecomExitDialog.vue";
-import { createWecomExitPage } from "./wecom-exit";
+import { createWecomExitPage, type ExitDelivery } from "./wecom-exit";
 import { createReloginRecovery, type ReloginRecovery } from "./relogin-recovery";
 import { readBindingDialog, saveBindingDialog, type BindingDialogRecovery } from "./binding-dialog-recovery";
 import { terminalAccessState, terminalListStatus } from "./terminal-list-status";
@@ -97,17 +97,22 @@ const {
 } = createTerminalPage(props.controller, accessApi, unbindApi);
 const { createWecomExit, getWecomExit, confirmWecomExit, cancelWecomExit } = props.api ?? {};
 const exitRequests = createWecomExit && getWecomExit && confirmWecomExit && cancelWecomExit ? {
-  create: (id: string, input: WecomExitIntent & { requestId: string }, signal: globalThis.AbortSignal) =>
+  create: (id: string, input: WecomExitIntent & { requestId: string }, signal: globalThis.AbortSignal, delivery: ExitDelivery) =>
     props.controller.withAccess(signal, async (token) => {
-      // An access refresh or a resumed request can outlive the row shown at click time.
       const latest = result.value?.items.find((row) => row.terminalId === id);
-      if (!latest || !canCreateExit(latest, input)) return;
+      // Recovery uses the original request ID and binding. Mud resolves it under the current authority.
+      if (signal.aborted || !latest || !(delivery.recovering ? canViewExit(latest) : canCreateExit(latest, input))) return;
+      delivery.sent();
       return createWecomExit(token, id, input, signal);
     }),
   get: (id: string, operationId: string, signal: globalThis.AbortSignal) =>
     props.controller.withAccess(signal, (token) => getWecomExit(token, id, operationId, signal)),
   confirm: (id: string, operationId: string, digest: string, signal: globalThis.AbortSignal) =>
-    props.controller.withAccess(signal, (token) => confirmWecomExit(token, id, operationId, digest, signal)),
+    props.controller.withAccess(signal, async (token) => {
+      const active = exitTarget.value;
+      if (!active || active.operationId !== operationId || !canConfirmExit(active.input, id)) return;
+      return confirmWecomExit(token, id, operationId, digest, signal);
+    }),
   cancel: (id: string, operationId: string, signal: globalThis.AbortSignal) =>
     props.controller.withAccess(signal, (token) => cancelWecomExit(token, id, operationId, signal)),
 } : undefined;
@@ -153,9 +158,11 @@ const canViewExit = (terminal?: GetTerminalResponse) => !!terminal?.access?.allo
 const canManageExit = (terminal?: GetTerminalResponse) =>
   terminal && canViewExit(terminal) && terminalAccessState(terminal) === "registered";
 const result = useCurrentTerminals(page, computed(() => current.value && !refreshing.value));
-const exitCurrent = computed(() => Boolean(canManageExit(result.value?.items.find(
-  ({ terminalId }) => terminalId === exitTarget.value?.terminalId,
-))));
+function canConfirmExit(input: WecomExitIntent, id: string) {
+  const terminal = result.value?.items.find((row) => row.terminalId === id);
+  return !!terminal && canCreateExit(terminal, input);
+}
+const exitCurrent = computed(() => !!exitTarget.value && canConfirmExit(exitTarget.value.input, exitTarget.value.terminalId));
 const details = ref(new Set<string>());
 const filterButton = useTemplateRef("filterButton");
 const refreshButton = useTemplateRef("refreshButton");
