@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { shallowRef } from "vue";
+import { regionSummary } from "./region-percent";
 import Dialog from "primevue/dialog";
 import LatestExecution from "./LatestExecution.vue";
 import StatusText from "../../ui/StatusText.vue";
@@ -256,8 +257,7 @@ function fields(row: Row, key: "inputs" | "outputs") {
         />
       </svg>
       <p>
-        左 {{ preview.region.x_ratio }} · 上 {{ preview.region.y_ratio }} · 宽
-        {{ preview.region.w_ratio }} · 高 {{ preview.region.h_ratio }}
+        {{ regionSummary(preview.region) }}
       </p>
     </template>
   </Dialog>

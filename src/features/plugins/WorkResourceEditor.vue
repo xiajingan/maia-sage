@@ -2,6 +2,7 @@
 import { computed, ref, useTemplateRef } from "vue";
 import { wecomRegions } from "maia-mud-client";
 import type { Resource } from "./action-flow";
+import { percent, regionSummary } from "./region-percent";
 const resource = defineModel<Resource["definition"]>({ required: true });
 const preset = computed(() => {
   const { content } = resource.value;
@@ -10,12 +11,13 @@ const preset = computed(() => {
 const selected = computed(() =>
   wecomRegions.find((item) => item.id === preset.value),
 );
-function choosePreset(event: globalThis.Event) {
-  const id = (event.target as globalThis.HTMLSelectElement).value;
+function choosePreset(id: string) {
   const { content, name } = resource.value;
   if (content.type !== "region") return;
   if (!id) {
-    delete content.wecomPreset;
+    const copy = { ...content };
+    delete copy.wecomPreset;
+    resource.value = { ...resource.value, content: copy };
   } else {
     const definition = wecomRegions.find((item) => item.id === id)?.definition;
     if (!definition) return;
@@ -47,6 +49,18 @@ const coords = {
   w_ratio: "宽度",
   h_ratio: "高度",
 };
+const percentLabels = {
+  x_ratio: "X（%）",
+  y_ratio: "Y（%）",
+  w_ratio: "宽度（%）",
+  h_ratio: "高度（%）",
+};
+function changePercent(key: keyof typeof coords, event: globalThis.Event) {
+  const field = event.target as globalThis.HTMLInputElement;
+  // Round the conversion, not the sum. 0.71% + 99.29% must end at 1.
+  box.value[key] = Number((field.valueAsNumber / 100).toPrecision(15));
+  error.value = "";
+}
 const variants = computed(() =>
   resource.value.content.type === "image"
     ? [
@@ -55,18 +69,18 @@ const variants = computed(() =>
       ].filter(Boolean)
     : [],
 );
-const valid = computed(() => {
+const issue = computed(() => {
   const { x_ratio: x, y_ratio: y, w_ratio: w, h_ratio: h } = box.value;
-  return (
-    [x, y, w, h].every(Number.isFinite) &&
-    x >= 0 &&
-    y >= 0 &&
-    w > 0 &&
-    h > 0 &&
-    x + w <= 1 &&
-    y + h <= 1
-  );
+  if (![x, y, w, h].every(Number.isFinite)) return "请填写完整的区域位置和尺寸。";
+  if (x < 0 || y < 0) return "左侧和顶部位置不能小于 0。";
+  if (w <= 0 || h <= 0) return "宽度和高度必须大于 0。";
+  if (resource.value.content.type === "region") {
+    if (x + w > 1) return "X 与宽度之和不能超过 100%。";
+    if (y + h > 1) return "Y 与高度之和不能超过 100%。";
+  }
+  return x + w > 1 || y + h > 1 ? "选区超出图片范围。" : "";
 });
+const valid = computed(() => !issue.value);
 const style = computed(() => ({
   left: box.value.x_ratio * 100 + "%",
   top: box.value.y_ratio * 100 + "%",
@@ -89,11 +103,7 @@ function verify() {
     error.value = "当前预设未完成标定，无法保存。";
     return false;
   }
-  if (!valid.value) {
-    error.value = "选区超出窗口，宽度和高度必须大于零。";
-    return false;
-  }
-  return true;
+  return valid.value;
 }
 defineExpose({
   verify,
@@ -212,7 +222,7 @@ function apply() {
         <select
           aria-label="企微预制区域"
           :value="preset ?? ''"
-          @change="choosePreset"
+          @change="choosePreset(($event.target as HTMLSelectElement).value)"
         >
           <option value="">自定义区域</option>
           <option
@@ -266,6 +276,7 @@ function apply() {
           <div>
             <strong>{{ selected.name }}</strong>
             <p>{{ selected.hint }}</p>
+            <p>{{ regionSummary(box) }}</p>
             <p>
               左 {{ Math.round(box.x_ratio * 1126) }}，上
               {{ Math.round(box.y_ratio * 1032) }}，宽
@@ -274,11 +285,49 @@ function apply() {
             </p>
             <small>企微 5.0.16.6016 · 96 DPI · Celt 0.3.39 起。主窗 1126 ×
               1032，右侧展开 360
-              像素侧栏时保持原位。切换为自定义后按目标窗口比例计算。</small>
+              像素侧栏时保持原位。复制后按目标窗口比例计算。</small>
+            <div>
+              <button
+                type="button"
+                @click="choosePreset('')"
+              >
+                复制为自定义区域
+              </button>
+            </div>
           </div>
         </div>
       </template>
-      <small v-else>可选择已标定区域，或框选目标所在的小范围。群管理和侧边栏应用待标定。</small>
+      <template v-else>
+        <small>以目标窗口左上角为原点。X 和宽度按窗口宽度计算，Y 和高度按窗口高度计算。</small>
+        <div
+          v-if="valid && !sample"
+          class="region-preview"
+        >
+          <svg
+            role="img"
+            aria-label="自定义区域预览"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+          >
+            <rect
+              width="100"
+              height="100"
+              fill="var(--color-surface)"
+            />
+            <rect
+              :x="box.x_ratio * 100"
+              :y="box.y_ratio * 100"
+              :width="box.w_ratio * 100"
+              :height="box.h_ratio * 100"
+              stroke="var(--color-focus)"
+              vector-effect="non-scaling-stroke"
+              fill="var(--color-focus)"
+              fill-opacity=".28"
+            />
+          </svg>
+          <div>{{ regionSummary(box) }}</div>
+        </div>
+      </template>
     </template>
     <small v-if="!preset">当前执行环境只支持企业微信 5.0.16.6016 和 96 DPI。两项均可留空。</small>
     <div
@@ -357,7 +406,7 @@ function apply() {
         :disabled="busy"
         @change="read"
       ></label>
-      <small>在窗口样图上拖动框选，或输入比例微调。{{
+      <small>在窗口样图上拖动框选，或输入数值微调。{{
         resource.content.type === "region"
           ? "仅保存区域比例。"
           : "仅保存应用的选区，单张最多 2 MiB。"
@@ -384,7 +433,24 @@ function apply() {
       />
     </div>
     <div
-      v-if="!preset && (sample || resource.content.type === 'region')"
+      v-if="resource.content.type === 'region' && !preset"
+      class="authoring-bounds"
+    >
+      <label
+        v-for="(label, key) in percentLabels"
+        :key="key"
+      >{{ label }}<input
+        :value="percent(box[key])"
+        type="number"
+        step="any"
+        min="0"
+        max="100"
+        required
+        @input="changePercent(key, $event)"
+      ></label>
+    </div>
+    <div
+      v-else-if="!preset && sample"
       class="authoring-bounds"
     >
       <label
@@ -426,7 +492,7 @@ function apply() {
       role="alert"
       class="authoring-issue"
     >
-      {{ error || "请检查选区边界和宽高。" }}
+      {{ error || issue }}
     </p>
   </div>
 </template>
@@ -441,6 +507,9 @@ function apply() {
   width: min(100%, 13rem);
   border: var(--line-thin) solid currentColor;
   border-radius: 0.375rem;
+}
+.region-preview svg[preserveAspectRatio="none"] {
+  aspect-ratio: 16 / 9;
 }
 .region-preview div {
   flex: 1 1 14rem;

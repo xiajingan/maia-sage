@@ -590,7 +590,12 @@ test("图片模板主图、变体可预览并替换，区域使用窗口比例",
       },
     }),
   );
-  expect(region).toContain("0.45");
+  expect(region).toContain("X（%）");
+  expect(region).toContain("Y（%）");
+  expect(region).toContain("宽度（%）");
+  expect(region).toContain("高度（%）");
+  expect(region).toContain('value="45"');
+  expect(region).toContain('value="100"');
   expect(region).toContain("窗口样图");
   expect(region).toContain("企微预制区域");
   expect(region).toContain("会话列表");

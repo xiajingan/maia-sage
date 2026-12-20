@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Action, Resource } from "./action-flow";
+import { regionSummary } from "./region-percent";
 import { sectionPath } from "./plugin-route";
 import { protectedTitles } from "./legacy-action";
 import { adaptation } from "./work-move";
@@ -66,9 +67,7 @@ function stepName(id: string, key: string) {
         />
       </svg>
       <p>
-        左 {{ definition.content.x_ratio }} · 上
-        {{ definition.content.y_ratio }} · 宽 {{ definition.content.w_ratio }} ·
-        高 {{ definition.content.h_ratio }}
+        {{ regionSummary(definition.content) }}
       </p>
     </template>
     <h3>初始版本中的使用位置</h3>

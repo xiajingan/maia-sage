@@ -628,6 +628,8 @@ export async function checkWork(page, origin) {
   const presets = page.getByLabel("企微预制区域");
   await presets.selectOption("navigation_v1");
   await expect(field("资源名称")).toHaveValue("左侧导航");
+  await expect(page.getByText("X 0.35524% · Y 2.713178% · 宽 13.765542% · 高 96.899225%")).toBeVisible();
+  await expect(field("X（%）")).toHaveCount(0);
   await expect(page.getByRole("img", {name: "左侧导航在企微主窗中的位置"})).toBeVisible();
   await expect(presets.locator('option[value="group"]')).toHaveJSProperty("disabled", true);
   await expect(presets.locator('option[value="sidebar"]')).toHaveJSProperty("disabled", true);
@@ -641,7 +643,51 @@ export async function checkWork(page, origin) {
     content: { type: "region", wecomPreset: "conversations_v1", x_ratio: 160/1126,
       y_ratio: 64/1032, w_ratio: 239/1126, h_ratio: 964/1032 },
   });
-  await presets.selectOption("");
+  await button("复制为自定义区域").click();
+  await expect(presets).toHaveValue("");
+  await expect(field("X（%）")).toHaveValue("14.209591");
+  const areaPreview = page.getByRole("img", { name: "自定义区域预览" });
+  await field("X（%）").fill("12.5");
+  await expect(areaPreview).toBeVisible();
+  await expect(areaPreview.locator("rect").last()).toHaveAttribute("x", "12.5");
+  await page.setViewportSize({ width: 360, height: 760 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.deepEqual(bodies.at(-1).definition.content, {
+    type: "region", x_ratio: 0.125, y_ratio: 64/1032,
+    w_ratio: 239/1126, h_ratio: 964/1032,
+  });
+  const savedCount = bodies.length;
+  await field("宽度（%）").fill("87.51");
+  await expect(page.getByText(/X 与宽度之和/)).toBeVisible();
+  await button("保存草稿").click();
+  assert.equal(bodies.length, savedCount);
+  await field("宽度（%）").fill("87.5");
+  await field("Y（%）").fill("5");
+  await field("高度（%）").fill("95.1");
+  await expect(page.getByText(/Y 与高度之和/)).toBeVisible();
+  await field("高度（%）").fill("0");
+  await expect(page.getByText(/宽度和高度必须大于/)).toBeVisible();
+  await field("高度（%）").fill("95");
+  await field("Y（%）").fill("");
+  await expect(page.getByText(/请填写完整/)).toBeVisible();
+  await field("Y（%）").fill("5");
+  await expect(areaPreview).toBeVisible();
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.deepEqual(bodies.at(-1).definition.content, {
+    type: "region", x_ratio: 0.125, y_ratio: 0.05, w_ratio: 0.875, h_ratio: 0.95,
+  });
+  await field("X（%）").fill("0.71");
+  await field("宽度（%）").fill("99.29");
+  await expect(areaPreview).toBeVisible();
+  await button("保存草稿").click();
+  await expect(button("发布")).toBeEnabled();
+  assert.deepEqual(bodies.at(-1).definition.content, {
+    type: "region", x_ratio: 0.0071, y_ratio: 0.05, w_ratio: 0.9929, h_ratio: 0.95,
+  });
   const image = {
     name: "sample.png",
     mimeType: "image/png",
@@ -664,8 +710,8 @@ export async function checkWork(page, origin) {
   await page.mouse.down();
   await page.mouse.move(box.x + 80, box.y + 80);
   await page.mouse.up();
-  await expect(field("宽度比例")).toHaveValue("0.3");
-  await field("宽度比例").fill("0.5");
+  await expect(field("宽度（%）")).toHaveValue("30");
+  await field("宽度（%）").fill("50");
   await button("保存草稿").click();
   await expect(button("发布")).toBeEnabled();
   assert.deepEqual(bodies.at(-1).definition.content, {

@@ -38,7 +38,9 @@ Sage 消费 Mud 的 `ListWorkOperationsResponse`。操作详情及步骤表单�
 
 ## 编辑交互
 
-[识别区域编辑器](../../src/features/plugins/WorkResourceEditor.vue)在 default 和自建插件内共用 Mud 客户端提供的[预设](../../../docs/iterations/2026-12-plugin-action/wecom-regions.md)。选择后可查看位置、像素范围和条件，未标定项禁用。已有自定义名称保留。切回自定义后可框选和修改比例。新预设资源按个人草稿保存，正式发布后才供动作选择。
+[识别区域编辑器](../../src/features/plugins/WorkResourceEditor.vue)在 default 和自建插件内共用 Mud 客户端提供的[预设](../../../docs/iterations/2026-12-plugin-action/wecom-regions.md)。选择后可查看位置、百分比、标定像素和条件，未开放项禁用。已有自定义名称保留。预设按原始比例保存，展示小数不写回签名数据。正式发布后才供动作选择。
+
+自定义区域用百分比输入。X 和 Y 是左上角偏移，宽度和高度是选区尺寸。水平两项相对目标窗口宽度，垂直两项相对目标窗口高度。预览跟随输入或样图框选。宽高必须为正，X 加宽度、Y 加高度分别不得超过 100%。提交时按比例写入 `x_ratio`、`y_ratio`、`w_ratio`、`h_ratio`。例如输入 12.5 保存为 0.125。复制预设会在当前草稿去掉 `wecomPreset`，不会改动预设库。自定义区域不继承主聊天区对侧栏展开的处理，使用前需核对目标窗口。PNG 模板裁剪保持原比例输入。
 
 遵守[页面导航、标题与焦点](workspace-ui.md#页面导航标题与焦点)。工作插件、插件动作、插件资源和可用操作共享紧凑列表结构。新建插件在短表单中填写标识并创建，空插件显示从未发布。
 
