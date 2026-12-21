@@ -14,7 +14,7 @@ import type {
 } from "maia-mud-client";
 import type { AccountResourceApi, NameApi, TerminalBindingApi, TerminalRelogin, WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
-import { createBindingPage, exitBeforeBinding } from "./binding-page";
+import { createBindingPage, exitBeforeBinding, exitBeforeRelogin } from "./binding-page";
 import type { BindingDialogRecovery } from "./binding-dialog-recovery";
 import type { ReloginRecovery } from "./relogin-recovery";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
@@ -139,15 +139,15 @@ const bindingReason = computed(() => ({
   wecom_start_unavailable: "终端无法启动受信任的企业微信，请核对企业微信安装。",
   interactive_desktop_unavailable: "终端未能切换到可操作的企业微信窗口。请确认 Windows 已解锁，并在终端空闲时重试。",
   wecom_observation_unavailable: "终端暂时无法判断企业微信的登录状态。",
-  exit_session_unverified: exitBeforeBinding,
-  wecom_exit_unavailable: exitBeforeBinding,
+  exit_session_unverified: props.relogin ? exitBeforeRelogin : exitBeforeBinding,
+  wecom_exit_unavailable: props.relogin ? exitBeforeRelogin : exitBeforeBinding,
   login_qr_unavailable: "终端未能取得有效的企业微信登录二维码。请保持登录窗口在前台且无遮挡，并确认终端的 Windows 显示缩放为 100%。如已调整缩放，请从系统托盘退出并重新启动企业微信，再重试。",
 }));
 const preparationText = {
   checking_wecom: "正在检查终端上的企业微信…",
   starting_wecom: "正在启动企业微信…",
   checking_login: "正在检查企业微信登录状态…",
-  awaiting_exit: exitBeforeBinding,
+  awaiting_exit: props.relogin ? exitBeforeRelogin : exitBeforeBinding,
   exiting_wecom: "正在退出已确认的企业微信会话…",
   preparing_qr: "正在准备登录二维码…请保持终端上的企业微信登录窗口在前台且无遮挡。当前仅支持 Windows 显示缩放 100%。",
   refreshing_qr: "正在刷新登录二维码…",

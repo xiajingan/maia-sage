@@ -22,6 +22,7 @@ const pendingSchema = Type.Array(Type.Object({
   terminalId: id,
   operationId: Type.Optional(id),
   completedAt: Type.Optional(Type.Integer({ minimum: 1 })),
+  unknownAcknowledgedAt: Type.Optional(Type.Integer({ minimum: 1 })),
   input: Type.Union([
     Type.Object({ mode: Type.Literal("exit"), requestId }, { additionalProperties: false }),
     Type.Object({ mode: Type.Literal("unbind_and_exit"), requestId, accountId: id, bindingVersion: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }),
@@ -56,6 +57,7 @@ export function createWecomExitPage(
   changed: () => void,
   storageKey?: () => string | undefined,
 ) {
+  const cancelled = reactive(new Set<string>());
   const records = reactive(new Map<string, ExitRecord>());
   const pending = shallowRef<PendingExit[]>([]);
   const activeId = shallowRef<string>();
@@ -72,10 +74,14 @@ export function createWecomExitPage(
     } catch { /* Session storage may be disabled. */ }
   }
 
+  function waitSince(item: PendingExit) {
+    return item.completedAt ?? item.unknownAcknowledgedAt;
+  }
+
   function remember(record: PendingExit, remove = false) {
-    const { terminalId, operationId, input, completedAt } = record;
+    const { terminalId, operationId, input, completedAt, unknownAcknowledgedAt } = record;
     const remaining = pending.value.filter((item) => item.terminalId !== terminalId);
-    pending.value = remove ? remaining : [...remaining, { terminalId, operationId, input, completedAt }];
+    pending.value = remove ? remaining : [...remaining, { terminalId, operationId, input, completedAt, unknownAcknowledgedAt }];
     const key = storageKey?.();
     if (!key) return;
     try {
@@ -146,6 +152,7 @@ export function createWecomExitPage(
       }
       record.issue = undefined;
       record.operation = updated;
+      if (updated.mode === "exit" && updated.phase === "cancelled") cancelled.add(record.terminalId);
       if (updated.mode === "exit" && updated.phase === "completed") record.completedAt = Date.now();
       if (!operationId || record.completedAt) {
         record.operationId = updated.operationId;
@@ -194,22 +201,30 @@ export function createWecomExitPage(
     if (!requests || active.value) return;
     if (!records.has(terminalId)) {
       const saved = pending.value.find((item) => item.terminalId === terminalId);
-      if (saved?.completedAt) return;
+      if (saved && waitSince(saved)) return;
       const input = saved?.input ?? (intent && { ...intent, requestId: globalThis.crypto.randomUUID() });
       if (!input) return;
       const record = { terminalId, name, input, operationId: saved?.operationId };
       records.set(terminalId, record);
     }
+    cancelled.delete(terminalId);
     activeId.value = terminalId;
     void check();
   }
 
-  function close() {
+  function close(acknowledgeUnknown = false) {
     const record = active.value;
     clearTimeout(timer);
     if (!record) return;
     hideEvidence(record);
     activeId.value = undefined;
+    if (acknowledgeUnknown && !record.busy && !record.issue && record.input.mode === "exit" &&
+        record.operation?.phase === "unknown") {
+      records.delete(record.terminalId);
+      remember({ ...record, unknownAcknowledgedAt: Date.now() });
+      changed();
+      return;
+    }
     record.closeRequested = true;
     manageClosed(record);
   }
@@ -220,20 +235,26 @@ export function createWecomExitPage(
     lifetime.abort();
     lifetime = new AbortController();
     records.clear();
+    cancelled.clear();
     pending.value = [];
   }
 
   function observe(terminalId: string, login: GetTerminalResponse["wecomLogin"]) {
     const saved = pending.value.find((item) => item.terminalId === terminalId);
-    if (saved?.completedAt && login && login.state !== "unknown" && freshLoginAfter(login, saved.completedAt)) {
+    if (login?.state === "signed_out") cancelled.delete(terminalId);
+    if (!saved) return;
+    const after = waitSince(saved);
+    if (after && login && login.state !== "unknown" && freshLoginAfter(login, after)) {
       remember(saved, true);
     }
   }
 
   return {
     active, open, close, clear, restore, check, observe,
-    waiting: (id: string) => pending.value.some((item) => item.terminalId === id && item.completedAt),
-    has: (id: string) => records.has(id) || pending.value.some((item) => item.terminalId === id && !item.completedAt),
+    wasCancelled: (id: string) => cancelled.has(id),
+    waitingUnknown: (id: string) => pending.value.some((item) => item.terminalId === id && item.unknownAcknowledgedAt),
+    waiting: (id: string) => pending.value.some((item) => item.terminalId === id && waitSince(item)),
+    has: (id: string) => records.has(id) || pending.value.some((item) => item.terminalId === id && !waitSince(item)),
     confirm: (digest: string) => active.value?.operation?.evidence?.digest === digest && run(active.value, "confirm"),
   };
 }

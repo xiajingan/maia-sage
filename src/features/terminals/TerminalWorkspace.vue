@@ -169,6 +169,7 @@ const filterButton = useTemplateRef("filterButton");
 const refreshButton = useTemplateRef("refreshButton");
 function bindingBlock(terminal: GetTerminalResponse) {
   if (terminal.binding?.state !== "unbound") return "终端绑定状态已变化，请重新核对。";
+  if (exit.waitingUnknown(terminal.terminalId)) return "退出结果未知，请人工核对企微，等待终端上报新的窗口状态。";
   if (exit.waiting(terminal.terminalId)) return "退出成功，等待终端上报新的企微窗口状态。";
   if (exit.has(terminal.terminalId)) return "请先查看企微退出操作，核对退出结果。";
   if (terminal.wecomLogin?.state === "signed_in")
@@ -181,7 +182,9 @@ const records = computed(() => result.value?.items.map((terminal) => {
   const block = unbound && bindingBlock(terminal);
   const standaloneExit = unbound && !!exitRequests && !exit.has(terminal.terminalId) &&
     canCreateExit(terminal, { mode: "exit" });
-  if (standaloneExit) status.guidance = "绑定前请先退出企微。退出成功后，需另点「绑定企微账号」。";
+  if (standaloneExit) status.guidance = exit.wasCancelled(terminal.terminalId)
+    ? "退出已取消。再次操作前请先返回企微主窗口。"
+    : "绑定前请先退出企微。退出成功后，需另点「绑定企微账号」。";
   else if (block && current.value && !refreshing.value && terminal.connection === "online" &&
     terminalAccessState(terminal) === "registered") status.guidance = block;
   const notice = accessNotices.get(terminal.terminalId);
@@ -328,14 +331,14 @@ function closeUnbind() {
   unbindTrigger = undefined;
 }
 
-function closeExit() {
+function closeExit(acknowledgeUnknown = false) {
   const record = exitTarget.value;
   if (record?.input.mode === "relogin_cleanup" && record.operation?.phase === "completed") {
     const saved = reloginRecovery.get(record.terminalId);
     if (saved?.operationId === record.input.reloginOperationId && saved.cleanupObservedAfter === undefined)
       reloginRecovery.save(record.terminalId, { ...saved, cleanupObservedAfter: Date.now() });
   }
-  exit.close();
+  exit.close(acknowledgeUnknown);
   restoreRowFocus(exitTrigger);
   exitTrigger = undefined;
 }
@@ -991,7 +994,7 @@ onBeforeUnmount(() => {
     :can-manage="exitCurrent"
     @check="exit.check"
     @confirm="exitCurrent && exit.confirm($event)"
-    @close="closeExit()"
+    @close="closeExit"
   />
 
   <dialog

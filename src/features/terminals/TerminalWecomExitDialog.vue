@@ -11,7 +11,7 @@ const props = defineProps<{
   rejected?: boolean;
   canManage: boolean;
 }>();
-const emit = defineEmits<{ confirm: [digest: string]; check: []; close: [] }>();
+const emit = defineEmits<{ confirm: [digest: string]; check: []; close: [acknowledgeUnknown?: boolean] }>();
 const dialog = useTemplateRef("dialog");
 const loadedImage = useTemplateRef("evidenceImage");
 const imageState = shallowRef<{ digest: string; loaded: boolean }>();
@@ -25,6 +25,7 @@ const evidence = computed(() => props.canManage && phase.value === "awaiting_con
   ? props.operation?.evidence : undefined);
 const imageReady = computed(() => imageState.value?.digest === evidence.value?.digest && imageState.value?.loaded);
 const imageFailed = computed(() => imageState.value?.digest === evidence.value?.digest && imageState.value?.loaded === false);
+const unknownExit = computed(() => props.mode === "exit" && !props.issue && phase.value === "unknown");
 const acknowledge = computed(() => props.rejected || (!props.issue && ["completed", "failed", "cancelled"].includes(phase.value)));
 const shouldCheck = computed(() => !props.rejected && (Boolean(props.issue) || phase.value === "unknown"));
 const canConfirm = computed(() => !props.busy && (acknowledge.value || shouldCheck.value || (evidence.value && imageReady.value)));
@@ -36,8 +37,10 @@ const status = computed(() => ({
     ? "企业微信退出成功。终端上报登录窗口后，请在终端列表另点「绑定企微账号」。"
     : "企业微信已退出。",
   failed: "企业微信退出未完成。",
-  unknown: "尚未确认企业微信是否已退出。点击「确认」可查询原操作。",
-  cancelled: "退出操作已取消。",
+  unknown: unknownExit.value
+    ? "退出结果未知，请人工核对终端上的企微。点击「我已知晓」后，等待新的窗口状态，再决定是否继续。"
+    : "尚未确认企业微信是否已退出。点击「确认」可查询原操作。",
+  cancelled: props.mode === "exit" ? "退出已取消。再次操作前请先返回企微主窗口。" : "退出操作已取消。",
 })[phase.value]);
 const reasonText: Record<string, string> = {
   UNBIND_NOT_CONFIRMED: "暂时无法确认账号是否已解绑，请核对终端的绑定状态。",
@@ -67,6 +70,10 @@ function recordImageLoad(event: globalThis.Event, loaded: boolean) {
 
 function confirm() {
   if (!canConfirm.value) return;
+  if (unknownExit.value) {
+    emit("close", true);
+    return;
+  }
   if (acknowledge.value) {
     emit("close");
     return;
@@ -150,7 +157,7 @@ onBeforeUnmount(() => dialog.value?.close());
           autofocus
           @click="emit('close')"
         >
-          取消
+          {{ unknownExit ? "稍后处理" : "取消" }}
         </button>
         <button
           type="button"
@@ -158,7 +165,7 @@ onBeforeUnmount(() => dialog.value?.close());
           :disabled="!canConfirm"
           @click="confirm"
         >
-          确认
+          {{ unknownExit ? "我已知晓" : "确认" }}
         </button>
       </div>
     </div>

@@ -7,6 +7,7 @@ const POLL_INTERVAL_MS = 3000;
 const QR_WAIT_MS = 20_000;
 const MAX_POLLS = 120;
 const RESCAN_WAIT_MS = 30_000;
+export const exitBeforeRelogin = "原账号绑定保留。请在终端核对企微登录状态，回到登录窗口后再点「重新登录企微」。";
 export const exitBeforeBinding = "目标终端的企微已登录，尚未进入待扫码状态。请回到终端列表，先退出企微，再点击「绑定企微账号」。";
 const EXIT_CHECK_RECOVERY = "终端须空闲且企微已退出，请核对终端后重试。";
 type Operation = IssueTerminalBindingOperationResponse;
@@ -155,7 +156,7 @@ export function createBindingPage(
             : "当前无法发起绑定。请核对终端已在线、空闲、具备绑定能力且没有绑定其他账号。");
         if (status === 409 && error instanceof ApiFailure && error.recovery === EXIT_CHECK_RECOVERY) {
           if (expected.rescanUntil !== undefined) keepWaitingForRescan(expected.instanceId, expected.rescanUntil);
-          else message.value = exitBeforeBinding;
+          else message.value = relogin ? exitBeforeRelogin : exitBeforeBinding;
         }
       } else {
         message.value = expected.operationId

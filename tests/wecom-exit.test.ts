@@ -276,3 +276,37 @@ test("确认已发出后关闭，迟到的独立退出完成结果仍须等新�
   expect(page.waiting("101")).toBe(false);
   page.clear();
 });
+
+// TC-SAGE-005
+test("独立退出请求丢失只查原操作，明确未知须本人知晓后等新观测", async () => {
+  vi.useFakeTimers();
+  const create = vi.fn().mockResolvedValue({ ...awaiting, mode: "exit" });
+  const confirm = vi.fn().mockRejectedValue(new Error("timeout"));
+  const get = vi.fn().mockResolvedValue({ ...prepare, mode: "exit", phase: "unknown" });
+  const cancel = vi.fn();
+  const page = createWecomExitPage({ create, get, confirm, cancel }, vi.fn());
+  page.open("101", "终端", { mode: "exit" });
+  await vi.advanceTimersByTimeAsync(0);
+  await page.confirm(evidence.digest);
+  page.close(true);
+  expect(page.has("101")).toBe(true);
+  page.open("101", "终端");
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(get).toHaveBeenCalledTimes(1);
+  page.close();
+  expect(page.has("101")).toBe(true);
+  page.open("101", "终端");
+  await vi.advanceTimersByTimeAsync(0);
+  page.close(true);
+  expect(page.has("101")).toBe(false);
+  expect(page.waitingUnknown("101")).toBe(true);
+  const old = new Date().toISOString();
+  await vi.advanceTimersByTimeAsync(1000);
+  page.observe("101", { state: "signed_out", observedAt: old });
+  expect(page.waiting("101")).toBe(true);
+  page.observe("101", { state: "signed_out", observedAt: new Date().toISOString() });
+  expect(page.waiting("101")).toBe(false);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(cancel).not.toHaveBeenCalled();
+  page.clear();
+});

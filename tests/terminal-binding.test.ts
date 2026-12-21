@@ -350,3 +350,14 @@ test("获取凭据时检测到已登录，不再发出单企业绑定请求", as
   expect(page.pendingInstanceId.value).toBeUndefined();
   page.dispose();
 });
+
+// TC-SAGE-005
+test("重新登录遇到退出前提冲突不得提示新绑定", async () => {
+  const { api, session } = await harness(() =>
+    Response.json({ code: "CONFLICT", recovery: EXIT_RECOVERY, message: "冲突", requestId: "exit" }, { status: 409 }));
+  const page = createBindingPage(api, session, "101", { accountId: "25", bindingVersion: 4 });
+  await page.issue("20");
+  expect(page.message.value).toContain("原账号绑定保留");
+  expect(page.message.value).not.toContain("绑定企微账号");
+  page.dispose();
+});
