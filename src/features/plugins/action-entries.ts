@@ -156,9 +156,9 @@ export function canUpgradeReferences(detail: Detail) {
   )
     return false;
   const entries = builtinEntries(detail);
-  if (detail.publishedVersion === 3 || detail.publishedVersion === 4 || detail.publishedVersion === 5 || detail.publishedVersion === 6) {
+  if (detail.publishedVersion === 3 || detail.publishedVersion === 4 || detail.publishedVersion === 5 || detail.publishedVersion === 6 || detail.publishedVersion === 7) {
     const expected = {
-      send: ["1", detail.publishedVersion === 6 ? 3 : 2], bind_login: ["24", 1], bind: ["2", Math.min(detail.publishedVersion, 5)],
+      send: ["1", detail.publishedVersion === 7 ? 4 : detail.publishedVersion === 6 ? 3 : 2], bind_login: ["24", 1], bind: ["2", detail.publishedVersion === 7 ? 6 : Math.min(detail.publishedVersion, 5)],
       exit_preview: ["17", 2], exit: ["3", 2],
     } as const;
     return detail.actions.length === 11 &&
@@ -168,7 +168,7 @@ export function canUpgradeReferences(detail: Detail) {
         return entry.id === id && entry.version === version;
       }) &&
       [...referenceIds].every((id) => detail.actions.some((a) =>
-        a.id === id && a.definition.kind === "sub_action" && a.version === 1,
+        a.id === id && a.definition.kind === "sub_action" && a.version === (detail.publishedVersion === 7 && id === "19" ? 2 : 1),
       ));
   }
   if (
