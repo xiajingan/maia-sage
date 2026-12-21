@@ -7,6 +7,7 @@ const POLL_INTERVAL_MS = 3000;
 const QR_WAIT_MS = 20_000;
 const MAX_POLLS = 120;
 const RESCAN_WAIT_MS = 30_000;
+export const exitBeforeBinding = "目标终端的企微已登录，尚未进入待扫码状态。请回到终端列表，先退出企微，再点击「绑定企微账号」。";
 const EXIT_CHECK_RECOVERY = "终端须空闲且企微已退出，请核对终端后重试。";
 type Operation = IssueTerminalBindingOperationResponse;
 
@@ -15,6 +16,7 @@ export function createBindingPage(
   session: ReturnType<typeof createSessionController>,
   terminalId: string,
   relogin?: TerminalRelogin,
+  bindingBlock?: () => string | undefined,
 ) {
   const root = session.state.session;
   const activity = relogin ? "重新登录" : "绑定";
@@ -107,9 +109,17 @@ export function createBindingPage(
     busy.value = true;
     message.value = "";
     try {
-      const result = await session.withAccess(signal, (token) =>
-        request(token, signal),
-      );
+      const result = await session.withAccess(signal, async (token) => {
+        if (!expected.operationId && !relogin) {
+          const blocked = bindingBlock?.();
+          if (blocked) {
+            pendingInstanceId.value = undefined;
+            message.value = blocked;
+            return;
+          }
+        }
+        return request(token, signal);
+      });
       if (signal.aborted || !result) return;
       if (
         result.terminalId !== terminalId ||
@@ -145,7 +155,7 @@ export function createBindingPage(
             : "当前无法发起绑定。请核对终端已在线、空闲、具备绑定能力且没有绑定其他账号。");
         if (status === 409 && error instanceof ApiFailure && error.recovery === EXIT_CHECK_RECOVERY) {
           if (expected.rescanUntil !== undefined) keepWaitingForRescan(expected.instanceId, expected.rescanUntil);
-          else message.value = "目标终端的企微已登录，尚未进入待扫码状态。请先独立核对并退出企微，再发起绑定。";
+          else message.value = exitBeforeBinding;
         }
       } else {
         message.value = expected.operationId

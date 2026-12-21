@@ -68,3 +68,12 @@ it("does not present legacy capability counts as permission to exit", () => {
   });
   expect(combineReadiness([legacy]).ready).toBe(1);
 });
+
+// TC-SAGE-005
+it("检测到企微主窗口时引导本人先退出再另点绑定", () => {
+  const result = combineReadiness([{
+    total: 1, ready: 0, unknown: 0, nextCursor: null,
+    reasons: [{ code: "login_active", count: 1 }],
+  }], "bind");
+  expect(result.waiting).toEqual(["请在终端列表先退出企微，退出成功后再点「绑定企微账号」"]);
+});

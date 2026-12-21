@@ -202,3 +202,77 @@ test("发起后丢失响应，刷新不自动调用，用户查看时使用原�
     vi.unstubAllGlobals();
   }
 });
+
+// TC-SAGE-005
+test("独立退出成功后跨页等待新观测，旧状态和未知都不能解锁绑定", async () => {
+  vi.useFakeTimers();
+  let saved: string | undefined;
+  vi.stubGlobal("sessionStorage", {
+    getItem: () => saved,
+    setItem: (_key: string, value: string) => { saved = value; },
+    removeItem: () => { saved = undefined; },
+  });
+  const create = vi.fn().mockResolvedValue({ ...awaiting, mode: "exit" });
+  const confirm = vi.fn().mockResolvedValue({ ...prepare, mode: "exit", phase: "completed" });
+  const page = createWecomExitPage({ create, confirm, get: vi.fn(), cancel: vi.fn() }, vi.fn(), () => "test");
+  page.open("101", "测试终端", { mode: "exit" });
+  await vi.advanceTimersByTimeAsync(0);
+  await page.confirm(evidence.digest);
+  page.close();
+  expect(page.has("101")).toBe(false);
+  expect(page.waiting("101")).toBe(true);
+  expect(saved).not.toMatch(/image|digest/);
+  page.clear();
+  page.restore();
+  const old = new Date().toISOString();
+  await vi.advanceTimersByTimeAsync(5000);
+  page.observe("101", { state: "signed_out", observedAt: old });
+  page.observe("101", { state: "unknown", observedAt: new Date().toISOString() });
+  expect(page.waiting("101")).toBe(true);
+  page.observe("101", { state: "signed_out", observedAt: new Date().toISOString() });
+  expect(page.waiting("101")).toBe(false);
+  expect(saved).toBeUndefined();
+  vi.unstubAllGlobals();
+});
+
+// TC-SAGE-005
+test("独立退出预览到期即清除截图，不再发出确认或进入成功等待", async () => {
+  vi.useFakeTimers();
+  const expired = { ...awaiting, mode: "exit", expiresAt: new Date(Date.now() + 500).toISOString() };
+  const confirm = vi.fn();
+  const get = vi.fn().mockResolvedValue({ ...expired, phase: "failed", reason: "CONFIRMATION_EXPIRED" });
+  const page = createWecomExitPage({ create: vi.fn().mockResolvedValue(expired), confirm, get, cancel: vi.fn() }, vi.fn());
+  page.open("101", "终端", { mode: "exit" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(page.active.value?.operation?.evidence).toEqual(evidence);
+  await vi.advanceTimersByTimeAsync(500);
+  await page.confirm(evidence.digest);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(page.active.value?.operation?.evidence).toBeUndefined();
+  expect(page.active.value?.operation?.reason).toBe("CONFIRMATION_EXPIRED");
+  page.close();
+  expect(page.waiting("101")).toBe(false);
+});
+
+// TC-SAGE-005
+test("确认已发出后关闭，迟到的独立退出完成结果仍须等新的企微观测", async () => {
+  vi.useFakeTimers();
+  const cancel = vi.fn();
+  const create = vi.fn().mockResolvedValue({ ...awaiting, mode: "exit" });
+  const confirm = vi.fn().mockResolvedValue({ ...prepare, mode: "exit", phase: "completed" });
+  const page = createWecomExitPage({ create, confirm, get: vi.fn(), cancel }, vi.fn());
+  page.open("101", "终端", { mode: "exit" });
+  await vi.advanceTimersByTimeAsync(0);
+  const done = page.confirm(evidence.digest);
+  page.close();
+  await done;
+  expect(page.active.value).toBeUndefined();
+  expect(page.waiting("101")).toBe(true);
+  page.open("101", "终端", { mode: "exit" });
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(cancel).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1_000);
+  page.observe("101", { state: "signed_in", observedAt: new Date().toISOString() });
+  expect(page.waiting("101")).toBe(false);
+  page.clear();
+});

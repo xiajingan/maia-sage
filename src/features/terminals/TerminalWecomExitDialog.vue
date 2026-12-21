@@ -32,7 +32,9 @@ const status = computed(() => ({
   preparing: "正在获取终端上的企微登录身份…",
   awaiting_confirmation: evidence.value ? "请核对截图中的公司名称、用户名和头像。" : "当前无法核对登录身份。",
   executing: "Celt 正在退出企业微信…",
-  completed: "企业微信已退出。",
+  completed: props.mode === "exit"
+    ? "企业微信退出成功。终端上报登录窗口后，请在终端列表另点「绑定企微账号」。"
+    : "企业微信已退出。",
   failed: "企业微信退出未完成。",
   unknown: "尚未确认企业微信是否已退出。点击「确认」可查询原操作。",
   cancelled: "退出操作已取消。",
@@ -103,6 +105,9 @@ onBeforeUnmount(() => dialog.value?.close());
       </p>
       <p v-if="mode === 'unbind_and_exit' && operation">
         企微账号绑定：{{ operation.unbound ? "已解绑" : "本次操作尚未解绑" }}
+      </p>
+      <p v-if="mode === 'exit' && evidence">
+        确认后将退出截图中的企微账号。退出后不会自动发起绑定。
       </p>
       <p v-if="mode === 'relogin_cleanup'">
         当前操作保留原企微账号绑定。

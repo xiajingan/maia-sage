@@ -339,3 +339,14 @@ test("企微账号页只接受唯一回跳参数并沿用同源授权会话", as
   await expect(Promise.all(requests.map((request) => request.json())))
     .resolves.toEqual([{}, { state, code }, { context }, { context, bindingCode }]);
 });
+
+// TC-SAGE-005
+test("获取凭据时检测到已登录，不再发出单企业绑定请求", async () => {
+  const { api, session, requests } = await harness(() => Response.json({}));
+  const page = createBindingPage(api, session, "101", undefined, () => "先退出企微");
+  await page.issue("20");
+  expect(requests).toHaveLength(0);
+  expect(page.message.value).toBe("先退出企微");
+  expect(page.pendingInstanceId.value).toBeUndefined();
+  page.dispose();
+});

@@ -25,3 +25,8 @@ export function loginDeadline(login: Login) {
     deadlines.get(login) ?? (observed <= Date.now() ? observed + lifetimeMs : 0)
   );
 }
+
+export function freshLoginAfter(login: Login, after: number) {
+  const deadline = loginDeadline(login);
+  return deadline > Date.now() && deadline - lifetimeMs > after;
+}

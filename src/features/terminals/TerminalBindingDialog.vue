@@ -14,7 +14,7 @@ import type {
 } from "maia-mud-client";
 import type { AccountResourceApi, NameApi, TerminalBindingApi, TerminalRelogin, WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
-import { createBindingPage } from "./binding-page";
+import { createBindingPage, exitBeforeBinding } from "./binding-page";
 import type { BindingDialogRecovery } from "./binding-dialog-recovery";
 import type { ReloginRecovery } from "./relogin-recovery";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
@@ -27,6 +27,7 @@ const props = defineProps<{
   relogin?: TerminalRelogin & { instanceId: string };
   recovery?: ReloginRecovery;
   bindingRecovery?: BindingDialogRecovery;
+  bindingBlock?: string;
   cleanupAvailable?: boolean;
   canVerifyExisting?: boolean;
   getBoundName?: NameApi["getTerminalBindingNameConfig"];
@@ -76,7 +77,7 @@ const {
 } = createBindingPage(props.api, props.controller, props.terminal.terminalId, props.relogin && {
   accountId: props.relogin.accountId, bindingVersion: props.relogin.bindingVersion,
   ...(props.relogin.verifyExisting && { verifyExisting: true }),
-});
+}, () => props.bindingBlock);
 const verifyingExisting = computed(() => operation.value?.verifyExisting ?? requestedExistingVerification.value);
 const activity = computed(() => props.relogin ? (verifyingExisting.value ? "核验" : "重新登录") : "绑定");
 const title = computed(() => props.relogin ? (verifyingExisting.value ? "再次核验企微登录" : "重新登录企微") : "企微账号绑定");
@@ -138,15 +139,15 @@ const bindingReason = computed(() => ({
   wecom_start_unavailable: "终端无法启动受信任的企业微信，请核对企业微信安装。",
   interactive_desktop_unavailable: "终端未能切换到可操作的企业微信窗口。请确认 Windows 已解锁，并在终端空闲时重试。",
   wecom_observation_unavailable: "终端暂时无法判断企业微信的登录状态。",
-  exit_session_unverified: "目标终端的企微已登录，尚未进入待扫码状态。请先独立核对并退出企微，再发起绑定。",
-  wecom_exit_unavailable: "目标终端的企微已登录，尚未进入待扫码状态。请先独立核对并退出企微，再发起绑定。",
+  exit_session_unverified: exitBeforeBinding,
+  wecom_exit_unavailable: exitBeforeBinding,
   login_qr_unavailable: "终端未能取得有效的企业微信登录二维码。请保持登录窗口在前台且无遮挡，并确认终端的 Windows 显示缩放为 100%。如已调整缩放，请从系统托盘退出并重新启动企业微信，再重试。",
 }));
 const preparationText = {
   checking_wecom: "正在检查终端上的企业微信…",
   starting_wecom: "正在启动企业微信…",
   checking_login: "正在检查企业微信登录状态…",
-  awaiting_exit: "目标终端的企微已登录，尚未进入待扫码状态。请先独立核对并退出企微，再发起绑定。",
+  awaiting_exit: exitBeforeBinding,
   exiting_wecom: "正在退出已确认的企业微信会话…",
   preparing_qr: "正在准备登录二维码…请保持终端上的企业微信登录窗口在前台且无遮挡。当前仅支持 Windows 显示缩放 100%。",
   refreshing_qr: "正在刷新登录二维码…",
@@ -190,7 +191,7 @@ async function loadInstances(cursor?: string) {
       initialListPending = false;
       if (selectable.value.length === 1 && !cursor && result.nextCursor === null) {
         selected.value = selectable.value[0]!.instanceId;
-        if (firstList && !props.bindingRecovery && props.terminal.connection === "online")
+        if (firstList && !props.bindingRecovery && !props.bindingBlock && props.terminal.connection === "online")
           void issue(selected.value);
       }
     }
@@ -390,7 +391,13 @@ onBeforeUnmount(() => {
             {{ bindingReason[operation.safeReason] }}
           </p>
         </div>
-        <div v-if="pendingInstanceId && !busy">
+        <p
+          v-if="bindingBlock && !relogin"
+          role="status"
+        >
+          {{ bindingBlock }}
+        </p>
+        <div v-else-if="pendingInstanceId && !busy">
           <button @click="issue(pendingInstanceId)">
             核对原{{ activity }}请求
           </button>

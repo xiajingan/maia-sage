@@ -31,6 +31,7 @@ import ResourceRow from "../../ui/ResourceRow.vue";
 import ResourceMenu from "../../ui/ResourceMenu.vue";
 import StatusText from "../../ui/StatusText.vue";
 import AffectedTasksDialog from "../tasks/AffectedTasksDialog.vue";
+import { exitBeforeBinding } from "./binding-page";
 import { canStartExit, useCurrentTerminals } from "./current-terminals";
 import { createTerminalPage, type UnbindInput } from "./terminal-page";
 import TerminalBindingDialog from "./TerminalBindingDialog.vue";
@@ -166,8 +167,23 @@ const exitCurrent = computed(() => !!exitTarget.value && canConfirmExit(exitTarg
 const details = ref(new Set<string>());
 const filterButton = useTemplateRef("filterButton");
 const refreshButton = useTemplateRef("refreshButton");
+function bindingBlock(terminal: GetTerminalResponse) {
+  if (terminal.binding?.state !== "unbound") return "终端绑定状态已变化，请重新核对。";
+  if (exit.waiting(terminal.terminalId)) return "退出成功，等待终端上报新的企微窗口状态。";
+  if (exit.has(terminal.terminalId)) return "请先查看企微退出操作，核对退出结果。";
+  if (terminal.wecomLogin?.state === "signed_in")
+    return canManageExit(terminal) && exitRequests ? exitBeforeBinding : "请联系终端管理员先退出企微，再绑定账号。";
+  if (!current.value || refreshing.value) return "请等待终端状态更新后再绑定。";
+}
 const records = computed(() => result.value?.items.map((terminal) => {
   const status = terminalListStatus(terminal, current.value);
+  const unbound = terminal.binding?.state === "unbound" && !revoked(terminal);
+  const block = unbound && bindingBlock(terminal);
+  const standaloneExit = unbound && !!exitRequests && !exit.has(terminal.terminalId) &&
+    canCreateExit(terminal, { mode: "exit" });
+  if (standaloneExit) status.guidance = "绑定前请先退出企微。退出成功后，需另点「绑定企微账号」。";
+  else if (block && current.value && !refreshing.value && terminal.connection === "online" &&
+    terminalAccessState(terminal) === "registered") status.guidance = block;
   const notice = accessNotices.get(terminal.terminalId);
   const bindingNotice = bindingNotices.get(terminal.terminalId);
   return {
@@ -175,6 +191,8 @@ const records = computed(() => result.value?.items.map((terminal) => {
     status,
     notice,
     bindingNotice,
+    standaloneExit,
+    showBinding: unbound && !block,
     actions: rowActions(terminal),
     attention: Boolean(status.guidance || notice?.phase === "unverified" || notice?.phase === "failed" || bindingNotice?.unverified),
   };
@@ -326,9 +344,13 @@ function canCreateExit(terminal: GetTerminalResponse, intent: WecomExitIntent) {
   if (!canManageExit(terminal)) return false;
   if (intent.mode === "relogin_cleanup") return true;
   return canStartExit(terminal) && (intent.mode === "exit"
-    ? terminal.binding?.state === "unbound" : canUnbind(terminal.terminalId, intent));
+    ? terminal.binding?.state === "unbound" && !exit.waiting(terminal.terminalId) : canUnbind(terminal.terminalId, intent));
 }
 
+function previewExit(terminal: GetTerminalResponse, event: globalThis.MouseEvent) {
+  if (event.currentTarget instanceof globalThis.HTMLButtonElement)
+    openExit(terminal, event.currentTarget, { mode: "exit" });
+}
 function openExit(terminal: GetTerminalResponse, trigger: globalThis.HTMLButtonElement, intent?: WecomExitIntent) {
   const latest = result.value?.items.find((row) => row.terminalId === terminal.terminalId);
   if (!latest || !(intent ? canCreateExit(latest, intent) : canViewExit(latest))) return;
@@ -407,6 +429,8 @@ function closeBinding() {
   bindingTrigger = undefined;
 }
 function openBinding(terminalId: string, event: globalThis.MouseEvent, relogin?: TerminalRelogin & { instanceId: string }) {
+  const terminal = result.value?.items.find((item) => item.terminalId === terminalId);
+  if (!terminal || (!relogin && bindingBlock(terminal))) return;
   if (event.currentTarget instanceof globalThis.HTMLButtonElement) bindingTrigger = event.currentTarget;
   bindingRelogin.value = relogin;
   bindingRecovery.value = undefined;
@@ -439,6 +463,7 @@ const revokeCurrent = computed(() =>
   }),
 );
 watch(result, (page) => {
+  for (const row of page?.items ?? []) exit.observe(row.terminalId, row.wecomLogin);
   const id = revokeTarget.value?.terminalId;
   if (id && !page?.items.some((terminal) => terminal.terminalId === id)) closeRevoke();
   const key = bindingStorageKey.value;
@@ -496,13 +521,6 @@ function rowActions(terminal: GetTerminalResponse) {
   if (exitPending && canViewExit(terminal)) actions.push({
     label: "查看企微退出操作",
     select: (trigger) => openExit(terminal, trigger),
-  });
-  else if (exitRequests && canManageExit(terminal) && binding?.state === "unbound" &&
-    canStartExit(terminal)) actions.push({
-    label: "退出企微",
-    danger: true,
-    disabled: !current.value,
-    select: (trigger) => openExit(terminal, trigger, { mode: "exit" }),
   });
   if (!props.api?.listAffectedFixedTasks) return actions;
   return [...actions, {
@@ -696,7 +714,7 @@ onBeforeUnmount(() => {
         role="list"
       >
         <li
-          v-for="{ terminal, status, notice, bindingNotice, actions } in visibleRecords"
+          v-for="{ terminal, status, notice, bindingNotice, actions, standaloneExit, showBinding } in visibleRecords"
           :key="terminal.terminalId"
         >
           <article
@@ -748,11 +766,19 @@ onBeforeUnmount(() => {
               </template>
               <template #actions>
                 <button
-                  v-if="bindingApi && !revoked(terminal) && terminal.binding?.state === 'unbound'"
+                  v-if="standaloneExit"
                   type="button"
                   class="terminal-bind-action"
                   :aria-describedby="`terminal-name-${terminal.terminalId}`"
-                  :disabled="exit.has(terminal.terminalId)"
+                  @click="previewExit(terminal, $event)"
+                >
+                  退出企微
+                </button>
+                <button
+                  v-else-if="bindingApi && showBinding"
+                  type="button"
+                  class="terminal-bind-action"
+                  :aria-describedby="`terminal-name-${terminal.terminalId}`"
                   @click="openBinding(terminal.terminalId, $event)"
                 >
                   绑定企微账号
@@ -896,6 +922,7 @@ onBeforeUnmount(() => {
     :relogin="bindingRelogin"
     :recovery="currentReloginRecovery"
     :binding-recovery="bindingRecovery"
+    :binding-block="bindingRelogin ? undefined : bindingBlock(bindingTerminal)"
     :can-verify-existing="current && canVerifyExistingLogin(bindingTerminal)"
     :cleanup-available="!!exitRequests && current && !exit.has(bindingTerminal.terminalId)"
     :api="bindingApi"

@@ -1,6 +1,8 @@
 import { computed, reactive, shallowRef } from "vue";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
+import type { GetTerminalResponse } from "maia-mud-client";
+import { freshLoginAfter } from "../../api/terminal-observation";
 import { ApiFailure } from "../../auth/session";
 import type { WecomExitIntent, WecomExitOperation } from "../../api/mud";
 
@@ -19,6 +21,7 @@ const requestId = Type.String({ pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-
 const pendingSchema = Type.Array(Type.Object({
   terminalId: id,
   operationId: Type.Optional(id),
+  completedAt: Type.Optional(Type.Integer({ minimum: 1 })),
   input: Type.Union([
     Type.Object({ mode: Type.Literal("exit"), requestId }, { additionalProperties: false }),
     Type.Object({ mode: Type.Literal("unbind_and_exit"), requestId, accountId: id, bindingVersion: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }),
@@ -69,10 +72,10 @@ export function createWecomExitPage(
     } catch { /* Session storage may be disabled. */ }
   }
 
-  function remember(record: ExitRecord, remove = false) {
-    const { terminalId, operationId, input } = record;
+  function remember(record: PendingExit, remove = false) {
+    const { terminalId, operationId, input, completedAt } = record;
     const remaining = pending.value.filter((item) => item.terminalId !== terminalId);
-    pending.value = remove ? remaining : [...remaining, { terminalId, operationId, input }];
+    pending.value = remove ? remaining : [...remaining, { terminalId, operationId, input, completedAt }];
     const key = storageKey?.();
     if (!key) return;
     try {
@@ -89,7 +92,7 @@ export function createWecomExitPage(
     if (record.busy) return;
     if (finished(record) && active.value !== record) {
       records.delete(record.terminalId);
-      remember(record, true);
+      if (!record.completedAt) remember(record, true);
     } else if (record.closeRequested) {
       record.closeRequested = false;
       if (!record.confirmSent) void run(record, "cancel");
@@ -143,7 +146,8 @@ export function createWecomExitPage(
       }
       record.issue = undefined;
       record.operation = updated;
-      if (!operationId) {
+      if (updated.mode === "exit" && updated.phase === "completed") record.completedAt = Date.now();
+      if (!operationId || record.completedAt) {
         record.operationId = updated.operationId;
         remember(record);
       }
@@ -190,6 +194,7 @@ export function createWecomExitPage(
     if (!requests || active.value) return;
     if (!records.has(terminalId)) {
       const saved = pending.value.find((item) => item.terminalId === terminalId);
+      if (saved?.completedAt) return;
       const input = saved?.input ?? (intent && { ...intent, requestId: globalThis.crypto.randomUUID() });
       if (!input) return;
       const record = { terminalId, name, input, operationId: saved?.operationId };
@@ -218,9 +223,17 @@ export function createWecomExitPage(
     pending.value = [];
   }
 
+  function observe(terminalId: string, login: GetTerminalResponse["wecomLogin"]) {
+    const saved = pending.value.find((item) => item.terminalId === terminalId);
+    if (saved?.completedAt && login && login.state !== "unknown" && freshLoginAfter(login, saved.completedAt)) {
+      remember(saved, true);
+    }
+  }
+
   return {
-    active, open, close, clear, restore, check,
-    has: (terminalId: string) => records.has(terminalId) || pending.value.some((item) => item.terminalId === terminalId),
+    active, open, close, clear, restore, check, observe,
+    waiting: (id: string) => pending.value.some((item) => item.terminalId === id && item.completedAt),
+    has: (id: string) => records.has(id) || pending.value.some((item) => item.terminalId === id && !item.completedAt),
     confirm: (digest: string) => active.value?.operation?.evidence?.digest === digest && run(active.value, "confirm"),
   };
 }

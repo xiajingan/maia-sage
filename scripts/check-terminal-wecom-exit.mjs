@@ -41,6 +41,10 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
     assert.deepEqual(route.request().postDataJSON(), { evidenceDigest: evidence.digest });
     if (blockedAt === "confirm") return route.fulfill({ status: 409, json: workspaceConflict });
     writes++;
+    if (operation.mode === "exit") {
+      operation = { ...operation, phase: "completed", evidence: undefined };
+      return route.fulfill({ json: operation });
+    }
     terminal.binding = { state: "unbound" };
     publish();
     operation = { ...operation, phase: "failed", unbound: true, evidence: undefined, reason: "DEVICE_EXIT_FAILED" };
@@ -82,6 +86,8 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
   const otherMenu = await openTerminalMenu(page, card("102"));
   await expect(otherMenu.getByRole("menuitem", { name: "退出企微", exact: true })).toHaveCount(0);
   await otherMenu.press("Escape");
+  await expect(card("102").getByRole("button", { name: /绑定企微账号|退出企微/ })).toHaveCount(0);
+  await expect(card("102")).toContainText("请联系终端管理员");
 
   await chooseTerminalAction(page, row, "解绑并退出企微");
   const unbindExit = page.getByRole("dialog", { name: "解绑并退出企微" });
@@ -115,7 +121,7 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
   await unbindExit.getByRole("button", { name: "确认", exact: true }).click();
 
   operation = { ...operation, mode: "exit", phase: "awaiting_confirmation", unbound: false, reason: undefined, evidence };
-  await chooseTerminalAction(page, row, "退出企微");
+  await row.getByRole("button", { name: "退出企微", exact: true }).click();
   const exit = page.getByRole("dialog", { name: "退出企微" });
   await expect(exit.getByRole("img")).toBeVisible();
   await expect(exit.getByRole("button")).toHaveText(["取消", "确认"]);
@@ -125,7 +131,7 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("sage.wecom-exit.pending.1.2"))).toBeNull();
 
   operation = { ...operation, phase: "unknown" };
-  await chooseTerminalAction(page, row, "退出企微");
+  await row.getByRole("button", { name: "退出企微", exact: true }).click();
   await expect(exit).toContainText("点击「确认」可查询原操作");
   await exit.getByRole("button", { name: "取消", exact: true }).click();
   assert.equal(cancellations, 1);
@@ -136,7 +142,7 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
   await expect(exit).toContainText("企业微信退出未完成");
   await exit.getByRole("button", { name: "确认", exact: true }).click();
   operation = { ...operation, phase: "awaiting_confirmation", evidence };
-  await chooseTerminalAction(page, row, "退出企微");
+  await row.getByRole("button", { name: "退出企微", exact: true }).click();
   await expect(exit).toContainText("请核对截图中的公司名称、用户名和头像");
   assert.equal(writes, 1);
   await page.keyboard.press("Escape");
@@ -146,13 +152,13 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
 
   operation = { ...operation, phase: "awaiting_confirmation", evidence };
   blockedAt = "start";
-  await chooseTerminalAction(page, row, "退出企微");
+  await row.getByRole("button", { name: "退出企微", exact: true }).click();
   await expect(exit.getByRole("alert")).toContainText(workspaceConflict.recovery);
   await expect(exit.getByRole("img")).toHaveCount(0);
   await exit.getByRole("button", { name: "确认", exact: true }).click();
 
   blockedAt = "confirm";
-  await chooseTerminalAction(page, row, "退出企微");
+  await row.getByRole("button", { name: "退出企微", exact: true }).click();
   await expect(exit.getByRole("img")).toBeVisible();
   await exit.getByRole("button", { name: "确认", exact: true }).click();
   await expect(exit.getByRole("alert")).toContainText(workspaceConflict.recovery);
@@ -160,4 +166,32 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
   await expect(exit.getByRole("button")).toHaveText(["取消", "确认"]);
   await exit.getByRole("button", { name: "确认", exact: true }).click();
   assert.equal(cancellations, 2);
+
+  blockedAt = undefined;
+  const bindingUrl = "**/api/mud/v1/terminals/101/binding-operations";
+  let bindCount = 0;
+  await page.route(bindingUrl, (route) => {
+    bindCount++;
+    return route.fulfill({ status: 409, json: workspaceConflict });
+  });
+  await row.getByRole("button", { name: "退出企微", exact: true }).click();
+  await expect(exit.getByRole("img")).toBeVisible();
+  await exit.getByRole("button", { name: "确认", exact: true }).click();
+  await expect(exit).toContainText("退出成功");
+  await expect(exit).toContainText("绑定企微账号");
+  await exit.getByRole("button", { name: "确认", exact: true }).click();
+  await expect(row).toContainText("等待终端上报");
+  await expect(row.getByRole("button", { name: /绑定企微账号|退出企微/ })).toHaveCount(0);
+  await page.clock.fastForward(3000);
+  terminal.wecomLogin = { state: "signed_out", observedAt: await page.evaluate(() => new Date().toISOString()) };
+  publish();
+  await refresh.click();
+  await expect(row).toContainText("检测到企微登录窗口");
+  const bind = row.getByRole("button", { name: "绑定企微账号" });
+  await expect(bind).toBeEnabled();
+  assert.equal(bindCount, 0);
+  await bind.click();
+  await expect.poll(() => bindCount).toBe(1);
+  await page.getByRole("dialog", { name: "企微账号绑定" }).getByRole("button", { name: "关闭" }).click();
+  await page.unroute(bindingUrl);
 }

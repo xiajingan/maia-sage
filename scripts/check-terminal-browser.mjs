@@ -934,6 +934,12 @@ try {
     : item);
   await page.clock.fastForward(3000);
   await expect(card("101")).toContainText("检测到企微主窗口");
+  await expect(card("101").getByRole("button", { name: "绑定企微账号" })).toHaveCount(0);
+  await expect(card("101")).toContainText("先退出企微");
+  list = list.map((item) => item.terminalId === "101"
+    ? { ...item, wecomLogin: { state: "unknown", observedAt: mainObserved } }
+    : item);
+  await page.clock.fastForward(3000);
   await page.route("**/api/mud/v1/terminals/101/binding-operations", (route) => {
     const body = route.request().postDataJSON();
     preparationRequests.push(body);
