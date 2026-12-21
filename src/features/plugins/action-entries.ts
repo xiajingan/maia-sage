@@ -10,10 +10,16 @@ export const systemEntries = {
     scope:
       "仅限已授权的单聊任务。提交前须核对目标会话和正文，提交后须核验新增消息。",
   },
+  bind_login: {
+    entry: "系统入口",
+    purpose: "准备企微登录",
+    scope: "在终端发起绑定后准备登录二维码，核实本轮扫码登录再继续。",
+  },
   bind: {
     entry: "系统入口",
-    purpose: "绑定企微账号",
-    scope: "仅限本轮绑定授权。绑定码由终端受保护地输入，提交后须核验绑定结果。",
+    purpose: "扫码后完成绑定",
+    scope:
+      "仅由本轮登录核验成功后自动接续。绑定码由终端受保护地输入，提交后须核验绑定结果。",
   },
   exit_preview: {
     entry: "系统入口",
@@ -29,9 +35,10 @@ export const systemEntries = {
   },
 } as const;
 
+const entryOrder = Object.keys(systemEntries);
 export function builtinEntries(detail: Detail) {
   const entries = detail.actions.filter((item) => !!item.definition.builtin);
-  return Object.keys(systemEntries)
+  return entryOrder
     .map((kind) => entries.find((item) => item.definition.builtin === kind))
     .filter((item) => item !== undefined);
 }
@@ -68,11 +75,12 @@ export function initialReleaseIssue(detail: Detail) {
   const entries = builtinEntries(detail);
   const pieces = referencePieces(detail);
   if (
-    entries.length !== 4 ||
-    new Set(entries.map((item) => item.id)).size !== 4 ||
-    detail.actions.filter((item) => item.definition.builtin).length !== 4
+    entries.length !== entryOrder.length ||
+    new Set(entries.map((item) => item.id)).size !== entryOrder.length ||
+    detail.actions.filter((item) => item.definition.builtin).length !==
+      entryOrder.length
   )
-    return "需要四个不同的内置动作，请重新读取插件。";
+    return "需要五个不同的内置动作，请重新读取插件。";
   if (
     pieces.length &&
     (pieces.length !== referenceIds.size ||
@@ -138,16 +146,33 @@ export function inspectBuiltins(detail: Detail, operations: Operation[]) {
 }
 
 export function canUpgradeReferences(detail: Detail) {
+  if (
+    detail.id !== "default" ||
+    !detail.canManage ||
+    detail.source !== "local" ||
+    !detail.accessRevision ||
+    detail.hasDraft ||
+    detail.actions.some((a) => a.hasDraft)
+  )
+    return false;
+  const entries = builtinEntries(detail);
+  if (
+    entries.length !== 4 ||
+    entries.some((a) => a.definition.builtin === "bind_login")
+  )
+    return false;
+  if (detail.publishedVersion === 1)
+    return detail.actions.length === 4 && entries.every((a) => a.version === 1);
   return (
-    detail.id === "default" &&
-    detail.canManage &&
-    detail.source === "local" &&
-    detail.publishedVersion === 1 &&
-    !!detail.accessRevision &&
-    !detail.hasDraft &&
-    detail.actions.length === 4 &&
-    builtinEntries(detail).length === 4 &&
-    detail.actions.every((a) => !a.hasDraft && a.version === 1)
+    detail.publishedVersion === 2 &&
+    detail.actions.length === 10 &&
+    entries.every((a) => a.version === 2) &&
+    [...referenceIds].every((id) =>
+      detail.actions.some(
+        (a) =>
+          a.id === id && a.definition.kind === "sub_action" && a.version === 1,
+      ),
+    )
   );
 }
 

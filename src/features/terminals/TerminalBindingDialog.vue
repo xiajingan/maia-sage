@@ -151,11 +151,11 @@ const preparationText = {
   exiting_wecom: "正在退出已确认的企业微信会话…",
   preparing_qr: "正在准备登录二维码…请保持终端上的企业微信登录窗口在前台且无遮挡。当前仅支持 Windows 显示缩放 100%。",
   refreshing_qr: "正在刷新登录二维码…",
-  scan_confirmed: props.relogin ? "已收到扫码登录，正在核验原绑定账号…" : "企业微信已登录，正在继续账号绑定…",
+  scan_confirmed: props.relogin ? "已收到扫码登录，正在核验原绑定账号…" : "本轮扫码登录已核验，正在自动继续绑定…",
   opening_workbench: "正在打开企业微信工作台…",
   opening_app: "正在打开智能待办应用…",
-  opening_configuration: "等待输入绑定码",
-  entering_binding_code: "等待输入绑定码",
+  opening_configuration: "正在定位并核对绑定码输入框，请勿操作终端…",
+  entering_binding_code: "终端正在自动输入绑定码…",
   awaiting_confirmation: "已提交绑定码，正在等待服务端确认…",
 };
 

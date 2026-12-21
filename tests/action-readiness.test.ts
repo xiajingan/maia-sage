@@ -5,7 +5,22 @@ import {
 } from "../src/features/plugins/action-readiness";
 
 it("distinguishes starting preparation from completing the action", () => {
-  expect(stage.bind).toContain("可启动绑定");
+  expect(stage.bind_login).toContain("可启动绑定");
+  expect(stage.bind).toContain("扫码后");
+  expect(
+    combineReadiness(
+      [
+        {
+          total: 1,
+          ready: 0,
+          unknown: 0,
+          nextCursor: null,
+          reasons: [{ code: "scan_required", count: 1 }],
+        },
+      ],
+      "bind",
+    ).waiting[0],
+  ).toContain("本轮扫码");
   expect(stage.exit_preview).toContain("可发起退出预览");
   expect(stage.send).toContain("准备");
 });
@@ -71,9 +86,19 @@ it("does not present legacy capability counts as permission to exit", () => {
 
 // TC-SAGE-005
 it("检测到企微主窗口时引导本人先退出再另点绑定", () => {
-  const result = combineReadiness([{
-    total: 1, ready: 0, unknown: 0, nextCursor: null,
-    reasons: [{ code: "login_active", count: 1 }],
-  }], "bind");
-  expect(result.waiting).toEqual(["请在终端列表先退出企微，退出成功后再点「绑定企微账号」"]);
+  const result = combineReadiness(
+    [
+      {
+        total: 1,
+        ready: 0,
+        unknown: 0,
+        nextCursor: null,
+        reasons: [{ code: "login_active", count: 1 }],
+      },
+    ],
+    "bind",
+  );
+  expect(result.waiting).toEqual([
+    "请在终端列表先退出企微，退出成功后再点「绑定企微账号」",
+  ]);
 });

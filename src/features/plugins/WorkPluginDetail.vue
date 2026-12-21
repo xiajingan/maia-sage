@@ -1416,7 +1416,7 @@ defineExpose({ guard });
         @update:visible="confirming = undefined"
       >
         <p v-if="confirming === 'publish'">
-          <strong v-if="pluginId === 'default' && !result?.publishedVersion">首次发布将同时启用发送、绑定、退出预览、确认退出四个动作及下列片段和资源。</strong>
+          <strong v-if="pluginId === 'default' && !result?.publishedVersion">首次发布将同时启用发送、准备登录、扫码后绑定、退出预览、确认退出五个动作及下列片段和资源。</strong>
           <template v-if="!initial">
             发布「{{ draft?.name }}」的草稿修订 {{ selected?.editRevision }}，生成新的工作插件版本。已提交任务继续使用原版本。
           </template>

@@ -182,7 +182,7 @@ export function matchesEntry(
   if (!contract) return true;
   return flow.kind === "sub_action"
     ? contract.entryPoints.length > 0
-    : contract.entryPoints.includes(flow.builtin ?? "ordinary");
+    : contract.entryPoints.includes(flow.builtin === "bind_login" ? "bind" : flow.builtin ?? "ordinary");
 }
 export function retryable(operation: Operation | undefined) {
   return (

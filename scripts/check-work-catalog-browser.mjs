@@ -1022,7 +1022,7 @@ export async function checkCatalog(page, origin) {
   await expect(convert).toHaveCount(0);
   const first = catalog(
     "default",
-    plugins[0].actions
+    [...plugins[0].actions, builtin("24","准备企微登录","bind_login")]
       .filter((a) => a.definition.builtin)
       .map((a) => ({ ...a, version: null, editRevision: 0, hasDraft: false })),
     [image, region],
@@ -1043,10 +1043,10 @@ export async function checkCatalog(page, origin) {
         const q = new URL(req.url()).searchParams;
         assert.equal(q.get("includeBuiltins"), "1");
         const builtins = first.actions.map(({ id, definition, version }) => {
-          const code = {"1":"sidebar_unavailable","2":"offline","17":"login_required","3":"confirmation_required"}[id];
+          const code = {"1":"sidebar_unavailable","2":"scan_required","24":"offline","17":"login_required","3":"confirmation_required"}[id];
           return {actionId:id, actionVersion:version, kind:definition.builtin, total:2,
-            ready:id==="3"?0:1, unknown:id==="2"?1:0,
-            reasons:[{code,count:1},...(id==="3"?[{code:"preview_required",count:1}]:[])]};
+            ready:id==="3" || id==="2"?0:1, unknown:id==="24"?1:0,
+            reasons:[{code,count:id==="2"?2:1},...(id==="3"?[{code:"preview_required",count:1}]:[])]};
         });
         const {ready,unknown,reasons}=builtins.find(row=>row.actionId===q.get("actionId"));
         return send({total:2,ready,unknown,reasons,nextCursor:null,builtins,
@@ -1086,7 +1086,7 @@ export async function checkCatalog(page, origin) {
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(
     main.getByRole("table", { name: "内置动作及依赖" }).getByRole("link"),
-  ).toHaveCount(4);
+  ).toHaveCount(5);
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth),
     360,
@@ -1105,18 +1105,19 @@ export async function checkCatalog(page, origin) {
     "1",
     "17",
     "2",
+    "24",
     "3",
   ]);
   const checks = button("核对已发布版本");
   await expect(checks).toHaveCount(1);
   await checks.click();
-  await expect(main.locator(".action-readiness")).toHaveCount(4);
+  await expect(main.locator(".action-readiness")).toHaveCount(5);
   assert.equal(checksRequested, 1);
   await expect(main).toContainText("检测到企微主窗口 1 台");
   await expect(main).toContainText("读数冲突 1 台");
   await expect(main).toContainText("已核验绑定账号 1 台");
   for (const text of [
-    "可启动绑定 1/2", "需本人完成登录", "终端离线（1 台）",
+    "需完成本轮扫码，随后自动继续绑定（2 台）", "可启动绑定 1/2", "需本人完成登录", "终端离线（1 台）",
     "可进入发送准备 1/2", "缺少已验证的侧栏交接能力（1 台）",
     "可发起退出预览 1/2", "需先登录企微（1 台）",
     "待本人确认退出（1 台）", "需先发起退出预览（1 台）",

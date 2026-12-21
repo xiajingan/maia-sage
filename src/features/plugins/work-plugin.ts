@@ -78,7 +78,9 @@ export function useWorkPlugin(
     if (upgrade && (member || !canUpgradeReferences(detail))) return;
     if (upgrade || (cmd === "publish" && !member && initial)) {
       member = detail.actions.find(
-        (item) => item.definition.builtin === "send",
+        (item) =>
+          item.definition.builtin ===
+          (upgrade && detail.publishedVersion === 2 ? "bind" : "send"),
       );
       if (!member) return;
     }
@@ -139,7 +141,9 @@ export function useWorkPlugin(
             return;
           }
           if (!member.hasDraft) command.editRevision = 0;
-          command.entryRevisions = releaseMembers(detail).map((item) => ({
+          command.entryRevisions = (
+            upgrade ? detail.actions : releaseMembers(detail)
+          ).map((item) => ({
             id: item.id,
             editRevision: item.hasDraft ? item.editRevision : 0,
           }));

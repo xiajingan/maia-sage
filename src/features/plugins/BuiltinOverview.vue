@@ -101,13 +101,21 @@ const { busy, failure, result, expired, refresh } = useActionCheck(
         </button>
       </template>
     </div>
+    <p v-if="rows.some(({ item }) => item.definition.builtin === 'bind_login')">
+      在终端列表点一次「绑定企微账号」。本人扫码后，终端会从「准备企微登录」自动进入「扫码后完成绑定」。两段可分别查看执行结果。
+    </p>
     <section
       v-if="canUpgradeReferences(plugin)"
       aria-label="升级内置动作"
     >
       <p>
-        新版将同时更新发送、绑定、退出预览和确认退出，增加六个可复用片段。仅支持未修改的旧参考整包。已授权终端需
-        Celt 0.3.44 或更高版本。
+        <template v-if="plugin.publishedVersion === 2">
+          本次只更新绑定动作并增加「准备企微登录」。发送、退出和六个片段保持原版本。
+        </template>
+        <template v-else>
+          新版将更新整包，增加六个可复用片段，并将绑定拆为两个动作。
+        </template>
+        本人扫码后自动继续绑定。终端需升级至 Celt 0.3.48 或更高版本。
       </p>
       <button
         v-if="!upgrading"
@@ -143,7 +151,7 @@ const { busy, failure, result, expired, refresh } = useActionCheck(
     </section>
     <template v-if="!plugin.publishedVersion">
       <p>
-        首次发布会同时启用四个动作及其片段。可以直接采用参考定义，已保存的个人修改会随整包发布。
+        首次发布会同时启用五个动作及其片段。可以直接采用参考定义，已保存的个人修改会随整包发布。
       </p>
       <p role="status">
         <template v-if="loading">

@@ -4,7 +4,8 @@ import type { systemEntries } from "./action-entries";
 export type ReadinessPage = Awaited<ReturnType<WorkApi["readiness"]>>;
 type Reason = NonNullable<ReadinessPage["reasons"]>[number]["code"];
 export const stage: Record<keyof typeof systemEntries, string> = {
-  bind: "可启动绑定",
+  bind_login: "可启动绑定",
+  bind: "扫码后自动继续",
   send: "可进入发送准备",
   exit_preview: "可发起退出预览",
   exit: "确认退出",
@@ -19,6 +20,7 @@ const messages: Record<Reason, string> = {
   busy: "终端有操作进行中，请稍后再核对",
   capability_missing: "终端缺少所需操作能力",
   already_bound: "已绑定账号，无需重复绑定",
+  scan_required: "需完成本轮扫码，随后自动继续绑定",
   login_active: "请在终端列表先退出企微，退出成功后再点「绑定企微账号」",
   login_unknown: "尚未确认企微登录状态",
   login_required: "需先登录企微",

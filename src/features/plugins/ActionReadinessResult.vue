@@ -15,7 +15,7 @@ defineProps<{
       <span v-if="builtin !== 'exit'">
         {{ stage[builtin] }} {{ result.ready }}/{{ result.total }}
       </span>
-      <span v-if="builtin === 'bind' && result.ready">可由 Celt 启动企微，需本人完成登录。</span>
+      <span v-if="builtin === 'bind_login' && result.ready">可由 Celt 启动企微，需本人完成登录。</span>
       <span v-if="builtin === 'send' && result.ready">提交时仍需核对授权会话和正文。</span>
       <span v-if="builtin === 'exit_preview' && result.ready">预览不会退出企微。</span>
       <span
