@@ -63,8 +63,16 @@ export function createBindingPage(
       qrStatus.value = "waiting";
       qrOperationId = op.operationId;
     }
-    if (op.phase !== "awaiting_member") return;
     const untilExpiry = Date.parse(op.expiresAt) - Date.now();
+    if (op.phase !== "awaiting_member") {
+      // A business decision can arrive before the terminal's final receipt.
+      if (op.actionResults && Object.values(op.actionResults).includes("running") &&
+          remaining > 0 && untilExpiry > POLL_INTERVAL_MS) {
+        remaining--;
+        poll = setTimeout(() => void query(false), POLL_INTERVAL_MS);
+      }
+      return;
+    }
     const untilQrExpiry = op.loginQr
       ? Date.parse(op.loginQr.expiresAt) - Date.now()
       : 0;
@@ -131,6 +139,15 @@ export function createBindingPage(
         (result.phase === "completed" && (!result.account || (relogin && result.account.accountId !== relogin.accountId)))
       )
         throw new ApiFailure(0);
+      const previous = operation.value;
+      if (previous?.operationId === result.operationId && previous.phase === "completed") {
+        if (result.phase !== "completed" || previous.account?.accountId !== result.account?.accountId)
+          throw new ApiFailure(0);
+        if (!result.actionResults && previous.actionResults) {
+          message.value = "暂未收到新的动作回执，账号绑定结果不变。";
+          return;
+        }
+      }
       operation.value = result;
       pendingInstanceId.value = undefined;
       schedule(result);
@@ -158,6 +175,8 @@ export function createBindingPage(
           if (expected.rescanUntil !== undefined) keepWaitingForRescan(expected.instanceId, expected.rescanUntil);
           else message.value = relogin ? exitBeforeRelogin : exitBeforeBinding;
         }
+      } else if (operation.value?.phase === "completed" && operation.value.operationId === expected.operationId) {
+        message.value = "暂时无法刷新动作回执，账号绑定结果不变。";
       } else {
         message.value = expected.operationId
           ? `结果待核实，请核对本轮${activity}结果。`

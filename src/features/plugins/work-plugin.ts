@@ -80,7 +80,7 @@ export function useWorkPlugin(
       member = detail.actions.find(
         (item) =>
           item.definition.builtin ===
-          (upgrade && detail.publishedVersion === 2 ? "bind" : "send"),
+          (upgrade && detail.publishedVersion !== 1 ? "bind" : "send"),
       );
       if (!member) return;
     }

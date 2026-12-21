@@ -122,7 +122,10 @@ const capabilityLabels: Record<string, string> = {
       <dd v-if="verification">
         <StatusText v-bind="verification" />
       </dd>
-      <dd class="muted">
+      <dd
+        v-if="!verification"
+        class="muted"
+      >
         窗口状态无法确认当前账号，执行前还需核验身份。
       </dd>
       <dd v-if="terminal.binding.accountId">

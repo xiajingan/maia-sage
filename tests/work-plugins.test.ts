@@ -2716,6 +2716,39 @@ test("仅显式升级未改动的旧整包时确认四个已发布入口", async
   scope.stop();
 });
 
+test("v3 只升级绑定提交，保留扫码动作、其他动作和片段并拒绝覆盖改动", async () => {
+  const scope = effectScope();
+  const plugin: import("../src/features/plugins/action-flow").Detail = structuredClone(initialPlugin);
+  plugin.publishedVersion = 3;
+  plugin.actions = plugin.actions.map((item, index) => ({
+    ...item, id: ["1", "24", "2", "17", "3"][index]!,
+    version: [2, 1, 3, 2, 2][index]!, editRevision: 0,
+  }));
+  for (let id = 18; id <= 23; id++) plugin.actions.push({
+    ...published, id: String(id), version: 1, editRevision: 0, hasDraft: false,
+    definition: { ...sample(), kind: "sub_action" },
+  });
+  const publish = vi.fn().mockResolvedValue({ versionLabel: "default-v4", version: 4 });
+  const page = scope.run(() => useWorkPlugin(session(), {
+    detail: vi.fn().mockResolvedValue(plugin), publish,
+  }, "1", "default"))!;
+  await page.refresh();
+  await page.submit("upgrade");
+  expect(publish).toHaveBeenCalledTimes(1);
+  expect(publish.mock.calls[0]![2]).toMatchObject({
+    baseVersion: 3, id: "2", editRevision: 0,
+    entryRevisions: plugin.actions.map(({ id }) => ({ id, editRevision: 0 })),
+  });
+  const login = page.result.value!.actions[1]!;
+  login.hasDraft = true;
+  await page.submit("upgrade");
+  login.hasDraft = false;
+  login.version = 2;
+  await page.submit("upgrade");
+  expect(publish).toHaveBeenCalledTimes(1);
+  scope.stop();
+});
+
 test("已有四个动作和六个片段的 v2 升级时只从绑定发起，确认全部现有版本", async () => {
   const scope = effectScope();
   const plugin: import("../src/features/plugins/action-flow").Detail = structuredClone(initialPlugin);

@@ -701,7 +701,7 @@ export async function checkCatalog(page, origin) {
     await link("编辑 " + name).click();
     await expect(main).toContainText(
       id === "bind"
-        ? "核验绑定结果"
+        ? "账号绑定结果由服务端单独确认"
         : id === "exit_preview"
           ? "不会退出企微"
           : "重新定位",

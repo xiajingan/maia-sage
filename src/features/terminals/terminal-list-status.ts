@@ -61,7 +61,7 @@ export function terminalWecomLoginStatus(terminal: Terminal, current: boolean): 
 export function terminalVerificationStatus(terminal: Terminal, current: boolean): TerminalStatus | undefined {
   if (wecomObservation(terminal, current) !== "signed_in" || terminal.binding?.state !== "bound") return;
   if (terminal.binding.loginVerification === "unverified") return { label: "绑定账号待核验", tone: "warning" };
-  if (terminal.binding.loginVerification === "verified") return { label: "上次重登已核验" };
+  if (terminal.binding.loginVerification === "verified") return { label: "当前登录账号已核验", tone: "success" };
 }
 
 export function terminalListStatus(terminal: Terminal, current: boolean) {
@@ -78,6 +78,9 @@ export function terminalListStatus(terminal: Terminal, current: boolean) {
     guidance = "请核对终端上的 Celt 是否已启动。";
   } else if (current && runtime?.reason && runtime.state !== "passed") {
     guidance = recovery[runtime.reason];
+  } else if (wecomObservation(terminal, current) === "signed_in" &&
+    terminal.binding?.state === "bound" && terminal.binding.loginVerification === "unverified") {
+    guidance = "发送前需再次核验当前登录账号，无需解除绑定。";
   } else if (current && !terminal.eligible) {
     guidance = "当前不能执行任务，可查看终端详情。";
   }

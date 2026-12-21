@@ -102,20 +102,23 @@ const { busy, failure, result, expired, refresh } = useActionCheck(
       </template>
     </div>
     <p v-if="rows.some(({ item }) => item.definition.builtin === 'bind_login')">
-      在终端列表点一次「绑定企微账号」。本人扫码后，终端会从「准备企微登录」自动进入「扫码后完成绑定」。两段可分别查看执行结果。
+      在终端列表点一次「绑定企微账号」。本人扫码后，终端会从「准备企微登录」自动进入「扫码后完成绑定」。两段分别记录执行结果。请到终端列表查看绑定和登录账号核验状态。
     </p>
     <section
       v-if="canUpgradeReferences(plugin)"
       aria-label="升级内置动作"
     >
       <p>
-        <template v-if="plugin.publishedVersion === 2">
+        <template v-if="plugin.publishedVersion === 3">
+          本次只更新扫码后的绑定动作。核对绑定码并提交后动作结束，绑定结果与当前账号核验状态分别查看。
+        </template>
+        <template v-else-if="plugin.publishedVersion === 2">
           本次只更新绑定动作并增加「准备企微登录」。发送、退出和六个片段保持原版本。
         </template>
         <template v-else>
           新版将更新整包，增加六个可复用片段，并将绑定拆为两个动作。
         </template>
-        本人扫码后自动继续绑定。终端需升级至 Celt 0.3.48 或更高版本。
+        本人扫码后自动继续绑定。终端需升级至 Celt 0.3.49 或更高版本。
       </p>
       <button
         v-if="!upgrading"

@@ -960,7 +960,7 @@ try {
   assert.deepEqual(preparationRequests, [{ instanceId: "20" }]);
   preparation = { stage: "opening_configuration" };
   await page.clock.fastForward(3000);
-  await expect(bindingDialog).toContainText("等待输入绑定码");
+  await expect(bindingDialog).toContainText("正在定位并核对绑定码输入框");
   await expect(bindingDialog).not.toContainText("已绑定企微账号");
   await bindingDialog.getByRole("button", { name: "关闭" }).click();
   await page.unroute("**/api/mud/v1/terminals/101/binding-operations");

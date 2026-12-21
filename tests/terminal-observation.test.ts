@@ -18,7 +18,7 @@ const terminal: GetTerminalResponse = {
 };
 
 // TC-SAGE-005
-it("区分窗口证据、绑定关系和历史核验，过期不显示已登录", () => {
+it("区分窗口证据、绑定关系和当前账号核验，过期不显示已登录", () => {
   expect(terminalListStatus(terminal, true).wecomLogin.label).toBe(
     "检测到企微主窗口",
   );
@@ -32,7 +32,7 @@ it("区分窗口证据、绑定关系和历史核验，过期不显示已登录"
     },
   } as const;
   expect(terminalListStatus(verified, true).verification?.label).toBe(
-    "上次重登已核验",
+    "当前登录账号已核验",
   );
   const waiting = terminalListStatus(
     {
@@ -42,7 +42,10 @@ it("区分窗口证据、绑定关系和历史核验，过期不显示已登录"
     true,
   );
   expect(waiting.verification?.label).toBe("绑定账号待核验");
+  expect(waiting.guidance).toContain("再次核验");
   expect(waiting.wecomLogin.label).toBe("检测到企微主窗口");
+  expect(terminalListStatus(verified, false).verification).toBeUndefined();
+  expect(terminalListStatus(verified, true).guidance ?? "").not.toContain("再次核验");
   const login = terminalListStatus(
     { ...verified, wecomLogin: { state: "signed_out", observedAt } },
     true,

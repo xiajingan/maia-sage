@@ -184,6 +184,32 @@ test("本轮已确认的终端拒绝停止等待并清除原二维码", async ()
 });
 
 // TC-SAGE-005
+test("业务已绑定仍独立等候提交动作回执，不重新发起绑定也不改写未知结果", async () => {
+  vi.useFakeTimers();
+  const round = {
+    operationId: "10", terminalId: "101", instanceId: "20",
+    phase: "completed", expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    account: { accountId: "25", corporationId: "corp", memberId: "member", memberNamespace: "wecom.test" },
+    loginQr: null, safeReason: null,
+  };
+  let reads = 0;
+  const { api, session } = await harness((request) => {
+    expect(request.method).toBe("GET");
+    return Response.json({ ...round, actionResults: {
+      login: "succeeded", execute: ++reads === 1 ? "running" : "unknown",
+    } });
+  });
+  const page = createBindingPage(api, session, "101");
+  await page.resume("20", "10");
+  expect(page.operation.value).toMatchObject({ phase: "completed", actionResults: { execute: "running" } });
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(page.operation.value).toMatchObject({ phase: "completed", actionResults: { execute: "unknown" } });
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(reads).toBe(2);
+  page.dispose();
+});
+
+// TC-SAGE-005
 test("换轮后另一终端或旧轮的已绑定结果均不能更新当前显示", async () => {
   vi.useFakeTimers();
   const round = {

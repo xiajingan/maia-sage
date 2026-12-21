@@ -176,6 +176,7 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
     owner = { ...owner, binding: { ...owner.binding, loginVerification: "verified" } };
     publish();
     return route.fulfill({ json: { ...verifying, operationId: "133", phase: "completed", loginQr: null,
+      actionResults: { execute: "succeeded" },
       account: { accountId: "125", corporationId: "corp", memberId: "member", memberNamespace: "wecom.test" } } });
   });
   await verify.click();
@@ -191,10 +192,13 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   await expect(verifyDialog).toContainText("正在核验当前登录的企微账号");
   await page.clock.fastForward(3000);
   await expect(verifyDialog).toContainText("已核验为原绑定企微账号");
+  await expect(verifyDialog.getByLabel("动作执行结果")).toContainText("提交绑定码动作");
+  await expect(verifyDialog.getByLabel("动作执行结果")).toContainText("成功");
   await button(verifyDialog, "关闭").click();
   await expect(row.getByText("检测到企微主窗口", { exact: true })).toBeVisible();
-  await expect(row.getByText("上次重登已核验", { exact: true })).toBeVisible();
+  await expect(row.getByText("当前登录账号已核验", { exact: true })).toBeVisible();
   await expect(verify).toHaveCount(0);
+  await expect(row.getByText("绑定账号待核验", { exact: true })).toHaveCount(0);
   assert.equal(reverifyStarts, 2);
   assert.equal(changes.length, 0);
   await page.unroute(roundPath);

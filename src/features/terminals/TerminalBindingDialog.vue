@@ -89,7 +89,10 @@ const readyToRetryRelogin = computed(() => props.terminal.wecomLogin?.state === 
   (!reloginMismatch.value || (cleanupObservedAfter.value !== undefined &&
     Date.parse(props.terminal.wecomLogin.observedAt) > cleanupObservedAfter.value)));
 
-watch([operation, denied], ([round, denied]) => {
+const actionLabels = {
+  running: "执行中", succeeded: "成功", failed: "失败", partial: "部分完成", unknown: "结果未知",
+};
+watch([operation, denied], ([round, denied], [previous]) => {
   if (props.relogin) {
     if (round && (round.phase === "awaiting_member" || reloginMismatch.value)) {
       const { accountId, bindingVersion, instanceId } = props.relogin;
@@ -101,7 +104,7 @@ watch([operation, denied], ([round, denied]) => {
     const { terminalId, instanceId, operationId, expiresAt } = round;
     emit("bindingRecovery", { terminalId, instanceId, operationId, expiresAt });
   } else if (round || denied) emit("bindingRecovery");
-  if (round?.phase === "completed") emit("bound");
+  if (round?.phase === "completed" && previous?.phase !== "completed") emit("bound");
 });
 function enterpriseName(name?: string) {
   return name?.trim() || "企业名称暂不可用";
@@ -266,10 +269,35 @@ onBeforeUnmount(() => {
       >
         {{ message }}
       </p>
+      <dl
+        v-if="operation?.actionResults"
+        class="terminal-facts"
+        aria-label="动作执行结果"
+      >
+        <div v-if="operation.actionResults.login">
+          <dt>准备登录动作</dt>
+          <dd>{{ actionLabels[operation.actionResults.login] }}</dd>
+        </div>
+        <div v-if="operation.actionResults.execute">
+          <dt>提交绑定码动作</dt>
+          <dd>{{ actionLabels[operation.actionResults.execute] }}</dd>
+        </div>
+      </dl>
       <template v-if="operation?.phase === 'completed' && operation.account">
         <h3 role="status">
           {{ verifyingExisting ? "已核验为原绑定企微账号" : relogin ? "已重新登录原绑定企微账号" : "已绑定企微账号" }}
         </h3>
+        <p class="muted">
+          发送前，请在终端列表确认「当前登录账号已核验」。若显示待核验，请选择「再次核验」，无需解绑。
+        </p>
+        <button
+          v-if="operation.actionResults?.execute === 'running' || operation.actionResults?.login === 'running'"
+          type="button"
+          :disabled="busy"
+          @click="query()"
+        >
+          刷新动作回执
+        </button>
         <dl
           v-if="!relogin"
           class="terminal-facts"

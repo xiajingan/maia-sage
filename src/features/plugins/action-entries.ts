@@ -19,7 +19,7 @@ export const systemEntries = {
     entry: "系统入口",
     purpose: "扫码后完成绑定",
     scope:
-      "仅由本轮登录核验成功后自动接续。绑定码由终端受保护地输入，提交后须核验绑定结果。",
+      "扫码后自动接续，也用于核验已绑定账号。终端核对绑定码并提交一次，账号绑定结果由服务端单独确认。",
   },
   exit_preview: {
     entry: "系统入口",
@@ -156,6 +156,21 @@ export function canUpgradeReferences(detail: Detail) {
   )
     return false;
   const entries = builtinEntries(detail);
+  if (detail.publishedVersion === 3) {
+    const expected = {
+      send: ["1", 2], bind_login: ["24", 1], bind: ["2", 3],
+      exit_preview: ["17", 2], exit: ["3", 2],
+    } as const;
+    return detail.actions.length === 11 &&
+      entries.length === 5 &&
+      entries.every((entry) => {
+        const [id, version] = expected[entry.definition.builtin!];
+        return entry.id === id && entry.version === version;
+      }) &&
+      [...referenceIds].every((id) => detail.actions.some((a) =>
+        a.id === id && a.definition.kind === "sub_action" && a.version === 1,
+      ));
+  }
   if (
     entries.length !== 4 ||
     entries.some((a) => a.definition.builtin === "bind_login")
