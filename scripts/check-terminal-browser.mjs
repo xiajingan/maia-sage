@@ -95,6 +95,7 @@ try {
     build: {
       outDir,
       emptyOutDir: false,
+      rolldownOptions: { output: { codeSplitting: false } },
       lib: {
         entry: "tests/fixtures/terminal-browser.ts",
         formats: ["es"],
@@ -465,6 +466,26 @@ try {
   await expect(bindingCode).toHaveCount(0);
   assert.equal(accountAuthorizations, 8);
   assert.equal(accountCompletions, 8);
+
+  reloginPending = true;
+  await page.goto(`${origin}/account`);
+  await expect(button("重新登录验证")).toBeVisible();
+  const viewMarker = page.getByRole("group", { name: /^应用视图 [0-9a-f]{16}$/ });
+  await expect(viewMarker).toHaveCount(1);
+  const previousView = await viewMarker.getAttribute("aria-label");
+  await page.reload();
+  await expect(button("重新登录验证")).toBeVisible();
+  await expect(viewMarker).toHaveCount(1);
+  assert.notEqual(await viewMarker.getAttribute("aria-label"), previousView);
+  const submittedBeforeRefresh = accountBinds;
+  reloginAuthorization = new Promise((resolve) => { releaseRelogin = resolve; });
+  await button("重新登录验证").click();
+  await expect.poll(() => accountCompletions).toBe(11);
+  reloginPending = false;
+  releaseRelogin();
+  await expect(page.getByText("当前没有待核验的请求，请在 Sage 查看进度。", { exact: true })).toBeVisible();
+  await expect(bindingCode).toHaveCount(0);
+  assert.equal(accountBinds, submittedBeforeRefresh);
 
   reloginPending = true;
   await page.goto(`${origin}/account`);

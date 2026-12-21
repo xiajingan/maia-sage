@@ -6,10 +6,9 @@ import App from "../../src/App.vue";
 import { createMudApi } from "../../src/api/mud";
 import { createSessionController } from "../../src/auth/session";
 import WecomBindingForm from "../../src/features/terminals/WecomBindingForm.vue";
-import WecomAccountPage from "../../src/features/terminals/WecomAccountPage.vue";
+import WecomMobileApp from "../../src/features/terminals/WecomMobileApp.vue";
 import {
   readTerminalBindingReturn,
-  readWecomAccountEntry,
   terminalBindingPath,
   terminalBindingReturnPath,
   wecomAccountPath,
@@ -36,9 +35,7 @@ const controller = createSessionController({
 });
 const returned = window.location.pathname === terminalBindingReturnPath;
 if (window.location.pathname === wecomAccountPath) {
-  const entry = readWecomAccountEntry(window.location.search);
-  window.history.replaceState(null, "", wecomAccountPath);
-  createApp(WecomAccountPage, { api, entry }).mount("#app");
+  createApp(WecomMobileApp, { api }).mount("#app");
 } else if (returned || window.location.pathname === terminalBindingPath) {
   const authorization = returned
     ? readTerminalBindingReturn(window.location.search)

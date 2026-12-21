@@ -35,8 +35,10 @@ const message = ref("");
 const accessDenied = ref(false);
 const bindingCode = ref("");
 const relogin = ref(false);
+const reloginReturn = ref(false);
 const bindingMismatch = ref(false);
 const reloginNotice = ref("");
+const noRequest = "当前没有待核验的请求，请在 Sage 查看进度。";
 const lastSubmission = "上次提交已通过核验，当前账号状态请在 Sage 查看。";
 let noticeTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
 function clearNotice() {
@@ -46,7 +48,7 @@ function clearNotice() {
 const reloginTrigger = useTemplateRef("reloginTrigger");
 const lifetime = new globalThis.AbortController();
 const showCodeForm = computed(() => !pending.value && !reauthorizing.value && !bindingMismatch.value &&
-  (relogin.value || profile.value?.bindingState === "unbound"));
+  (relogin.value || (!reloginReturn.value && profile.value?.bindingState === "unbound")));
 const title = computed(() => showCodeForm.value ? "账号绑定" : "企微账号");
 watchEffect(() => { globalThis.document.title = title.value; });
 const connectionLabel = { online: "在线", offline: "离线", unknown: "状态未知" };
@@ -55,7 +57,7 @@ const bindingState = computed(() => bindingMismatch.value ? "identity_conflict" 
 const canVerifyRelogin = computed(() => bindingState.value === "bound" && profile.value?.reloginPending === true);
 watch([profile, profileFailed], () => {
   if (profileFailed.value || bindingState.value !== "bound" ||
-    (canVerifyRelogin.value && reloginNotice.value === lastSubmission)) clearNotice();
+    (canVerifyRelogin.value && [lastSubmission, noRequest].includes(reloginNotice.value))) clearNotice();
 });
 const terminal = computed(() => bindingState.value === "bound" ? profile.value?.terminal : undefined);
 const invalidBinding = "未能完成绑定，请核对绑定码和 Sage 中的本轮状态。";
@@ -116,6 +118,7 @@ async function completeAuthorization() {
   busy.value = true;
   const authorization = props.entry.authorization;
   const intent = consumeAccountAuthorizationIntent(authorization.state);
+  reloginReturn.value = intent === "relogin";
   try {
     const result = await props.api.completeWecomAccountAuthorization(authorization, lifetime.signal);
     if (lifetime.signal.aborted) return;
@@ -125,7 +128,11 @@ async function completeAuthorization() {
     await refreshProfile(result.context);
     if (lifetime.signal.aborted || !context) return;
 
-    relogin.value = intent === "relogin" && canVerifyRelogin.value;
+    relogin.value = reloginReturn.value && canVerifyRelogin.value;
+    if (reloginReturn.value && !relogin.value && !profileFailed.value) {
+      if (bindingState.value === "bound") reloginNotice.value = noRequest;
+      else bindingMismatch.value = true;
+    }
   } catch (error) {
     if (lifetime.signal.aborted) return;
     if (error instanceof ApiFailure && error.status === 403) {

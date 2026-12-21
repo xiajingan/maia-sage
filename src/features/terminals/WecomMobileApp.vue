@@ -8,6 +8,8 @@ const TaskExecutionPage = defineAsyncComponent(() => import("../tasks/TaskExecut
 const WecomAccountPage = defineAsyncComponent(() => import("./WecomAccountPage.vue"));
 type Page = typeof wecomAccountPath | typeof taskExecutionPath | typeof legacyTaskExecutionPath;
 defineProps<{ api?: WecomAccountApi & TaskExecutionApi }>();
+// An opaque document instance distinguishes a reload from the same cached view.
+const viewId = globalThis.crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 const initial = readWecomAccountEntry(globalThis.location.search);
 const entry = shallowRef(initial);
 const session = shallowRef<Session>();
@@ -34,9 +36,29 @@ onBeforeUnmount(() => globalThis.removeEventListener("popstate", pop));
 </script>
 
 <template>
-  <WecomAccountPage v-if="page === wecomAccountPath" :api="api" :entry="entry" :session="session"
-    @authenticated="remember" @session-lost="session = undefined" @task="navigate(taskExecutionPath)" />
-  <TaskExecutionPage v-else :key="page" :api="api" :entry="entry" :session="session"
-    :task-path="page"
-    @authenticated="remember" @session-lost="session = undefined" @account="navigate(wecomAccountPath)" />
+  <div
+    role="group"
+    :aria-label="'应用视图 ' + viewId"
+  >
+    <WecomAccountPage
+      v-if="page === wecomAccountPath"
+      :api="api"
+      :entry="entry"
+      :session="session"
+      @authenticated="remember"
+      @session-lost="session = undefined"
+      @task="navigate(taskExecutionPath)"
+    />
+    <TaskExecutionPage
+      v-else
+      :key="page"
+      :api="api"
+      :entry="entry"
+      :session="session"
+      :task-path="page"
+      @authenticated="remember"
+      @session-lost="session = undefined"
+      @account="navigate(wecomAccountPath)"
+    />
+  </div>
 </template>

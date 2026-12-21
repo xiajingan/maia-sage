@@ -2736,7 +2736,7 @@ test.each([3, 4, 5, 6])("v%i 升级对应内置动作，保留扫码动作、其
   await page.submit("upgrade");
   expect(publish).toHaveBeenCalledTimes(1);
   expect(publish.mock.calls[0]![2]).toMatchObject({
-    baseVersion: version, id: version === 5 ? "1" : "2", editRevision: 0,
+    baseVersion: version, id: version === 5 || version === 6 ? "1" : "2", editRevision: 0,
     entryRevisions: plugin.actions.map(({ id }) => ({ id, editRevision: 0 })),
   });
   const login = page.result.value!.actions[1]!;
