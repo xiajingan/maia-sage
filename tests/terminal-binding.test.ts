@@ -184,6 +184,56 @@ test("本轮已确认的终端拒绝停止等待并清除原二维码", async ()
 });
 
 // TC-SAGE-005
+test("核验已拒绝时只读同一申请，等待终端回执后展示部分完成", async () => {
+  vi.useFakeTimers();
+  const round = {
+    operationId:"10", terminalId:"101", instanceId:"20", phase:"failed",
+    expiresAt:new Date(Date.now()+60_000).toISOString(), account:null,
+    loginQr:null, safeReason:"device_binding_rejected",
+  };
+  let reads = 0;
+  const {api,session} = await harness((request) => {
+    expect(request.method).toBe("GET");
+    reads++;
+    if (reads === 2) return Response.json(round);
+    if (reads === 3) return new Response(null,{status:503});
+    return Response.json({...round,actionResults:{
+      login:"succeeded",execute:reads === 1 ? "pending_receipt" : "partial",
+    }});
+  });
+  const page=createBindingPage(api,session,"101");
+  await page.resume("20","10");
+  const expected={phase:"failed",actionResults:{login:"succeeded",execute:"pending_receipt"}};
+  expect(page.operation.value).toMatchObject(expected);
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(page.operation.value).toMatchObject(expected);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(page.operation.value).toMatchObject({phase:"failed",actionResults:{execute:"partial"}});
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(reads).toBe(4);
+  page.dispose();
+});
+
+// TC-SAGE-005
+test.each(["expire","dispose"])("等待执行明细时在截止或关窗后停止查询 %s", async (stop) => {
+  vi.useFakeTimers();
+  const {api,session,requests} = await harness(() => Response.json({
+    operationId:"10",terminalId:"101",instanceId:"20",phase:"failed",
+    expiresAt:new Date(Date.now()+4000).toISOString(),account:null,loginQr:null,
+    safeReason:"device_binding_rejected",actionResults:{execute:"pending_receipt"},
+  }));
+  const page = createBindingPage(api,session,"101");
+  await page.resume("20","10");
+  const count = requests.length;
+  if (stop === "dispose") page.dispose();
+  else vi.setSystemTime(Date.now()+5000);
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(requests).toHaveLength(count);
+  if (stop === "expire") expect(page.message.value).toContain("自动核对已停止");
+  page.dispose();
+});
+
+// TC-SAGE-005
 test("业务已绑定仍独立等候提交动作回执，不重新发起绑定也不改写未知结果", async () => {
   vi.useFakeTimers();
   const round = {

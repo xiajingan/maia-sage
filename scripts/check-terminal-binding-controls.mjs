@@ -169,8 +169,10 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
       relogin: { accountId: "125", bindingVersion: 5, verifyExisting: true } });
     return route.fulfill({ json: { ...verifying, operationId: ++reverifyStarts === 1 ? "132" : "133" } });
   });
+  let receiptReads = 0;
   await page.route(`${roundPath}/132`, (route) => route.fulfill({ json: {
     ...mismatchRound, operationId: "132", verifyExisting: true,
+    actionResults: { login: "succeeded", execute: ++receiptReads === 1 ? "pending_receipt" : "partial" },
   } }));
   await page.route(`${roundPath}/133`, (route) => {
     owner = { ...owner, binding: { ...owner.binding, loginVerification: "verified" } };
@@ -186,7 +188,13 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   await page.clock.fastForward(3000);
   await expect(verifyDialog).toContainText("当前企微账号与终端原绑定账号不一致");
   await expect(button(verifyDialog, "核对并退出本轮扫码账号")).toHaveCount(0);
-  await page.clock.fastForward(6000);
+  await expect(verifyDialog.getByLabel("动作执行结果")).toContainText("等待执行回执");
+  await expect(button(verifyDialog, "再次核验")).toHaveCount(0);
+  await page.clock.fastForward(3000);
+  await expect(verifyDialog.getByLabel("动作执行结果")).toContainText("部分完成");
+  await expect(verifyDialog).toContainText("当前企微账号与终端原绑定账号不一致");
+  await page.clock.fastForward(3000);
+  assert.equal(receiptReads, 2);
   assert.equal(reverifyStarts, 1);
   await button(verifyDialog, "再次核验").click();
   await expect(verifyDialog).toContainText("正在核验当前登录的企微账号");

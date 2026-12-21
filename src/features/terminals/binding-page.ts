@@ -12,6 +12,12 @@ export const exitBeforeBinding = "目标终端的企微已登录，尚未进入�
 const EXIT_CHECK_RECOVERY = "终端须空闲且企微已退出，请核对终端后重试。";
 type Operation = IssueTerminalBindingOperationResponse;
 
+export function awaitingReceipt(op: Operation) {
+  return op.phase !== "awaiting_member" && Object.values(op.actionResults ?? {}).some(
+    (state) => state === "running" || state === "pending_receipt",
+  );
+}
+
 export function createBindingPage(
   api: TerminalBindingApi,
   session: ReturnType<typeof createSessionController>,
@@ -66,11 +72,16 @@ export function createBindingPage(
     const untilExpiry = Date.parse(op.expiresAt) - Date.now();
     if (op.phase !== "awaiting_member") {
       // A business decision can arrive before the terminal's final receipt.
-      if (op.actionResults && Object.values(op.actionResults).includes("running") &&
-          remaining > 0 && untilExpiry > POLL_INTERVAL_MS) {
-        remaining--;
-        poll = setTimeout(() => void query(false), POLL_INTERVAL_MS);
+      if (!awaitingReceipt(op)) return;
+      if (remaining <= 0 || untilExpiry <= 0) {
+        message.value = "未收齐执行回执，自动核对已停止。请查看动作执行记录。";
+        return;
       }
+      remaining--;
+      poll = setTimeout(() => {
+        if (Date.parse(op.expiresAt) <= Date.now()) schedule(op);
+        else void query(false);
+      }, Math.min(untilExpiry, POLL_INTERVAL_MS));
       return;
     }
     const untilQrExpiry = op.loginQr
@@ -140,11 +151,15 @@ export function createBindingPage(
       )
         throw new ApiFailure(0);
       const previous = operation.value;
-      if (previous?.operationId === result.operationId && previous.phase === "completed") {
-        if (result.phase !== "completed" || previous.account?.accountId !== result.account?.accountId)
+      if (previous?.operationId === result.operationId && previous.phase !== "awaiting_member") {
+        if (previous.phase !== result.phase || previous.account?.accountId !== result.account?.accountId)
           throw new ApiFailure(0);
-        if (!result.actionResults && previous.actionResults) {
-          message.value = "暂未收到新的动作回执，账号绑定结果不变。";
+        // A temporary gap in Stem must not erase either phase or stop reconciliation.
+        if (previous.actionResults && (["login", "execute"] as const).some(
+          (phase) => previous.actionResults?.[phase] && !result.actionResults?.[phase],
+        )) {
+          message.value = "暂未收到完整的动作回执，本轮业务结果不变。";
+          schedule(previous);
           return;
         }
       }
@@ -175,8 +190,10 @@ export function createBindingPage(
           if (expected.rescanUntil !== undefined) keepWaitingForRescan(expected.instanceId, expected.rescanUntil);
           else message.value = relogin ? exitBeforeRelogin : exitBeforeBinding;
         }
-      } else if (operation.value?.phase === "completed" && operation.value.operationId === expected.operationId) {
-        message.value = "暂时无法刷新动作回执，账号绑定结果不变。";
+      } else if (operation.value && operation.value.phase !== "awaiting_member" &&
+                 operation.value.operationId === expected.operationId) {
+        message.value = "暂时无法刷新动作回执，本轮业务结果不变。";
+        schedule(operation.value);
       } else {
         message.value = expected.operationId
           ? `结果待核实，请核对本轮${activity}结果。`

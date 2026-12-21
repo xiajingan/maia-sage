@@ -14,7 +14,7 @@ import type {
 } from "maia-mud-client";
 import type { AccountResourceApi, NameApi, TerminalBindingApi, TerminalRelogin, WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
-import { createBindingPage, exitBeforeBinding, exitBeforeRelogin } from "./binding-page";
+import { awaitingReceipt, createBindingPage, exitBeforeBinding, exitBeforeRelogin } from "./binding-page";
 import type { BindingDialogRecovery } from "./binding-dialog-recovery";
 import type { ReloginRecovery } from "./relogin-recovery";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
@@ -90,7 +90,7 @@ const readyToRetryRelogin = computed(() => props.terminal.wecomLogin?.state === 
     Date.parse(props.terminal.wecomLogin.observedAt) > cleanupObservedAfter.value)));
 
 const actionLabels = {
-  running: "执行中", succeeded: "成功", failed: "失败", partial: "部分完成", unknown: "结果未知",
+  pending_receipt: "等待执行回执", running: "执行中", succeeded: "成功", failed: "失败", partial: "部分完成", unknown: "结果未知",
 };
 watch([operation, denied], ([round, denied], [previous]) => {
   if (props.relogin) {
@@ -291,7 +291,7 @@ onBeforeUnmount(() => {
           发送前，请在终端列表确认「当前登录账号已核验」。若显示待核验，请选择「再次核验」，无需解绑。
         </p>
         <button
-          v-if="operation.actionResults?.execute === 'running' || operation.actionResults?.login === 'running'"
+          v-if="awaitingReceipt(operation)"
           type="button"
           :disabled="busy"
           @click="query()"
@@ -419,8 +419,16 @@ onBeforeUnmount(() => {
             {{ bindingReason[operation.safeReason] }}
           </p>
         </div>
+        <button
+          v-if="operation && awaitingReceipt(operation)"
+          type="button"
+          :disabled="busy"
+          @click="query()"
+        >
+          刷新动作回执
+        </button>
         <p
-          v-if="bindingBlock && !relogin"
+          v-else-if="bindingBlock && !relogin"
           role="status"
         >
           {{ bindingBlock }}
