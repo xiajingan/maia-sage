@@ -109,7 +109,10 @@ const { busy, failure, result, expired, refresh } = useActionCheck(
       aria-label="升级内置动作"
     >
       <p>
-        <template v-if="plugin.publishedVersion === 4">
+        <template v-if="plugin.publishedVersion === 5">
+          只更新「发送企微消息」。已打开应用且能找到「查看当前任务」时直接进入，否则从工作台打开。绑定、退出、片段和资源保持原版本。
+        </template>
+        <template v-else-if="plugin.publishedVersion === 4">
           只更新「扫码后完成绑定」。再次核验时等待企微认证返回，重试定位输入框。点击、写码和提交均不重试。其他动作、片段和资源保持原版本。建议使用 Celt 0.3.51 或更高版本。
         </template>
         <template v-else-if="plugin.publishedVersion === 3">
@@ -121,7 +124,9 @@ const { busy, failure, result, expired, refresh } = useActionCheck(
         <template v-else>
           新版将更新整包，增加六个可复用片段，并将绑定拆为两个动作。
         </template>
-        <template v-if="plugin.publishedVersion !== 4">本人扫码后自动继续绑定。终端需升级至 Celt 0.3.49 或更高版本。</template>
+        <template v-if="plugin.publishedVersion !== 4 && plugin.publishedVersion !== 5">
+          本人扫码后自动继续绑定。终端需升级至 Celt 0.3.49 或更高版本。
+        </template>
       </p>
       <button
         v-if="!upgrading"

@@ -2716,7 +2716,7 @@ test("仅显式升级未改动的旧整包时确认四个已发布入口", async
   scope.stop();
 });
 
-test.each([3, 4])("v%i 只升级绑定动作，保留扫码动作、其他动作和片段并拒绝覆盖改动", async (version) => {
+test.each([3, 4, 5])("v%i 升级对应内置动作，保留扫码动作、其他动作和片段并拒绝覆盖改动", async (version) => {
   const scope = effectScope();
   const plugin: import("../src/features/plugins/action-flow").Detail = structuredClone(initialPlugin);
   plugin.publishedVersion = version;
@@ -2736,7 +2736,7 @@ test.each([3, 4])("v%i 只升级绑定动作，保留扫码动作、其他动作
   await page.submit("upgrade");
   expect(publish).toHaveBeenCalledTimes(1);
   expect(publish.mock.calls[0]![2]).toMatchObject({
-    baseVersion: version, id: "2", editRevision: 0,
+    baseVersion: version, id: version === 5 ? "1" : "2", editRevision: 0,
     entryRevisions: plugin.actions.map(({ id }) => ({ id, editRevision: 0 })),
   });
   const login = page.result.value!.actions[1]!;
