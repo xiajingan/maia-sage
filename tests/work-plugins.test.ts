@@ -2716,13 +2716,13 @@ test("仅显式升级未改动的旧整包时确认四个已发布入口", async
   scope.stop();
 });
 
-test.each([3, 4, 5])("v%i 升级对应内置动作，保留扫码动作、其他动作和片段并拒绝覆盖改动", async (version) => {
+test.each([3, 4, 5, 6])("v%i 升级对应内置动作，保留扫码动作、其他动作和片段并拒绝覆盖改动", async (version) => {
   const scope = effectScope();
   const plugin: import("../src/features/plugins/action-flow").Detail = structuredClone(initialPlugin);
   plugin.publishedVersion = version;
   plugin.actions = plugin.actions.map((item, index) => ({
     ...item, id: ["1", "24", "2", "17", "3"][index]!,
-    version: [2, 1, version, 2, 2][index]!, editRevision: 0,
+    version: [version === 6 ? 3 : 2, 1, Math.min(version, 5), 2, 2][index]!, editRevision: 0,
   }));
   for (let id = 18; id <= 23; id++) plugin.actions.push({
     ...published, id: String(id), version: 1, editRevision: 0, hasDraft: false,

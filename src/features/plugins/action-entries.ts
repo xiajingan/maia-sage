@@ -156,9 +156,9 @@ export function canUpgradeReferences(detail: Detail) {
   )
     return false;
   const entries = builtinEntries(detail);
-  if (detail.publishedVersion === 3 || detail.publishedVersion === 4 || detail.publishedVersion === 5) {
+  if (detail.publishedVersion === 3 || detail.publishedVersion === 4 || detail.publishedVersion === 5 || detail.publishedVersion === 6) {
     const expected = {
-      send: ["1", 2], bind_login: ["24", 1], bind: ["2", detail.publishedVersion],
+      send: ["1", detail.publishedVersion === 6 ? 3 : 2], bind_login: ["24", 1], bind: ["2", Math.min(detail.publishedVersion, 5)],
       exit_preview: ["17", 2], exit: ["3", 2],
     } as const;
     return detail.actions.length === 11 &&

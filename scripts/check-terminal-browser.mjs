@@ -328,6 +328,7 @@ try {
         recovery: "扫码账号与终端原绑定账号不一致，请在 Sage 核对当前登录会话后重试。",
       } });
       if (reloginOutcome === 503) return route.fulfill({ status: 503 });
+      reloginPending = false;
       return route.fulfill({ json: { phase: "completed" } });
     }
     assert.deepEqual(input, { context: authorizedContext, bindingCode: "1".repeat(32) });
@@ -445,7 +446,16 @@ try {
   await bindingCode.fill("6".repeat(32));
   await button("提交").click();
   await expect(page).toHaveTitle("企微账号");
-  await expect(page.getByText("企微重新登录已核验。", { exact: true })).toBeVisible();
+  const lastSubmission = page.getByText("上次提交已通过核验，当前账号状态请在 Sage 查看。", { exact: true });
+  await expect(lastSubmission).toBeVisible();
+  await expect(button("重新登录验证")).toHaveCount(0);
+  reloginPending = true;
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+  await expect(lastSubmission).toHaveCount(0, { timeout: 1000 });
+  await expect(button("重新登录验证")).toBeVisible({ timeout: 1500 });
+  reloginPending = false;
+  await page.evaluate(() => globalThis.document.dispatchEvent(new globalThis.Event("visibilitychange")));
+  await expect(button("重新登录验证")).toHaveCount(0, { timeout: 1500 });
   await expect(bindingCode).toHaveCount(0);
 
   await page.goto(`${origin}/account?state=${providerState}&error=access_denied`);
@@ -456,6 +466,7 @@ try {
   assert.equal(accountAuthorizations, 8);
   assert.equal(accountCompletions, 8);
 
+  reloginPending = true;
   await page.goto(`${origin}/account`);
   await expect(button("重新登录验证")).toBeVisible();
   accountCompletionError = 403;

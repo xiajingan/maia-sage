@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watchEffect } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, watchEffect } from "vue";
 import { Check } from "typebox/value";
 import { WecomAccountBindInputSchema } from "maia-mud-client/schemas";
 import type { WecomAccountApi } from "../../api/mud";
@@ -37,6 +37,12 @@ const bindingCode = ref("");
 const relogin = ref(false);
 const bindingMismatch = ref(false);
 const reloginNotice = ref("");
+const lastSubmission = "上次提交已通过核验，当前账号状态请在 Sage 查看。";
+let noticeTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
+function clearNotice() {
+  globalThis.clearTimeout(noticeTimer);
+  reloginNotice.value = "";
+}
 const reloginTrigger = useTemplateRef("reloginTrigger");
 const lifetime = new globalThis.AbortController();
 const showCodeForm = computed(() => !pending.value && !reauthorizing.value && !bindingMismatch.value &&
@@ -47,6 +53,10 @@ const connectionLabel = { online: "在线", offline: "离线", unknown: "状态�
 const bindingLabels = { bound: "已绑定", unbound: "未绑定", identity_conflict: "身份错误" };
 const bindingState = computed(() => bindingMismatch.value ? "identity_conflict" : profile.value?.bindingState);
 const canVerifyRelogin = computed(() => bindingState.value === "bound" && profile.value?.reloginPending === true);
+watch([profile, profileFailed], () => {
+  if (profileFailed.value || bindingState.value !== "bound" ||
+    (canVerifyRelogin.value && reloginNotice.value === lastSubmission)) clearNotice();
+});
 const terminal = computed(() => bindingState.value === "bound" ? profile.value?.terminal : undefined);
 const invalidBinding = "未能完成绑定，请核对绑定码和 Sage 中的本轮状态。";
 const invalidRelogin = "未能核验重新登录，请核对绑定码和 Sage 中的本轮状态。";
@@ -67,7 +77,7 @@ function loseAccountSession() {
   bindingCode.value = "";
   relogin.value = false;
   bindingMismatch.value = false;
-  reloginNotice.value = "";
+  clearNotice();
 
   message.value = "企微认证已失效，请重新认证。";
 }
@@ -184,7 +194,7 @@ async function submit() {
     if (lifetime.signal.aborted) return;
     bindingCode.value = "";
     if (verifyingRelogin) {
-      closeRelogin(result.phase === "completed" ? "企微重新登录已核验。" : "已提交核验，请在 Sage 查看本轮重新登录结果。");
+      closeRelogin(result.phase === "completed" ? lastSubmission : "已提交核验，请在 Sage 查看本轮重新登录结果。");
       return;
     }
     pending.value = true;
@@ -221,7 +231,7 @@ async function submit() {
 
 function openRelogin() {
   if (busy.value || !canVerifyRelogin.value) return;
-  reloginNotice.value = "";
+  clearNotice();
   void authorize(true);
 }
 
@@ -229,7 +239,11 @@ function closeRelogin(notice = "") {
   relogin.value = false;
   bindingCode.value = "";
   message.value = "";
-  reloginNotice.value = notice;
+  clearNotice();
+  if (globalThis.document.visibilityState === "visible") {
+    reloginNotice.value = notice;
+    if (notice === lastSubmission) noticeTimer = globalThis.setTimeout(clearNotice, 6000);
+  }
 
   if (context) void refreshProfile(context, false);
   void nextTick(() => reloginTrigger.value?.focus());
@@ -243,6 +257,7 @@ function checkStatus() {
 
 function dispose() {
   lifetime.abort();
+  clearNotice();
   clearProfile();
   globalThis.clearTimeout(statusTimer);
   globalThis.clearInterval(bindingTimer);
@@ -255,11 +270,18 @@ function refreshBindingOverview() {
   if (context && !busy.value && !pending.value && !relogin.value && globalThis.document.visibilityState === "visible")
     void refreshProfile(context, false);
 }
+function resumeOverview() {
+  clearNotice();
+  refreshBindingOverview();
+}
 let bindingTimer: ReturnType<typeof globalThis.setInterval> | undefined;
 function restore(event: globalThis.PageTransitionEvent) {
   if (event.persisted) globalThis.location.reload();
 }
 onMounted(() => {
+  globalThis.document.addEventListener("visibilitychange", resumeOverview, { signal: lifetime.signal });
+  globalThis.window.addEventListener("focus", resumeOverview, { signal: lifetime.signal });
+  globalThis.window.addEventListener("blur", clearNotice, { signal: lifetime.signal });
   bindingTimer = globalThis.setInterval(refreshBindingOverview, 4000);
   globalThis.window.addEventListener("pagehide", dispose, { once: true });
   globalThis.window.addEventListener("pageshow", restore);
@@ -452,7 +474,7 @@ onBeforeUnmount(() => {
             重新登录验证
           </button>
           <p
-            v-if="reloginNotice"
+            v-if="reloginNotice && (reloginNotice !== lastSubmission || !canVerifyRelogin)"
             role="status"
           >
             {{ reloginNotice }}
