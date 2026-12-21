@@ -109,7 +109,10 @@ const { busy, failure, result, expired, refresh } = useActionCheck(
       aria-label="升级内置动作"
     >
       <p>
-        <template v-if="plugin.publishedVersion === 3">
+        <template v-if="plugin.publishedVersion === 4">
+          只更新「扫码后完成绑定」。再次核验时等待企微认证返回，重试定位输入框。点击、写码和提交均不重试。其他动作、片段和资源保持原版本。建议使用 Celt 0.3.51 或更高版本。
+        </template>
+        <template v-else-if="plugin.publishedVersion === 3">
           本次只更新扫码后的绑定动作。核对绑定码并提交后动作结束，绑定结果与当前账号核验状态分别查看。
         </template>
         <template v-else-if="plugin.publishedVersion === 2">
@@ -118,7 +121,7 @@ const { busy, failure, result, expired, refresh } = useActionCheck(
         <template v-else>
           新版将更新整包，增加六个可复用片段，并将绑定拆为两个动作。
         </template>
-        本人扫码后自动继续绑定。终端需升级至 Celt 0.3.49 或更高版本。
+        <template v-if="plugin.publishedVersion !== 4">本人扫码后自动继续绑定。终端需升级至 Celt 0.3.49 或更高版本。</template>
       </p>
       <button
         v-if="!upgrading"
