@@ -157,10 +157,11 @@ export function canUpgradeReferences(detail: Detail) {
     return false;
   const entries = builtinEntries(detail);
   const version = detail.publishedVersion;
-  if (version !== null && version >= 3 && version <= 12) {
+  if (version !== null && version >= 3 && version <= 13) {
     const fragments: Record<string, number> = {
       "19": version >= 11 ? version - 6 : Math.min(4, Math.max(1, version - 5)),
-      "20": version >= 10 ? 2 : 1,
+      "20": version === 13 ? 3 : version >= 10 ? 2 : 1,
+      "22": version === 13 ? 2 : 1,
       "21": version >= 11 ? 2 : 1,
     };
     const expected = {

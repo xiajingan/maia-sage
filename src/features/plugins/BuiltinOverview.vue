@@ -109,7 +109,10 @@ const { busy, failure, result, expired, refresh } = useActionCheck(
       aria-label="升级内置动作"
     >
       <p>
-        <template v-if="plugin.publishedVersion === 12">
+        <template v-if="plugin.publishedVersion === 13">
+          更新「发送企微消息」和「核对并提交」。分别核对会话、草稿和同文消息。草稿为空时只重读一次，不重复填入。建议先升级至 Celt 0.3.62。
+        </template>
+        <template v-else-if="plugin.publishedVersion === 12">
           更新「发送企微消息」「扫码后完成绑定」「打开工作台应用」「进入目标单聊」和「核对并提交」。本轮页面就绪时跳过刷新，定位后直接点击，输入前核对焦点。需要 Celt 0.3.61 或更高版本。
         </template>
         <template v-else-if="plugin.publishedVersion === 11">
