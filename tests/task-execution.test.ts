@@ -170,6 +170,27 @@ test("任务阶段不允许该锚点时，不登记宿主能力、不领取业�
 });
 
 // TC-SAGE-010
+test("已就绪的填入锚点直接申请许可，在调用前核对实际客户", async () => {
+  const read = vi.fn().mockResolvedValue({
+    ...fixture, currentTask: { ...task, stage: "running", step: "sidebar_draft" },
+  });
+  const inspect = vi.fn().mockResolvedValue("sidebar");
+  const start = vi.fn().mockResolvedValue({ launch: { ...fixture.hostConfig, recipientKind: task.recipientKind,
+    recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) } });
+  const apply = vi.fn(async (_l, _s, _step, _text, dispatch) => dispatch());
+  const page = createTaskExecutionPage({ getWecomTaskExecution: read, launchWecomTaskStep: start,
+    confirmWecomTaskStep: vi.fn() }, "context", account, { inspect, apply });
+  await page.refresh();
+  expect(page.action.value).toBe("sidebar_draft");
+  await page.fillDraft();
+  page.dispose();
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(inspect).toHaveBeenCalledTimes(2);
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(apply).toHaveBeenCalledTimes(1);
+});
+
+// TC-SAGE-010
 test("侧栏 JSSDK 已调用、确认丢失，刷新后同一次执行不再触发", async () => {
   const launch = { ...fixture.hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
   const start = vi.fn().mockResolvedValue({ launch });

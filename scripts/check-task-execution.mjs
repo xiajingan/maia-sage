@@ -257,8 +257,10 @@ try {
   assert.equal(launches.length, 1);
   await page.evaluate(() => { globalThis.customer = "customer-a"; globalThis.dispatchEvent(new globalThis.Event("focus")); });
   await expect(fill).toBeVisible();
+  const readyReads = executionPages.length;
   await fill.click();
   await expect.poll(() => confirmations.length).toBe(2);
+  assert.equal(executionPages.length, readyReads, "an active sidebar anchor launches without reloading the same task");
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), [task.text]);
   await refresh.click();
   await expect(fill).toHaveCount(0);

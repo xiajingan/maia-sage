@@ -173,6 +173,9 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       message.value = "本轮已调用企微，请等待 Celt 核对，不会重复填入。";
       return;
     }
+    // The launch endpoint checks the live execution and binding. Reuse a
+    // settled page only for this task, never as proof of the current chat.
+    const reuse = draft && action.value === "sidebar_draft" && !read && !inspection;
     read?.abort();
     inspection?.abort();
     inspection = undefined;
@@ -186,9 +189,10 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       if (draft) {
         const cached = config?.execution === current.executionId && config.value.expiresAt > Date.now()
           ? config.value : undefined;
-        const view = await api.getWecomTaskExecution({
-          context, includeInternal: true, ...(!cached && { includeHostConfig: true }),
-        }, signal);
+        const view = reuse && cached ? { account: account.value, currentTask: current, hostConfig: cached }
+          : await api.getWecomTaskExecution({
+            context, includeInternal: true, ...(!cached && { includeHostConfig: true }),
+          }, signal);
         if (signal.aborted) return;
         if (identity.state !== "bound" || view.account.state !== "bound" ||
             view.account.accountId !== identity.accountId || view.account.memberId !== identity.memberId) return deny();
