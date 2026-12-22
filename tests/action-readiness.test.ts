@@ -114,6 +114,11 @@ it("only offers the send upgrade for a clean v13 with all expected pins", () => 
   } as Parameters<typeof canUpgradeReferences>[0];
   expect(canUpgradeReferences(detail)).toBe(true);
   expect(canUpgradeReferences({...detail,publishedVersion:14})).toBe(false);
+  const v14 = {...detail,publishedVersion:14,actions:detail.actions.map(a=>({...a,
+    version:a.id==="1"?11:a.id==="22"?3:a.version}))};
+  expect(canUpgradeReferences(v14)).toBe(true);
+  expect(canUpgradeReferences({...v14,hasDraft:true})).toBe(false);
+  expect(canUpgradeReferences({...v14,publishedVersion:15})).toBe(false);
   expect(canUpgradeReferences({...detail,hasDraft:true})).toBe(false);
   expect(canUpgradeReferences({...detail,actions:detail.actions.filter(a=>a.id!=="22")})).toBe(false);
 });

@@ -157,15 +157,15 @@ export function canUpgradeReferences(detail: Detail) {
     return false;
   const entries = builtinEntries(detail);
   const version = detail.publishedVersion;
-  if (version !== null && version >= 3 && version <= 13) {
+  if (version !== null && version >= 3 && version <= 14) {
     const fragments: Record<string, number> = {
-      "19": version >= 11 ? version - 6 : Math.min(4, Math.max(1, version - 5)),
-      "20": version === 13 ? 3 : version >= 10 ? 2 : 1,
-      "22": version === 13 ? 2 : 1,
+      "19": version >= 11 ? Math.min(7, version - 6) : Math.min(4, Math.max(1, version - 5)),
+      "20": version >= 13 ? 3 : version >= 10 ? 2 : 1,
+      "22": version >= 13 ? version - 11 : 1,
       "21": version >= 11 ? 2 : 1,
     };
     const expected = {
-      send: ["1", Math.max(2, version - 3)], bind_login: ["24", 1], bind: ["2", version >= 6 ? version - 1 : version],
+      send: ["1", Math.max(2, version - 3)], bind_login: ["24", 1], bind: ["2", version >= 6 ? Math.min(12, version - 1) : version],
       exit_preview: ["17", 2], exit: ["3", 2],
     } as const;
     return detail.actions.length === 11 &&
