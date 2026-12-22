@@ -156,9 +156,15 @@ export function canUpgradeReferences(detail: Detail) {
   )
     return false;
   const entries = builtinEntries(detail);
-  if (detail.publishedVersion === 3 || detail.publishedVersion === 4 || detail.publishedVersion === 5 || detail.publishedVersion === 6 || detail.publishedVersion === 7 || detail.publishedVersion === 8 || detail.publishedVersion === 9 || detail.publishedVersion === 10) {
+  const version = detail.publishedVersion;
+  if (version !== null && version >= 3 && version <= 11) {
+    const fragments: Record<string, number> = {
+      "19": version === 11 ? 5 : Math.min(4, Math.max(1, version - 5)),
+      "20": version >= 10 ? 2 : 1,
+      "21": version >= 11 ? 2 : 1,
+    };
     const expected = {
-      send: ["1", Math.max(2, detail.publishedVersion - 3)], bind_login: ["24", 1], bind: ["2", detail.publishedVersion >= 6 ? detail.publishedVersion - 1 : detail.publishedVersion],
+      send: ["1", Math.max(2, version - 3)], bind_login: ["24", 1], bind: ["2", version >= 6 ? version - 1 : version],
       exit_preview: ["17", 2], exit: ["3", 2],
     } as const;
     return detail.actions.length === 11 &&
@@ -168,7 +174,7 @@ export function canUpgradeReferences(detail: Detail) {
         return entry.id === id && entry.version === version;
       }) &&
       [...referenceIds].every((id) => detail.actions.some((a) =>
-        a.id === id && a.definition.kind === "sub_action" && a.version === (id === "19" ? Math.min(4, Math.max(1, (detail.publishedVersion ?? 0) - 5)) : id === "20" && detail.publishedVersion === 10 ? 2 : 1),
+        a.id === id && a.definition.kind === "sub_action" && a.version === (fragments[id] ?? 1),
       ));
   }
   if (

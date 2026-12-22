@@ -2716,7 +2716,7 @@ test("仅显式升级未改动的旧整包时确认四个已发布入口", async
   scope.stop();
 });
 
-test.each([3, 4, 5, 6, 7, 8, 9, 10])("v%i 升级对应内置动作，保留扫码动作、其他动作和片段并拒绝覆盖改动", async (version) => {
+test.each([3, 4, 5, 6, 7, 8, 9, 10, 11])("v%i 升级对应内置动作，保留扫码动作、其他动作和片段并拒绝覆盖改动", async (version) => {
   const scope = effectScope();
   const plugin: import("../src/features/plugins/action-flow").Detail = structuredClone(initialPlugin);
   plugin.publishedVersion = version;
@@ -2725,7 +2725,7 @@ test.each([3, 4, 5, 6, 7, 8, 9, 10])("v%i 升级对应内置动作，保留扫�
     version: [Math.max(2, version - 3), 1, version >= 6 ? version - 1 : version, 2, 2][index]!, editRevision: 0,
   }));
   for (let id = 18; id <= 23; id++) plugin.actions.push({
-    ...published, id: String(id), version: id === 19 ? Math.min(4, Math.max(1,version - 5)) : id === 20 && version === 10 ? 2 : 1, editRevision: 0, hasDraft: false,
+    ...published, id: String(id), version: id === 19 ? (version === 11 ? 5 : Math.min(4, Math.max(1,version - 5))) : (id === 20 && version >= 10) || (id === 21 && version === 11) ? 2 : 1, editRevision: 0, hasDraft: false,
     definition: { ...sample(), kind: "sub_action" },
   });
   const publish = vi.fn().mockResolvedValue({ versionLabel: "default-v" + (version + 1), version: version + 1 });
