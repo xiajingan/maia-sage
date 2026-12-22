@@ -29,10 +29,29 @@ test("同一执行的后台轮询不撤下填入锚点，宿主复核失败后�
 });
 
 // TC-SAGE-010
-test("企微脚本仍在加载时，四秒后仍能及时读到任务结束并撤下操作", async () => {
+test("打开会话直接使用任务锚点，不等入口探测或预签名，重复点击只调用一次", async () => {
+  const inspect = vi.fn().mockRejectedValue(new Error("getContext unavailable"));
+  const read = vi.fn().mockResolvedValue({ account, currentTask: task });
+  const launch = vi.fn().mockResolvedValue({ launch: { ...fixture.hostConfig, recipientKind: task.recipientKind,
+    recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) } });
+  const apply = vi.fn(async (_launch, _signal, _step, _text, dispatch) => dispatch());
+  const page = createTaskExecutionPage({ getWecomTaskExecution: read, launchWecomTaskStep: launch,
+    confirmWecomTaskStep: vi.fn() }, "context", account, { inspect, apply });
+  await page.refresh();
+  expect(page.action.value).toBe("open_chat");
+  await Promise.all([page.perform(), page.perform()]);
+  expect(inspect).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(launch).toHaveBeenCalledTimes(1);
+  expect(apply).toHaveBeenCalledTimes(1);
+  page.dispose();
+});
+
+test("侧栏企微脚本仍在加载时，四秒后仍能及时读到任务结束并撤下操作", async () => {
   vi.useFakeTimers();
-  const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValueOnce(fixture)
-    .mockResolvedValue({ account, currentTask: null });
+  const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValueOnce({
+    ...fixture, currentTask: { ...task, stage: "running", step: "sidebar_draft" },
+  }).mockResolvedValue({ account, currentTask: null });
   let release!: (host: "workbench") => void;
   const page = createTaskExecutionPage({ getWecomTaskExecution: read, launchWecomTaskStep: vi.fn(), confirmWecomTaskStep: vi.fn() },
     "context", account, { inspect: () => new Promise(resolve => { release = resolve; }), apply: vi.fn() });
@@ -162,10 +181,10 @@ test("侧栏 JSSDK 已调用、确认丢失，刷新后同一次执行不再触�
     }), launchWecomTaskStep: start, confirmWecomTaskStep: confirm,
   }, "context", account, { inspect: async () => "sidebar", apply });
   await page.refresh();
-  await page.perform();
+  await page.fillDraft();
   expect(page.message.value).toContain("结果待核实");
   await page.refresh();
-  await page.perform();
+  await page.fillDraft();
   expect(page.action.value).toBeUndefined();
   expect(start).toHaveBeenCalledTimes(1);
   expect(apply).toHaveBeenCalledTimes(1);

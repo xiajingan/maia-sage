@@ -114,7 +114,15 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
         host.value = "member_unverified";
         return;
       }
-      if (!resolveAnchor(current)) return;
+      const anchor = resolveAnchor(current);
+      if (!anchor) return;
+      if (anchor === "open_chat") {
+        // The execution-specific link is the authority for opening a chat.
+        // Only filling a draft requires reading the current conversation.
+        hostIssue.value = "";
+        host.value = "workbench";
+        return;
+      }
       if (!config || config.execution !== current.executionId || config.value.expiresAt <= Date.now()) {
         inspection?.abort();
         inspection = undefined;
@@ -160,6 +168,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     let current = task.value;
     if (!foreground || stopped || busy.value || !current || (!draft && !action.value)) return;
     if (draft && current.recipientKind !== "external") return;
+    if (!draft && action.value !== "open_chat") return;
     if (consumed.value === key(current)) {
       message.value = "本轮已调用企微，请等待 Celt 核对，不会重复填入。";
       return;

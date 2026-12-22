@@ -88,11 +88,13 @@ export async function applyTaskStep(wx: Wx, launch: Signature & { recipientRef: 
   const kind = launch.recipientKind;
   if ((kind !== "external" && kind !== "internal") || !launch.recipientRef || /[;\s]/u.test(launch.recipientRef))
     throw new TaskSdkFailure("无法核对单聊收件人。");
-  const apis = [...reads(kind), anchor.method];
+  const apis = action === "open_chat" ? [anchor.method] : [...reads(kind), anchor.method];
   const step = await configure(wx, launch, signal, apis);
-  const host = await inspect(wx, step, launch.recipientRef, windows, kind);
+  if (action === "sidebar_draft") {
+    const host = await inspect(wx, step, launch.recipientRef, windows, kind);
+    if (host !== anchor.host) throw new TaskSdkFailure(host === "different_chat"
+      ? "当前单聊与任务客户不一致。" : "当前企微入口与本次操作不匹配。");
+  }
   signal.throwIfAborted();
-  if (host !== anchor.host) throw new TaskSdkFailure(host === "different_chat"
-    ? "当前单聊与任务客户不一致。" : "当前企微入口与本次操作不匹配。");
   await methods[anchor.method]({ wx, step, recipient: launch.recipientRef, kind, text, onDispatch });
 }

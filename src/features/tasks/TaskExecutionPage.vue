@@ -53,7 +53,8 @@ const guidance = computed(() => {
   if (anchor.value) return anchor.value.guidance(task.value);
   if (page.value?.hostIssue.value) return page.value.hostIssue.value;
   if (task.value.actionVersion !== 2) return "本次执行由 Celt 按原版本处理。";
-  if (task.value.step === "none") return "等待 Celt 核对本次执行。";
+  if (task.value.step === "none") return task.value.stage === "preparing"
+    ? "本轮打开会话入口暂不可用。请刷新当前任务，或查看任务执行结果。" : "等待本轮填入许可。";
   switch (page.value?.host.value) {
     case "member_unverified": return "当前侧边栏不能核实内部成员身份，已停止自动填入和发送。";
     case "different_chat": return "当前单聊与任务客户不一致。";
@@ -204,7 +205,7 @@ onBeforeUnmount(() => {
           role="status"
           class="mobile-label mobile-hint"
         >
-          {{ page?.busy.value ? "正在核对当前步骤…" : page?.message.value || guidance }}
+          {{ page?.busy.value ? (task.stage === "preparing" ? "正在打开会话…" : "正在核对当前单聊…") : page?.message.value || guidance }}
         </p>
       </article>
       <section
@@ -217,6 +218,9 @@ onBeforeUnmount(() => {
           class="mobile-idle-mark"
         >✓</span>
         <h2>当前没有正在执行的任务</h2>
+        <p class="mobile-label">
+          已结束的任务可在 Sage 任务详情中查看结果。
+        </p>
         <p class="mobile-label">
           执行账号 · <MemberProfileName :grant="name" />
         </p>

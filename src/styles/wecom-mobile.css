@@ -106,7 +106,15 @@
   padding: var(--space-3);
   color: var(--color-action);
 }
-.mobile-target span { font-size: var(--text-small); }
+.mobile-target strong { overflow-wrap: anywhere; }
+button.mobile-target span {
+  flex-shrink: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-surface);
+  background: var(--color-action);
+  border-radius: var(--radius-control);
+  font-size: var(--text-small);
+}
 .mobile-message { white-space: pre-wrap; padding: var(--space-3); margin-block-end: var(--space-3); background: var(--color-surface-muted); border-radius: var(--radius-control); }
 .mobile-hint { margin-block-start: var(--space-2); }
 .mobile-idle { text-align: center; padding-block: var(--space-6); }

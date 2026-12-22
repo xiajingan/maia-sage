@@ -77,7 +77,7 @@ test("准备阶段只向获准的工作台客户打开会话", async () => {
   expect(dispatch).toHaveBeenCalledTimes(1);
   expect(wx.openEnterpriseChat).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ externalUserIds: "customer-a" }));
-  expect(wx.invoke.mock.calls.map(([name]) => name)).toEqual(["getContext"]);
+  expect(wx.invoke.mock.calls.map(([name]) => name)).toEqual([]);
 });
 
 test("单聊使用成员标识开聊，禁止分号列表或把客户侧栏证据当成内部成员身份", async () => {

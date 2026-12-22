@@ -56,10 +56,10 @@ try {
     if (url.href === provider) return route.fulfill({ contentType: "text/html", body:
       `<script>location.replace(${JSON.stringify(`${origin}${returnTo}?code=synthetic&state=${state}`)})</script>` });
     if (url.origin === "https://res.wx.qq.com") return route.fulfill({ contentType: "application/javascript", body: `
-      window.entry=${JSON.stringify(entry)}; window.customer="customer-a"; window.sdkWrites=[];
+      window.entry=${JSON.stringify(entry)}; window.customer="customer-a"; window.sdkWrites=[]; window.sdkReads=[];
       window.wx={config(){}, ready(done){done()}, error(){}, agentConfig({success}){success()},
         openEnterpriseChat({externalUserIds,userIds,success}){window.sdkWrites.push(userIds ? "member/"+userIds : externalUserIds);success()},
-        invoke(name,input,done){if(name==="sendChatMessage")window.sdkWrites.push(input.text.content);
+        invoke(name,input,done){window.sdkReads.push(name);if(name==="sendChatMessage")window.sdkWrites.push(input.text.content);
           done({err_msg:name+":ok",entry:window.entry,userId:window.customer});}};` });
     if (url.origin === "https://open.work.weixin.qq.com") return route.fulfill({ contentType: "application/javascript", body: `
       (() => {
@@ -197,6 +197,7 @@ try {
   assert.deepEqual(launches[0], { context, taskId: "501", executionId: "701", recipientKind: "external", step: "open_chat" });
   assert.deepEqual(confirmations[0], { ...launches[0], handoffReceipt: receipt });
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), ["customer-a"]);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), []);
   await expect(open).toHaveCount(0);
   entry = "single_chat_tools";
   task = { ...task, stage: "running", step: "sidebar_draft" };
