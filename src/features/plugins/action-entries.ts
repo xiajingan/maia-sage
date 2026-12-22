@@ -157,7 +157,7 @@ export function canUpgradeReferences(detail: Detail) {
     return false;
   const entries = builtinEntries(detail);
   const version = detail.publishedVersion;
-  if (version !== null && version >= 3 && version <= 14) {
+  if (version !== null && version >= 3 && version <= 15) {
     const fragments: Record<string, number> = {
       "19": version >= 11 ? Math.min(7, version - 6) : Math.min(4, Math.max(1, version - 5)),
       "20": version >= 13 ? 3 : version >= 10 ? 2 : 1,

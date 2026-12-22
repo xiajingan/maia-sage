@@ -61,7 +61,10 @@ try {
     if (url.origin === "https://res.wx.qq.com") return route.fulfill({ contentType: "application/javascript", body: `
       window.entry=${JSON.stringify(entry)};
       window.wx={config(){}, ready(done){done()}, error(){}, agentConfig({success}){success()},
-        openEnterpriseChat({externalUserIds,userIds,success}){window.sdkWrites.push(userIds ? "member/"+userIds : externalUserIds);success()},
+        openEnterpriseChat({externalUserIds,userIds,success,fail}){
+          window.sdkWrites.push(userIds ? "member/"+userIds : externalUserIds);
+          if (window.rejectOpen) fail(); else success();
+        },
         invoke(name,input,done){window.sdkReads.push(name);if(name==="sendChatMessage")window.sdkWrites.push(input.text.content);
           done({err_msg:name+":ok",entry:window.entry,userId:window.customer});}};` });
     if (url.origin === "https://open.work.weixin.qq.com") return route.fulfill({ contentType: "application/javascript", body: `
@@ -299,13 +302,57 @@ try {
     recipient: "周宁", recipientKind: "external", recipientRef: "customer-a", text: "新任务正文" };
   await expect(page.getByRole("heading", { name: "新任务" })).toBeVisible({timeout: 9000});
   assert.equal(confirmations.length, 2);
+  // The sidebar is still showing a different customer when the new task arrives.
+  // Only the current task names the recipient. Do not read or write the old chat.
+  await page.evaluate(() => {
+    globalThis.customer = "customer-b";
+    globalThis.sdkReads.length = 0;
+    globalThis.sdkWrites.length = 0;
+  });
+  const sidebarOpen = button("打开任务会话：周宁（执行 702）");
+  await expect(sidebarOpen).toHaveAttribute("data-anchor", "open_chat");
+  await expect(page.getByText("打开任务指定的客户单聊。填入前会核对当前客户。", { exact: true })).toBeVisible();
+  const sidebarURL = page.url();
+  const authBeforeOpen = authorizations.length;
+  await sidebarOpen.evaluate(button => { button.click(); button.click(); });
+  await expect.poll(() => confirmations.length).toBe(3);
+  assert.deepEqual(launches.at(-1), { context, taskId: "502", executionId: "702", recipientKind: "external", step: "open_chat" });
+  assert.deepEqual(confirmations.at(-1), { ...launches.at(-1), handoffReceipt: receipt });
+  await refresh.click();
+  await expect(sidebarOpen).toHaveCount(0);
+  assert.equal(launches.length, 4);
+  assert.equal(page.url(), sidebarURL);
+  assert.equal(authorizations.length, authBeforeOpen);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), ["customer-a"]);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), []);
+  task = { ...task, stage: "running", step: "sidebar_draft" };
+  await page.evaluate(() => { globalThis.customer = "customer-a"; });
+  await refresh.click();
+  await button("填入聊天输入框（执行 702）").click();
+  await expect.poll(() => confirmations.length).toBe(4);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), ["getContext", "getCurExternalContact", "sendChatMessage"]);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), ["customer-a", task.text]);
+
+  // A host refusal after dispatch must not trigger a second open or an acknowledgement.
+  task = { ...task, executionId: "705", stage: "preparing", step: "open_chat" };
+  await page.evaluate(() => { globalThis.rejectOpen = true; });
+  await refresh.click();
+  const denied = button("打开任务会话：周宁（执行 705）");
+  await denied.click();
+  await expect(page.getByRole("status").filter({ hasText: "本次操作结果待核实" })).toBeVisible();
+  await refresh.click();
+  await expect(denied).toHaveCount(0);
+  assert.equal(launches.filter(l => l.executionId === "705").length, 1);
+  assert.equal(confirmations.length, 4);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), ["customer-a", task.text, "customer-a"]);
+
   task = { ...task, taskId:"503", executionId:"703", type:"send_message", recipientKind:"internal",
     recipientRef:"customer-a", recipient:"成员甲", text:"本次调用正文" };
   entry = "normal";
   await page.goto(origin + "/task-execution");
   await page.locator('[data-anchor="open_chat"]').click();
-  await expect.poll(() => confirmations.length).toBe(3);
-  assert.equal(confirmations[2].recipientKind,"internal");
+  await expect.poll(() => confirmations.length).toBe(5);
+  assert.equal(confirmations[4].recipientKind,"internal");
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites),["member/customer-a"]);
   entry = "single_chat_tools";
   task = { ...task, stage:"running", step:"sidebar_draft" };

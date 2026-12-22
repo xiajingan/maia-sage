@@ -104,7 +104,7 @@ it("检测到企微主窗口时引导本人先退出再另点绑定", () => {
   ]);
 });
 
-it("only offers the send upgrade for a clean v13 with all expected pins", () => {
+it("仅完整、无草稿且版本匹配的内置定义可以升级发送动作", () => {
   const detail = {
     id:"default", source:"local", canManage:true, accessRevision:"1", publishedVersion:13,
     actions:[["1",10,"send"],["2",12,"bind"],["24",1,"bind_login"],["17",2,"exit_preview"],["3",2,"exit"],
@@ -119,6 +119,15 @@ it("only offers the send upgrade for a clean v13 with all expected pins", () => 
   expect(canUpgradeReferences(v14)).toBe(true);
   expect(canUpgradeReferences({...v14,hasDraft:true})).toBe(false);
   expect(canUpgradeReferences({...v14,publishedVersion:15})).toBe(false);
+  const v15 = { ...v14, publishedVersion: 15, actions: v14.actions.map(a => ({
+    ...a, version: a.id === "1" ? 12 : a.id === "22" ? 4 : a.version,
+  })) };
+  expect(canUpgradeReferences(v15)).toBe(true);
+  expect(canUpgradeReferences({ ...v15, actions: v15.actions.map(a =>
+    a.id === "20" ? { ...a, hasDraft: true } : a) })).toBe(false);
+  expect(canUpgradeReferences({ ...v15, actions: v15.actions.map(a =>
+    a.id === "20" ? { ...a, version: 4 } : a) })).toBe(false);
+  expect(canUpgradeReferences({ ...v15, publishedVersion: 16 })).toBe(false);
   expect(canUpgradeReferences({...detail,hasDraft:true})).toBe(false);
   expect(canUpgradeReferences({...detail,actions:detail.actions.filter(a=>a.id!=="22")})).toBe(false);
 });

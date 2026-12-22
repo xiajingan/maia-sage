@@ -10,7 +10,7 @@ export type ApplyAnchor = (launch: Launch, signal: AbortSignal, id: AnchorId,
 
 type Anchor = {
   revision: 1;
-  host: "workbench" | "sidebar";
+  host: "task_page" | "sidebar";
   stage: Task["stage"];
   versions: readonly number[];
   method: "openEnterpriseChat" | "sendChatMessage";
@@ -23,12 +23,12 @@ type Anchor = {
 // Neither a plugin nor a DOM attribute supplies methods or URLs.
 const anchors = {
   open_chat: {
-    revision: 1, host: "workbench", stage: "preparing", versions: [1, 2],
+    revision: 1, host: "task_page", stage: "preparing", versions: [1, 2],
     method: "openEnterpriseChat",
     label: task => `打开任务会话：${task.recipient}（执行 ${task.executionId}）`,
     guidance: task => task.recipientKind === "internal"
       ? "按成员标识打开单聊。未核实当前会话时不会自动发送。" : task.actionVersion === 2
-      ? "打开目标单聊后，在该会话的侧边栏填入正文。" : "点击联系人名称打开目标单聊。",
+      ? "打开任务指定的客户单聊。填入前会核对当前客户。" : "点击联系人名称打开目标单聊。",
     confirmed: "已打开任务会话。",
   },
   sidebar_draft: {
