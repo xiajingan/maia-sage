@@ -197,6 +197,8 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
             next.recipientKind !== current.recipientKind || next.recipientRef !== current.recipientRef ||
             next.text !== current.text || next.actionType !== current.actionType || next.actionVersion !== current.actionVersion)
           throw new TaskSdkFailure("任务已结束或发生变化，请刷新当前任务。");
+        if (next.stage !== "running")
+          throw new TaskSdkFailure("尚未获得本轮填入许可，请等待会话打开。");
         const signed = view.hostConfig ?? cached;
         if (!signed || signed.expiresAt <= Date.now())
           throw new TaskSdkFailure("暂未取得当前页面的企微应用签名。");

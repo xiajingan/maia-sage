@@ -218,13 +218,15 @@ test("侧栏点击实时检查客户和许可，不能转成打开会话或重�
   const page = createTaskExecutionPage({ getWecomTaskExecution: read, launchWecomTaskStep: start,
     confirmWecomTaskStep: vi.fn() }, "context", account, { inspect, apply });
   await page.refresh();
+  await page.fillDraft();
+  expect(page.message.value).toContain("填入许可");
+  expect(inspect).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+  read.mockResolvedValue({ ...fixture, currentTask: { ...task, stage: "running", step: "sidebar_draft" } });
   inspect.mockResolvedValueOnce("different_chat");
   await page.fillDraft();
   expect(page.message.value).toContain("客户不一致");
-  await page.fillDraft();
-  expect(page.message.value).toContain("填入许可");
   expect(start).not.toHaveBeenCalled();
-  read.mockResolvedValue({ ...fixture, currentTask: { ...task, stage: "running", step: "sidebar_draft" } });
   await Promise.all([page.fillDraft(), page.fillDraft()]);
   await page.fillDraft();
   expect(start).toHaveBeenCalledTimes(1);

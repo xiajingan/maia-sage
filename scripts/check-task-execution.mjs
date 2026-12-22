@@ -109,7 +109,7 @@ try {
           executionPages.push(route.request().headers()["x-maia-wecom-page"]);
           reads++;
           assert.match(route.request().headers()["x-maia-workbench-view"], /^[0-9a-f]{16}$/);
-          return route.fulfill({ status, headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "b".repeat(64) }, json: { account, currentTask: task, ...(body.includeHostConfig && task && { hostConfig }) } });
+          return route.fulfill({ status, headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "b".repeat(64) }, json: { account, currentTask: task, ...(body.includeHostConfig && task?.stage === "running" && { hostConfig }) } });
         case "execution/step":
           launches.push(body);
           return route.fulfill({ json: { launch: { ...hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: receipt } } });
@@ -165,6 +165,8 @@ try {
   await expect(taskMarker).toBeVisible();
   await expect(page.getByRole("group", { name: /^本轮页面 task\.[0-9]{13}\.c{64}$/ })).toHaveCount(0);
   await expect(open).toHaveAttribute("data-anchor", "open_chat");
+  await expect(open).toContainText("打开会话");
+  assert.equal(await page.evaluate(() => typeof globalThis.wx), "undefined", "open button precedes JSSDK");
   await expect(open).toBeInViewport();
   assert.equal(executionPages.at(-1), "/account/exec/");
   await expect(page.getByText("林禾", { exact: true })).toBeVisible();
