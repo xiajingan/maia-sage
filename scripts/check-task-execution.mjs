@@ -181,6 +181,30 @@ try {
   await expect(fill).toBeVisible();
   await expect(fill).toHaveAttribute("data-anchor", "sidebar_draft");
   assert.equal(authorizations.at(-1), "/task-execution");
+  const authCount = authorizations.length;
+  await page.reload();
+  await expect(fill).toBeVisible();
+  assert.equal(authorizations.length, authCount);
+  const sessionKey = "maia.wecom.task-document";
+  const stored = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), sessionKey);
+  assert.deepEqual(Object.keys(stored).sort(), ["context", "expires", "owner", "path"]);
+  for (const change of [{ expires: 1 }, { owner: "0".repeat(64) }]) {
+    const before = authorizations.length;
+    await page.evaluate(({ key, record }) => sessionStorage.setItem(key, JSON.stringify(record)),
+      { key: sessionKey, record: { ...stored, ...change } });
+    await page.reload();
+    await expect(fill).toBeVisible();
+    assert.equal(authorizations.length, before + 1);
+  }
+  task = { ...task, stage: "preparing", step: "none" };
+  await refresh.click();
+  const waiting = page.getByRole("button", { name: "填入聊天输入框", exact: true });
+  await expect(waiting).toBeEnabled();
+  await waiting.click();
+  await expect(page.getByRole("status").filter({ hasText: "填入许可" })).toBeVisible();
+  assert.equal(launches.length, 1);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), []);
+  task = { ...task, stage: "running", step: "sidebar_draft" };
   profileAvailable = false;
   await page.goto(origin+"/task-execution");
   await expect(page.getByText("执行中", { exact: true })).toBeVisible();
@@ -197,6 +221,11 @@ try {
   await refresh.click();
   await expect(fill).toHaveCount(0);
   await expect(page.locator("[data-anchor]")).toHaveCount(0);
+  const manual = page.getByRole("button", { name: "填入聊天输入框", exact: true });
+  await expect(manual).toBeEnabled();
+  await manual.click();
+  await expect(page.getByRole("status").filter({ hasText: "客户不一致" })).toBeVisible();
+  assert.equal(launches.length, 1);
   await page.evaluate(() => { globalThis.customer = "customer-a"; globalThis.dispatchEvent(new globalThis.Event("focus")); });
   await expect(fill).toBeVisible();
   await fill.click();
@@ -240,6 +269,7 @@ try {
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
   await expect(page.getByRole("alert")).toContainText("企微授权已失效");
   await expect(refresh).toHaveCount(0);
+  assert.equal(await page.evaluate(key => sessionStorage.getItem(key), sessionKey), null);
   reported = false;
   await page.goto(origin + "/account");
   await expect(page.getByText("未上报", { exact: true })).toHaveCount(3);

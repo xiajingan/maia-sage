@@ -156,11 +156,17 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     }
   }
 
-  async function perform() {
-    const current = task.value;
-    const step = action.value;
-    if (!foreground || stopped || !current || !step) return;
+  async function perform(draft = false) {
+    let current = task.value;
+    if (!foreground || stopped || busy.value || !current || (!draft && !action.value)) return;
+    if (draft && current.recipientKind !== "external") return;
+    if (consumed.value === key(current)) {
+      message.value = "本轮已调用企微，请等待 Celt 核对，不会重复填入。";
+      return;
+    }
     read?.abort();
+    inspection?.abort();
+    inspection = undefined;
     const request = new AbortController();
     operation = request;
     busy.value = true;
@@ -168,15 +174,43 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     message.value = "";
     const { signal } = request;
     try {
+      if (draft) {
+        const view = await api.getWecomTaskExecution({ context, includeInternal: true, includeHostConfig: true }, signal);
+        if (signal.aborted) return;
+        if (identity.state !== "bound" || view.account.state !== "bound" ||
+            view.account.accountId !== identity.accountId || view.account.memberId !== identity.memberId) return deny();
+        const next = view.currentTask;
+        if (!next || next.taskId !== current.taskId || next.executionId !== current.executionId ||
+            next.recipientKind !== current.recipientKind || next.recipientRef !== current.recipientRef ||
+            next.text !== current.text || next.actionType !== current.actionType || next.actionVersion !== current.actionVersion)
+          throw new TaskSdkFailure("任务已结束或发生变化，请刷新当前任务。");
+        if (!view.hostConfig || view.hostConfig.expiresAt <= Date.now())
+          throw new TaskSdkFailure("暂未取得当前页面的企微应用签名。");
+        const found = await adapter.inspect(view.hostConfig, signal, next.recipientRef, next.recipientKind);
+        if (signal.aborted) return;
+        if (found !== "sidebar") throw new TaskSdkFailure(found === "different_chat"
+          ? "当前单聊与任务客户不一致。" : "请从任务客户的单聊侧边栏打开当前任务。");
+        if (resolveAnchor(next, found) !== "sidebar_draft")
+          throw new TaskSdkFailure("尚未获得本轮填入许可，请等待 Celt 核对会话。");
+        current = next;
+        task.value = next;
+        host.value = found;
+        config = { execution: next.executionId, value: view.hostConfig };
+      }
+      const attempt = key(current);
+      if (consumed.value === attempt) throw new TaskSdkFailure("本轮已调用企微，不会重复填入。");
       const result = await executeTaskAnchor(api, context, current, host.value, signal, adapter.apply, () => {
         dispatched = true;
-        consumed.value = key(current);
+        consumed.value = attempt;
       });
       if (!signal.aborted) message.value = result;
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof ApiFailure && [401, 403, 410].includes(error.status)) return deny();
-      const detail = error instanceof TaskSdkFailure ? error.message : "";
+      const detail = error instanceof TaskSdkFailure ? error.message
+        : error instanceof ApiFailure && error.status === 409 ? "本轮许可已被使用或任务阶段已变化。"
+        : error instanceof ApiFailure && error.status >= 500 ? "任务服务暂时不可用，请稍后刷新。"
+        : draft && !dispatched ? "未能核实企微会话或取得填入许可，请刷新当前任务。" : "";
       message.value = dispatched ? detail + "本次操作结果待核实，请等待 Celt 核对。"
         : detail || "未能完成当前步骤，请刷新当前任务。";
       host.value = "other";
@@ -204,5 +238,5 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     task.value = undefined;
     config = undefined;
   }
-  return { account, task, phase, host, hostIssue, action, busy, message, refresh, perform, suspend, dispose };
+  return { account, task, phase, host, hostIssue, action, busy, message, refresh, perform: () => perform(), fillDraft: () => perform(true), suspend, dispose };
 }

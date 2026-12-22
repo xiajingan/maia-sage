@@ -7,6 +7,7 @@ import { useAccountProfile } from "../terminals/account-profile";
 import "../../styles/wecom-mobile.css";
 import { loadWecomSdk } from "../contacts/wecom-sdk";
 import { legacyTaskExecutionPath, readWecomAccountEntry, taskExecutionPath, wecomAccountPath, wecomAuthorizationDestination } from "../terminals/wecom-binding-route";
+import { forgetTaskDocument, rememberTaskDocument, resumeTaskDocument } from "./task-session";
 import { taskAnchor } from "./task-anchors";
 import { applyTaskStep, inspectTaskHost } from "./task-host";
 import { createTaskExecutionPage } from "./task-execution-page";
@@ -23,6 +24,7 @@ const page = shallowRef<ReturnType<typeof createTaskExecutionPage>>();
 const notice = ref("");
 const lifetime = new globalThis.AbortController();
 const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, () => {
+  forgetTaskDocument();
   emit("sessionLost");
   page.value?.dispose();
   page.value = undefined;
@@ -32,7 +34,11 @@ const authorized = computed(() => page.value && page.value.phase.value !== "unau
 const canShowExecution = computed(() => !profile.value || profile.value.bindingState === "bound");
 const task = computed(() => canShowExecution.value ? page.value?.task.value : undefined);
 const phase = computed(() => page.value?.phase.value);
-watch(phase, (next) => { if (next === "unauthorized") emit("sessionLost"); });
+watch(phase, (next) => {
+  if (next === "unauthorized" || next === "unbound") forgetTaskDocument();
+  if (next === "unauthorized") emit("sessionLost");
+});
+watch(profile, (value) => { if (value && value.bindingState !== "bound") forgetTaskDocument(); });
 const action = computed(() => canShowExecution.value ? page.value?.action.value : undefined);
 const anchor = computed(() => taskAnchor(action.value));
 const guidance = computed(() => {
@@ -54,14 +60,19 @@ async function enter() {
   if (!api) { notice.value = "暂时无法打开任务执行页。"; return; }
   const { signal } = lifetime;
   try {
-    if (!props.session && entry.kind === "entry") {
+    const resumed = !props.session && entry.kind === "entry"
+      ? await resumeTaskDocument(api, props.taskPath, signal) : undefined;
+    if (signal.aborted) return;
+    if (!resumed) forgetTaskDocument();
+    if (!resumed && !props.session && entry.kind === "entry") {
       const result = await api.startWecomAccountAuthorization(signal, { returnTo: props.taskPath });
       if (!signal.aborted) globalThis.location.replace(wecomAuthorizationDestination(result.authorizationUrl));
       return;
     }
     const authorization = entry.kind === "return" ? entry.authorization : undefined;
-    if (!props.session && !authorization) { notice.value = "未能核验当前企微身份，请重新认证。"; return; }
-    const result = props.session ?? await api.completeWecomAccountAuthorization(authorization!, signal);
+    if (!resumed && !props.session && !authorization) { notice.value = "未能核验当前企微身份，请重新认证。"; return; }
+    const result = props.session ?? resumed ?? await api.completeWecomAccountAuthorization(authorization!, signal);
+    if (!signal.aborted && !props.session && !resumed) await rememberTaskDocument(props.taskPath, result, signal);
     if (signal.aborted) return;
     emit("authenticated", result);
     const windows = /\bWindows NT\b/i.test(globalThis.navigator.userAgent);
@@ -80,7 +91,7 @@ async function enter() {
 }
 function visibility() {
   if (globalThis.document.hidden) page.value?.suspend();
-  else void page.value?.refresh();
+  else if (!page.value?.busy.value) void page.value?.refresh();
 }
 function restore(event: globalThis.PageTransitionEvent) {
   if (event.persisted) globalThis.location.reload();
@@ -166,10 +177,10 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="mobile-primary primary"
-          :disabled="action !== 'sidebar_draft'"
+          :disabled="task.recipientKind === 'internal'"
           :data-anchor="action === 'sidebar_draft' ? action : undefined"
           :aria-label="action === 'sidebar_draft' ? anchor?.label(task) : undefined"
-          @click="page?.perform()"
+          @click="page?.fillDraft()"
         >
           填入聊天输入框
         </button>
@@ -218,7 +229,10 @@ onBeforeUnmount(() => {
         <template v-else-if="notice || phase === 'unauthorized'">
           <p role="alert">
             {{ notice || "企微授权已失效，请重新认证。" }}
-          </p><a :href="taskPath">重新认证</a>
+          </p><a
+            :href="taskPath"
+            @click="forgetTaskDocument"
+          >重新认证</a>
         </template>
         <template v-else-if="profileFailed">
           <p role="alert">

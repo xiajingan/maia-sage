@@ -189,3 +189,29 @@ test("发送许可的收件人类型变化，即使 ID 相同也不能继续", a
   expect(confirm).not.toHaveBeenCalled();
   page.dispose();
 });
+
+test("侧栏点击实时检查客户和许可，不能转成打开会话或重复写入", async () => {
+  const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValue(fixture);
+  const inspect = vi.fn().mockResolvedValue("sidebar");
+  const start = vi.fn().mockResolvedValue({ launch: { ...fixture.hostConfig, recipientKind: task.recipientKind,
+    recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) } });
+  const apply = vi.fn(async (_l, _s, _step, _text, dispatch) => dispatch());
+  const page = createTaskExecutionPage({ getWecomTaskExecution: read, launchWecomTaskStep: start,
+    confirmWecomTaskStep: vi.fn() }, "context", account, { inspect, apply });
+  await page.refresh();
+  inspect.mockResolvedValueOnce("different_chat");
+  await page.fillDraft();
+  expect(page.message.value).toContain("客户不一致");
+  await page.fillDraft();
+  expect(page.message.value).toContain("填入许可");
+  expect(start).not.toHaveBeenCalled();
+  read.mockResolvedValue({ ...fixture, currentTask: { ...task, stage: "running", step: "sidebar_draft" } });
+  await Promise.all([page.fillDraft(), page.fillDraft()]);
+  await page.fillDraft();
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(apply).toHaveBeenCalledTimes(1);
+  read.mockResolvedValue({ ...fixture, account: { ...account, accountId: "126" } });
+  await page.refresh();
+  expect(page.phase.value).toBe("unauthorized");
+  page.dispose();
+});
