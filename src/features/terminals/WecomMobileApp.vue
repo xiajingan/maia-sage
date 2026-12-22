@@ -27,6 +27,9 @@ function remember(result: Session) {
 }
 function navigate(path: Page) {
   if (path === page.value) return;
+  // Never replay a task OAuth callback on the account page, even if the
+  // user leaves before the task page has finished authorizing.
+  entry.value = { kind: "entry" };
   globalThis.history.pushState(null, "", path);
   page.value = path;
 }

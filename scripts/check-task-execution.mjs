@@ -32,6 +32,7 @@ try {
   let reads = 0;
   const executionPages = [];
   let bindingState = "bound";
+  let reloginPending = false;
   let profileAvailable = true;
   let reported = true;
   let returnTo = "/account";
@@ -95,7 +96,7 @@ try {
           if (!profileAvailable) return route.fulfill({ status: 503, json: {} });
           if (body.includeRelogin === true) assert.deepEqual(body, { context, includeRelogin: true });
           else assert.deepEqual(body, { context, includeName: true, includeTerminalMetrics: false });
-          return route.fulfill({ json: { bindingState, corporationName: "春禾科技",
+          return route.fulfill({ json: { bindingState, reloginPending, corporationName: "春禾科技",
             name: reported && body.includeName ? { ...hostConfig, userId: "synthetic-member", type: "userName" } : null,
             terminal: bindingState === "bound" ? {
               name: "运营工作站", connection: "online", celtVersion: reported ? "0.3.7" : null,
@@ -162,6 +163,20 @@ try {
   await expect(open).toBeInViewport();
   assert.equal(executionPages.at(-1), "/account/exec/");
   await expect(page.getByText("林禾", { exact: true })).toBeVisible();
+  const home = page.getByRole("link", { name: "返回首页", exact: true });
+  await expect(home).toHaveAttribute("href", "/account");
+  await expect(home).toBeInViewport();
+  reloginPending = true;
+  await home.click();
+  await expect(page).toHaveURL(origin + "/account");
+  await expect(page).toHaveTitle("企微账号");
+  await expect(home).toHaveCount(0);
+  await expect(button("重新登录验证")).toBeVisible();
+  reloginPending = false;
+  assert.deepEqual(authorizations, []);
+  assert.equal(launches.length, 0);
+  await link.click();
+  await expect(open).toBeVisible();
   await capture("active");
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await open.scrollIntoViewIfNeeded();
@@ -238,6 +253,7 @@ try {
   status = 503;
   await refresh.click();
   await expect(page.getByRole("alert")).toHaveText("暂时无法核实当前任务。");
+  await expect(home).toBeInViewport();
   status = 200;
   task = null;
   await refresh.click();
@@ -245,6 +261,7 @@ try {
   await expect(page.getByRole("button")).toHaveCount(0);
   await expect(page.getByText("林禾", { exact: true })).toBeVisible();
   await capture("idle");
+  await expect(home).toBeInViewport();
   task = { taskId: "502", executionId: "702", name: "新任务", type: "fixed_test_send",
     actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat",
     recipient: "周宁", recipientKind: "external", recipientRef: "customer-a", text: "新任务正文" };
@@ -268,10 +285,14 @@ try {
   status = 403;
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
   await expect(page.getByRole("alert")).toContainText("企微授权已失效");
+  await expect(home).toBeInViewport();
   await expect(refresh).toHaveCount(0);
   assert.equal(await page.evaluate(key => sessionStorage.getItem(key), sessionKey), null);
   reported = false;
-  await page.goto(origin + "/account");
+  const expiredCount = authorizations.length;
+  await home.click();
+  await expect.poll(() => authorizations.length).toBe(expiredCount + 1);
+  await expect(page).toHaveURL(origin + "/account");
   await expect(page.getByText("未上报", { exact: true })).toHaveCount(3);
   await expect(page.getByText("未取得姓名展示授权")).toBeVisible();
   await expect(page.getByText("合成成员甲", { exact: true })).toHaveCount(0);

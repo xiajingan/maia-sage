@@ -126,6 +126,10 @@ onBeforeUnmount(() => {
       class="wecom-mobile-main"
     >
       <header class="mobile-between mobile-task-head">
+        <a
+          :href="wecomAccountPath"
+          @click.prevent="emit('account')"
+        >返回首页</a>
         <h1>当前任务</h1>
         <button
           v-if="authorized && (task || phase === 'unavailable')"
@@ -215,10 +219,6 @@ onBeforeUnmount(() => {
           <p role="status">
             {{ profile?.bindingState === "identity_conflict" ? "当前企微绑定身份错误。" : "当前企微账号尚未绑定。" }}
           </p>
-          <a
-            :href="wecomAccountPath"
-            @click.prevent="emit('account')"
-          >返回企微账号</a>
         </template>
         <p
           v-else-if="phase === 'unavailable'"

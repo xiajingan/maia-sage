@@ -86,7 +86,11 @@
   font-weight: var(--weight-strong);
 }
 .mobile-footer .mobile-primary { max-inline-size: calc(var(--reading-width) - var(--space-7)); margin-inline: auto; }
-.mobile-task-head { margin-block-end: var(--space-4); }
+.mobile-task-head {
+  flex-wrap: wrap;
+  margin-block-end: var(--space-4);
+}
+.mobile-task-head > a { white-space: nowrap; }
 .mobile-stage { padding: var(--space-1) var(--space-2); color: var(--color-action); background: var(--color-soft); border-radius: var(--radius-control); font-size: var(--text-small); flex-shrink: 0; }
 .mobile-field-title { margin-block: var(--space-4) var(--space-1); }
 .mobile-task .mobile-target {
