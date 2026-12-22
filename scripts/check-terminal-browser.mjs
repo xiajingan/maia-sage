@@ -289,7 +289,9 @@ try {
     } });
   });
   let reloginPending = false;
-  await page.route(`${accountApi}/profile`, route => route.fulfill({ json: {
+  await page.route(`${accountApi}/profile`, route => route.fulfill({
+    headers: reloginPending ? { "X-Maia-Workbench-Context": "form." + (Date.now()+30000) + "." + "d".repeat(64) } : {},
+    json: {
     bindingState: boundAccount ? "bound" : "unbound", reloginPending: boundAccount && reloginPending, name: null,
     terminal: boundAccount
       ? { name: "测试工作站", connection: "offline", celtVersion: null, windowsVersion: null, resolution: null }
@@ -411,7 +413,10 @@ try {
   releaseRelogin();
   await expect(page).toHaveTitle("账号绑定");
   await expect(bindingCode).toBeFocused();
+  const formMarker = page.getByRole("group", { name: /^本轮页面 form\.[0-9]{13}\.d{64}$/ });
+  await expect(formMarker).toBeVisible();
   await bindingCode.fill("6".repeat(32));
+  await expect(formMarker).toHaveCount(0);
   let releaseReloginStart;
   reloginAuthorizationStart = new Promise((resolve) => { releaseReloginStart = resolve; });
   reloginAuthorization = new Promise((resolve) => { releaseRelogin = resolve; });

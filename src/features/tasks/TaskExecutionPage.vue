@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWorkbenchMarker } from "../terminals/workbench-marker";
 import { computed, onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
 import type { TaskExecutionApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
@@ -40,6 +41,12 @@ watch(phase, (next) => {
 });
 watch(profile, (value) => { if (value && value.bindingState !== "bound") forgetTaskDocument(); });
 const action = computed(() => canShowExecution.value ? page.value?.action.value : undefined);
+const taskMarker = useWorkbenchMarker(() => phase.value === "active" && task.value?.stage === "preparing" &&
+  !page.value?.busy.value && !page.value?.hostIssue.value && !profileFailed.value &&
+  (action.value === "open_chat" || task.value.step === "none") ? task.value : undefined, "task");
+const returnMarker = useWorkbenchMarker(() => authorized.value && !page.value?.busy.value && !profileFailed.value &&
+  profile.value?.bindingState === "bound" && profile.value.reloginPending ? profile.value : undefined, "account");
+const marker = computed(() => returnMarker.value ?? taskMarker.value);
 const anchor = computed(() => taskAnchor(action.value));
 const guidance = computed(() => {
   if (!task.value || page.value?.busy.value || page.value?.message.value) return "";
@@ -119,7 +126,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="wecom-mobile">
+  <div
+    class="wecom-mobile"
+    :role="marker ? 'group' : undefined"
+    :aria-label="marker"
+  >
     <main
       id="main"
       tabindex="-1"

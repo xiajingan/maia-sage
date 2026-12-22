@@ -59,6 +59,18 @@ const modes = new Map<string, Mode>([
 ]);
 
 function fields(type: string, mode: string): Mode | undefined {
+  if (type === "find_optional" && mode === "image") return { required: image.required };
+  if (type === "locate_any") {
+    if (mode === "control") return {
+      required: ["scope", "name", "role", "name2", "role2"],
+      optional: ["name3", "role3"],
+    };
+    if (mode === "image") return {
+      required: ["name", "name2", ...image.required, "resource2", "region2", "confidence2"],
+      optional: ["crop_left", "crop_right", "crop_left2", "crop_right2", "exclude"],
+    };
+    return;
+  }
   if (type !== "locate" && type !== "observe") return;
   if (mode === "ocr")
     return type === "observe"
@@ -127,6 +139,23 @@ export function recognitionIssue(step: MapStep) {
       field: "crop_left",
       message: "裁剪起止列需成对设置，起始列须小于结束列。",
     };
+  if (step.type === "locate_any") {
+    const names = new Set<string>();
+    for (const key of ["name", "name2", "name3"]) {
+      const name = step.input_mapping[key];
+      if (!name) continue;
+      if (name.kind !== "literal" || typeof name.value !== "string" || !name.value.trim())
+        return { field: key, message: "请输入固定的候选名称。" };
+      if (names.has(name.value)) return { field: key, message: "每个候选需要不同的名称。" };
+      names.add(name.value);
+    }
+    const { crop_left2, crop_right2, name3, role3 } = step.input_mapping;
+    if (!!name3 !== !!role3)
+      return { field: name3 ? "role3" : "name3", message: "请同时设置第三个控件的角色和名称。" };
+    if (!!crop_left2 !== !!crop_right2 || (crop_left2?.kind === "literal" &&
+      crop_right2?.kind === "literal" && Number(crop_left2.value) >= Number(crop_right2.value)))
+      return { field: "crop_left2", message: "第二个模板的起止列需成对设置，起始列须小于结束列。" };
+  }
   if (blur?.kind === "literal" && ![1, 3, 5].includes(Number(blur.value)))
     return { field: "blur", message: "降噪仅允许 1、3、5。" };
   if (exclude_confidence && !exclude)

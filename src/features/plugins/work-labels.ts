@@ -1,6 +1,17 @@
 import type { Flow, Operation } from "./action-flow";
 const labels: Record<string, string> = {
   by: "识别方式",
+  name2: "第二个候选名称",
+  name3: "第三个候选名称",
+  role2: "第二个控件角色",
+  role3: "第三个控件角色",
+  region2: "第二个识别区域",
+  resource2: "第二张模板图片",
+  confidence2: "第二个模板最低置信度",
+  crop_left2: "第二个模板起始列（像素）",
+  crop_right2: "第二个模板结束列（不含，像素）",
+  mode: "读取方式",
+  page: "当前页面",
   gesture: "点击方式",
   area: "采集范围",
   crop_left: "模板起始列（像素）",
@@ -78,6 +89,8 @@ const labels: Record<string, string> = {
 };
 export const fieldName = (key: string) => labels[key] ?? key;
 export function outputLabel(key: string, operation: string) {
+  if (operation === "read_page" && key === "ready") return "本轮页面就绪";
+  if (operation === "locate_any" && key === "selected") return "已选候选名称";
   if (key === "count" && operation === "count_messages") return "己方同文条数";
   if (key === "count" && operation === "scrm_super_broadcast_query")
     return "群组数量";
@@ -124,6 +137,7 @@ const loginStates = new Map([
 export function optionLabel(key: string, value: unknown) {
   const raw = String(value);
   const choices: Record<string, Record<string, string>> = {
+    mode: { probe: "读取当前页面", ready: "等待新文档就绪" },
     by: {
       image: "图片模板",
       text_image: "文字图片模板",

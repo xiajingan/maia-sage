@@ -109,7 +109,10 @@ const { busy, failure, result, expired, refresh } = useActionCheck(
       aria-label="升级内置动作"
     >
       <p>
-        <template v-if="plugin.publishedVersion === 11">
+        <template v-if="plugin.publishedVersion === 12">
+          更新「发送企微消息」「扫码后完成绑定」「打开工作台应用」「进入目标单聊」和「核对并提交」。本轮页面就绪时跳过刷新，定位后直接点击，输入前核对焦点。需要 Celt 0.3.61 或更高版本。
+        </template>
+        <template v-else-if="plugin.publishedVersion === 11">
           更新「发送企微消息」「扫码后完成绑定」和「打开工作台应用」。点击搜索框后直接输入应用名称，不占用剪贴板。输入时核对焦点，随后定位唯一搜索结果。需要 Celt 0.3.60 或更高版本。
         </template>
         <template v-else-if="plugin.publishedVersion === 10">

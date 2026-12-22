@@ -1,3 +1,4 @@
+import { trackWorkbenchContext, workbenchViewId } from "./workbench-view";
 import { recordLoginTime } from "./terminal-observation";
 import {
   createClient,
@@ -234,10 +235,10 @@ const terminalReadHeaders = {
   "x-maia-terminal-verify-login": "1",
 } as const;
 
-function wecomPageHeader() {
+function wecomPageHeader(correlate = false) {
   const page = globalThis.location?.pathname;
   return page === "/account" || page === "/account/exec/" || page === "/task-execution"
-    ? { headers: { "X-Maia-Wecom-Page": page } } : {};
+    ? { headers: { "X-Maia-Wecom-Page": page, ...(correlate && { "X-Maia-Workbench-View": workbenchViewId() }) } } : {};
 }
 
 function requestSignal(signal: AbortSignal) {
@@ -1364,14 +1365,20 @@ export function createMudApi(
       }), TerminalTaskQueueViewSchema);
     },
     async getWecomTaskExecution(body, signal) {
-      return read<GetWecomTaskExecutionResponse>(await getWecomTaskExecution({
-        client, body, ...wecomPageHeader(), credentials: "include", cache: "no-store", signal: requestSignal(signal),
-      }), WecomTaskExecutionViewSchema);
+      const result = await getWecomTaskExecution({
+        client, body, ...wecomPageHeader(true), credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      });
+      const value = read<GetWecomTaskExecutionResponse>(result, WecomTaskExecutionViewSchema);
+      trackWorkbenchContext(value.currentTask, result.response);
+      return value;
     },
     async getWecomAccountProfile(body, signal) {
-      return read<GetWecomAccountProfileResponse>(await getWecomAccountProfile({
-        client, body, ...wecomPageHeader(), credentials: "include", cache: "no-store", signal: requestSignal(signal),
-      }), WecomAccountProfileViewSchema);
+      const result = await getWecomAccountProfile({
+        client, body, ...wecomPageHeader(true), credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      });
+      const value = read<GetWecomAccountProfileResponse>(result, WecomAccountProfileViewSchema);
+      trackWorkbenchContext(value, result.response);
+      return value;
     },
     async launchWecomTaskStep(body, signal) {
       return read<LaunchWecomTaskStepResponse>(await launchWecomTaskStep({
@@ -1389,9 +1396,12 @@ export function createMudApi(
       }), WecomAccountAuthorizeViewSchema);
     },
     async completeWecomAccountAuthorization(body, signal) {
-      return read<CompleteWecomAccountAuthorizationResponse>(await completeWecomAccountAuthorization({
-        client, body, credentials: "include", cache: "no-store", signal: requestSignal(signal),
-      }), WecomAccountCompleteViewSchema);
+      const result = await completeWecomAccountAuthorization({
+        client, body, ...wecomPageHeader(true), credentials: "include", cache: "no-store", signal: requestSignal(signal),
+      });
+      const value = read<CompleteWecomAccountAuthorizationResponse>(result, WecomAccountCompleteViewSchema);
+      trackWorkbenchContext(value.account, result.response);
+      return value;
     },
     async getWecomAccountStatus(context, signal, openTrialChat, handoff) {
       return read<GetWecomAccountStatusResponse>(await getWecomAccountStatus({

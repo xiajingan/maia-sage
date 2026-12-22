@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWorkbenchMarker } from "./workbench-marker";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, watchEffect } from "vue";
 import { Check } from "typebox/value";
 import { WecomAccountBindInputSchema } from "maia-mud-client/schemas";
@@ -55,6 +56,12 @@ const connectionLabel = { online: "在线", offline: "离线", unknown: "状态�
 const bindingLabels = { bound: "已绑定", unbound: "未绑定", identity_conflict: "身份错误" };
 const bindingState = computed(() => bindingMismatch.value ? "identity_conflict" : profile.value?.bindingState);
 const canVerifyRelogin = computed(() => bindingState.value === "bound" && profile.value?.reloginPending === true);
+const bindingMarker = useWorkbenchMarker(() => canVerifyRelogin.value && !profileFailed.value && account.value &&
+  !busy.value && !pending.value && !accessDenied.value && !message.value &&
+  (!relogin.value || (showCodeForm.value && !bindingCode.value)) ? profile.value : undefined, "account", () => relogin.value);
+const taskMarker = useWorkbenchMarker(() => bindingState.value === "bound" && !relogin.value && !pending.value &&
+  !canVerifyRelogin.value && !profileFailed.value && !busy.value && !message.value ? account.value : undefined, "task");
+const marker = computed(() => bindingMarker.value ?? taskMarker.value);
 watch([profile, profileFailed], () => {
   if (profileFailed.value || bindingState.value !== "bound" ||
     (canVerifyRelogin.value && [lastSubmission, noRequest].includes(reloginNotice.value))) clearNotice();
@@ -308,7 +315,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="wecom-mobile">
+  <div
+    class="wecom-mobile"
+    :role="marker ? 'group' : undefined"
+    :aria-label="marker"
+  >
     <main
       id="main"
       class="wecom-mobile-main"

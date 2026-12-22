@@ -2116,6 +2116,12 @@ test("关闭失败即结束只在证明定位成功的路径提供匹配框", ()
   expect(editor.sources("next", "match").map((o) => o.path)).toEqual([
     "$find.output.match",
   ]);
+  if (gate.kind !== "condition") throw Error();
+  const press = gate.condition.on_true.steps![0]!;
+  if (press.kind !== "operation") throw Error();
+  press.input_mapping.match = { kind: "ref", value: "$find.output.match" };
+  expect(editor.sources("press","match").map(o=>o.path)).toEqual(["$find.output.match"]);
+  expect(editor.sources("next","match")).toEqual([]);
 });
 
 test("仅显式升级旧定义，遇到循环或旧状态保持原样并指出迁移步骤", () => {
@@ -2716,7 +2722,7 @@ test("仅显式升级未改动的旧整包时确认四个已发布入口", async
   scope.stop();
 });
 
-test.each([3, 4, 5, 6, 7, 8, 9, 10, 11])("v%i 升级对应内置动作，保留扫码动作、其他动作和片段并拒绝覆盖改动", async (version) => {
+test.each([3, 4, 5, 6, 7, 8, 9, 10, 11, 12])("v%i 升级对应内置动作，保留扫码动作、其他动作和片段并拒绝覆盖改动", async (version) => {
   const scope = effectScope();
   const plugin: import("../src/features/plugins/action-flow").Detail = structuredClone(initialPlugin);
   plugin.publishedVersion = version;
@@ -2725,7 +2731,7 @@ test.each([3, 4, 5, 6, 7, 8, 9, 10, 11])("v%i 升级对应内置动作，保留�
     version: [Math.max(2, version - 3), 1, version >= 6 ? version - 1 : version, 2, 2][index]!, editRevision: 0,
   }));
   for (let id = 18; id <= 23; id++) plugin.actions.push({
-    ...published, id: String(id), version: id === 19 ? (version === 11 ? 5 : Math.min(4, Math.max(1,version - 5))) : (id === 20 && version >= 10) || (id === 21 && version === 11) ? 2 : 1, editRevision: 0, hasDraft: false,
+    ...published, id: String(id), version: id === 19 ? (version >= 11 ? version - 6 : Math.min(4, Math.max(1,version - 5))) : (id === 20 && version >= 10) || (id === 21 && version >= 11) ? 2 : 1, editRevision: 0, hasDraft: false,
     definition: { ...sample(), kind: "sub_action" },
   });
   const publish = vi.fn().mockResolvedValue({ versionLabel: "default-v" + (version + 1), version: version + 1 });
@@ -2820,4 +2826,35 @@ test("入口按所引用的片段版本合并资源，草稿和其他版本不�
     complete: false,
     pins: [],
   });
+});
+
+test("候选定位只展示所选模式的字段，检测重名和缺失值", () => {
+  const flow=ref<Flow>({...sample(),kind:"action",steps:[],inputs:{},outputs:{}});
+  const op: Operation = {
+    ...operations[1]!, id: "locate_any",
+    inputs:{
+      by:{type:"string",required:true,enum:["control","image"]},
+      name:{type:"string",required:true},name2:{type:"string",required:true},
+      role:{type:"string",required:false},role2:{type:"string",required:false},
+      scope:{type:"string",required:false},
+      resource2:{type:"image",required:false},
+      crop_left2:{type:"integer",required:false},crop_right2:{type:"integer",required:false},
+    },
+  };
+  const editor=useActionFlow(flow,()=>[op],()=>[]);
+  const step=editor.insert(0,"operation","locate_any")!;
+  if(step.kind!=="operation") throw Error();
+  setRecognitionMode(step,"control");
+  expect(editor.target(step)?.inputs.role2?.required).toBe(true);
+  expect(editor.target(step)?.inputs.resource2).toBeUndefined();
+  step.input_mapping.name={kind:"literal",value:"验证"};
+  step.input_mapping.name2={kind:"literal",value:"验证"};
+  expect(editor.issues.value.some(i=>i.field==="name2")).toBe(true);
+  step.input_mapping.role={kind:"literal",value:"Button"};
+  step.input_mapping.name2={kind:"literal",value:"重新认证"};
+  setRecognitionMode(step,"image");
+  expect(step.input_mapping.role).toBeUndefined();
+  expect(editor.target(step)?.inputs.resource2?.required).toBe(true);
+  step.input_mapping.crop_left2={kind:"literal",value:20};
+  expect(editor.issues.value.some(i=>i.field==="crop_left2")).toBe(true);
 });

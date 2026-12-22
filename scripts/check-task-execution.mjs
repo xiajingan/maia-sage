@@ -96,19 +96,20 @@ try {
           if (!profileAvailable) return route.fulfill({ status: 503, json: {} });
           if (body.includeRelogin === true) assert.deepEqual(body, { context, includeRelogin: true });
           else assert.deepEqual(body, { context, includeName: true, includeTerminalMetrics: false });
-          return route.fulfill({ json: { bindingState, reloginPending, corporationName: "春禾科技",
+          return route.fulfill({ headers: reloginPending ? { "X-Maia-Workbench-Context": "entry." + (Date.now()+30000) + "." + "a".repeat(64) } : {}, json: { bindingState, reloginPending, corporationName: "春禾科技",
             name: reported && body.includeName ? { ...hostConfig, userId: "synthetic-member", type: "userName" } : null,
             terminal: bindingState === "bound" ? {
               name: "运营工作站", connection: "online", celtVersion: reported ? "0.3.7" : null,
               windowsVersion: reported ? "Windows 11 24H2" : null, resolution: reported ? { width: 1920, height: 1080, observedAt: "2026-12-10T08:00:00.000Z" } : null
             } : null } });
-        case "complete": return route.fulfill({ json: { context, account } });
+        case "complete": return route.fulfill({ headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "c".repeat(64) }, json: { context, account } });
         case "execution":
           assert.equal(body.context, context);
           assert.equal(body.includeInternal,true);
           executionPages.push(route.request().headers()["x-maia-wecom-page"]);
           reads++;
-          return route.fulfill({ status, json: { account, currentTask: task, ...(body.includeHostConfig && task && { hostConfig }) } });
+          assert.match(route.request().headers()["x-maia-workbench-view"], /^[0-9a-f]{16}$/);
+          return route.fulfill({ status, headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "b".repeat(64) }, json: { account, currentTask: task, ...(body.includeHostConfig && task && { hostConfig }) } });
         case "execution/step":
           launches.push(body);
           return route.fulfill({ json: { launch: { ...hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: receipt } } });
@@ -145,6 +146,7 @@ try {
   const link = page.getByRole("link", { name: "查看当前任务" });
   await expect(link).toHaveAttribute("href", "/account/exec/");
   await expect(link).toBeInViewport();
+  await expect(page.getByRole("group", { name: /^本轮页面 task\.[0-9]{13}\.c{64}$/ })).toBeVisible();
   await capture("bound");
   await page.getByText("联系人", { exact: true }).click();
   await page.getByText("外部联系人", { exact: true }).click();
@@ -159,6 +161,9 @@ try {
   await expect(page).toHaveTitle("任务执行");
   const open = button("打开任务会话：企鹅（执行 701）");
   await expect(open).toBeVisible();
+  const taskMarker = page.getByRole("group", { name: /^本轮页面 task\.[0-9]{13}\.[0-9a-f]{64}$/ });
+  await expect(taskMarker).toBeVisible();
+  await expect(page.getByRole("group", { name: /^本轮页面 task\.[0-9]{13}\.c{64}$/ })).toHaveCount(0);
   await expect(open).toHaveAttribute("data-anchor", "open_chat");
   await expect(open).toBeInViewport();
   assert.equal(executionPages.at(-1), "/account/exec/");
@@ -172,11 +177,15 @@ try {
   await expect(page).toHaveTitle("企微账号");
   await expect(home).toHaveCount(0);
   await expect(button("重新登录验证")).toBeVisible();
+  const marker = page.getByRole("group", { name: /^本轮页面 entry\.[0-9]{13}\.[0-9a-f]{64}$/ });
+  await expect(marker).toBeVisible();
+  await expect(taskMarker).toHaveCount(0);
   reloginPending = false;
   assert.deepEqual(authorizations, []);
   assert.equal(launches.length, 0);
   await link.click();
   await expect(open).toBeVisible();
+  await expect(marker).toHaveCount(0);
   await capture("active");
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await open.scrollIntoViewIfNeeded();

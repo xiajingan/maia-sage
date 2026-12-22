@@ -622,8 +622,19 @@ export function useActionFlow(
           : "on_false"
         : current?.side;
     const known = provenTrue(path, owner, side);
+    function consumesTarget(step: Step): boolean {
+      if (step.kind === "condition")
+        return [step.condition.on_true, step.condition.on_false].some(
+          (b) => b.action === "run" && b.steps?.some(consumesTarget),
+        );
+      return step.kind === "action_ref" || Boolean(step.input_mapping.match) ||
+        Object.values(target(step)?.outputs ?? {}).includes("match");
+    }
     for (const step of path) {
       if (skipped.has(step.id)) continue;
+      if (flow.value.kind && type === "match" && consumesTarget(step))
+        for (let i = all.length - 1; i >= 0; i--)
+          if (all[i]?.type === "match") all.splice(i, 1);
       const outputs =
         step.kind === "condition"
           ? step.condition.outputs
