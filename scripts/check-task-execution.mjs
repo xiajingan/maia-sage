@@ -24,6 +24,9 @@ try {
   const page = await browser.newPage({ viewport: { width: 360, height: 640 },
     userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) wxwork/4.1.36" });
   await page.addInitScript(() => {
+    globalThis.sdkWrites = [];
+    globalThis.sdkReads = [];
+    globalThis.customer = "customer-a";
     globalThis.WeixinSandBox = {};
     globalThis.WeixinJSBridge = {
       invoke(method, _params, callback) { callback({ err_msg: method + ":ok" }); },
@@ -56,7 +59,7 @@ try {
     if (url.href === provider) return route.fulfill({ contentType: "text/html", body:
       `<script>location.replace(${JSON.stringify(`${origin}${returnTo}?code=synthetic&state=${state}`)})</script>` });
     if (url.origin === "https://res.wx.qq.com") return route.fulfill({ contentType: "application/javascript", body: `
-      window.entry=${JSON.stringify(entry)}; window.customer="customer-a"; window.sdkWrites=[]; window.sdkReads=[];
+      window.entry=${JSON.stringify(entry)};
       window.wx={config(){}, ready(done){done()}, error(){}, agentConfig({success}){success()},
         openEnterpriseChat({externalUserIds,userIds,success}){window.sdkWrites.push(userIds ? "member/"+userIds : externalUserIds);success()},
         invoke(name,input,done){window.sdkReads.push(name);if(name==="sendChatMessage")window.sdkWrites.push(input.text.content);
@@ -106,10 +109,11 @@ try {
         case "execution":
           assert.equal(body.context, context);
           assert.equal(body.includeInternal,true);
+          assert.notEqual(body.includeHostConfig, true, "ordinary reads do not pre-sign the host");
           executionPages.push(route.request().headers()["x-maia-wecom-page"]);
           reads++;
           assert.match(route.request().headers()["x-maia-workbench-view"], /^[0-9a-f]{16}$/);
-          return route.fulfill({ status, headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "b".repeat(64) }, json: { account, currentTask: task, ...(body.includeHostConfig && task?.stage === "running" && { hostConfig }) } });
+          return route.fulfill({ status, headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "b".repeat(64) }, json: { account, currentTask: task } });
         case "execution/step":
           launches.push(body);
           return route.fulfill({ json: { launch: { ...hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: receipt } } });
@@ -207,12 +211,15 @@ try {
   const fill = button("填入聊天输入框（执行 701）");
   await expect(fill).toBeVisible();
   await expect(fill).toHaveAttribute("data-anchor", "sidebar_draft");
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), []);
   assert.equal(authorizations.at(-1), "/task-execution");
+  assert.equal(await page.evaluate(() => typeof globalThis.wx), "undefined");
   const readsBeforeResume = executionPages.length;
   const authCount = authorizations.length;
   await page.reload();
   await expect(fill).toBeVisible();
   assert.equal(authorizations.length, authCount);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), []);
   assert.equal(executionPages.length - readsBeforeResume, 1, "reload uses the authenticated task snapshot once");
   const sessionKey = "maia.wecom.task-document";
   const stored = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), sessionKey);
@@ -242,6 +249,7 @@ try {
   profileAvailable = true;
   await page.goto(origin+"/task-execution");
   await expect(fill).toBeVisible();
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), []);
   await page.evaluate(() => { globalThis.customer = "customer-b"; });
   await fill.click();
   await expect(page.getByRole("status").filter({ hasText: "当前单聊与任务客户不一致。" })).toBeVisible();
@@ -253,17 +261,25 @@ try {
   const manual = page.getByRole("button", { name: "填入聊天输入框", exact: true });
   await expect(manual).toBeEnabled();
   await manual.click();
-  await expect(page.getByRole("status").filter({ hasText: "客户不一致" })).toBeVisible();
-  assert.equal(launches.length, 1);
+  await expect(page.getByRole("status").filter({ hasText: "不会重复填入" })).toBeVisible();
+  assert.equal(launches.length, 2);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), ["getContext", "getCurExternalContact"]);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), []);
+  task = { ...task, executionId: "704" };
   await page.evaluate(() => { globalThis.customer = "customer-a"; globalThis.dispatchEvent(new globalThis.Event("focus")); });
-  await expect(fill).toBeVisible();
+  const nextFill = button("填入聊天输入框（执行 704）");
+  await expect(nextFill).toBeVisible();
   const readyReads = executionPages.length;
-  await fill.click();
+  await nextFill.click();
   await expect.poll(() => confirmations.length).toBe(2);
+  assert.equal(launches.length, 3);
+  assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), [
+    "getContext", "getCurExternalContact", "getContext", "getCurExternalContact", "sendChatMessage",
+  ]);
   assert.equal(executionPages.length, readyReads, "an active sidebar anchor launches without reloading the same task");
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), [task.text]);
   await refresh.click();
-  await expect(fill).toHaveCount(0);
+  await expect(nextFill).toHaveCount(0);
   await expect(page.locator("[data-anchor]")).toHaveCount(0);
   assert.equal(confirmations.length, 2);
   status = 503;

@@ -10,7 +10,7 @@ import { loadWecomSdk } from "../contacts/wecom-sdk";
 import { legacyTaskExecutionPath, readWecomAccountEntry, taskExecutionPath, wecomAccountPath, wecomAuthorizationDestination } from "../terminals/wecom-binding-route";
 import { forgetTaskDocument, rememberTaskDocument, resumeTaskDocument } from "./task-session";
 import { taskAnchor } from "./task-anchors";
-import { applyTaskStep, inspectTaskHost } from "./task-host";
+import { applyTaskStep } from "./task-host";
 import { createTaskExecutionPage } from "./task-execution-page";
 
 type Session = Awaited<ReturnType<TaskExecutionApi["completeWecomAccountAuthorization"]>>;
@@ -42,7 +42,7 @@ watch(phase, (next) => {
 watch(profile, (value) => { if (value && value.bindingState !== "bound") forgetTaskDocument(); });
 const action = computed(() => canShowExecution.value ? page.value?.action.value : undefined);
 const taskMarker = useWorkbenchMarker(() => phase.value === "active" && task.value?.stage === "preparing" &&
-  !page.value?.busy.value && !page.value?.hostIssue.value && !profileFailed.value &&
+  !page.value?.busy.value && !profileFailed.value &&
   (action.value === "open_chat" || task.value.step === "none") ? task.value : undefined, "task");
 const returnMarker = useWorkbenchMarker(() => authorized.value && !page.value?.busy.value && !profileFailed.value &&
   profile.value?.bindingState === "bound" && profile.value.reloginPending ? profile.value : undefined, "account");
@@ -51,17 +51,12 @@ const anchor = computed(() => taskAnchor(action.value));
 const guidance = computed(() => {
   if (!task.value || page.value?.busy.value || page.value?.message.value) return "";
   if (anchor.value) return anchor.value.guidance(task.value);
-  if (page.value?.hostIssue.value) return page.value.hostIssue.value;
   if (task.value.actionVersion !== 2) return "本次执行由 Celt 按原版本处理。";
   if (task.value.step === "none") return task.value.stage === "preparing"
     ? "本轮打开会话入口暂不可用。请刷新当前任务，或查看任务执行结果。" : "等待本轮填入许可。";
-  switch (page.value?.host.value) {
-    case "member_unverified": return "当前侧边栏不能核实内部成员身份，已停止自动填入和发送。";
-    case "different_chat": return "当前单聊与任务客户不一致。";
-    case "workbench": return "请在任务客户的单聊侧边栏继续。";
-    case "sidebar": return "请从企微工作台打开任务会话。";
-    default: return "正在确认企微入口。填入前会核对当前单聊客户。";
-  }
+  return task.value.recipientKind === "internal"
+    ? "当前侧边栏不能核实内部成员身份，已停止自动填入和发送。"
+    : "本轮操作暂不可用，请查看任务执行结果。";
 });
 async function enter() {
   const { api, entry } = props;
@@ -85,8 +80,6 @@ async function enter() {
     emit("authenticated", result);
     const windows = /\bWindows NT\b/i.test(globalThis.navigator.userAgent);
     page.value = createTaskExecutionPage(api, result.context, result.account, {
-      inspect: async (config, request, recipient, kind) =>
-        inspectTaskHost((await loadWecomSdk()).wx, config, request, recipient, windows, kind),
       apply: async (launch, request, step, text, dispatch) =>
         applyTaskStep((await loadWecomSdk()).wx, launch, request, step, windows, text, dispatch),
     });
@@ -205,7 +198,7 @@ onBeforeUnmount(() => {
           role="status"
           class="mobile-label mobile-hint"
         >
-          {{ page?.busy.value ? (task.stage === "preparing" ? "正在打开会话…" : "正在核对当前单聊…") : page?.message.value || guidance }}
+          {{ page?.busy.value ? (task.stage === "preparing" ? "正在打开会话…" : "正在填入聊天输入框…") : page?.message.value || guidance }}
         </p>
       </article>
       <section
@@ -258,7 +251,7 @@ onBeforeUnmount(() => {
           v-else
           role="status"
         >
-          正在核对当前任务…
+          正在加载任务…
         </p>
       </section>
     </main>

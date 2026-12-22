@@ -35,7 +35,7 @@ const anchors = {
     revision: 1, host: "sidebar", stage: "running", versions: [2],
     method: "sendChatMessage",
     label: task => `填入聊天输入框（执行 ${task.executionId}）`,
-    guidance: () => "已核对目标单聊，可填入正文。",
+    guidance: () => "点击填入时将核对当前客户。",
     confirmed: "已提交填入，等待 Celt 核对草稿。",
   },
 } as const satisfies Record<AnchorId, Anchor>;
@@ -45,32 +45,32 @@ export function taskAnchor(id: unknown): Anchor | undefined {
   return anchors[id as AnchorId];
 }
 
-export function resolveAnchor(task: Task, host?: TaskHost): AnchorId | undefined {
+export function resolveAnchor(task: Task): AnchorId | undefined {
   if ((task.type !== "fixed_test_send" && task.type !== "send_message") || task.actionType !== "wecom.send_message" || task.step === "none") return;
   if (task.recipientKind === "internal" && task.step === "sidebar_draft") return;
   const anchor = taskAnchor(task.step);
-  if (anchor && task.stage === anchor.stage && anchor.versions.includes(task.actionVersion) &&
-      (host === undefined || host === anchor.host)) return task.step;
+  if (anchor && task.stage === anchor.stage && anchor.versions.includes(task.actionVersion)) return task.step;
 }
 
 // One grant is bound to the original execution, step and recipient. The caller
-// consumes it immediately before the SDK effect, even when confirmation fails.
-export async function executeTaskAnchor(api: Handoff, context: string, current: Task, host: TaskHost,
-  signal: AbortSignal, apply: ApplyAnchor, consume: () => void) {
-  const step = resolveAnchor(current, host);
+// retires the anchor on issue. Only actual dispatch can lead to confirmation.
+export async function executeTaskAnchor(api: Handoff, context: string, current: Task,
+  signal: AbortSignal, apply: ApplyAnchor, issued: () => void, onDispatch: () => void) {
+  const step = resolveAnchor(current);
   const anchor = taskAnchor(step);
   if (!step || !anchor) throw new Error("当前任务不能执行本次操作");
   const input = { context, taskId: current.taskId, executionId: current.executionId, recipientKind: current.recipientKind, step };
   signal.throwIfAborted();
   const { launch } = await api.launchWecomTaskStep(input, signal);
   signal.throwIfAborted();
+  issued();
   if (launch.recipientKind !== current.recipientKind || launch.recipientRef !== current.recipientRef) throw new Error("目标已变更");
   let dispatched = false;
   await apply(launch, signal, step, current.text, () => {
     signal.throwIfAborted();
     if (dispatched) throw new Error("本次交接已调用");
     dispatched = true;
-    consume();
+    onDispatch();
   });
   signal.throwIfAborted();
   if (!dispatched) throw new Error("未调用宿主能力");
