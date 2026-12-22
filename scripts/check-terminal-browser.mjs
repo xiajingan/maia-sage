@@ -1273,6 +1273,28 @@ try {
     await expect(detail.getByText("已完成", { exact: true })).toHaveCount(0);
   }
   await expect(button("按原版本重试")).toHaveCount(0);
+  const sendResult = detail.getByRole("region", { name: "任务结果" });
+  const checkSend = async (status, actionStatus, steps, expected, id = "1") => {
+    const response = {
+      taskId: "501", publishedAction: { id, version: 11 },
+      status: status === "outcome_unknown" ? "needs_attention" : status,
+      todo: { todoId: "601", status, reason: status === "outcome_unknown" ? "device_unknown" : null },
+      execution: { executionId: "701", status, startedAt: "2026-12-05T08:01:00.000Z", actionStatus, steps },
+    };
+    await page.route(endpoint + "/501{,?*}", route => route.fulfill({ json: response }), { times: 1 });
+    await button("刷新任务详情").click();
+    await expect(sendResult).toContainText(expected);
+  };
+  const failedCheck = stepId => ({
+    stepId, path: ["submit:3"], iteration: 0, durationMs: 16, status: "failed",
+    reason: "CONDITION_FAILED", conditionMet: false, failFast: true,
+  });
+  await checkSend("failed", "failed", [failedCheck("draft_matches")], "未能确认草稿与任务正文一致");
+  await expect(sendResult).toContainText("本次动作未提交消息");
+  await checkSend("outcome_unknown", "unknown", [failedCheck("before_ready")], "请勿重复发送");
+  await expect(sendResult).not.toContainText("未提交");
+  await expect(button("按原版本重试")).toHaveCount(0);
+  await checkSend("succeeded", "succeeded", [], "已确认消息发送成功");
   let retried = false;
   await page.route(endpoint + "/501{,?*}", route => route.fulfill({ json: {
     taskId:"501",status:retried?"queued":"failed",canRetry:!retried,

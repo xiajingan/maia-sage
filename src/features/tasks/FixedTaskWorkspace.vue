@@ -8,7 +8,7 @@ import type { FixedTaskApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
-import { impactReason, manualSendMessage, requiresManualSend } from "./fixed-task-read";
+import { impactReason, manualSendMessage, requiresManualSend, sendResultHint } from "./fixed-task-read";
 
 const props = defineProps<{
   getTask: FixedTaskApi["getFixedTask"];
@@ -55,6 +55,8 @@ const nextSteps = computed(() => {
   if (!task) return [];
 
   const steps: string[] = [];
+  const hint = sendResultHint(task);
+  if (hint) steps.push(hint);
   if (
     task.todo.status === "outcome_unknown" ||
     task.execution?.status === "outcome_unknown"
