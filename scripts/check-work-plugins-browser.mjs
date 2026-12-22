@@ -430,7 +430,10 @@ export async function checkWork(page, origin) {
   await button("打开企微").click();
   await field("当前操作").selectOption("click");
   await expect(field("当前操作")).toHaveValue("click");
-  await field("点击位置来源").selectOption("$cv_locate.output.match");
+  // The first click consumed its target. A nested second click needs a fresh location.
+  await expect(field("点击位置来源").locator('option[value="$cv_locate.output.match"]')).toHaveCount(0);
+  await field("当前操作").selectOption("cv_locate");
+  await field("图片模板来源").selectOption("91/1");
   await field("当前操作").selectOption("open_qiwei");
   await expect(page.getByRole("dialog")).toContainText("成立 1");
   await button("确认更换").click();

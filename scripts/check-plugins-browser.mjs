@@ -12,7 +12,7 @@ import { checkPluginAuthoring } from "./check-plugin-authoring-browser.mjs";
 const outDir = await mkdtemp(join(tmpdir(), "sage-plugins-browser-"));
 const server = createServer(async (request, response) => {
   const path = request.url;
-  if (/^\/[a-zA-Z0-9_-]+\.(js|css)$/.test(path)) {
+  if (/^\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.(js|css)$/.test(path)) {
     response.setHeader(
       "Content-Type",
       path.endsWith(".js") ? "text/javascript" : "text/css",
