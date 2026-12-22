@@ -33,6 +33,7 @@ const labels: Record<string, string> = {
   scope: "窗口范围",
   role: "控件角色",
   name: "控件名称",
+  document_inset: "网页左上角内移距离（像素）",
   name_match: "名称匹配方式",
   exact: "完全匹配",
   source: "受保护值",

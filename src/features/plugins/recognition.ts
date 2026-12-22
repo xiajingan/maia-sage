@@ -44,7 +44,7 @@ const modes = new Map<string, Mode>([
     "control",
     {
       required: ["role", "name"],
-      optional: ["region", "name_match", "scope"],
+      optional: ["region", "name_match", "scope", "document_inset"],
       defaults: { scope: "main", name_match: "exact" },
     },
   ],
