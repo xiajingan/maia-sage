@@ -19,6 +19,11 @@ test("按 JSSDK 识别 Windows 侧栏及本次客户", async () => {
   expect(await inspectTaskHost(wx, signature, signal, "customer-a", false)).toBe("other");
   expect(await inspectTaskHost(wx, signature, signal, "customer-b", true)).toBe("different_chat");
   expect(await inspectTaskHost(wx, signature, signal, "customer-a", true)).toBe("sidebar");
+  expect(wx.config).toHaveBeenCalledTimes(1);
+  expect(wx.invoke.mock.calls.filter(([name]) => name === "getCurExternalContact")).toHaveLength(2);
+  await inspectTaskHost(wx, { ...signature, agentId: "1002" }, signal, "customer-a", true);
+  expect(wx.config).toHaveBeenCalledTimes(2);
+  await expect(inspectTaskHost(wx, { ...signature, expiresAt: 1 }, signal, "customer-a", true)).rejects.toThrow();
   expect(wx.invoke.mock.calls.map(([name]) => name)).not.toContain("sendChatMessage");
 });
 

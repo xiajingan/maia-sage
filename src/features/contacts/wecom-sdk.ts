@@ -111,6 +111,9 @@ type TaskSignature = Pick<NameComponentConfig, "corpId" | "agentId" | "nonceStr"
 type TaskChat = TaskSignature
   & ({ recipientRef: string } | { chatId: string });
 
+// Only the host registration is reusable. Neither a chat identity nor a
+// one-use authorization is a property of this registration.
+let taskRegistration: { wx: Wx; scope: string; expires: number } | undefined;
 export async function configureTaskSdk(wx: Wx, input: TaskSignature, signal: AbortSignal, api: string[]) {
   const check = () => {
     signal.throwIfAborted();
@@ -138,6 +141,10 @@ export async function configureTaskSdk(wx: Wx, input: TaskSignature, signal: Abo
   const shared = { nonceStr: input.nonceStr, timestamp: input.timestamp, jsApiList: api };
   while (initializing && !signal.aborted) await initializing;
   check();
+  const scope = JSON.stringify([globalThis.location?.href, input.corpId, input.agentId, api]);
+  if (taskRegistration?.wx === wx && taskRegistration.scope === scope &&
+      taskRegistration.expires > Date.now()) return step;
+  taskRegistration = undefined;
   let finish!: () => void;
   initializing = new Promise<void>(resolve => { finish = resolve; });
   try {
@@ -148,6 +155,8 @@ export async function configureTaskSdk(wx: Wx, input: TaskSignature, signal: Abo
     });
     await step(callbacks => wx.agentConfig({ ...shared, ...callbacks, corpid: input.corpId,
       agentid: input.agentId, signature: input.agentSignature }));
+    check();
+    taskRegistration = { wx, scope, expires: input.expiresAt };
   } finally {
     initializing = undefined;
     finish();
@@ -418,6 +427,7 @@ export async function bindNames(
       "source" in input ? "browser_session_unavailable" : "error",
     );
   }
+  taskRegistration = undefined;
   let finishSetup!: () => void;
   initializing = new Promise<void>((resolve) => { finishSetup = resolve; });
   try {

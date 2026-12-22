@@ -52,7 +52,7 @@ const guidance = computed(() => {
     case "different_chat": return "当前单聊与任务客户不一致。";
     case "workbench": return "请在任务客户的单聊侧边栏继续。";
     case "sidebar": return "请从企微工作台打开任务会话。";
-    default: return "正在核对企微入口，暂时无法操作。";
+    default: return "正在确认企微入口。填入前会核对当前单聊客户。";
   }
 });
 async function enter() {
@@ -71,7 +71,7 @@ async function enter() {
     }
     const authorization = entry.kind === "return" ? entry.authorization : undefined;
     if (!resumed && !props.session && !authorization) { notice.value = "未能核验当前企微身份，请重新认证。"; return; }
-    const result = props.session ?? resumed ?? await api.completeWecomAccountAuthorization(authorization!, signal);
+    const result = props.session ?? resumed?.session ?? await api.completeWecomAccountAuthorization(authorization!, signal);
     if (!signal.aborted && !props.session && !resumed) await rememberTaskDocument(props.taskPath, result, signal);
     if (signal.aborted) return;
     emit("authenticated", result);
@@ -83,7 +83,7 @@ async function enter() {
         applyTaskStep((await loadWecomSdk()).wx, launch, request, step, windows, text, dispatch),
     });
     void refreshProfile(result.context);
-    if (!globalThis.document.hidden) await page.value.refresh();
+    if (!globalThis.document.hidden) await page.value.refresh(true, resumed?.view);
   } catch (error) {
     if (!signal.aborted) notice.value = error instanceof ApiFailure && [400, 401, 403, 404, 410].includes(error.status)
       ? "未能核验当前企微身份，请重新认证。" : "暂时无法核实当前任务。";

@@ -215,3 +215,24 @@ test("侧栏点击实时检查客户和许可，不能转成打开会话或重�
   expect(page.phase.value).toBe("unauthorized");
   page.dispose();
 });
+
+test("侧栏从等待许可到可填入只等一秒，复用页面签名并重新核对客户", async () => {
+  vi.useFakeTimers();
+  const permitted = { ...task, step: "sidebar_draft", stage: "running" } as const;
+  const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValue({ account, currentTask: permitted });
+  const inspect = vi.fn().mockResolvedValueOnce("sidebar").mockResolvedValueOnce("different_chat");
+  const start = vi.fn();
+  const page = createTaskExecutionPage({ getWecomTaskExecution: read, launchWecomTaskStep: start,
+    confirmWecomTaskStep: vi.fn() }, "context", account, { inspect, apply: vi.fn() });
+  await page.refresh(true, { ...fixture, currentTask: { ...task, step: "none" } });
+  expect(read).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(page.action.value).toBe("sidebar_draft");
+  await page.fillDraft();
+  expect(read.mock.calls.every(([query]) => !query.includeHostConfig)).toBe(true);
+  expect(inspect).toHaveBeenCalledTimes(2);
+  expect(start).not.toHaveBeenCalled();
+  expect(page.message.value).toContain("不一致");
+  page.dispose();
+});

@@ -41,7 +41,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
   function schedule() {
     clearTimeout(timer);
     if (foreground && !stopped && phase.value !== "unauthorized")
-      timer = setTimeout(() => void refresh(false), 4000);
+      timer = setTimeout(() => void refresh(false), task.value?.step === "none" && !busy.value ? 1000 : 4000);
   }
   function clearWork() {
     inspection?.abort();
@@ -60,7 +60,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     config = undefined;
     phase.value = "unauthorized";
   }
-  async function refresh(force = true) {
+  async function refresh(force = true, initial?: View) {
     if (stopped || phase.value === "unauthorized" || (!force && read)) return;
     foreground = true;
     clearTimeout(timer);
@@ -77,7 +77,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       const query = (include: boolean) => api.getWecomTaskExecution({
         context, includeInternal: true, ...(include && { includeHostConfig: true }),
       }, signal);
-      let view = await query(sign);
+      let view = initial ?? await query(sign);
       if (signal.aborted) return;
       // The OAuth identity remains the boundary of this document, even after a binding change.
       const sameAccount = (next: View["account"]) => next.state !== "bound" ||
@@ -175,7 +175,11 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     const { signal } = request;
     try {
       if (draft) {
-        const view = await api.getWecomTaskExecution({ context, includeInternal: true, includeHostConfig: true }, signal);
+        const cached = config?.execution === current.executionId && config.value.expiresAt > Date.now()
+          ? config.value : undefined;
+        const view = await api.getWecomTaskExecution({
+          context, includeInternal: true, ...(!cached && { includeHostConfig: true }),
+        }, signal);
         if (signal.aborted) return;
         if (identity.state !== "bound" || view.account.state !== "bound" ||
             view.account.accountId !== identity.accountId || view.account.memberId !== identity.memberId) return deny();
@@ -184,9 +188,10 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
             next.recipientKind !== current.recipientKind || next.recipientRef !== current.recipientRef ||
             next.text !== current.text || next.actionType !== current.actionType || next.actionVersion !== current.actionVersion)
           throw new TaskSdkFailure("任务已结束或发生变化，请刷新当前任务。");
-        if (!view.hostConfig || view.hostConfig.expiresAt <= Date.now())
+        const signed = view.hostConfig ?? cached;
+        if (!signed || signed.expiresAt <= Date.now())
           throw new TaskSdkFailure("暂未取得当前页面的企微应用签名。");
-        const found = await adapter.inspect(view.hostConfig, signal, next.recipientRef, next.recipientKind);
+        const found = await adapter.inspect(signed, signal, next.recipientRef, next.recipientKind);
         if (signal.aborted) return;
         if (found !== "sidebar") throw new TaskSdkFailure(found === "different_chat"
           ? "当前单聊与任务客户不一致。" : "请从任务客户的单聊侧边栏打开当前任务。");
@@ -195,7 +200,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
         current = next;
         task.value = next;
         host.value = found;
-        config = { execution: next.executionId, value: view.hostConfig };
+        config = { execution: next.executionId, value: signed };
       }
       const attempt = key(current);
       if (consumed.value === attempt) throw new TaskSdkFailure("本轮已调用企微，不会重复填入。");

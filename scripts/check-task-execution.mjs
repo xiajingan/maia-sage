@@ -196,10 +196,12 @@ try {
   await expect(fill).toBeVisible();
   await expect(fill).toHaveAttribute("data-anchor", "sidebar_draft");
   assert.equal(authorizations.at(-1), "/task-execution");
+  const readsBeforeResume = executionPages.length;
   const authCount = authorizations.length;
   await page.reload();
   await expect(fill).toBeVisible();
   assert.equal(authorizations.length, authCount);
+  assert.equal(executionPages.length - readsBeforeResume, 1, "reload uses the authenticated task snapshot once");
   const sessionKey = "maia.wecom.task-document";
   const stored = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), sessionKey);
   assert.deepEqual(Object.keys(stored).sort(), ["context", "expires", "owner", "path"]);

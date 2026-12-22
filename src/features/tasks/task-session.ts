@@ -29,7 +29,7 @@ export async function rememberTaskDocument(path: string, session: Session, signa
   } catch { /* Use normal authorization on the next reload. */ }
 }
 
-export async function resumeTaskDocument(api: TaskExecutionApi, path: string, signal: AbortSignal): Promise<Session | undefined> {
+export async function resumeTaskDocument(api: TaskExecutionApi, path: string, signal: AbortSignal) {
   let saved;
   try {
     const nav = globalThis.performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
@@ -41,8 +41,9 @@ export async function resumeTaskDocument(api: TaskExecutionApi, path: string, si
       typeof saved.context !== "string" || !/^[a-f0-9]{64}$/.test(saved.context) ||
       typeof saved.owner !== "string" || !/^[a-f0-9]{64}$/.test(saved.owner)) return;
   try {
-    const { account } = await api.getWecomTaskExecution({ context: saved.context, includeInternal: true }, signal);
-    if (!signal.aborted && (await fingerprint(account)) === saved.owner) return { context: saved.context, account };
+    const view = await api.getWecomTaskExecution({ context: saved.context, includeInternal: true, includeHostConfig: true }, signal);
+    if (!signal.aborted && (await fingerprint(view.account)) === saved.owner)
+      return { session: { context: saved.context as string, account: view.account }, view };
   } catch (error) {
     if (!(error instanceof ApiFailure && [400, 401, 403, 404, 410].includes(error.status))) throw error;
   }
