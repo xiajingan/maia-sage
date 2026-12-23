@@ -118,6 +118,21 @@ test("动作输入别名贯穿操作、逐项来源、判断与输出，回填�
   expect(editor.issues.value.map((i) => i.field)).toEqual(["条件 1"]);
 });
 
+test("子动作 Payload 即使尚未映射也展开显示必填与可选字段", async () => {
+  const { editor, first } = inspection();
+  const html = await renderToString(h(FlowMappings, {
+    modelValue: first,
+    op: { ...read, inputs: { payload: { type: "object", required: true, fields: {
+      recipient: { type: "string", description: "收件人", required: true },
+      memo: { type: "string", description: "附言", required: false },
+    } } } },
+    resources: [],
+    sources: editor.sources,
+  }));
+  expect(html).toMatch(/<details open><summary>Payload 结构/);
+  expect(html).toMatch(/recipient.*必填.*收件人.*memo.*可选.*附言/);
+});
+
 test("循环变量只在当前循环映射可选，逐项接收参数与显式映射不能重叠", () => {
   const { editor, first, each } = inspection();
   expect(editor.sources("list", "integer")).toContainEqual(
@@ -501,7 +516,7 @@ import WorkOperationDetail from "../src/features/plugins/WorkOperationDetail.vue
 import { operationGroups } from "../src/features/plugins/work-labels";
 
 const handoff: Operation = {
-  ...read, id: "prepare_handoff", name: "准备业务锚点", scope: "environment", environment: "wecom",
+  ...read, id: "prepare_handoff", name: "选择待办入口", scope: "environment", environment: "wecom",
   risk: "authorization", retry: "never",
   inputs: { anchor: { type: "string", required: true, enum: ["open_chat", "sidebar_draft"] } },
   outputs: { prepared: "boolean" },

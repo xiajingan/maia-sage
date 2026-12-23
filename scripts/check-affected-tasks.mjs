@@ -27,7 +27,7 @@ export async function checkAffectedTasks({
       startedAt: "2026-11-05T07:59:00.000Z",
     },
   };
-  await page.route("**/api/mud/v1/fixed-tasks/**", (route) => {
+  await page.route("**/api/mint/v1/fixed-tasks/**", (route) => {
     const request = route.request();
     assert.equal(request.headers().authorization, "Bearer browser-fixture");
     const resource = new URL(request.url()).pathname.split("/").at(-1);

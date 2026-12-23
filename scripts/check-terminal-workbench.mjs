@@ -70,7 +70,7 @@ export async function checkTerminalWorkbench({ page, sample, readiness, setTermi
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(row("101")).not.toContainText(/可执行|已就绪|终端 ID|1920 × 1080|Celt 版本/);
   const detail = row("101").getByRole("button", { name: "详情" });
-  const queuePath = "**/api/mud/v1/terminals/*/task-queue";
+  const queuePath = "**/api/mint/v1/terminals/*/task-queue";
   let queue = { current: { taskId: "501", executionId: "701", stage: "preparing" }, waitingCount: 2 };
   await page.route(queuePath, route => {
     assert.equal(route.request().headers().authorization, "Bearer browser-fixture");

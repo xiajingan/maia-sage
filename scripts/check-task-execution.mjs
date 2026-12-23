@@ -92,7 +92,7 @@ try {
     if (url.pathname.startsWith("/api/")) {
       const body = route.request().postDataJSON();
       assert.equal(route.request().headers().authorization, undefined);
-      switch (url.pathname.replace("/api/mud/v1/wecom/account/", "")) {
+      switch (url.pathname.replace("/api/mud/v1/wecom/account/", "").replace("/api/mint/v1/wecom/account/","")) {
         case "authorize":
           returnTo = body.returnTo ?? "/account";
           assert(["/account", "/account/exec/", "/task-execution"].includes(returnTo));
@@ -112,11 +112,13 @@ try {
         case "execution":
           assert.equal(body.context, context);
           assert.equal(body.includeInternal,true);
+          assert.equal(body.includeLaunch,true);
+          assert.equal(url.pathname,"/api/mint/v1/wecom/account/execution");
           assert.notEqual(body.includeHostConfig, true, "ordinary reads do not pre-sign the host");
           executionPages.push(route.request().headers()["x-maia-wecom-page"]);
           reads++;
           assert.match(route.request().headers()["x-maia-workbench-view"], /^[0-9a-f]{16}$/);
-          return route.fulfill({ status, headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "b".repeat(64) }, json: { account, currentTask: task } });
+          return route.fulfill({ status, headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "b".repeat(64) }, json: { account, currentTask: task?.executionId==="702" && task.step!=="none" ? {...task,launch:{...hostConfig,recipientKind:task.recipientKind,recipientRef:task.recipientRef,handoffReceipt:receipt}} : task } });
         case "execution/step":
           launches.push(body);
           return route.fulfill({ json: { launch: { ...hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: receipt } } });
@@ -316,11 +318,11 @@ try {
   const authBeforeOpen = authorizations.length;
   await sidebarOpen.evaluate(button => { button.click(); button.click(); });
   await expect.poll(() => confirmations.length).toBe(3);
-  assert.deepEqual(launches.at(-1), { context, taskId: "502", executionId: "702", recipientKind: "external", step: "open_chat" });
-  assert.deepEqual(confirmations.at(-1), { ...launches.at(-1), handoffReceipt: receipt });
+  assert.equal(launches.filter(l=>l.executionId==="702").length,0);
+  assert.deepEqual(confirmations.at(-1), {context,taskId:"502",executionId:"702",recipientKind:"external",step:"open_chat",handoffReceipt:receipt});
   await refresh.click();
   await expect(sidebarOpen).toHaveCount(0);
-  assert.equal(launches.length, 4);
+  assert.equal(launches.length, 3);
   assert.equal(page.url(), sidebarURL);
   assert.equal(authorizations.length, authBeforeOpen);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), ["customer-a"]);
@@ -330,6 +332,7 @@ try {
   await refresh.click();
   await button("填入聊天输入框（执行 702）").click();
   await expect.poll(() => confirmations.length).toBe(4);
+  assert.equal(launches.filter(l=>l.executionId==="702").length,0);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), ["getContext", "getCurExternalContact", "sendChatMessage"]);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), ["customer-a", task.text]);
 

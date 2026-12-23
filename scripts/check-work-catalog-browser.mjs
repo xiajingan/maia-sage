@@ -209,7 +209,7 @@ export async function checkCatalog(page, origin) {
                 {
                   ...environment,
                   id: "prepare_handoff",
-                  name: "准备业务锚点",
+                  name: "选择待办入口",
                   risk: "authorization",
                   contract: {
                     ...environment.contract,
@@ -588,11 +588,11 @@ export async function checkCatalog(page, origin) {
   await expect(button("保存草稿")).toBeEnabled();
   await capture("builtin-head");
   await button("保存草稿").click();
-  await expect(button("发布")).toBeEnabled();
+  await expect(button("发布动作")).toBeEnabled();
   await expect(button("保存草稿")).toBeDisabled();
   await expect(main).toContainText("核验新增消息");
-  await button("发布").click();
-  await expect(page.getByRole("dialog")).toContainText("确认后立即生效");
+  await button("发布动作").click();
+  await expect(page.getByRole("dialog")).toContainText("工作插件和终端执行版本保持不变");
   await button("取消").click();
   await main.getByRole("button",{name:/Action 输入/}).click();
   await button("添加输入").click();
@@ -657,7 +657,7 @@ export async function checkCatalog(page, origin) {
   await capture("builtin360");
   await page.setViewportSize({ width: 1440, height: 900 });
   await button("添加步骤").click();
-  await button("准备业务锚点").click();
+  await button("选择待办入口").click();
   await main.getByText("适用入口与操作影响").click();
   await expect(main.getByText("申请本轮交接凭据")).toBeVisible();
   const anchor = main.getByLabel("常量值");
@@ -726,7 +726,7 @@ export async function checkCatalog(page, origin) {
       ).toHaveCount(0);
     }
     await button("保存草稿").click();
-    await expect(button("发布")).toBeEnabled();
+    await expect(button("发布动作")).toBeEnabled();
     assert.equal(calls.at(-1).definition.builtin, id);
     assert.equal(calls.at(-1).definition.exitPhase, undefined);
     assert.equal(calls.at(-1).definition.steps[1].type, "key_input");
@@ -775,7 +775,7 @@ export async function checkCatalog(page, origin) {
   await node("打开头像菜单").click();
   await button("删除步骤").click();
   await button("保存草稿").click();
-  await expect(button("发布")).toBeEnabled();
+  await expect(button("发布动作")).toBeEnabled();
   assert.equal(calls.length, prior + 1);
   assert.equal(calls.at(-1).definition.exitPhase, undefined);
   assert.deepEqual(calls.at(-1).definition.steps, [
@@ -909,7 +909,7 @@ export async function checkCatalog(page, origin) {
   await link("新建动作").click();
   await field("动作名称").fill("保留未保存输入");
   await button("添加步骤").click();
-  await expect(button("准备业务锚点")).toHaveCount(0);
+  await expect(button("选择待办入口")).toHaveCount(0);
   await expect(button("打开企微")).toHaveCount(1);
   connected = false;
   await page.evaluate(() =>

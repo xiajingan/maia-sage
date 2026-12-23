@@ -149,11 +149,15 @@ const dirty = computed<boolean>(
       JSON.stringify(draft.value) !== baseline.value ||
       !!resourceEditor.value?.pending),
 );
+const userVersion=computed(()=> (selected.value as Action|undefined)?.userVersion);
+const separateAction=computed(()=>!!flow.value && !selected.value?.move && !result.value?.resources.some(r=>r.pendingFor===selected.value?.id) &&
+  !(pluginId==="default" && result.value?.publishedVersion===null));
 const status = computed(() =>
   dirty.value
     ? "修改未保存"
     : selected.value?.hasDraft
       ? "草稿已保存"
+      : userVersion.value ? "待工作插件发版"
       : initialAction.value || firstPiece.value
         ? "参考定义"
         : selected.value?.version
@@ -173,7 +177,7 @@ const locked = computed(() => submitting.value || unknown.value);
 const timeline = ref(false);
 const sampleOpen = ref(false);
 const confirming = ref<
-  "discard" | "restore" | "publish" | "leave" | "refresh"
+  "discard" | "restore" | "publishAction" | "publish" | "leave" | "refresh"
 >();
 const from = shallowRef<Release>();
 const records = shallowRef<Action>();
@@ -648,7 +652,7 @@ async function confirm() {
     return;
   }
   if (
-    cmd === "publish" &&
+    (cmd === "publish" || cmd === "publishAction") &&
     (unavailable.value || dirty.value || actionEditor.value?.focusIssue())
   ) {
     notice.value = "请重新核对操作、资源与发布版本。";
@@ -833,11 +837,20 @@ defineExpose({ guard });
             保存草稿
           </button>
           <button
+            v-if="!userVersion || selected?.hasDraft"
             :class="{ primary: !dirty && selected?.hasDraft }"
             :disabled="locked || dirty || !selected?.hasDraft || unavailable"
-            @click="!actionEditor?.focusIssue() && (confirming = 'publish')"
+            @click="!actionEditor?.focusIssue() && (confirming = separateAction ? 'publishAction' : 'publish')"
           >
-            发布
+            {{ separateAction ? "发布动作" : "发布" }}
+          </button>
+          <button
+            v-else
+            class="primary"
+            :disabled="locked || dirty || unavailable"
+            @click="confirming='publish'"
+          >
+            发布工作插件
           </button>
         </template>
       </template>
@@ -1009,13 +1022,14 @@ defineExpose({ guard });
           "
         />
         <small>{{
-          source?.template
-            ? "内置 " +
-              source.branches.map((b) => "v" + b.version).join(" / ")
-            : selected?.version
-              ? "当前发布 v" + selected.version
-              : "从未发布"
-        }}
+                 source?.template
+                   ? "内置 " +
+                     source.branches.map((b) => "v" + b.version).join(" / ")
+                   : selected?.version
+                     ? "包内版本 v" + selected.version
+                     : "尚未打包"
+               }}
+          <template v-if="userVersion"> · 用户 v{{ userVersion }} 待打包</template>
           · 工作插件 {{ result.versionLabel ?? pluginId }}</small>
       </div>
       <div
@@ -1433,17 +1447,25 @@ defineExpose({ guard });
         :header="
           confirming === 'leave'
             ? '离开编辑器？'
-            : confirming === 'publish'
-              ? initial ? '首次发布内置动作？' : '发布草稿？'
-              : confirming === 'restore'
-                ? '还原到草稿？'
-                : confirming === 'refresh'
-                  ? '重新读取？'
-                  : '丢弃草稿？'
+            : confirming === 'publishAction' ? '发布动作用户版本？'
+              : confirming === 'publish' && userVersion ? '确认工作插件发版？'
+                : confirming === 'publish'
+                  ? initial ? '首次发布内置动作？' : '发布草稿？'
+                  : confirming === 'restore'
+                    ? '还原到草稿？'
+                    : confirming === 'refresh'
+                      ? '重新读取？'
+                      : '丢弃草稿？'
         "
         @update:visible="confirming = undefined"
       >
-        <p v-if="confirming === 'publish'">
+        <p v-if="confirming === 'publishAction'">
+          将「{{ draft?.name }}」的草稿修订 {{ selected?.editRevision }} 发布为用户 v{{ (userVersion ?? selected?.version ?? 0) + 1 }}。工作插件和终端执行版本保持不变。
+        </p>
+        <p v-else-if="confirming === 'publish' && userVersion">
+          工作插件「{{ pluginId }}」将纳入「{{ draft?.name }}」用户 v{{ userVersion }} 并签发新包。获准的终端将自动同步，已提交任务继续使用原版本。
+        </p>
+        <p v-else-if="confirming === 'publish'">
           <strong v-if="pluginId === 'default' && !result?.publishedVersion">首次发布将同时启用发送、准备登录、扫码后绑定、退出预览、确认退出五个动作及下列片段和资源。</strong>
           <template v-if="!initial">
             发布「{{ draft?.name }}」的草稿修订 {{ selected?.editRevision }}，生成新的工作插件版本。已提交任务继续使用原版本。
@@ -1459,9 +1481,11 @@ defineExpose({ guard });
         </p>
         <p v-else-if="confirming === 'discard'">
           丢弃「{{ draft?.name }}」的草稿和未保存修改。{{
-            selected?.version
-              ? "重新载入当前发布版本，已提交任务不变。"
-              : "此项尚未发布，删除后无法恢复。"
+            userVersion
+              ? "重新载入待打包的用户 v" + userVersion + "，已提交任务不变。"
+              : selected?.version
+                ? "重新载入当前发布版本，已提交任务不变。"
+                : "此项尚未发布，删除后无法恢复。"
           }}
         </p>
         <p v-else-if="confirming === 'refresh'">
@@ -1564,7 +1588,7 @@ defineExpose({ guard });
               @click="confirm"
             >
               确认{{
-                confirming === "publish"
+                confirming === "publishAction" ? "发布动作" : confirming === "publish"
                   ? "发布"
                   : confirming === "restore"
                     ? "还原"

@@ -18,7 +18,7 @@ export async function checkWecomSend(browser, origin) {
     membership: { role: "member" },
     accessContextVersion: "1",
   } }));
-  const endpoint = "**/api/mud/v1/fixed-tasks";
+  const endpoint = "**/api/mint/v1/fixed-tasks";
   let withLegacy = false;
   await page.route(endpoint + "/options{,?*}", route => route.fulfill({ json: {
     accounts: withLegacy ? [{ accountId: "999", label: "原账号" }] : [],

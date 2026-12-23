@@ -3,7 +3,7 @@ import { recordLoginTime } from "./terminal-observation";
 import {
   createClient,
   createWorkPlugin,listWorkMembers,setWorkPluginAccess,listPluginSync,getWorkPluginReadiness,reconcilePluginSync,listWorkPlugins,listWorkOperations,listWorkHistory,getWorkPlugin,getWorkRelease,
-  saveWorkAction,saveWorkResource,publishWorkMember,discardWorkDraft,restoreWorkMember,
+  saveWorkAction,saveWorkResource,publishWorkAction,publishWorkMember,discardWorkDraft,restoreWorkMember,
   listPlugins,
   listPluginActionVersions,
   createPluginActionDraft,
@@ -693,6 +693,7 @@ export function createMudApi(
     },
     saveAction(token,pluginId,body,signal){return workRead(saveWorkAction({...workOptions(token,signal),path:{pluginId},body}),WorkActionSchema)},
     saveResource(token,pluginId,body,signal){return workRead(saveWorkResource({...workOptions(token,signal),path:{pluginId},body}),WorkResourceSchema)},
+    publishAction(token,pluginId,body,signal){return workRead(publishWorkAction({...workOptions(token,signal),path:{pluginId},body}),WorkActionSchema)},
     publish(token,pluginId,body,signal){return workRead(publishWorkMember({...workOptions(token,signal),path:{pluginId},body}),WorkReleaseSchema)},
     restore(token,pluginId,body,signal){return workRead(restoreWorkMember({...workOptions(token,signal),path:{pluginId},body}),WorkPluginDetailSchema)},
     discard(token,pluginId,body,signal){return workRead(discardWorkDraft({...workOptions(token,signal),path:{pluginId},body}),WorkPluginDetailSchema)},

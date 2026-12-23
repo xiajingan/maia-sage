@@ -1,5 +1,9 @@
 # 工作插件与环境操作
 
+## 草稿、发布动作与工作插件发版
+
+普通动作先确认发布用户版本。详情显示包内版本和待打包用户版本，未打包时终端继续执行原包。再次编辑从待打包版本开始，保存仍写本人草稿。确认工作插件发版才调用 publish 并传入 userVersion。初始化、内置升级、跨插件移动和连同私有资源一起复制时使用整体操作。
+
 Sage 从「工作插件」进入已获准的插件目录。业务边界见 [US-014](../../../docs/product/stories/US-014-登记插件版本并查看其支持的操作.md)、[US-015](../../../docs/product/stories/US-015-定义并发布一个单步动作.md) 和 [US-044](../../../docs/product/stories/US-044-为动作定义多个步骤和输出.md)。页面沿用麦芽主题与共享 PageHeader、ListToolbar、CursorPagination、StatusText，确认和历史使用 PrimeVue Dialog。
 
 ## default 首次发布

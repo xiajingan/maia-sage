@@ -244,10 +244,18 @@ export async function checkWork(page, origin) {
       detail.resources.push(next);
       return route.fulfill({ json: next });
     }
+    if (path.endsWith("/actions/publish")) {
+      const action=detail.actions[0];
+      const pending={...action,userVersion:(action.userVersion??action.version??0)+1,hasDraft:false,editRevision:0};
+      detail.actions=[pending];
+      return route.fulfill({json:pending});
+    }
     if (path.endsWith("/publish")) {
+      assert.equal(body.userVersion,detail.actions[0].userVersion);
       const version = ++detail.publishedVersion;
       current = {
         ...detail.actions[0],
+        userVersion: undefined,
         version: history.length + 1,
         hasDraft: false,
         editRevision: 0,
@@ -539,7 +547,7 @@ export async function checkWork(page, origin) {
   await page.keyboard.press("Escape");
   assert.equal(bodies.length, 0);
   await button("保存草稿").click();
-  await expect(button("发布")).toBeEnabled();
+  await expect(button("发布动作")).toBeEnabled();
   assert.equal(bodies.length, 1);
   const saved = bodies[0].definition;
   assert.equal(saved.inputs.threshold.default, 0.9);
@@ -581,11 +589,16 @@ export async function checkWork(page, origin) {
   await node(/Action 输入/).click();
   await field("默认值").fill("0.91");
   await button("保存草稿").click();
-  await expect(button("发布")).toBeEnabled();
+  await expect(button("发布动作")).toBeEnabled();
   assert.equal(bodies[1].editRevision, 1);
   assert.equal(bodies[1].baseVersion, 7);
   const publish = async () => {
-    await button("发布").click();
+    await button("发布动作").click();
+    const before=detail.publishedVersion;
+    await button("确认发布动作").click();
+    await expect(button("发布工作插件")).toBeEnabled();
+    assert.equal(detail.publishedVersion,before);
+    await button("发布工作插件").click();
     await button("确认发布").click();
     await expect(
       main.getByRole("status").filter({ hasText: "已发布 default-" }),
@@ -656,7 +669,7 @@ export async function checkWork(page, origin) {
   await field("动作名称").fill("检查工作台新版");
   await field("默认值").fill("0.92");
   await button("保存草稿").click();
-  await expect(button("发布")).toBeEnabled();
+  await expect(button("发布动作")).toBeEnabled();
   assert.equal(
     bodies.at(-1).definition.steps[1].input_mapping.resource.resourceVersion,
     1,
@@ -672,7 +685,7 @@ export async function checkWork(page, origin) {
   await node(/Action 输入/).click();
   await field("默认值").fill("0.93");
   await button("保存草稿").click();
-  await expect(button("发布")).toBeEnabled();
+  await expect(button("发布动作")).toBeEnabled();
   assert.equal(
     bodies.at(-1).definition.steps[1].input_mapping.resource.resourceVersion,
     1,
@@ -851,7 +864,7 @@ export async function checkWork(page, origin) {
     pluginId: "default",
     pluginVersion: 9,
   };
-  await page.route(/\/api\/mud\/v1\/fixed-tasks/, (route) => {
+  await page.route(/\/api\/mint\/v1\/fixed-tasks/, (route) => {
     const req = route.request(),
       url = new URL(req.url());
     const path = url.pathname.split("/").at(-1);

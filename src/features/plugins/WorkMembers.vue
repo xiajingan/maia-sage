@@ -119,8 +119,13 @@ function fields(row: Row, key: "inputs" | "outputs") {
               {{
                 row.baseline.branches.map((b) => "v" + b.version).join(" / ")
               }}
-              · 初始版本</small><small v-else-if="row.builtinSource">初始资源 · v{{ row.version }} · 可引用</small><small v-else>{{ row.version ? "v" + row.version : "从未发布"
+              · 初始版本</small><small v-else-if="row.builtinSource">初始资源 · v{{ row.version }} · 可引用</small><small v-else>{{ row.version ? "v" + row.version : row.userVersion ? "尚未打包" : "从未发布"
             }}{{ row.builtin ? " · 内置" : "" }}</small>
+            <StatusText
+              v-if="row.userVersion"
+              :label="'用户 v' + row.userVersion + ' 待打包'"
+              tone="warning"
+            />
             <small
               v-if="row.actionKind === 'sub_action' && row.references?.length"
             >调用方 ·

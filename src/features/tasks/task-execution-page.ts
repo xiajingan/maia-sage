@@ -33,6 +33,11 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
 
   function schedule() {
     clearTimeout(timer);
+    const pinned=task.value?.launch;
+    if (foreground && !stopped && pinned && task.value && !busy.value && consumed.value!==key(task.value) && pinned.expiresAt>Date.now()){
+      timer=setTimeout(()=>void refresh(),pinned.expiresAt-Date.now());
+      return;
+    }
     if (foreground && !stopped && phase.value !== "unauthorized")
       timer = setTimeout(() => void refresh(false), task.value?.step === "none" && !busy.value ? 1000 : 4000);
   }
@@ -62,7 +67,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       if (!dispatched) clearWork();
     }
     try {
-      const view = initial ?? await api.getWecomTaskExecution({ context, includeInternal: true }, signal);
+      const view = initial ?? await api.getWecomTaskExecution({ context, includeInternal: true, includeLaunch:true }, signal);
       if (signal.aborted) return;
       // The OAuth identity remains the boundary of this document, even after a binding change.
       const sameAccount = (next: View["account"]) => next.state !== "bound" ||
@@ -74,12 +79,13 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
         previous.executionId === current.executionId && previous.stage === current.stage &&
         previous.actionType === current.actionType && previous.actionVersion === current.actionVersion &&
         previous.recipientKind === current.recipientKind && previous.recipientRef === current.recipientRef && previous.text === current.text;
-      // Mud withdraws the one-use step as soon as it issues the launch.
+      // Mint withdraws the one-use step as soon as it issues the launch.
       // Keep its callback or outcome when the same stage loses the button.
       const withdrawn = current?.step === "none" && (operation || consumed.value === key(current));
       if (!sameAttempt || (previous.step !== current.step && !withdrawn)) clearWork();
       account.value = view.account;
-      task.value = current ?? undefined;
+      task.value = sameAttempt && previous?.launch && previous.launch.expiresAt>Date.now() &&
+        current?.step==="none" && !current.launch && consumed.value!==key(previous) ? previous : current ?? undefined;
       if (!current) {
         phase.value = view.account.state === "bound" ? "idle" : "unbound";
         return;

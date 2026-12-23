@@ -1072,7 +1072,7 @@ try {
   await accountsPage.route("**/api/mud/v1/terminals?*", (route) =>
     route.fulfill({ json: { items: [resourceTerminal], nextCursor: null } }),
   );
-  await accountsPage.route("**/api/mud/v1/terminals/101/task-queue", route =>
+  await accountsPage.route("**/api/mint/v1/terminals/101/task-queue", route =>
     route.fulfill({ json: { current: null, waitingCount: 0 } }),
   );
   const longTerminalName = "前台电脑 · 上海办公区长名称用于验证窄屏显示";
@@ -1224,11 +1224,11 @@ try {
   const taskAccountRequests = [];
   await taskAccountsPage.route("**/api/mud/v1/accounts", (route) =>
     route.fulfill({ json: { items: [], nextCursor: null } }));
-  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks?*", (route) => route.fulfill({ json: { totalCount: 1, needsAttentionCount: 0, items: [{
+  await taskAccountsPage.route("**/api/mint/v1/fixed-tasks?*", (route) => route.fulfill({ json: { totalCount: 1, needsAttentionCount: 0, items: [{
     taskId: "501", name: "合成任务", type: "fixed_test_send", accountId: "125", status: "queued",
     createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
   }] } }));
-  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks/options{,?*}", (route) => route.fulfill({ json: {
+  await taskAccountsPage.route("**/api/mint/v1/fixed-tasks/options{,?*}", (route) => route.fulfill({ json: {
     accounts: [{ accountId: "125", label: "合成备用名称" }],
     types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
   } }));
@@ -1257,12 +1257,12 @@ try {
     type: "fixed_test_send", accountId: "125", status: "queued",
     createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
   };
-  await taskAccountsPage.route("**/api/mud/v1/fixed-tasks/502{,?*}", (route) => route.fulfill({ json: {
+  await taskAccountsPage.route("**/api/mint/v1/fixed-tasks/502{,?*}", (route) => route.fulfill({ json: {
     taskId: "502", status: "queued", todo: { todoId: "602", status: "queued", reason: "retry_wait" },
     execution: { executionId: "702", status: "failed", startedAt: null },
   } }));
   await checkCursorPages(taskAccountsPage, {
-    apiPath: "/api/mud/v1/fixed-tasks", refresh: "刷新任务", backLabel: "返回任务列表",
+    apiPath: "/api/mint/v1/fixed-tasks", refresh: "刷新任务", backLabel: "返回任务列表",
     openDetail: taskAccountsPage.getByRole("link", { name: "末页任务" }),
     detailFact: taskAccountsPage.getByRole("heading", { name: "末页任务" }),
     firstItem: { ...taskRecord, taskId: "501", name: "首页任务" },

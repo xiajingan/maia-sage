@@ -1115,7 +1115,7 @@ try {
   await expect(page.getByText("还没有工作账号")).toHaveCount(0);
 
   // The independent task workspace can queue against an offline terminal and retry the original request.
-  const endpoint = "**/api/mud/v1/fixed-tasks";
+  const endpoint = "**/api/mint/v1/fixed-tasks";
   const taskPath = `${origin}/workspaces/1/fixed-tasks`;
   const sent = [];
   const testLabel = "给企鹅发送固定测试消息";

@@ -86,7 +86,7 @@ test("生成客户端按当前账号范围读授权记录并拒绝原始任务�
     api.listAffectedFixedTasks("access", body, signal),
   ).resolves.toEqual(response);
   const list = fetch.mock.calls[0]?.[0] as Request;
-  expect(new URL(list.url).pathname).toBe("/api/mud/v1/fixed-tasks/affected");
+  expect(new URL(list.url).pathname).toBe("/api/mint/v1/fixed-tasks/affected");
   expect(list.method).toBe("POST");
   expect(list.headers.get("authorization")).toBe("Bearer access");
   expect(await list.json()).toEqual(body);
@@ -94,7 +94,7 @@ test("生成客户端按当前账号范围读授权记录并拒绝原始任务�
     { status: 0 },
   );
   const detail = fetch.mock.calls[1]?.[0] as Request;
-  expect(new URL(detail.url).pathname).toBe("/api/mud/v1/fixed-tasks/501");
+  expect(new URL(detail.url).pathname).toBe("/api/mint/v1/fixed-tasks/501");
   expect(detail.method).toBe("GET");
   expect(detail.cache).toBe("no-store");
 });
@@ -127,7 +127,7 @@ test("企微收件人搜索按本人账号发起 POST，拒绝超出契约的联
   const request = fetch.mock.calls[0]?.[0] as Request;
   expect(request.method).toBe("POST");
   expect(request.cache).toBe("no-store");
-  expect(request.url).toBe("https://localhost/api/mud/v1/fixed-tasks/recipients");
+  expect(request.url).toBe("https://localhost/api/mint/v1/fixed-tasks/recipients");
   expect(request.headers.get("authorization")).toBe("Bearer access");
   expect(await request.json()).toEqual(query);
   fetch.mockResolvedValueOnce(Response.json({ items: [{ ...item, rawName: "敏感字段" }] }));

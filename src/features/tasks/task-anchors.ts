@@ -61,13 +61,16 @@ export async function executeTaskAnchor(api: Handoff, context: string, current: 
   if (!step || !anchor) throw new Error("当前任务不能执行本次操作");
   const input = { context, taskId: current.taskId, executionId: current.executionId, recipientKind: current.recipientKind, step };
   signal.throwIfAborted();
-  const { launch } = await api.launchWecomTaskStep(input, signal);
+  // Older task views may still require an explicit one-use launch.
+  const launch = current.launch ?? (await api.launchWecomTaskStep(input, signal)).launch;
+  if(current.launch && launch.expiresAt<=Date.now())throw new Error("当前待办已过期");
   signal.throwIfAborted();
   issued();
   if (launch.recipientKind !== current.recipientKind || launch.recipientRef !== current.recipientRef) throw new Error("目标已变更");
   let dispatched = false;
   await apply(launch, signal, step, current.text, () => {
     signal.throwIfAborted();
+    if(current.launch && launch.expiresAt<=Date.now())throw new Error("当前待办已过期");
     if (dispatched) throw new Error("本次交接已调用");
     dispatched = true;
     onDispatch();

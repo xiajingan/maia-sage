@@ -14,7 +14,7 @@ type Session = Pick<
   "state" | "withAccess"
 >;
 type Command =
-  "upgrade" | "saveAction" | "saveResource" | "publish" | "discard" | "restore";
+  "upgrade" | "publishAction" | "saveAction" | "saveResource" | "publish" | "discard" | "restore";
 function replace<T extends { id: string }>(list: T[], item: T) {
   return list.some((r) => r.id === item.id)
     ? list.map((r) => (r.id === item.id ? item : r))
@@ -90,6 +90,7 @@ export function useWorkPlugin(
       baseVersion: detail.publishedVersion,
       editRevision: member?.editRevision ?? 0,
       id: member?.id,
+      ...(member && "userVersion" in member && member.userVersion && {userVersion:member.userVersion}),
     };
     if (cmd === "saveAction" && definition && "steps" in definition) {
       const save = api.saveAction;
@@ -123,7 +124,11 @@ export function useWorkPlugin(
       const kind: Release["kind"] =
         "steps" in member.definition ? "action" : "resource";
       const body = { ...base, id: member.id, kind };
-      if ((upgrade || cmd === "publish") && api.publish) {
+      if (cmd === "publishAction" && api.publishAction) {
+        const publishAction=api.publishAction;
+        const command={...body,...(detail.accessRevision && {accessRevision:detail.accessRevision})};
+        pending=(token,signal)=>publishAction(token,pluginId,command,signal);
+      } else if ((upgrade || cmd === "publish") && api.publish) {
         const command: Parameters<WorkApi["publish"]>[2] = { ...body };
         if (detail.accessRevision)
           command.accessRevision = detail.accessRevision;
@@ -204,12 +209,16 @@ export function useWorkPlugin(
       } else {
         page.result.value = {
           ...detail,
-          hasDraft: true,
+          hasDraft: response.hasDraft || [...detail.actions,...detail.resources].some(row=>row.id!==response.id && row.hasDraft),
           ...("steps" in response.definition
             ? { actions: replace(detail.actions, response as Action) }
             : { resources: replace(detail.resources, response as Resource) }),
         };
-        notice.value = "草稿已保存";
+        notice.value = response.hasDraft
+          ? "草稿已保存"
+          : "userVersion" in response && response.userVersion
+            ? "用户 v" + response.userVersion + " 已发布，确认工作插件发版后终端才会更新。"
+            : "内容未变化。";
       }
       return response;
     } catch (error) {

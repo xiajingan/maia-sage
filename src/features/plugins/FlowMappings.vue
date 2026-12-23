@@ -328,6 +328,22 @@ function toggleLoop(event: globalThis.Event) {
         }}{{ param.required ? "（必填）" : "（可选）" }}
       </legend>
       <small v-if="label(name) !== name"><code>{{ name }}</code></small>
+      <details
+        v-if="composite(param.type)"
+        open
+      >
+        <summary>Payload 结构</summary>
+        <ul v-if="param.fields">
+          <li
+            v-for="(field, key) in param.fields"
+            :key="key"
+          >
+            <code>{{ key }}</code> · {{ typeName(field.type) }} · {{ field.required ? "必填" : "可选" }}
+            <small v-if="field.description">{{ field.description }}</small>
+          </li>
+        </ul>
+        <small v-else-if="param.items">每一项 · {{ typeName(param.items.type) }}</small>
+      </details>
       <small v-if="param.minimum !== undefined && param.maximum !== undefined">范围 {{ param.minimum }} 至 {{ param.maximum }}</small>
       <small v-if="op.contract?.defaults[name] !== undefined">
         默认值 {{ optionLabel(name, op.contract.defaults[name]) }}

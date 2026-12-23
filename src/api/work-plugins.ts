@@ -74,6 +74,7 @@ export interface WorkApi {
     Client.SaveWorkResourceData,
     Client.SaveWorkResourceResponse
   >;
+  publishAction?: Command<Client.PublishWorkActionData, Client.PublishWorkActionResponse>;
   publish: Command<
     Client.PublishWorkMemberData,
     Client.PublishWorkMemberResponse
