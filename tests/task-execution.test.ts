@@ -186,6 +186,43 @@ test("已就绪的填入锚点直接申请一次许可，不重读任务", async
 });
 
 // TC-SAGE-010
+test("填入成功后只确认本次 Mint 回执，确认前不显示完成，成功后刷新和连点不重复填入", async () => {
+  const launch = { ...fixture.hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
+  const currentTask = { ...task, stage: "running", step: "sidebar_draft", launch } as const;
+  const read = vi.fn<TaskExecutionApi["getWecomTaskExecution"]>().mockResolvedValue({ account, currentTask });
+  let acknowledge!: (result: { confirmed: true }) => void;
+  const confirm = vi.fn<TaskExecutionApi["confirmWecomTaskStep"]>(() => new Promise(resolve => { acknowledge = resolve; }));
+  const apply = vi.fn(async (_launch, _signal, _step, _text, dispatch) => dispatch());
+  const page = createTaskExecutionPage({
+    getWecomTaskExecution: read, launchWecomTaskStep: vi.fn(), confirmWecomTaskStep: confirm,
+  }, "context", account, { apply });
+  await page.refresh();
+  const first = page.fillDraft();
+  await page.fillDraft();
+  expect(confirm).toHaveBeenCalledWith({
+    context: "context", executionId: "701", taskId: "501", recipientKind: "external",
+    step: "sidebar_draft", handoffReceipt: launch.handoffReceipt,
+  }, expect.any(AbortSignal));
+  expect(page.message.value).not.toContain("待办已完成");
+  acknowledge({ confirmed: true });
+  await first;
+  expect(page.message.value).toContain("待办已完成");
+  expect(page.message.value).not.toMatch(/已发送|发送成功|已送达/);
+  page.suspend();
+  read.mockResolvedValueOnce({ account, currentTask: { ...currentTask, step: "none" } });
+  await page.refresh();
+  await page.fillDraft();
+  expect(page.message.value).toContain("待办已完成");
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(apply).toHaveBeenCalledTimes(1);
+  read.mockResolvedValueOnce({ account, currentTask: { ...currentTask, executionId: "702" } });
+  await page.refresh();
+  expect(page.message.value).toBe("");
+  expect(page.action.value).toBe("sidebar_draft");
+  page.dispose();
+});
+
+// TC-SAGE-010
 test("侧栏 JSSDK 已调用、确认丢失，刷新后同一次执行不再触发", async () => {
   const launch = { ...fixture.hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64) };
   const start = vi.fn().mockResolvedValue({ launch });
@@ -199,6 +236,7 @@ test("侧栏 JSSDK 已调用、确认丢失，刷新后同一次执行不再触�
   await page.refresh();
   await page.fillDraft();
   expect(page.message.value).toContain("结果待核实");
+  expect(page.message.value).not.toContain("待办已完成");
   await page.refresh();
   await page.fillDraft();
   expect(page.action.value).toBeUndefined();

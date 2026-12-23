@@ -996,7 +996,7 @@ defineExpose({ guard });
       role="status"
     >
       <strong>{{ entryInfo.purpose }}</strong>
-      <span>（新版参考整包需 Celt 0.3.44 或以上，其他版本以签名清单为准）</span>
+      <span>（新版参考整包需 Celt 0.3.69 或以上，其他版本以签名清单为准）</span>
       {{ entryInfo.scope }}
       <small v-if="editable && !result?.publishedVersion">
         可以保存个人修改，或直接采用参考定义。

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { GetFixedTaskResponse } from "maia-mud-client";
-import { sendResultHint } from "../src/features/tasks/fixed-task-read";
+import { sendResultHint, sendStatus, canRetryTask } from "../src/features/tasks/fixed-task-read";
 
 function checkFailed(stepId: string) {
   return {
@@ -69,4 +69,36 @@ test("仅服务端确认本次任务成功时显示发送成功", () => {
   };
   expect(sendResultHint(done)).toContain("已确认消息发送成功");
   expect(sendResultHint({ ...done, status: "running" })).toBeUndefined();
+});
+
+test("待办完成与发送状态独立，Mint 明确值优先，未知和已完成的待办不得重试", () => {
+  const old = checkFailed("before_ready");
+  const done: GetFixedTaskResponse = {
+    ...old, status: "succeeded", todo: { ...old.todo, status: "succeeded" },
+    execution: null, canRetry: true,
+  };
+  expect(sendStatus(done)).toBe("unknown");
+  expect(sendResultHint(done)).toContain("请勿重复发送");
+  const succeeded = { ...old.execution, status: "succeeded", actionStatus: "succeeded", steps: [] } as const;
+  for (const state of ["sent", "not_sent", "unknown"]) {
+    const detail = { ...done, sendStatus: state, execution: { ...succeeded, steps: [] } };
+    expect(sendStatus(detail)).toBe(state);
+    expect(canRetryTask(detail)).toBe(false);
+    if (state !== "sent") expect(sendResultHint(detail) ?? "").not.toContain("发送成功");
+  }
+  const failed = { ...old, canRetry: true };
+  expect(canRetryTask(failed)).toBe(true);
+  const uncertain = { ...failed, sendStatus: "unknown" };
+  expect(canRetryTask(uncertain)).toBe(false);
+});
+
+test("旧版仅发送入口由终端结果推断，普通任务和不完整失败均不误报", () => {
+  const task = checkFailed("draft_matches");
+  expect(sendStatus(task)).toBe("not_sent");
+  expect(sendStatus({ ...task, execution: { ...task.execution, actionStatus: "unknown" } })).toBe("unknown");
+  expect(sendStatus({ ...task, execution: { ...task.execution, status: "running" } })).toBe("unknown");
+  const success = { ...task, execution: { ...task.execution, status: "succeeded" as const, actionStatus: "succeeded" as const } };
+  expect(sendStatus(success)).toBe("sent");
+  expect(sendStatus({ ...success, publishedAction: { id: "801", version: 1 } })).toBeUndefined();
+  expect(sendStatus({ ...success, publishedAction: undefined })).toBeUndefined();
 });

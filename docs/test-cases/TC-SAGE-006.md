@@ -20,6 +20,8 @@ story: US-012, US-098, US-099
 3. 详情中失去访问权后刷新，原任务内容消失。直接打开有权任务的地址可读取相同详情，使用其他根空间地址时显示拒绝。
 4. 上游指定收件人及正文的企微任务在终端离线时显示排队原因和截止时间。仅在服务返回失败且 `manualSendRequired=true` 的终止结果后，列表和详情显示「未自动完成，请本人核对会话和发送记录后在企微手动发送」。无执行重试按钮，不显示已完成。排队、结果未知及普通失败均不提示手动发送。原发布表单保留固定任务，不提供收件人搜索。
 
+5. 发送任务的 H5 待办已完成时，分别模拟终端尚未返回、明确失败和执行成功。详情均显示「待办已完成」，另列发送状态「未知」「未发出」「已发出」，执行记录按实际返回展示。没有确认的发送结果不得提示成功、手动重发或按原版本重试。旧版详情只对内置发送动作推断发送状态，普通动作无此字段时不展示。
+
 ## 测试代码
 
 - [scripts/check-terminal-browser.mjs](../../scripts/check-terminal-browser.mjs) 覆盖固定任务发起及上游企微任务的排队、终止与手动处理。
@@ -27,6 +29,7 @@ story: US-012, US-098, US-099
 - [scripts/check-affected-tasks.mjs](../../scripts/check-affected-tasks.mjs) 由 `pnpm check:terminal-browser` 执行，使用 Chrome、真实 Vue 页面及 Mud 生成客户端。
 - [scripts/check-binding-prototype.mjs](../../scripts/check-binding-prototype.mjs) 可在合成绑定确认后打开账号状态原型，核对下一步并返回终端。
 - [tests/fixed-tasks.test.ts](../../tests/fixed-tasks.test.ts) 检查任务查询的会话隔离、生成客户端和响应字段校验。
+- [tests/send-result.test.ts](../../tests/send-result.test.ts) 覆盖发送状态优先级、缺失回执、旧动作和重试限制。
 
 ## 证据边界
 

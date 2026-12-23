@@ -99,6 +99,25 @@ test("生成客户端按当前账号范围读授权记录并拒绝原始任务�
   expect(detail.cache).toBe("no-store");
 });
 
+test("任务详情兼容 Mint 返回的发送状态，仍拒绝非法枚举和无关字段", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  const api = createMudApi("https://localhost");
+  const signal = new AbortController().signal;
+  const detail = {
+    taskId: "501", status: "succeeded", todo: { todoId: "601", status: "succeeded", reason: null },
+    publishedAction: { id: "1", version: 15 }, execution: null,
+  };
+  for (const extra of [{ sendStatus: "sent" }, { sendStatus: "not_sent" }, { sendStatus: "unknown" }, {}]) {
+    const payload = { ...detail, ...extra };
+    fetch.mockResolvedValueOnce(Response.json(payload));
+    await expect(api.getFixedTask("access", "501", signal)).resolves.toEqual(payload);
+  }
+  for (const extra of [{ sendStatus: "delivered" }, { sendStatus: null }, { sendStatus: "sent", privateBody: "redacted" }]) {
+    fetch.mockResolvedValueOnce(Response.json({ ...detail, ...extra }));
+    await expect(api.getFixedTask("access", "501", signal)).rejects.toMatchObject({status: 0});
+  }
+});
+
 test("任务查询显式读取跨页计数，0 与计数缺失分别处理", async () => {
   const fetch = vi.spyOn(globalThis, "fetch");
   const api = createMudApi("https://localhost");

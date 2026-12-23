@@ -15,6 +15,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
   const phase = ref<"loading" | "idle" | "active" | "unavailable" | "unauthorized" | "unbound">("loading");
   const ready = ref(false);
   const message = ref("");
+  const draftConfirmed = ref(false);
   const busy = ref(false);
   const consumed = ref<string>();
   const action = computed(() => {
@@ -48,6 +49,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     busy.value = false;
     ready.value = false;
     message.value = "";
+    draftConfirmed.value = false;
   }
   function deny() {
     clearWork();
@@ -64,7 +66,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     read = request;
     if (force) {
       ready.value = false;
-      if (!dispatched) clearWork();
+      if (!dispatched && !draftConfirmed.value) clearWork();
     }
     try {
       const view = initial ?? await api.getWecomTaskExecution({ context, includeInternal: true, includeLaunch:true }, signal);
@@ -82,7 +84,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       // Mint withdraws the one-use step as soon as it issues the launch.
       // Keep its callback or outcome when the same stage loses the button.
       const withdrawn = current?.step === "none" && (operation || consumed.value === key(current));
-      if (!sameAttempt || (previous.step !== current.step && !withdrawn)) clearWork();
+      if (!sameAttempt || (previous.step !== current.step && !withdrawn && !draftConfirmed.value)) clearWork();
       account.value = view.account;
       task.value = sameAttempt && previous?.launch && previous.launch.expiresAt>Date.now() &&
         current?.step==="none" && !current.launch && consumed.value!==key(previous) ? previous : current ?? undefined;
@@ -109,7 +111,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
   async function perform(draft = false) {
     const current = task.value;
     if (!foreground || stopped || !ready.value || busy.value || !current || (!draft && !action.value)) return;
-    if (draft && current.recipientKind !== "external") return;
+    if (draft && (current.recipientKind !== "external" || draftConfirmed.value)) return;
     if (!draft && action.value !== "open_chat") return;
     if (draft && current.stage === "running" && consumed.value === key(current)) {
       message.value = "本轮许可已领取，不会重复填入。";
@@ -129,7 +131,10 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       const result = await executeTaskAnchor(api, context, current, signal, adapter.apply,
         () => { consumed.value = key(current); },
         () => { dispatched = true; });
-      if (!signal.aborted) message.value = result;
+      if (!signal.aborted) {
+        draftConfirmed.value = draft;
+        message.value = result;
+      }
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof ApiFailure && [401, 403, 410].includes(error.status)) return deny();
@@ -155,7 +160,7 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     clearTimeout(timer);
     ready.value = false;
     // OpenChat can background this document before its success callback arrives.
-    if (!dispatched) clearWork();
+    if (!dispatched && !draftConfirmed.value) clearWork();
   }
   function dispose() {
     stopped = true;
@@ -163,5 +168,5 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     clearWork();
     task.value = undefined;
   }
-  return { account, task, phase, action, busy, message, refresh, perform: () => perform(), fillDraft: () => perform(true), suspend, dispose };
+  return { account, task, phase, action, busy, message, draftConfirmed, refresh, perform: () => perform(), fillDraft: () => perform(true), suspend, dispose };
 }

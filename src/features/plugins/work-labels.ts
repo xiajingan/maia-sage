@@ -1,4 +1,5 @@
 import type { Flow, Operation } from "./action-flow";
+import { hasRegisteredOptions } from "./registered-options";
 const labels: Record<string, string> = {
   by: "识别方式",
   name2: "第二个候选名称",
@@ -26,6 +27,12 @@ const labels: Record<string, string> = {
   application: "应用",
   search_confidence: "搜索按钮最低置信度",
   app_ref: "已登记应用标识",
+  command: "窗口指令",
+  rule: "核验规则",
+  endpoint: "已登记的实体接口",
+  region_ref: "已登记区域",
+  empty: "区域是否为空",
+  expected: "匹配内容",
   present: "实际存在",
   passed: "符合预期",
   selected: "已选定窗口",
@@ -47,7 +54,7 @@ const labels: Record<string, string> = {
   document_inset: "网页左上角内移距离（像素）",
   name_match: "名称匹配方式",
   exact: "完全匹配",
-  source: "受保护值",
+  source: "数据来源",
   captured: "是否已采集",
   written: "是否已写入",
   expected_state: "期望登录状态",
@@ -91,13 +98,29 @@ export const fieldName = (key: string) => labels[key] ?? key;
 export function outputLabel(key: string, operation: string) {
   if (operation === "read_page" && key === "ready") return "本轮页面就绪";
   if (operation === "locate_any" && key === "selected") return "已选候选名称";
-  if (key === "count" && operation === "count_messages") return "己方同文条数";
+  if (key === "count" && ["count_matches", "count_messages"].includes(operation)) return "己方同文条数";
   if (key === "count" && operation === "scrm_super_broadcast_query")
     return "群组数量";
   return key === "confidence" ? "匹配分数" : fieldName(key);
 }
 export function terminalRequirement(id: string) {
   switch (id) {
+    case "read_entity":
+      return "仅可读取本轮任务已获授权的回执。请选择已登记的实体接口，不能填入地址、密钥或变量。";
+    case "window_command":
+      return "启动限应用未运行或原窗口已确认关闭，激活限登录窗口在后台、扫码后或复核已有会话。仅二维码过期且原窗口与本轮授权一致时可请求关闭。";
+    case "window_check":
+      return "仅核对本轮二维码过期授权对应的原窗口是否已关闭。";
+    case "use_window":
+      return "终端须先核对已登记应用的进程和窗口身份。";
+    case "verify_view":
+      return "发送时核对本轮目标会话。绑定时核对页面是否受理，最终绑定结果由服务端确认。";
+    case "count_matches":
+      return "仅统计当前目标会话中与本轮任务正文一致的己方消息。";
+    case "capture_region":
+      return "仅在退出预览时采集已登记的身份区域，需本人确认后才能退出。";
+    case "inspect_region":
+      return "仅在获准的发送任务中检查目标会话输入区。终端本地截图，只返回是否为空，不能据此判断对方已收到消息。";
     case "send_webhook":
       return "需在终端配置并预先批准通知代号。不能填写网址或引用变量。";
     case "llm_recognize":
@@ -137,6 +160,20 @@ const loginStates = new Map([
 export function optionLabel(key: string, value: unknown) {
   const raw = String(value);
   const choices: Record<string, Record<string, string>> = {
+    app_ref: { "wecom.desktop.v1": "企业微信桌面端" },
+    command: { launch: "启动应用", activate: "激活窗口", close: "请求关闭窗口" },
+    state: { closed: "原窗口已关闭" },
+    rule: { current_target: "当前目标会话（发送）", page_accepted: "页面已受理（绑定）", empty: "检查是否为空" },
+    source: { outgoing: "己方消息" },
+    expected: { task_text: "本轮任务正文" },
+    endpoint: {
+      "mint.open_chat.v1": "读取开聊回执（Mint）",
+      "mint.sidebar_draft.v1": "读取填入回执（Mint 单聊侧边栏）",
+    },
+    region_ref: {
+      "wecom.settings.profile.v1": "企业微信设置中的身份预览区域",
+      "wecom.chat.composer.v1": "企业微信聊天输入区",
+    },
     mode: { probe: "读取当前页面", ready: "等待新文档就绪" },
     by: {
       image: "图片模板",
@@ -205,14 +242,22 @@ export function retryable(operation: Operation | undefined) {
     operation?.retry === "read_only" && (operation.contract?.retryable ?? true)
   );
 }
+const retired = new Set([
+  "send_text", "prepare_handoff", "launch_app", "activate_window", "close_window",
+  "read_window", "prepare_window", "read_conversation", "read_control_state",
+  "count_messages", "read_handoff", "capture_identity", "start_task",
+]);
 export function retiredOperation(id: string) {
-  return id === "send_text" || id === "prepare_handoff";
+  return retired.has(id);
+}
+export function listedOperation(op: Operation) {
+  return !retiredOperation(op.id) && hasRegisteredOptions(op);
 }
 export function operationGroups(items: Operation[], flow: Flow, search = "") {
   const query = search.trim().toLowerCase();
   const rows = items.filter(
     (op) =>
-      op.available && !retiredOperation(op.id) &&
+      op.available && listedOperation(op) &&
       matchesEntry(op.contract, flow) &&
       (flow.kind ||
         [
@@ -238,7 +283,7 @@ export function operationGroups(items: Operation[], flow: Flow, search = "") {
 export function publicOperations(items: Operation[], legacy = false) {
   const result = new Map<string, Operation>();
   for (const item of items)
-    if (!retiredOperation(item.id))
+    if (listedOperation(item))
       result.set(
         [item.scope, item.environment, item.id, item.version].join("/"),
         legacy && item.id === "open_qiwei"

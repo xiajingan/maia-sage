@@ -1,6 +1,6 @@
 import type { Detail, Operation, Flow } from "./action-flow";
 import { outline } from "./flow-branches";
-import { matchesEntry, retiredOperation } from "./work-labels";
+import { listedOperation, matchesEntry } from "./work-labels";
 import { moveDependencies } from "./work-move";
 
 export const systemEntries = {
@@ -8,7 +8,7 @@ export const systemEntries = {
     entry: "授权任务",
     purpose: "发送企微消息",
     scope:
-      "仅限已授权的单聊任务。提交前须核对目标会话和正文，提交后须核验新增消息。",
+      "仅限已授权的单聊任务。新版参考动作核对目标会话、填入回执和焦点，按回车后截图检查输入区是否为空。",
   },
   bind_login: {
     entry: "系统入口",
@@ -127,7 +127,7 @@ export function inspectBuiltins(detail: Detail, operations: Operation[]) {
           o.id === step.type &&
           (o.scope === "common" || o.environment === definition.environment),
       );
-      if (!op?.available || retiredOperation(step.type) || !matchesEntry(op.contract, definition))
+      if (!op?.available || !listedOperation(op) || !matchesEntry(op.contract, definition))
         missing.add(op?.name ?? step.type);
     }
   }
@@ -152,17 +152,17 @@ export function canUpgradeReferences(detail: Detail) {
     detail.source !== "local" ||
     !detail.accessRevision ||
     detail.hasDraft ||
-    detail.actions.some((a) => a.hasDraft)
+    detail.actions.some((a) => a.hasDraft || a.userVersion)
   )
     return false;
   const entries = builtinEntries(detail);
   const version = detail.publishedVersion;
-  if (version !== null && version >= 3 && version <= 16) {
+  if (version !== null && version >= 3 && version <= 17) {
     const fragments: Record<string, number> = {
       "19": version >= 11 ? Math.min(7, version - 6) : Math.min(4, Math.max(1, version - 5)),
-      "20": version === 16 ? 4 : version >= 13 ? 3 : version >= 10 ? 2 : 1,
+      "20": version >= 16 ? 4 : version >= 13 ? 3 : version >= 10 ? 2 : 1,
       "22": version >= 13 ? Math.min(4, version - 11) : 1,
-      "21": version >= 11 ? 2 : 1,
+      "21": version === 17 ? 3 : version >= 11 ? 2 : 1,
     };
     const expected = {
       send: ["1", Math.max(2, version - 3)], bind_login: ["24", 1], bind: ["2", version >= 6 ? Math.min(12, version - 1) : version],
@@ -171,8 +171,9 @@ export function canUpgradeReferences(detail: Detail) {
     return detail.actions.length === 11 &&
       entries.length === 5 &&
       entries.every((entry) => {
-        const [id, version] = expected[entry.definition.builtin!];
-        return entry.id === id && entry.version === version;
+        const [id, memberVersion] = expected[entry.definition.builtin!];
+        return entry.id === id && entry.version === memberVersion &&
+          (version !== 17 || entry.definition.kind === "action");
       }) &&
       [...referenceIds].every((id) => detail.actions.some((a) =>
         a.id === id && a.definition.kind === "sub_action" && a.version === (fragments[id] ?? 1),

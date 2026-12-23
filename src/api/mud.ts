@@ -225,6 +225,15 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const INSTALLER_STALL_MS = 20_000;
 const MAX_INSTALLER_BYTES = 129 * 1024 * 1024;
 const bindingPreparationHeaders = { "x-maia-wecom-login": "1" } as const;
+// Mint returns this optional field ahead of the generated 0.71.0 client.
+// Retain its closed schema for every other property, including nested data.
+const taskDetailSchema = {
+  ...FixedTaskDetailResponseSchema,
+  properties: {
+    ...FixedTaskDetailResponseSchema.properties,
+    sendStatus: Type.Union([Type.Literal("sent"), Type.Literal("not_sent"), Type.Literal("unknown")]),
+  },
+};
 const terminalReadHeaders = {
   ...bindingPreparationHeaders,
   "x-maia-terminal-details": "1",
@@ -1272,7 +1281,7 @@ export function createMudApi(
           cache: "no-store",
           signal: requestSignal(signal),
         }),
-        FixedTaskDetailResponseSchema,
+        taskDetailSchema,
       );
     },
     async unbindTerminalBinding(token, terminalId, body, signal) {

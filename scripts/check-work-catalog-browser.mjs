@@ -222,8 +222,8 @@ export async function checkCatalog(page, origin) {
                 },
                 {
                   ...environment,
-                  id: "read_handoff",
-                  name: "读取交接状态",
+                  id: "read_entity",
+                  name: "读取登记实体",
                   risk: "read",
                   retry: "read_only",
                   evidence: "verified_control",
@@ -231,13 +231,13 @@ export async function checkCatalog(page, origin) {
                     ...common.contract,
                     effects: ["读取当前交接，不申请新许可"],
                     entryPoints: ["send"],
-                    minimumClient: "0.3.44",
+                    minimumClient: "0.3.69",
                   },
                   inputs: {
-                    anchor: {
+                    endpoint: {
                       type: "string",
                       required: true,
-                      enum: ["open_chat", "sidebar_draft"],
+                      enum: ["mint.open_chat.v1", "mint.sidebar_draft.v1"],
                     },
                   },
                   outputs: { opened: "boolean" },
@@ -597,16 +597,16 @@ export async function checkCatalog(page, origin) {
   await expect(main.locator(".flow-grid").getByLabel("动作名称")).toHaveCount(
     0,
   );
-  await expect(main).toContainText("新版参考整包需 Celt 0.3.44 或以上，其他版本以签名清单为准");
-  await expect(main.getByLabel("发送步骤升级提示")).toBeVisible();
-  await expect(main).toContainText("核验新增消息");
+  await expect(main).toContainText("新版参考整包需 Celt 0.3.69 或以上，其他版本以签名清单为准");
+  await expect(main.getByLabel("发送步骤升级提示")).toHaveCount(0);
+  await expect(main).toContainText("截图检查输入区是否为空");
   await expect(field("仅作为子动作")).toHaveCount(0);
   await expect(button("保存草稿")).toBeEnabled();
   await capture("builtin-head");
   await button("保存草稿").click();
   await expect(button("发布动作")).toBeEnabled();
   await expect(button("保存草稿")).toBeDisabled();
-  await expect(main).toContainText("核验新增消息");
+  await expect(main).toContainText("截图检查输入区是否为空");
   await button("发布动作").click();
   await expect(page.getByRole("dialog")).toContainText("工作插件和终端执行版本保持不变");
   await button("取消").click();
@@ -674,17 +674,14 @@ export async function checkCatalog(page, origin) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await button("添加步骤").click();
   await expect(button("选择待办入口")).toHaveCount(0);
-  await button("申请任务开始许可").click();
+  await expect(button("申请任务开始许可")).toHaveCount(0);
+  await button("读取登记实体").click();
   await main.getByText("适用入口与操作影响").click();
-  await expect(main.getByText("向服务端申请一次任务开始许可")).toBeVisible();
-  await expect(main.getByLabel("发送步骤升级提示")).toHaveCount(0);
-  await expect(field("失败重试")).toHaveCount(0);
-  await button("添加步骤").click();
-  await button("读取交接状态").click();
-  await main.getByLabel("业务锚点来源").selectOption("literal");
-  const anchor = main.getByLabel("常量值");
-  await expect(anchor).toHaveValue("open_chat");
-  await anchor.selectOption({ label: "填入聊天输入框（单聊侧边栏）" });
+  await expect(main.getByText("读取当前交接，不申请新许可")).toBeVisible();
+  const endpoint = main.getByLabel("已登记的实体接口");
+  await expect(endpoint).toHaveValue("");
+  await expect(main.getByText(/不能填入地址、密钥或变量/)).toBeVisible();
+  await endpoint.selectOption({ label: "读取填入回执（Mint 单聊侧边栏）" });
   await node("Action 输出").click();
   await button("添加输出").click();
   await field("字段标识").fill("found");
@@ -701,11 +698,10 @@ export async function checkCatalog(page, origin) {
   assert.equal(action.kind, "action");
   assert.equal(action.builtin, "send");
   assert.ok(!action.steps.some((s) => s.type === "prepare_handoff"));
-  assert.deepEqual(action.steps.find((s) => s.type === "start_task").input_mapping, {});
-  assert.equal(
-    action.steps.find((s) => s.type === "read_handoff").input_mapping.anchor
-      .value,
-    "sidebar_draft",
+  assert.ok(!action.steps.some((s) => s.type === "start_task"));
+  assert.deepEqual(
+    action.steps.find((s) => s.type === "read_entity").input_mapping,
+    {endpoint: { kind: "literal", value: "mint.sidebar_draft.v1" }},
   );
   assert.equal(action.inputs.score.default, 0.85);
   assert.equal(action.outputs.found.source, "$composer.successed");
@@ -932,7 +928,7 @@ export async function checkCatalog(page, origin) {
   await link("新建动作").click();
   await field("动作名称").fill("保留未保存输入");
   await button("添加步骤").click();
-  await expect(button("读取交接状态")).toHaveCount(0);
+  await expect(button("读取登记实体")).toHaveCount(0);
   await expect(button("申请任务开始许可")).toHaveCount(0);
   await expect(button("打开企微")).toHaveCount(1);
   connected = false;
@@ -1169,6 +1165,14 @@ export async function checkCatalog(page, origin) {
   const upgrade = main.getByLabel("升级内置动作");
   await expect(upgrade).toContainText("填入草稿");
   await expect(upgrade).toContainText("0.3.68");
+  first.publishedVersion = 17;
+  first.versionLabel = "default-v17";
+  first.actions.find(a => a.id === "1").version = 14;
+  first.actions.find(a => a.id === "21").version = 3;
+  await page.reload();
+  await expect(upgrade).toContainText("default v18");
+  await expect(upgrade).toContainText("按回车后截图检查输入区是否为空");
+  await expect(upgrade).toContainText("0.3.69");
   await button("升级内置动作").click();
   await expect(button("确认升级并发布整包")).toBeVisible();
   await button("取消").click();

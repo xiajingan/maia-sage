@@ -186,7 +186,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="mobile-primary primary"
-          :disabled="task.recipientKind === 'internal'"
+          :disabled="task.recipientKind === 'internal' || page?.busy.value || page?.draftConfirmed.value"
           :data-anchor="action === 'sidebar_draft' ? action : undefined"
           :aria-label="action === 'sidebar_draft' ? anchor?.label(task) : undefined"
           @click="page?.fillDraft()"

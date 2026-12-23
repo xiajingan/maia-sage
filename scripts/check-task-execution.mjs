@@ -123,6 +123,7 @@ try {
           launches.push(body);
           return route.fulfill({ json: { launch: { ...hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: receipt } } });
         case "execution/confirm":
+          assert.equal(url.pathname, "/api/mint/v1/wecom/account/execution/confirm");
           confirmations.push(body);
           return route.fulfill({ json: { confirmed: true } });
         default: throw new Error("Unexpected API " + url.pathname);
@@ -275,8 +276,12 @@ try {
   const nextFill = button("填入聊天输入框（执行 704）");
   await expect(nextFill).toBeVisible();
   const readyReads = executionPages.length;
-  await nextFill.click();
+  await nextFill.evaluate(button => { button.click(); button.click(); });
   await expect.poll(() => confirmations.length).toBe(2);
+  const completed = page.getByRole("status").filter({ hasText: "待办已完成" });
+  await expect(completed).toBeVisible();
+  await expect(completed).not.toContainText(/已发送|发送成功|已送达/);
+  await expect(manual).toBeDisabled();
   assert.equal(launches.length, 3);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), [
     "getContext", "getCurExternalContact", "getContext", "getCurExternalContact", "sendChatMessage",
@@ -285,6 +290,8 @@ try {
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), [task.text]);
   await refresh.click();
   await expect(nextFill).toHaveCount(0);
+  await expect(completed).toBeVisible();
+  await expect(manual).toBeDisabled();
   await expect(page.locator("[data-anchor]")).toHaveCount(0);
   assert.equal(confirmations.length, 2);
   status = 503;
@@ -303,6 +310,7 @@ try {
     actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat",
     recipient: "周宁", recipientKind: "external", recipientRef: "customer-a", text: "新任务正文" };
   await expect(page.getByRole("heading", { name: "新任务" })).toBeVisible({timeout: 9000});
+  await expect(completed).toHaveCount(0);
   assert.equal(confirmations.length, 2);
   // The sidebar is still showing a different customer when the new task arrives.
   // Only the current task names the recipient. Do not read or write the old chat.
@@ -332,6 +340,8 @@ try {
   await refresh.click();
   await button("填入聊天输入框（执行 702）").click();
   await expect.poll(() => confirmations.length).toBe(4);
+  await expect(completed).toBeVisible();
+  assert.deepEqual(confirmations.at(-1), {context,taskId:"502",executionId:"702",recipientKind:"external",step:"sidebar_draft",handoffReceipt:receipt});
   assert.equal(launches.filter(l=>l.executionId==="702").length,0);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), ["getContext", "getCurExternalContact", "sendChatMessage"]);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), ["customer-a", task.text]);

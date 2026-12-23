@@ -6,7 +6,8 @@ import { composite, initial, shapeMatches } from "../../ui/action-values";
 import { computed } from "vue";
 import FlowSourceOptions from "./FlowSourceOptions.vue";
 import { canonicalPath, compatible } from "./action-flow";
-import { typeName, fieldName, optionLabel } from "./work-labels";
+import { typeName, fieldName, optionLabel, terminalRequirement } from "./work-labels";
+import { registeredFields } from "./registered-options";
 import type {
   Flow,
   MapStep,
@@ -24,7 +25,10 @@ const props = defineProps<{
   reusableInputs?: ReturnType<typeof useActionFlow>["reusableInputs"];
   sources: ReturnType<typeof useActionFlow>["sources"];
 }>();
-const emit = defineEmits<{ select: [id: string] }>();
+const emit = defineEmits<{
+  select: [id: string];
+  registered: [step: MapStep, field: string, value: string];
+}>();
 const labels: Record<string, string> = {
   key: "按键",
   text: "文本",
@@ -57,6 +61,11 @@ function exitLabel(key: string) {
 const notification = computed(
   () => step.value.kind !== "action_ref" && step.value.type === "send_webhook",
 );
+const fixed = computed(() => step.value.kind === "action_ref" ? [] : registeredFields(step.value.type));
+function selectFixed(name: string, event: globalThis.Event) {
+  const value = (event.target as globalThis.HTMLSelectElement).value;
+  emit("registered", step.value, name, value);
+}
 function setNotification(event: globalThis.Event) {
   step.value.input_mapping.notification = {
     kind: "literal",
@@ -108,7 +117,7 @@ const fields = computed(() =>
 );
 const elements = computed(() =>
   Object.entries(props.op.inputs)
-    .filter(([, p]) => p.type === "string" && !notification.value)
+    .filter(([name, p]) => p.type === "string" && !notification.value && !fixed.value.includes(name))
     .map(([name]) => name),
 );
 function choose(name: string, event: globalThis.Event) {
@@ -242,6 +251,7 @@ function toggleLoop(event: globalThis.Event) {
     </label>
     <small>使用终端管理员配置的通知代号。不能填写网址或引用变量。</small>
   </fieldset>
+  <small v-else-if="step.kind !== 'action_ref' && fixed.length">{{ terminalRequirement(step.type) }}</small>
   <small v-else-if="fields.length">只列出类型匹配的动作输入和可用的前序结果。<button
     type="button"
     class="text-action"
@@ -292,7 +302,29 @@ function toggleLoop(event: globalThis.Event) {
     :key="name"
   >
     <label
-      v-if="name === 'by' && step.kind === 'operation'"
+      v-if="fixed.includes(name)"
+      :data-field="name"
+    >{{ label(name) }}
+      <select
+        :value="value?.kind === 'literal' ? value.value : ''"
+        :disabled="!param.enum?.length"
+        required
+        @change="selectFixed(name, $event)"
+      >
+        <option
+          disabled
+          value=""
+        >请选择</option>
+        <option
+          v-for="option in param.enum"
+          :key="option"
+          :value="option"
+        >{{ optionLabel(name, option) }}</option>
+      </select>
+      <small v-if="op.inputDescriptions?.[name]">{{ op.inputDescriptions[name] }}</small>
+    </label>
+    <label
+      v-else-if="name === 'by' && step.kind === 'operation'"
       data-field="by"
     >识别方式
       <select

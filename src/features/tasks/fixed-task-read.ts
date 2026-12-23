@@ -2,7 +2,30 @@ import type { GetFixedTaskResponse, ListAffectedFixedTasksResponse, ListFixedTas
 
 export const manualSendMessage = "未自动完成，请本人核对会话和发送记录后在企微手动发送。";
 
+export function sendStatus(task: GetFixedTaskResponse) {
+  if ("sendStatus" in task) {
+    const status = task.sendStatus;
+    if (status === "sent" || status === "not_sent" || status === "unknown") return status;
+  }
+  // Only the default send action can be recognized in a legacy detail response.
+  if (task.publishedAction?.id !== "1") return;
+  const run = task.execution;
+  if (run?.status === "succeeded") return "sent";
+  if (run?.status === "failed" && run.actionStatus === "failed") return "not_sent";
+  return "unknown";
+}
+
+export function canRetryTask(task: GetFixedTaskResponse) {
+  const status = sendStatus(task);
+  return !!task.canRetry && !requiresManualSend(task) && task.todo.status !== "succeeded" &&
+    (status === undefined || status === "not_sent");
+}
+
 export function requiresManualSend(task: GetFixedTaskResponse | ListFixedTasksResponse["items"][number]) {
+  if ("todo" in task) {
+    const status = sendStatus(task);
+    if (status === "sent" || status === "unknown") return false;
+  }
   return task.status === "failed" && task.manualSendRequired === true &&
     (!("todo" in task) || (task.todo.status === "failed" && task.execution?.status === "failed"));
 }
@@ -33,13 +56,15 @@ function submissionCheck(run: NonNullable<GetFixedTaskResponse["execution"]>) {
 
 export function sendResultHint(task: GetFixedTaskResponse) {
   const run = task.execution;
-  if (task.publishedAction?.id !== "1" || !run || requiresManualSend(task)) return;
-  const message = submissionCheck(run);
-  if (task.todo.status === "outcome_unknown" || run.status === "outcome_unknown")
+  const status = sendStatus(task);
+  if (!status || requiresManualSend(task)) return;
+  const message = run && task.publishedAction?.id === "1" && submissionCheck(run);
+  if (status === "unknown" && (task.todo.status === "succeeded" || task.todo.status === "outcome_unknown" ||
+      run?.status === "outcome_unknown" || task.status === "failed"))
     return (message ? message + "。" : "") + "请先在企微核对发送记录，确认前请勿重复发送。";
-  if (task.status === "succeeded" && task.todo.status === "succeeded" && run.status === "succeeded" &&
+  if (status === "sent" && task.status === "succeeded" && task.todo.status === "succeeded" && run?.status === "succeeded" &&
       run.actionStatus === "succeeded") return "已确认消息发送成功。";
-  if (message && task.status === "failed" && task.todo.status === "failed" && run.status === "failed" &&
+  if (status === "not_sent" && message && task.status === "failed" && task.todo.status === "failed" && run?.status === "failed" &&
       run.actionStatus === "failed")
     return message + "。本次动作未提交消息，请先核对企微中的草稿和发送记录。";
 }

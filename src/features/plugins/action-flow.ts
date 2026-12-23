@@ -19,7 +19,8 @@ import {
   type Branch,
 } from "./flow-branches";
 import { upgradeBlocker, upgradedPath } from "./flow-upgrade";
-import { fieldName, matchesEntry, retiredOperation, retryable } from "./work-labels";
+import { fieldName, listedOperation, matchesEntry, retiredOperation, retryable } from "./work-labels";
+import { initializeRegistered, registeredFields, registeredIssue, registeredTarget } from "./registered-options";
 import { settingIssues } from "./step-settings";
 import { computed, shallowRef, type Ref } from "vue";
 import type {
@@ -97,8 +98,7 @@ export function useActionFlow(
   fragments: () => Action[] = () => [],
 ) {
   function operation(type: string) {
-    if (retiredOperation(type)) return;
-    const op = operations().find((item) => item.id === type);
+    const op = operations().find((item) => item.id === type && listedOperation(item));
     if (!op) return;
     const key = op.inputs.key;
     if (flow.value.kind && type !== "key_input") return op;
@@ -147,7 +147,11 @@ export function useActionFlow(
       const by = step.input_mapping.by;
       return (
         op &&
-        recognitionTarget(op, by?.kind === "literal" ? String(by.value) : "")
+        registeredTarget(
+          recognitionTarget(op, by?.kind === "literal" ? String(by.value) : ""),
+          flow.value,
+          step.input_mapping,
+        )
       );
     }
     const child = fragment(step)?.definition;
@@ -257,6 +261,13 @@ export function useActionFlow(
       )
     )
       return { message: "请核对资源及版本" };
+  }
+  function selectRegistered(step: MapStep, field: string, value: string) {
+    if (step.kind === "action_ref" || !registeredFields(step.type).includes(field)) return;
+    const op = operation(step.type);
+    if (!op || !target(step)?.inputs[field]?.enum?.includes(value)) return;
+    step.input_mapping[field] = { kind: "literal", value };
+    initializeRegistered(step, op, flow.value);
   }
   function insert(
     index: number,
@@ -378,6 +389,8 @@ export function useActionFlow(
           : options[0]!,
       );
     }
+    if (step.kind === "operation" && action)
+      initializeRegistered(step, action, flow.value);
     steps.splice(index, previous ? 1 : 0, step);
     if (step.kind === "action_ref" && child) {
       for (const [name, param] of Object.entries(child.definition.inputs)) {
@@ -926,6 +939,8 @@ export function useActionFlow(
         });
         continue;
       }
+      const fixedIssue = registeredIssue(s, op);
+      if (fixedIssue) list.push({ id: s.id, ...fixedIssue });
       if (!matchesEntry(op.contract, flow.value))
         list.push({
           id: s.id,
@@ -981,6 +996,7 @@ export function useActionFlow(
           message: "回车提交只允许一次，请留空或设为常量 1。",
         });
       for (const [field, param] of Object.entries(op.inputs)) {
+        if (field === fixedIssue?.field) continue;
         if (
           s.kind === "loop" &&
           "for_each" in s.loop &&
@@ -1102,6 +1118,7 @@ export function useActionFlow(
     candidates,
     fragment,
     target,
+    selectRegistered,
     isLegacyStep,
     canRetry,
     reusableInputs,

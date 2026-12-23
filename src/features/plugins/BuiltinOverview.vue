@@ -109,7 +109,10 @@ const { busy, failure, result, expired, refresh } = useActionCheck(
       aria-label="升级内置动作"
     >
       <p>
-        <template v-if="plugin.publishedVersion === 16">
+        <template v-if="plugin.publishedVersion === 17">
+          升级到 default v18。更新五个内置动作和四个片段，保留「打开工作台应用」和「进入目标单聊」的当前版本。发送时读取本轮填入回执，按回车后截图检查输入区是否为空，不再统计同文消息。需要 Celt 0.3.69 或更高版本。
+        </template>
+        <template v-else-if="plugin.publishedVersion === 16">
           只更新「发送企微消息」和「填入草稿」。会话和正文入口随任务派发准备，移除两处重复的准备步骤。仍须核对交接回执、目标会话和发送结果，并申请任务开始许可。需要 Celt 0.3.68 或更高版本。
         </template>
         <template v-else-if="plugin.publishedVersion === 15">

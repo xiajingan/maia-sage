@@ -5,11 +5,12 @@ const readers = new Set([
   "read_login",
   "observe",
   "read_focus",
-  "read_control_state",
-  "read_handoff",
-  "read_conversation",
+  "verify_view",
+  "read_entity",
+  "inspect_region",
+  "read_draft_presence",
   "read_value",
-  "count_messages",
+  "count_matches",
 ]);
 
 function requiredWithoutWait(step: Step) {

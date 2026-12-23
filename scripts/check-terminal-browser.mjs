@@ -1255,6 +1255,7 @@ try {
   await expect(page.getByText("准备执行时中断，等待自动重试")).toBeVisible();
   await expect(page.getByRole("heading", { name: "上一次执行 701" })).toBeVisible();
   await expect(page.getByText("Action 801 · v2", { exact: true })).toBeVisible();
+  await expect(page.getByText("发送状态", { exact: true })).toHaveCount(0);
   let detailReads = 0;
   await page.route(endpoint + "/501{,?*}", (route) => {
     detailReads++;
@@ -1295,6 +1296,30 @@ try {
   await expect(sendResult).not.toContainText("未提交");
   await expect(button("按原版本重试")).toHaveCount(0);
   await checkSend("succeeded", "succeeded", [], "已确认消息发送成功");
+  await expect(sendResult).toContainText("已发出");
+  for (const [sendStatus, label, execution] of [
+    ["unknown", "未知", null],
+    ["not_sent", "未发出", {executionId: "701", status: "failed", actionStatus: "failed", startedAt: null}],
+    ["sent", "已发出", {executionId: "701", status: "succeeded", actionStatus: "succeeded", startedAt: null}],
+  ]) {
+    await page.route(endpoint + "/501{,?*}", route => route.fulfill({ json: {
+      taskId: "501", status: "succeeded",
+      publishedAction: { id: "1", version: 15 }, canRetry: true,
+      todo: { todoId: "601", status: "succeeded", reason: null }, execution, sendStatus,
+    } }), { times: 1 });
+    await button("刷新任务详情").click();
+    await expect(sendResult).toContainText("待办已完成");
+    await expect(sendResult.getByText("发送状态", { exact: true })).toBeVisible();
+    await expect(sendResult.getByText(label, { exact: true })).toBeVisible();
+    if (sendStatus !== "sent") await expect(sendResult).not.toContainText("发送成功");
+    if (sendStatus === "unknown") {
+      await expect(sendResult).toContainText("请勿重复发送");
+      await expect(detail).toContainText("暂无执行记录");
+    }
+    if (sendStatus === "not_sent")
+      await expect(detail.getByRole("region", { name: "执行记录" })).toContainText("失败");
+    await expect(button("按原版本重试")).toHaveCount(0);
+  }
   let retried = false;
   await page.route(endpoint + "/501{,?*}", route => route.fulfill({ json: {
     taskId:"501",status:retried?"queued":"failed",canRetry:!retried,

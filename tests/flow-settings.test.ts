@@ -516,12 +516,12 @@ import WorkOperationDetail from "../src/features/plugins/WorkOperationDetail.vue
 import { operationGroups, publicOperations } from "../src/features/plugins/work-labels";
 
 const handoff: Operation = {
-  ...read, id: "read_handoff", name: "读取交接状态", scope: "environment", environment: "wecom",
+  ...read, id: "read_entity", name: "读取登记实体", scope: "environment", environment: "wecom",
   evidence: "verified_control",
-  inputs: { anchor: { type: "string", required: true, enum: ["open_chat", "sidebar_draft"] } },
+  inputs: { endpoint: { type: "string", required: true, enum: ["mint.open_chat.v1", "mint.sidebar_draft.v1"] } },
   outputs: { opened: "boolean" },
   contract: {
-    ...read.contract, entryPoints: ["send"], minimumClient: "0.3.44", defaults: {},
+    ...read.contract, entryPoints: ["send"], minimumClient: "0.3.69", defaults: {},
     preconditions: ["发送入口已授权"], effects: ["读取当前交接，不申请新许可"],
     postconditions: ["返回当前交接状态"], failures: ["会话不匹配"],
   },
@@ -539,10 +539,14 @@ const start: Operation = {
 test("旧目录中的交接准备不再可选，原步骤和锚点保留供人工修订", async () => {
   const old: Operation = {
     ...start, id: "prepare_handoff", name: "选择待办入口",
-    inputs: handoff.inputs, outputs: { prepared: "boolean" },
+    inputs: { anchor: { type: "string", required: true, enum: ["open_chat", "sidebar_draft"] } },
+    outputs: { prepared: "boolean" },
   };
-  const operations = [old, handoff, start];
-  expect(publicOperations(operations).map(o => o.id)).toEqual(["read_handoff", "start_task"]);
+  const retired = ["launch_app", "activate_window", "close_window", "read_window",
+    "prepare_window", "read_conversation", "read_control_state", "count_messages",
+    "read_handoff", "capture_identity"].map(id => ({ ...old, id }));
+  const operations = [old, ...retired, handoff, start];
+  expect(publicOperations(operations).map(o => o.id)).toEqual(["read_entity"]);
   const draft: Flow = {
     name: "填入草稿", environment: "wecom", kind: "sub_action", inputs: {}, outputs: {},
     steps: [{ id: "offer_draft", kind: "operation", type: old.id,
@@ -550,8 +554,8 @@ test("旧目录中的交接准备不再可选，原步骤和锚点保留供人�
   };
   const original = structuredClone(draft);
   const editor = useActionFlow(ref(draft), () => operations, () => []);
-  expect(operationGroups(operations, draft).flatMap(g => g.items)).not.toContain(old);
-  expect(editor.insert(0, "operation", old.id)).toBeUndefined();
+  expect(operationGroups(operations, draft).flatMap(g => g.items)).toEqual([handoff]);
+  for (const op of [old, ...retired, start]) expect(editor.insert(0, "operation", op.id)).toBeUndefined();
   expect(editor.copy("offer_draft")).toBeUndefined();
   const html = await renderToString(h(PluginActionEditor, {
     modelValue: draft, resources: [], operations, initialNode: "offer_draft",
@@ -565,7 +569,7 @@ test("旧目录中的交接准备不再可选，原步骤和锚点保留供人�
 });
 
 // TC-SAGE-017
-test("按入口选择操作，片段不预判调用方，授权步骤不可重试", () => {
+test("按入口选择操作，片段不预判调用方，开始许可由宿主处理", () => {
   const flow = ref<Flow>({ name: "动作", kind: "action", environment: "wecom", inputs:{}, outputs:{}, steps:[] });
   const ops = [handoff, start, { ...read, contract: { ...read.contract, retryable: false } }];
   const editor = useActionFlow(flow, () => ops, () => []);
@@ -573,12 +577,13 @@ test("按入口选择操作，片段不预判调用方，授权步骤不可重�
   expect(choices()).toEqual(["ocr_verify"]);
   expect(editor.insert(0, "operation", handoff.id)).toBeUndefined();
   flow.value.kind = "sub_action";
-  expect(choices()).toContain("read_handoff");
-  expect(choices()).toContain("start_task");
+  expect(choices()).toContain("read_entity");
+  expect(choices()).not.toContain("start_task");
   flow.value.kind = "action";
   flow.value.builtin = "send";
-  const step = editor.insert(0, "operation", start.id);
-  expect(editor.canRetry(step!)).toBe(false);
+  expect(editor.insert(0, "operation", start.id)).toBeUndefined();
+  const step = editor.insert(0, "operation", handoff.id);
+  expect(editor.canRetry(step!)).toBe(true);
   expect(editor.canRetry(editor.insert(1,"operation",read.id)!)).toBe(false);
   flow.value.builtin = "bind";
   expect(editor.issues.value).toContainEqual(expect.objectContaining({ id: step?.id, field:"操作" }));
@@ -589,18 +594,178 @@ test("详情展示入口、默认值、可选输出和交接影响，枚举值�
   const detail = (op: Operation) => renderToString(h(WorkOperationDetail, { op, scope:"企业微信" }));
   const html = await detail(handoff);
   for (const note of ["发送企微消息", "读取当前交接，不申请新许可", "发送入口已授权", "返回当前交接状态", "会话不匹配",
-    "0.3.44", "打开任务会话（工作台或单聊侧边栏）", "填入聊天输入框"]) expect(html).toContain(note);
+    "0.3.69", "开聊回执", "填入回执", "已登记的实体接口"]) expect(html).toContain(note);
   const optional = await detail({ ...read, contract: { ...read.contract, optionalOutputs: ["verified"] } });
   expect(optional).toContain("默认值 0.9");
   expect(optional).toContain("可选输出");
 });
 
 // TC-SAGE-017
-test("发送只在缺少开始许可时提示升级，读取两次交接无需另行准备", async () => {
+test("实体接口只接受授权目录中的常量，不能改填地址、密钥、变量或旧锚点", async () => {
+  const flow = ref<Flow>({
+    name: "读取回执", environment: "wecom", kind: "sub_action",
+    inputs: { url: { type: "string", required: true, description: "不受信任的用户输入" } }, outputs: {}, steps: [],
+  });
+  const scoped: Operation = { ...handoff, inputs: {
+    endpoint: { type: "string", required: true, enum: ["mint.sidebar_draft.v1"] },
+  } };
+  const incomplete: Operation = { ...handoff, inputs: { endpoint: { type: "string", required: true } } };
+  expect(operationGroups([incomplete], flow.value)).toEqual([]);
+  expect(useActionFlow(flow, () => [incomplete], () => []).insert(0, "operation", handoff.id)).toBeUndefined();
+  const editor = useActionFlow(flow, () => [scoped], () => []);
+  const step = editor.insert(0, "operation", scoped.id);
+  if (step?.kind !== "operation") throw Error("未添加实体读取步骤");
+  expect(step.input_mapping.endpoint).toEqual({ kind: "literal", value: "mint.sidebar_draft.v1" });
+  expect(editor.issues.value).toEqual([]);
+  const html = await renderToString(h(FlowMappings, {
+    modelValue: step, op: editor.target(step)!, resources: [], sources: editor.sources,
+  }));
+  expect(html).toContain("读取填入回执");
+  expect(html).toContain("不能填入地址");
+  expect(html).not.toMatch(/<input|<textarea|\$input.url|mint.open_chat.v1/);
+  for (const value of ["https://example.invalid", "secret", "mint.open_chat.v1"]) {
+    step.input_mapping.endpoint = { kind: "literal", value };
+    expect(editor.issues.value).toContainEqual(expect.objectContaining({field: "endpoint"}));
+  }
+  step.input_mapping.endpoint = { kind: "ref", value: "$input.url" };
+  expect(editor.issues.value).toContainEqual(expect.objectContaining({field: "endpoint"}));
+  step.input_mapping.endpoint = { kind: "literal", value: "mint.sidebar_draft.v1" };
+  step.input_mapping.anchor = { kind: "literal", value: "sidebar_draft" };
+  expect(editor.issues.value).toContainEqual(expect.objectContaining({field: "anchor"}));
+});
+
+// TC-SAGE-017
+test("窗口只能选择已登记应用和与指令匹配的授权阶段", () => {
+  const op: Operation = {
+    ...start, id: "window_command", name: "发送窗口指令",
+    contract: { ...start.contract, entryPoints: ["bind"] },
+    inputs: {
+      app_ref: { type: "string", required: true, enum: ["wecom.desktop.v1"] },
+      command: { type: "string", required: true, enum: ["launch", "activate", "close"] },
+      event: { type: "string", required: true, enum: ["absent", "background", "scan", "existing", "expired"] },
+    },
+    outputs: { performed: "boolean" },
+  };
+  const flow = ref<Flow>({ name: "扫码登录", kind: "action", builtin: "bind_login",
+    environment: "wecom", steps: [], inputs: {}, outputs: {} });
+  const editor = useActionFlow(flow, () => [op], () => []);
+  const step = editor.insert(0, "operation", op.id);
+  if (step?.kind !== "operation") throw Error("未添加窗口指令");
+  expect(step.input_mapping).toEqual({ app_ref: { kind: "literal", value: "wecom.desktop.v1" } });
+  for (const [value, events] of [
+    ["launch", ["absent", "expired"]],
+    ["activate", ["background", "scan", "existing"]],
+    ["close", ["expired"]],
+  ] as const) {
+    editor.selectRegistered(step, "command", value);
+    expect(editor.target(step)?.inputs.event?.enum).toEqual(events);
+    if (value === "close") expect(step.input_mapping.event).toEqual({ kind: "literal", value: "expired" });
+    step.input_mapping.event = { kind: "literal", value: "scan" };
+    expect(editor.issues.value.some(i => i.field === "event")).toBe(value !== "activate");
+  }
+});
+
+// TC-SAGE-017
+test("页面核验按入口显示规则，切换页面受理时清除会话专属参数", () => {
+  const op: Operation = {
+    ...handoff, id: "verify_view", name: "核验页面",
+    contract: { ...handoff.contract, entryPoints: ["bind", "send"] },
+    inputs: {
+      rule: { type: "string", required: true, enum: ["page_accepted", "current_target"] },
+      theme: { type: "string", required: false },
+      draft_region: { type: "region", required: false },
+    },
+    outputs: { verified: "boolean" },
+  };
+  const flow = ref<Flow>({ name: "核验会话", kind: "action", builtin: "send",
+    environment: "wecom", steps: [], inputs: {}, outputs: {} });
+  const editor = useActionFlow(flow, () => [op], () => []);
+  const step = editor.insert(0, "operation", op.id);
+  if (step?.kind !== "operation") throw Error("未添加页面核验");
+  expect(step.input_mapping.rule).toEqual({ kind: "literal", value: "current_target" });
+  expect(editor.target(step)?.inputs.rule?.enum).toEqual(["current_target"]);
+  expect(Object.keys(editor.target(step)!.inputs)).toEqual(["rule", "theme", "draft_region"]);
+  step.input_mapping.theme = { kind: "literal", value: "theme-1" };
+  flow.value.builtin = "bind";
+  expect(editor.target(step)?.inputs.rule?.enum).toEqual(["page_accepted"]);
+  expect(editor.issues.value).toContainEqual(expect.objectContaining({field: "rule"}));
+  flow.value.kind = "sub_action";
+  delete flow.value.builtin;
+  expect(editor.target(step)?.inputs.rule?.enum).toEqual(["page_accepted", "current_target"]);
+  editor.selectRegistered(step, "rule", "page_accepted");
+  expect(step.input_mapping).toEqual({ rule: {kind: "literal", value: "page_accepted"} });
+  expect(Object.keys(editor.target(step)!.inputs)).toEqual(["rule"]);
+  expect(editor.issues.value).toEqual([]);
+});
+
+// TC-SAGE-017
+test("固定采集区域、计数来源、窗口状态取登记常量，条件只能重采样指定读取步骤", () => {
+  const parameters = (value: string) => ({ type: "string" as const, required: true, enum: [value] });
+  const operations: Operation[] = [
+    { ...handoff, id: "count_matches", inputs: { source: parameters("outgoing"), expected: parameters("task_text") },
+      outputs: { count: "integer" } },
+    { ...handoff, id: "capture_region", inputs: { region_ref: parameters("wecom.settings.profile.v1") } },
+    { ...handoff, id: "window_check", inputs: {
+      app_ref: parameters("wecom.desktop.v1"), state: parameters("closed"), event: parameters("expired"),
+    } },
+    { ...handoff, id: "use_window", inputs: { app_ref: parameters("wecom.desktop.v1") } },
+    handoff,
+  ];
+  const flow = ref<Flow>({ name: "核验消息", kind: "sub_action",
+    environment: "wecom", steps: [], inputs: {}, outputs: {} });
+  const editor = useActionFlow(flow, () => operations, () => []);
+  for (const op of operations) editor.insert(flow.value.steps.length, "operation", op.id);
+  const last = flow.value.steps.at(-1)!;
+  if (last.kind !== "operation") throw Error("缺少读取步骤");
+  editor.selectRegistered(last, "endpoint", "mint.open_chat.v1");
+  expect(editor.issues.value).toEqual([]);
+  const gate = editor.insert(flow.value.steps.length, "condition", "");
+  if (gate?.kind !== "condition") throw Error("缺少判断步骤");
+  gate.condition.clauses = [{ source: "$" + last.id + ".output.opened", operator: "is_true" }];
+  const sample = { steps: [last.id], limit: 3, interval_ms: 100, timeout_ms: 2000 };
+  gate.condition.sample = sample;
+  expect(editor.issues.value).toEqual([]);
+  gate.condition.sample.steps = [flow.value.steps.at(-3)!.id, last.id];
+  expect(editor.issues.value).toContainEqual(expect.objectContaining({field: "采样"}));
+});
+
+// TC-SAGE-017
+test("提交后只重读登记的输入区是否为空，条件引用 empty 布尔值", () => {
+  const op: Operation = {
+    ...handoff, id: "inspect_region", name: "检查登记区域",
+    inputs: {
+      region_ref: { type: "string", required: true, enum: ["wecom.chat.composer.v1"] },
+      rule: { type: "string", required: true, enum: ["empty"] },
+    },
+    outputs: { empty: "boolean" },
+  };
+  const flow = ref<Flow>({ name: "提交核验", kind: "sub_action",
+    environment: "wecom", steps: [], inputs: {}, outputs: {} });
+  const editor = useActionFlow(flow, () => [op], () => []);
+  const step = editor.insert(0, "operation", op.id);
+  if (step?.kind !== "operation") throw Error("未添加区域核验");
+  expect(step.input_mapping).toEqual({
+    region_ref: {kind: "literal", value: "wecom.chat.composer.v1"},
+    rule: {kind: "literal", value: "empty"},
+  });
+  const gate = editor.insert(1, "condition", "");
+  if (gate?.kind !== "condition") throw Error("未添加条件");
+  gate.condition.clauses = [{source: "$" + step.id + ".output.empty", operator: "is_true"}];
+  gate.condition.sample = {steps: [step.id], limit: 3, interval_ms: 250, timeout_ms: 1500};
+  expect(editor.issues.value).toEqual([]);
+  step.input_mapping.region_ref = {kind: "literal", value: "wecom.settings.profile.v1"};
+  expect(editor.issues.value).toContainEqual(expect.objectContaining({field: "region_ref"}));
+});
+
+// TC-SAGE-017
+test("发送无需编排开始许可，仍显示回执、会话和提交核验要求", async () => {
   const draft: Flow = { name: "发送", environment: "wecom", kind: "action", builtin: "send", inputs: {}, outputs: {}, steps: [] };
   const view = () => renderToString(h(PluginActionEditor, { modelValue:draft, resources:[], operations:[handoff, start] }));
   const missing = await view();
-  expect(missing).toContain("申请任务开始许可");
+  expect(missing).not.toContain("申请任务开始许可");
+  expect(missing).toContain("宿主");
+  expect(missing).toContain("截图检查输入区是否为空");
+  expect(missing).not.toMatch(/核验新增消息|统计同文|核对草稿/);
   expect(missing).not.toContain("选择待办入口");
   expect(draft.steps).toEqual([]);
   const checkOpened = (id: string): Flow["steps"][number] => ({
@@ -614,10 +779,9 @@ test("发送只在缺少开始许可时提示升级，读取两次交接无需�
     },
   });
   draft.steps.push(
-    {id:"chat", kind:"operation", type:"read_handoff", input_mapping:{anchor:{ kind:"literal", value:"open_chat" }}},
+    {id:"chat", kind:"operation", type:"read_entity", input_mapping:{endpoint:{ kind:"literal", value:"mint.open_chat.v1" }}},
     checkOpened("chat"),
-    {id:"start", kind:"operation", type:"start_task", input_mapping:{}},
-    {id:"draft", kind:"operation", type:"read_handoff", input_mapping:{anchor:{ kind:"literal", value:"sidebar_draft" }}},
+    {id:"draft", kind:"operation", type:"read_entity", input_mapping:{endpoint:{ kind:"literal", value:"mint.sidebar_draft.v1" }}},
     checkOpened("draft"),
   );
   const original = structuredClone(draft);

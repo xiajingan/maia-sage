@@ -17,7 +17,6 @@ import {
 import vFocusTrap from "primevue/focustrap";
 import Dialog from "primevue/dialog";
 import ParameterDialog from "./ParameterDialog.vue";
-import { outline } from "./flow-branches";
 import OperationContract from "./OperationContract.vue";
 import FlowPath from "./FlowPath.vue";
 import StepPicker from "./StepPicker.vue";
@@ -83,6 +82,7 @@ const {
   upgrade,
   fragment,
   target,
+  selectRegistered,
   candidates,
   isLegacyStep,
   canRetry,
@@ -105,21 +105,6 @@ const {
   () => props.compatibility,
   () => props.fragments ?? [],
 );
-// This advisory checks presence only. The terminal verifies the actual path.
-const needsSendUpgrade = computed(() => {
-  if (flow.value.builtin !== "send") return false;
-  const seen = new Set<Flow>();
-  function hasStart(definition: Flow): boolean {
-    if (seen.has(definition)) return false;
-    seen.add(definition);
-    return outline(definition).some(({ step }) => {
-      if (step.kind === "operation") return step.type === "start_task";
-      const child = fragment(step);
-      return !!child && hasStart(child.definition);
-    });
-  }
-  return !hasStart(flow.value);
-});
 const current = computed(() => row(selected.value));
 const index = computed(() => current.value?.index ?? -1);
 const step = computed(() => current.value?.step);
@@ -587,16 +572,11 @@ defineExpose({ focusIssue });
       "
     />
     <section
-      v-if="needsSendUpgrade"
-      class="panel notice work-stack flow-errors"
-      aria-label="发送步骤升级提示"
+      v-if="flow.builtin === 'send'"
+      class="work-stack"
+      aria-label="发送核验要求"
     >
-      <h2>需更新发送步骤</h2>
-      <p>
-        此流程缺少「申请任务开始许可」。请在确认会话已打开、核对目标会话后添加此步骤。
-        获准后再填入正文，提交前核对填入回执和草稿，提交后核验新增消息。
-      </p>
-      <small>派发任务时已准备会话和正文入口。系统不会自动改写原动作。</small>
+      <small>新版参考动作在开聊回执和目标会话核验通过后，由终端宿主处理任务开始许可。获准后填入正文，核对填入回执和焦点，按回车后截图检查输入区是否为空。</small>
     </section>
     <section
       v-if="(publication || reported.length) && displayed.length"
@@ -1065,6 +1045,7 @@ defineExpose({ focusIssue });
               :sources="sources"
               :reusable-inputs="reusableInputs"
               :describe="describe"
+              @registered="selectRegistered"
               @select="select"
             />
           </template>

@@ -8,7 +8,7 @@ import type { FixedTaskApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
-import { impactReason, manualSendMessage, requiresManualSend, sendResultHint } from "./fixed-task-read";
+import { canRetryTask, impactReason, manualSendMessage, requiresManualSend, sendResultHint, sendStatus } from "./fixed-task-read";
 
 const props = defineProps<{
   getTask: FixedTaskApi["getFixedTask"];
@@ -50,6 +50,9 @@ const taskTone = {
   needs_attention: "warning",
 } as const satisfies Record<GetFixedTaskResponse["status"], string>;
 const manualSend = computed(() => !!result.value && requiresManualSend(result.value));
+const sending = computed(() => result.value && sendStatus(result.value));
+const sendLabels = { sent: "已发出", not_sent: "未发出", unknown: "未知" } as const;
+const retryAllowed = computed(() => !!result.value && canRetryTask(result.value));
 const nextSteps = computed(() => {
   const task = result.value;
   if (!task) return [];
@@ -82,7 +85,7 @@ watch(result,()=>{confirming.value=undefined;retrying.clear()});
 async function retry(){
   const task=result.value;
   const send=props.retryTask;
-  if(!send||!task?.canRetry||manualSend.value||!task.execution||task.execution.executionId!==confirming.value||busy.value||retrying.busy.value)return;
+  if(!send||!task?.execution||!retryAllowed.value||task.execution.executionId!==confirming.value||busy.value||retrying.busy.value)return;
   const body={taskId:props.taskId,executionId:task.execution.executionId};
   confirming.value=undefined;
   await retrying.read((token,signal)=>send(token,body,signal));
@@ -149,7 +152,7 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
     :aria-busy="busy"
   >
     <div
-      v-if="result?.canRetry && !manualSend && retryTask && result.execution && !failure"
+      v-if="retryAllowed && retryTask && result?.execution && !failure"
       class="actions"
     >
       <p
@@ -209,11 +212,30 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
               tone="warning"
             />
             <StatusText
+              v-else-if="sending && result.todo.status === 'succeeded'"
+              label="待办已完成"
+              tone="success"
+            />
+            <StatusText
               v-else
               :label="result.todo.status === 'outcome_unknown' || result.execution?.status === 'outcome_unknown' ? statusLabel[result.status] + ' · 结果未知' : statusLabel[result.status]"
               :tone="taskTone[result.status]"
             />
           </h2>
+          <dl
+            v-if="sending"
+            class="terminal-facts"
+          >
+            <div>
+              <dt>发送状态</dt>
+              <dd>
+                <StatusText
+                  :label="sendLabels[sending]"
+                  :tone="sending === 'sent' ? 'success' : 'warning'"
+                />
+              </dd>
+            </div>
+          </dl>
           <p v-if="manualSend">
             {{ manualSendMessage }}
           </p>

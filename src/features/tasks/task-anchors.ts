@@ -36,7 +36,7 @@ const anchors = {
     method: "sendChatMessage",
     label: task => `填入聊天输入框（执行 ${task.executionId}）`,
     guidance: () => "点击填入时将核对当前客户。",
-    confirmed: "已提交填入，等待 Celt 核对草稿。",
+    confirmed: "待办已完成。请在任务详情查看发送状态。",
   },
 } as const satisfies Record<AnchorId, Anchor>;
 
