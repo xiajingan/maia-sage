@@ -429,7 +429,7 @@ ${css}
 ${pluginStyles}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(5)}<main id="main" tabindex="-1">${pluginContent}</main></div></body></html>`;
 
 const installationContent = readFileSync(new URL("scripts/prototypes/plugin-installation.html", root), "utf8");
-const installationStyles = readFileSync(new URL("src/features/terminals/plugin-installation.css", root), "utf8");
+const installationStyles = readFileSync(new URL("scripts/prototypes/plugin-installation.css", root), "utf8");
 const installationPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plugin 安装 · Maia 原型</title><style>${tokens}
 ${css}
 ${terminalListStyles}

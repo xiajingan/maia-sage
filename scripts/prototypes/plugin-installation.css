@@ -1,0 +1,36 @@
+.plugin-install-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plugin-install-choice {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--touch-target);
+  gap: var(--space-2);
+}
+.plugin-install-results {
+  container-type: inline-size;
+}
+.plugin-install-results .resource-row {
+  border-block-end: var(--line-thin) solid var(--color-line);
+}
+.plugin-install-results p {
+  overflow-wrap: anywhere;
+}
+.plugin-install-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.plugin-install-toolbar select {
+  color: var(--color-ink);
+  background: var(--color-surface);
+  min-block-size: var(--touch-target);
+  max-inline-size: 100%;
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+  font: inherit;
+  padding-inline: var(--space-2);
+}
