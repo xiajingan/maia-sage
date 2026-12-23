@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {setRecognitionMode} from "./recognition";
+import { setRecognitionMode } from "./recognition";
 import ActionTextValue from "../../ui/ActionTextValue.vue";
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { composite, initial, shapeMatches } from "../../ui/action-values";
@@ -54,50 +54,57 @@ function exitLabel(key: string) {
   if (key === "verified") return "验证通过时退出";
   return fieldName(key) + " 为真时退出";
 }
-const notification = computed(() => step.value.kind !== "action_ref" && step.value.type === "send_webhook");
+const notification = computed(
+  () => step.value.kind !== "action_ref" && step.value.type === "send_webhook",
+);
 function setNotification(event: globalThis.Event) {
-  step.value.input_mapping.notification = { kind: "literal", value: (event.target as globalThis.HTMLInputElement).value };
+  step.value.input_mapping.notification = {
+    kind: "literal",
+    value: (event.target as globalThis.HTMLInputElement).value,
+  };
 }
 const fields = computed(() =>
-  notification.value ? [] : Object.entries(props.op.inputs).map(([name, param]) => {
-    const value = step.value.input_mapping[name];
-    const available = props.resources.filter(
-      (r) => !!r.version && r.definition.content.type === param.type,
-    );
-    const options = props
-      .sources(step.value.id, param.type)
-      .filter((o) => !composite(param.type) || shapeMatches(o, param));
-    const optional = Object.entries(props.inputs ?? {}).filter(
-      ([, input]) => !input.required && compatible(param.type, input.type),
-    );
-    return {
-      reusable: props.reusableInputs?.(step.value.id, param) ?? [],
-      optional,
-      name,
-      param,
-      value,
-      available,
-      options,
-      source:
-        value?.kind === "ref"
-          ? options.find((o) => o.path === canonicalPath(value.value))
-          : undefined,
-      resource:
-        value?.kind === "resource"
-          ? available.find(
-              (r) =>
-                r.id === value.resourceId &&
-                r.version === value.resourceVersion,
-            )
-          : undefined,
-      selected:
-        value?.kind === "resource"
-          ? value.resourceId + "/" + value.resourceVersion
-          : value?.kind === "literal"
-            ? "literal"
-            : (value?.value ?? ""),
-    };
-  }),
+  notification.value
+    ? []
+    : Object.entries(props.op.inputs).map(([name, param]) => {
+        const value = step.value.input_mapping[name];
+        const available = props.resources.filter(
+          (r) => !!r.version && r.definition.content.type === param.type,
+        );
+        const options = props
+          .sources(step.value.id, param.type)
+          .filter((o) => !composite(param.type) || shapeMatches(o, param));
+        const optional = Object.entries(props.inputs ?? {}).filter(
+          ([, input]) => !input.required && compatible(param.type, input.type),
+        );
+        return {
+          reusable: props.reusableInputs?.(step.value.id, param) ?? [],
+          optional,
+          name,
+          param,
+          value,
+          available,
+          options,
+          source:
+            value?.kind === "ref"
+              ? options.find((o) => o.path === canonicalPath(value.value))
+              : undefined,
+          resource:
+            value?.kind === "resource"
+              ? available.find(
+                  (r) =>
+                    r.id === value.resourceId &&
+                    r.version === value.resourceVersion,
+                )
+              : undefined,
+          selected:
+            value?.kind === "resource"
+              ? value.resourceId + "/" + value.resourceVersion
+              : value?.kind === "literal"
+                ? "literal"
+                : (value?.value ?? ""),
+        };
+      }),
 );
 const elements = computed(() =>
   Object.entries(props.op.inputs)
@@ -122,7 +129,8 @@ function choose(name: string, event: globalThis.Event) {
       kind: "literal",
       value: composite(param.type)
         ? initial(param.type)
-        : (props.op.contract?.defaults[name] ?? param.enum?.[0] ??
+        : (props.op.contract?.defaults[name] ??
+          param.enum?.[0] ??
           (param.type === "boolean"
             ? false
             : param.type === "string"
@@ -213,7 +221,7 @@ function toggleLoop(event: globalThis.Event) {
       </option>
     </select></label>
   </fieldset>
-  <h3>输入参数</h3>
+
   <fieldset
     v-if="notification"
     data-field="notification"
@@ -224,7 +232,11 @@ function toggleLoop(event: globalThis.Event) {
         type="text"
         maxlength="48"
         required
-        :value="step.input_mapping.notification?.kind === 'literal' ? step.input_mapping.notification.value : ''"
+        :value="
+          step.input_mapping.notification?.kind === 'literal'
+            ? step.input_mapping.notification.value
+            : ''
+        "
         @input="setNotification"
       >
     </label>
@@ -247,10 +259,21 @@ function toggleLoop(event: globalThis.Event) {
         : "此操作无需填写参数。"
     }}
   </p>
-  <small v-if="step.kind === 'operation' && ['click', 'double_click', 'right_click'].includes(step.type)">
+  <small
+    v-if="
+      step.kind === 'operation' &&
+        ['click', 'double_click', 'right_click'].includes(step.type)
+    "
+  >
     普通任务可点击已获准工作环境内可复核的控件。敏感提交须另获本轮授权。
   </small>
-  <small v-if="step.kind === 'operation' && step.type === 'key_input' && op.inputs.key?.enum?.includes('enter')">
+  <small
+    v-if="
+      step.kind === 'operation' &&
+        step.type === 'key_input' &&
+        op.inputs.key?.enum?.includes('enter')
+    "
+  >
     回车仅用于获准的发送或绑定提交，按键次数请留空或设为 1。
   </small>
   <template
@@ -269,13 +292,15 @@ function toggleLoop(event: globalThis.Event) {
     :key="name"
   >
     <label
-      v-if="name==='by' && step.kind==='operation'"
+      v-if="name === 'by' && step.kind === 'operation'"
       data-field="by"
     >识别方式
       <select
-        :value="value?.kind==='literal'?value.value:''"
+        :value="value?.kind === 'literal' ? value.value : ''"
         required
-        @change="setRecognitionMode(step,($event.target as HTMLSelectElement).value)"
+        @change="
+          setRecognitionMode(step, ($event.target as HTMLSelectElement).value)
+        "
       >
         <option
           disabled
@@ -285,7 +310,9 @@ function toggleLoop(event: globalThis.Event) {
           v-for="mode in param.enum"
           :key="mode"
           :value="mode"
-        >{{ optionLabel(name,mode) }}</option>
+        >
+          {{ optionLabel(name, mode) }}
+        </option>
       </select>
     </label>
     <fieldset
@@ -298,8 +325,9 @@ function toggleLoop(event: globalThis.Event) {
     >
       <legend>
         {{ label(name) }} · {{ typeName(param.type)
-        }}{{ param.required ? "（必填）" : "" }}
+        }}{{ param.required ? "（必填）" : "（可选）" }}
       </legend>
+      <small v-if="label(name) !== name"><code>{{ name }}</code></small>
       <small v-if="param.minimum !== undefined && param.maximum !== undefined">范围 {{ param.minimum }} 至 {{ param.maximum }}</small>
       <small v-if="op.contract?.defaults[name] !== undefined">
         默认值 {{ optionLabel(name, op.contract.defaults[name]) }}
@@ -418,7 +446,11 @@ function toggleLoop(event: globalThis.Event) {
             <option :value="false">否</option>
           </select>
           <ActionTextValue
-            v-else-if="param.type === 'string' && (step.kind === 'action_ref' || (step.type === 'paste' && name === 'text'))"
+            v-else-if="
+              param.type === 'string' &&
+                (step.kind === 'action_ref' ||
+                  (step.type === 'paste' && name === 'text'))
+            "
             v-model="value.value"
             rows="3"
             :required="param.required"
@@ -434,14 +466,14 @@ function toggleLoop(event: globalThis.Event) {
           >
         </label>
       </template>
-      <button
+      <a
         v-if="source && !source.path.startsWith('$loop.')"
-        type="button"
-        class="text-action"
-        @click="emit('select', source.id)"
+        href="#flow-drawer"
+        class="flow-jump"
+        @click.prevent="emit('select', source.id)"
       >
         查看来源 · {{ describe?.(source.path) ?? source.id }} ↗
-      </button>
+      </a>
       <details v-if="source">
         <summary>技术路径</summary>
         <code>{{ value?.kind === "ref" ? value.value : source.path }}</code>

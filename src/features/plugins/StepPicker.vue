@@ -20,6 +20,7 @@ const props = defineProps<{
   replacing?: Step;
   replacingLegacy?: boolean;
   initialOperation?: string;
+  initialPosition?: number;
   previewOperation: (id: string, type: string) => OperationImpact | undefined;
   caption: (id: string) => string;
   title: (s: Step) => string;
@@ -30,7 +31,9 @@ const emit = defineEmits<{
 }>();
 const list = computed(() => props.branchSteps ?? props.flow.steps);
 const position = ref(
-  props.replacing ? list.value.indexOf(props.replacing) : list.value.length,
+  props.replacing
+    ? list.value.indexOf(props.replacing)
+    : (props.initialPosition ?? list.value.length),
 );
 const kind = ref<Step["kind"]>(
   props.replacing?.kind === "loop"

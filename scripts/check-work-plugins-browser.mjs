@@ -136,7 +136,11 @@ export async function checkWork(page, origin) {
   };
   const bodies = [];
   const history = [];
-  let current;
+  const nested = globalThis.structuredClone(child);
+  nested.id="602";
+  nested.definition.name="核对窗口";
+  child.definition.steps.push({id:"window",kind:"action_ref",action_ref:{action_id:"602",version:3},input_mapping:{threshold:{kind:"ref",value:"$input.threshold"}}});
+  let current, failSave;
 
   await page.route(/\/api\/mud\/v1\/work-plugins/, async (route) => {
     const req = route.request();
@@ -209,12 +213,14 @@ export async function checkWork(page, origin) {
         });
       if (path === "/default" || path.startsWith("/default/versions/"))
         return route.fulfill({
-          json: { ...detail, actions: [...detail.actions, child] },
+          json: { ...detail, actions: [...detail.actions, child, nested] },
         });
     }
     const body = req.postDataJSON();
     bodies.push(body);
     if (path.endsWith("/actions/save")) {
+      if (failSave==="conflict") return route.fulfill({status:409,json:{code:"CONFLICT",message:"conflict",requestId:"fixture",recovery:"refresh"}});
+      if (failSave==="lost") return route.abort();
       const next = {
         id: "101",
         version: current?.version ?? null,
@@ -329,10 +335,24 @@ export async function checkWork(page, origin) {
     await expect(field("动作名称")).toHaveValue("检查工作台");
   }
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  const drawer=page.getByRole("complementary",{name:"节点配置"});
+  await expect(drawer).toHaveCount(0);
+  await node(/Action 输入/).press("Enter");
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(node(/Action 输入/)).toBeFocused();
   await capture("new");
-  await button("添加步骤").click();
+  await button("在第 1 步插入").click();
   await capture("picker");
   await button("打开企微").click();
+  await button("在第 1 步插入").click();
+  await button("打开企微").click();
+  await button("修改步骤名称").click();
+  await field("步骤名称").fill("预检");
+  await field("步骤名称").press("Enter");
+  await expect(node(/^01 预检/)).toBeVisible();
+  await expect(node(/^02 打开企微/)).toBeVisible();
+  await button("删除步骤").click();
   await node(/Action 输入/).click();
   await button("添加输入").click();
   await field("字段标识").fill("threshold");
@@ -390,8 +410,20 @@ export async function checkWork(page, origin) {
   ).toBeVisible();
   await button("保存草稿").click();
   assert.equal(bodies.length, 0);
+  await expect(confidence).toBeFocused();
   await confidence.selectOption("$input.threshold");
-  await field("步骤名称").fill("清空此项");
+  await expect(drawer.getByRole("heading",{name:"基础信息"})).toBeVisible();
+  await expect(drawer.getByRole("heading",{name:"参数映射"})).toBeVisible();
+  await expect(drawer.getByRole("heading",{name:"输出说明"})).toBeVisible();
+  await button("修改步骤名称").click();
+  await field("步骤名称").fill("取消此项");
+  await field("步骤名称").press("Escape");
+  await expect(button("修改步骤名称")).toHaveText("图像定位");
+  await button("修改步骤名称").click();
+  await field("步骤名称").fill("暂用名称");
+  await field("步骤名称").press("Enter");
+  await expect(button("修改步骤名称")).toHaveText("暂用名称");
+  await button("修改步骤名称").click();
   await field("步骤名称").clear();
   await field("步骤分组").fill("工作台");
   await field("步骤说明").fill("定位工作台区域");
@@ -417,6 +449,8 @@ export async function checkWork(page, origin) {
   await button("判断").click();
   await button("添加条件判断").click();
   await field("判断来源").selectOption("$cv_locate.successed");
+  await expect(main.getByRole("group",{name:"第 3 步 · 否分支"})).toContainText("结束失败");
+  await expect(main.getByRole("group",{name:"第 3 步 · 是分支"})).toContainText("继续");
 
   await button("添加步骤").click();
   await button("点击").click();
@@ -426,7 +460,8 @@ export async function checkWork(page, origin) {
   await button("添加条件判断").click();
   await field("判断来源").selectOption("$click.successed");
   await field("成立后").selectOption("run");
-  await button("添加成立分支步骤").click();
+  await expect(main.getByRole("group",{name:"第 5 步 · 是分支"})).toContainText("暂无分支步骤");
+  await button("第 5 步 · 在是分支末尾插入").click();
   await button("打开企微").click();
   await field("当前操作").selectOption("click");
   await expect(field("当前操作")).toHaveValue("click");
@@ -449,7 +484,7 @@ export async function checkWork(page, origin) {
   await field("执行前等待").selectOption("fixed");
   await field("执行前等待时长（毫秒）").fill("200");
   await field("可选步骤").check();
-  await button("返回条件与汇合输出 ↗").click();
+  await link("返回条件与汇合输出 ↗").click();
   await button("添加汇合输出").click();
   const merge = page.getByRole("dialog");
   await merge.getByLabel("字段标识").fill("ready");
@@ -477,7 +512,10 @@ export async function checkWork(page, origin) {
   await button("添加汇合输出").evaluate((el) =>
     el.scrollIntoView({ block: "start" }),
   );
+  await expect(page.getByRole("dialog",{name:"节点配置"})).toBeVisible();
   await capture("merge360");
+  await button("关闭配置").click();
+  await capture("canvas360");
   await page.setViewportSize({ width: 1440, height: 900 });
   await node(/Action 输出/).click();
   await button("添加输出").click();
@@ -569,6 +607,39 @@ export async function checkWork(page, origin) {
   await expect(field("最低置信度来源")).toHaveValue("$input.threshold");
   await expect(field("执行前等待时长（毫秒）")).toHaveValue("200");
   await capture("fragment");
+  const parentSaveCount=bodies.length;
+  await button("打开子动作").click();
+  await expect(field("动作名称")).toHaveValue("检查入口");
+  await node(/核对窗口 · v3/).click();
+  await button("打开子动作").click();
+  await expect(field("动作名称")).toHaveValue("核对窗口");
+  await button("返回上级动作").click();
+  await expect(field("动作名称")).toHaveValue("检查入口");
+  assert.equal(bodies.length,parentSaveCount);
+  await button("返回上级动作").click();
+  await expect(field("动作名称")).toHaveValue("检查工作台");
+  await node(/检查入口 · v3/).click();
+  await field("步骤说明").fill("核对入口");
+  failSave="conflict";
+  await button("保存并打开子动作").click();
+  await expect(main).toContainText("版本或修订已变化");
+  await expect(field("步骤说明")).toHaveValue("核对入口");
+  failSave="lost";
+  await button("保存并打开子动作").click();
+  await expect(button("核对原请求")).toBeVisible();
+  await expect(page).toHaveURL(/plugin-actions\/default\/101$/);
+  failSave=undefined;
+  await button("核对原请求").click();
+  await expect(button("打开子动作")).toBeEnabled();
+  assert.equal(bodies.at(-1).commandId,bodies.at(-2).commandId);
+  await field("步骤说明").fill("核对入口和目标");
+  await button("保存并打开子动作").click();
+  await expect(field("动作名称")).toHaveValue("检查入口");
+  assert.equal(bodies.at(-1).editRevision,1);
+  await page.goBack();
+  await expect(field("动作名称")).toHaveValue("检查工作台");
+  await node(/检查入口 · v3/).click();
+  await expect(field("步骤说明")).toHaveValue("核对入口和目标");
   await node(/^02 工作台 \/ 图像定位/).click();
   await page.evaluate(() => globalThis.scrollTo(0, 0));
   await capture("flow");
@@ -598,6 +669,7 @@ export async function checkWork(page, origin) {
     main.getByRole("status").filter({ hasText: "历史版本已还原" }),
   ).toBeVisible();
   assert.equal(bodies.at(-1).memberVersion, 1);
+  await node(/Action 输入/).click();
   await field("默认值").fill("0.93");
   await button("保存草稿").click();
   await expect(button("发布")).toBeEnabled();
@@ -616,6 +688,17 @@ export async function checkWork(page, origin) {
   await expect(
     main.getByRole("status").filter({ hasText: "已丢弃" }),
   ).toBeVisible();
+  detail.canManage=false;
+  await page.reload();
+  await node(/^02 工作台 \/ 图像定位/).click();
+  await expect(confidence).toBeDisabled();
+  await expect(button("添加步骤")).toHaveCount(0);
+  await expect(button("修改步骤名称")).toHaveCount(0);
+  await expect(drawer).toContainText("输出说明");
+  await drawer.getByRole("link",{name:/查看来源 · 动作输入/}).click();
+  await expect(field("默认值")).toBeDisabled();
+  detail.canManage=true;
+  await page.reload();
   await page.setViewportSize({ width: 360, height: 760 });
   await page.evaluate(() => (document.documentElement.style.fontSize = "125%"));
   await node(/^02 工作台 \/ 图像定位/).click();

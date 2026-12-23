@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { composite } from "../../ui/action-values";
-import { computed,ref } from "vue";
+import { computed, ref } from "vue";
 import ParameterDialog from "./ParameterDialog.vue";
 import BranchValue from "./BranchValue.vue";
 import { sides, type Side } from "./flow-branches";
@@ -14,7 +14,7 @@ import {
 } from "./action-flow";
 const props = defineProps<{
   composed?: boolean;
-  readers?: {id:string;name:string}[];
+  readers?: { id: string; name: string }[];
   id?: string;
   sources?: ReturnType<typeof useActionFlow>["sources"];
   describe?: (path: string) => string;
@@ -24,27 +24,41 @@ const props = defineProps<{
 const emit = defineEmits<{ add: [side: Side]; select: [id: string] }>();
 const condition = defineModel<Condition>({ required: true });
 const merging = ref(false);
-const ranges=computed(()=>{
-  const readers=props.readers??[];
-  return readers.map((reader,i)=>({
-    id:reader.id,
-    value:readers.slice(i).map(s=>s.id).join(","),
-    label:readers.slice(i).map(s=>s.name).join(" → "),
+const ranges = computed(() => {
+  const readers = props.readers ?? [];
+  return readers.map((reader, i) => ({
+    id: reader.id,
+    value: readers
+      .slice(i)
+      .map((s) => s.id)
+      .join(","),
+    label: readers
+      .slice(i)
+      .map((s) => s.name)
+      .join(" → "),
   }));
 });
-const groups=computed(()=>[
-  {label:"条件", clauses:condition.value.clauses},
-  ...(condition.value.sample?.while ? [{label:"继续等待",clauses:condition.value.sample.while}] : [])
+const groups = computed(() => [
+  { label: "条件", clauses: condition.value.clauses },
+  ...(condition.value.sample?.while
+    ? [{ label: "继续等待", clauses: condition.value.sample.while }]
+    : []),
 ]);
-function enableSampling(enabled:boolean) {
-  const last=props.readers?.at(-1);
-  if(!enabled) delete condition.value.sample;
-  else if(last)condition.value.sample={steps:[last.id],limit:3,interval_ms:300,timeout_ms:2000};
+function enableSampling(enabled: boolean) {
+  const last = props.readers?.at(-1);
+  if (!enabled) delete condition.value.sample;
+  else if (last)
+    condition.value.sample = {
+      steps: [last.id],
+      limit: 3,
+      interval_ms: 300,
+      timeout_ms: 2000,
+    };
 }
-function setWhile(enabled:boolean){
-  const config=condition.value.sample;
-  if(!config)return;
-  if(enabled)config.while=[{source:"",operator:"is_true"}];
+function setWhile(enabled: boolean) {
+  const config = condition.value.sample;
+  if (!config) return;
+  if (enabled) config.while = [{ source: "", operator: "is_true" }];
   else delete config.while;
 }
 const pending = ref<{ key: Side; action: Condition[Side]["action"] }>();
@@ -135,7 +149,11 @@ function reset(clause: Condition["clauses"][number], changed = false) {
         <select
           required
           :value="condition.sample.steps.join(',')"
-          @change="condition.sample.steps=($event.target as HTMLSelectElement).value.split(',')"
+          @change="
+            condition.sample.steps = (
+              $event.target as HTMLSelectElement
+            ).value.split(',')
+          "
         >
           <option
             value=""
@@ -180,13 +198,13 @@ function reset(clause: Condition["clauses"][number], changed = false) {
     </template>
   </fieldset>
   <template
-    v-for="{label,clauses} in groups"
+    v-for="{ label, clauses } in groups"
     :key="label"
   >
     <fieldset
       v-for="(clause, i) in clauses"
       :key="i"
-      :data-field="label+' '+(i+1)"
+      :data-field="label + ' ' + (i + 1)"
     >
       <legend>{{ label }} {{ i + 1 }}</legend>
       <label>判断来源<select
@@ -200,14 +218,14 @@ function reset(clause: Condition["clauses"][number], changed = false) {
           :describe="describe"
           :selected="clause.source"
         /></select></label>
-      <button
+      <a
         v-if="source(clause.source)"
-        type="button"
-        class="text-action"
-        @click="emit('select', source(clause.source)!.id)"
+        href="#flow-drawer"
+        class="flow-jump"
+        @click.prevent="emit('select', source(clause.source)!.id)"
       >
         查看来源 ↗
-      </button>
+      </a>
       <label>比较方式<select
         v-model="clause.operator"
         @change="reset(clause)"
@@ -289,15 +307,16 @@ function reset(clause: Condition["clauses"][number], changed = false) {
     </fieldset>
     <button
       type="button"
-      :disabled="clauses.length>=16"
+      :disabled="clauses.length >= 16"
       @click="clauses.push({ source: '', operator: 'is_true' })"
     >
       {{ label === "条件" ? "添加条件" : "添加继续等待条件" }}
     </button>
   </template>
+  <h3>输出说明</h3>
   <template v-if="composed">
     <div class="flow-bar">
-      <h3>汇合输出</h3>
+      <strong>汇合输出</strong>
       <button
         type="button"
         :disabled="Object.keys(condition.outputs ?? {}).length >= 32"
@@ -326,6 +345,7 @@ function reset(clause: Condition["clauses"][number], changed = false) {
     <fieldset
       v-for="(out, field) in condition.outputs"
       :key="field"
+      :data-field="field"
     >
       <legend>{{ field }}</legend>
       <label>说明<input
@@ -350,7 +370,7 @@ function reset(clause: Condition["clauses"][number], changed = false) {
       :key="key"
       :data-field="name"
     >
-      <legend>{{ name }}分支</legend>
+      <legend>{{ key === "on_true" ? "是" : "否" }} · {{ name }}分支</legend>
       <label>{{ name }}后<select
         :value="condition[key].action"
         @change="
@@ -390,15 +410,15 @@ function reset(clause: Condition["clauses"][number], changed = false) {
         </button>
       </div>
       <template v-if="condition[key].action === 'run'">
-        <button
+        <a
           v-for="(s, i) in condition[key].steps"
           :key="s.id"
-          type="button"
-          class="text-action"
-          @click="emit('select', s.id)"
+          href="#flow-drawer"
+          class="flow-jump"
+          @click.prevent="emit('select', s.id)"
         >
           {{ i + 1 }} · {{ s.name || s.id }} ↗
-        </button>
+        </a>
         <button
           type="button"
           @click="emit('add', key)"
@@ -433,6 +453,7 @@ function reset(clause: Condition["clauses"][number], changed = false) {
     <fieldset
       v-for="{ key, title } in branches"
       :key="key"
+      data-field="跳过步骤"
     >
       <label>{{ title
       }}<select

@@ -46,6 +46,7 @@ const props = defineProps<{
   pluginId: string;
   section?: Section;
   member?: string;
+  parentAction?: string;
   session: ReturnType<typeof createSessionController>;
   api: WorkApi;
   getTask?: FixedTaskApi["getFixedTask"];
@@ -53,6 +54,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   back: [];
+  fragment: [id: string];
   replace: [path: string];
   open: [event: globalThis.MouseEvent, path: string];
 }>();
@@ -704,6 +706,28 @@ async function save(leaveAfter = false) {
   );
   if (saved && leaveAfter) finishLeave();
   else await complete(saved);
+  return saved;
+}
+async function openFragment(id: string) {
+  if (locked.value || moving.value || !flow.value || busy.value) return;
+  const identity = session.state.session;
+  const original = selected.value;
+  const editor = actionEditor.value;
+  const exists = () => flow.value && fragmentRefs(flow.value).some(ref => ref.action_id === id) &&
+    result.value?.actions.some(item => item.id === id && item.definition.kind === "sub_action");
+  if (!exists()) {
+    notice.value = "当前插件中找不到该子动作，请重新读取后核对。";
+    return;
+  }
+  if (dirty.value) {
+    const saved = await save();
+    if (!saved || !("definition" in saved) || !saved.hasDraft ||
+        (original && saved.id !== original.id) || saved.id !== selected.value?.id ||
+        (saved.pluginId && saved.pluginId !== pluginId)) return;
+  }
+  if (identity !== session.state.session || !editor || editor !== actionEditor.value ||
+      !exists() || dirty.value || locked.value) return;
+  emit("fragment", id);
 }
 let resume: (() => void) | undefined;
 function guard(proceed: () => void) {
@@ -740,7 +764,7 @@ defineExpose({ guard });
 </script>
 <template>
   <PageNavigation
-    :label="section ? '返回' + sections[section] : '返回工作插件'"
+    :label="parentAction ? '返回上级动作' : section ? '返回' + sections[section] : '返回工作插件'"
     :disabled="locked"
     @back="back"
   />
@@ -1290,6 +1314,9 @@ defineExpose({ guard });
               v-model="flow"
               :operations="operations.result.value?.items ?? []"
               :fragments="fragments"
+              :dirty="dirty"
+              :fragment-disabled="locked || moving || busy || (dirty && unavailable)"
+              :fragment-message="notice"
               :read-only="!editable || locked"
               :problems="dirty ? [] : validation"
               :resources="resources"
@@ -1298,6 +1325,7 @@ defineExpose({ guard });
                 (id) => sectionPath(workspaceId, 'resources', pluginId, id)
               "
               :action-id="selected?.id"
+              @fragment="openFragment"
             />
             <WorkResourceEditor
               v-if="resource"

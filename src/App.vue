@@ -121,6 +121,25 @@ function openWork(event:globalThis.MouseEvent,target:string,position:ListPositio
   event.preventDefault()
   navigate(target,rememberList(position))
 }
+const parentAction = computed(() => {
+  const source = listEntry.value && positions.get(listEntry.value);
+  if (!source || !source.itemId.startsWith("parent-action:")) return;
+  const route = pluginRoute(source.path);
+  const current = pluginsRoute.value;
+  return route?.section === "actions" && route.pluginId === current?.pluginId &&
+    route.workspaceId === current?.workspaceId ? route.member : undefined;
+});
+function openFragment(id: string) {
+  const route = pluginsRoute.value;
+  if (route?.section !== "actions" || !route.pluginId || !route.member || id === route.member) return;
+  const target=sectionPath(route.workspaceId,"actions",route.pluginId,id);
+  if (pluginRoute(target)?.member !== id) return;
+  // Leave the caller's own return entry intact, including for nested fragments.
+  const key = globalThis.crypto.randomUUID();
+  positions.set(key, {path:path.value, itemId:"parent-action:" + route.member});
+  navigate(target,key);
+  void nextTick(focusMain);
+}
 function returnWork(){
   const route=pluginsRoute.value
   const source=listEntry.value?positions.get(listEntry.value):undefined
@@ -137,7 +156,7 @@ function followWorkspace(event: globalThis.MouseEvent, target: string, operation
   if (path.value === target) return;
   const proceed=()=>{
     const route=pluginsRoute.value
-    if(route?.member&&route.section&&target===sectionPath(route.workspaceId,route.section)){
+    if(!parentAction.value&&route?.member&&route.section&&target===sectionPath(route.workspaceId,route.section)){
       // The sidebar survives navigation. Release its focus for row restoration.
       globalThis.document.querySelector<globalThis.HTMLElement>(".workspace-nav a:focus")?.blur()
       returnWork()
@@ -449,7 +468,8 @@ watch(
         <WorkPluginDetail
           v-else-if="pluginsRoute?.pluginId && api?.work && controller.state.session"
           ref="editor"
-          :key="pluginsRoute.pluginId+'-'+pluginsRoute.section"
+          :key="[pluginsRoute.workspaceId, pluginsRoute.pluginId, pluginsRoute.section, listEntry].join('/')"
+          :parent-action="parentAction"
           :section="pluginsRoute.section"
           :member="pluginsRoute.member"
           :api="api.work"
@@ -458,6 +478,7 @@ watch(
           :plugin-id="pluginsRoute.pluginId"
           :get-task="api.getFixedTask"
           :list-tasks="api.listFixedTasks"
+          @fragment="openFragment"
           @back="returnWork"
           @replace="replaceWork"
           @open="followWorkspace"

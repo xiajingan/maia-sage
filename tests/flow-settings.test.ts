@@ -394,6 +394,7 @@ test("初始资源可按动作与步骤核对，可固定引用并用于兼容�
       modelValue: flow,
       resources: [],
       operations: [],
+      initialNode: step.id,
       stepResources: [resource],
       actionId: "100",
       resourcePath: (id) => "/resources/" + id,

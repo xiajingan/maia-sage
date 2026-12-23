@@ -153,7 +153,7 @@ test("命名步骤直接展示当前操作与分组选项，再按操作展示�
     }),
   );
   expect(html).toMatch(
-    /当前操作[\s\S]*<select[^>]+aria-label="当前操作"[\s\S]*通用操作[\s\S]*value="check_session_active"[\s\S]*环境专属操作[\s\S]*核对当前桌面是否活动。[\s\S]*输入参数/,
+    /当前操作[\s\S]*<select[^>]+aria-label="当前操作"[\s\S]*通用操作[\s\S]*value="check_session_active"[\s\S]*环境专属操作[\s\S]*核对当前桌面是否活动。[\s\S]*参数映射/,
   );
   expect(html).toContain("Windows 会话");
   expect(html).toContain("检查会话 · 无需填写参数");
@@ -163,7 +163,7 @@ test("命名步骤直接展示当前操作与分组选项，再按操作展示�
 });
 test("可视化动作以输入和输出包围有序步骤，显示默认值及实际下游", async () => {
   const html = await renderToString(
-    h(PluginActionEditor, { modelValue: sample(), operations, resources: [] }),
+    h(PluginActionEditor, { modelValue: sample(), initialNode:"inputs", operations, resources: [] }),
   );
   expect(html).toMatch(
     /Action 输入[\s\S]*打开企业微信[\s\S]*模板定位[\s\S]*点击[\s\S]*Action 输出/,
@@ -788,6 +788,7 @@ test("仅查看时可以选择步骤检查参数，禁止插入和修改", async
   const html = await renderToString(
     h(PluginActionEditor, {
       modelValue: sample(),
+      initialNode: "find",
       operations,
       resources: [],
       readOnly: true,
@@ -1133,6 +1134,7 @@ test("旧内置步骤只读回显，升级后可显式替换同名操作，保�
   const html = await renderToString(
     h(PluginActionEditor, {
       modelValue: flow.value,
+      initialNode: "old",
       operations,
       resources: [],
     }),
@@ -1218,6 +1220,7 @@ test("TC-SAGE-017 旧版专有步骤仅显示原参数并提示迁移", async ()
     const html = await renderToString(
       h(PluginActionEditor, {
         modelValue: flow,
+        initialNode: flow.steps[0]!.id,
         operations: [],
         resources: [],
       }),
@@ -2032,6 +2035,7 @@ test("数组与对象按声明传给子动作及任务，默认值编辑互不�
   expect(editor.issues.value).toEqual([]);
   const html = await renderToString(
     h(ActionFlowEditor, {
+      initialNode: "inputs",
       modelValue: flow.value,
       operations: [],
       resources: [],
@@ -2219,6 +2223,7 @@ test.each(["send", "bind", "exit"] as const)(
     const html = await renderToString(
       h(PluginActionEditor, {
         modelValue: flow.value,
+        initialNode: "inputs",
         operations: ops,
         resources: [],
       }),

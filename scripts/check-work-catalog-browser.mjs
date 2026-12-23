@@ -594,6 +594,7 @@ export async function checkCatalog(page, origin) {
   await button("发布").click();
   await expect(page.getByRole("dialog")).toContainText("确认后立即生效");
   await button("取消").click();
+  await main.getByRole("button",{name:/Action 输入/}).click();
   await button("添加输入").click();
   await field("字段标识").fill("score");
   await field("字段说明").fill("图像最低置信度");
@@ -636,6 +637,7 @@ export async function checkCatalog(page, origin) {
   await field("可选步骤").check();
   await field("失败重试").check();
   await field("重试次数").fill("2");
+  await button("修改步骤名称").click();
   await field("步骤名称").fill("复核当前会话");
   await button("上移").click();
   await main
@@ -760,6 +762,7 @@ export async function checkCatalog(page, origin) {
   await link("编辑 确认后退出企微").click();
   await expect(main).toContainText("检查企微登录状态");
   await expect(convert).toHaveCount(0);
+  await main.locator(".flow-node").nth(1).click();
   await expect(main.getByText("旧版步骤已停用", { exact: true })).toBeVisible();
   await button("升级当前草稿为新版动作").click();
   await button("保存草稿").click();
@@ -950,22 +953,26 @@ export async function checkCatalog(page, origin) {
   await expect(main.getByLabel("常量值")).toHaveValue("workbench");
   await expect(main.getByLabel("识别区域来源")).toHaveValue("92/2");
   await expect(main.getByLabel("控件角色来源")).toHaveCount(0);
+  await button("关闭配置").click();
   await button("添加步骤").click();
   await button("输入组合键").click();
   await main.getByLabel("组合键来源").selectOption("literal");
   await expect(main.getByLabel("常量值")).toHaveValue("ctrl+a");
+  await button("关闭配置").click();
   await button("添加步骤").click();
   await button("输入按键").click();
   await main.getByLabel("按键次数来源").selectOption("literal");
   await main.getByLabel("按键间隔（毫秒）来源").selectOption("literal");
   await expect(main.getByLabel("常量值").first()).toHaveValue("1");
   await expect(main.getByLabel("常量值").last()).toHaveValue("100");
+  await button("关闭配置").click();
   await button("添加步骤").click();
   await button("粘贴").click();
   await main.getByLabel("文本来源").selectOption("literal");
   const lines = "第一行\n 第二行 ";
   await main.getByLabel("常量值").fill(lines);
   await expect(main.getByLabel("常量值")).toHaveValue(lines);
+  await button("关闭配置").click();
   await link("可用操作").click();
   await button("放弃离开").click();
   await page.reload();
