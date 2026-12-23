@@ -163,7 +163,8 @@ export function optionLabel(key: string, value: unknown) {
         ["expired", "服务端确认二维码过期"],
       ]).get(raw) ?? raw
     );
-  if (key === "anchor" && raw === "open_chat") return "打开任务会话（工作台）";
+  if (key === "anchor" && raw === "open_chat")
+    return "打开任务会话（工作台或单聊侧边栏）";
   if (key === "anchor" && raw === "sidebar_draft")
     return "填入聊天输入框（单聊侧边栏）";
   if (typeof value === "boolean") return value ? "是" : "否";
@@ -204,11 +205,14 @@ export function retryable(operation: Operation | undefined) {
     operation?.retry === "read_only" && (operation.contract?.retryable ?? true)
   );
 }
+export function retiredOperation(id: string) {
+  return id === "send_text" || id === "prepare_handoff";
+}
 export function operationGroups(items: Operation[], flow: Flow, search = "") {
   const query = search.trim().toLowerCase();
   const rows = items.filter(
     (op) =>
-      op.available &&
+      op.available && !retiredOperation(op.id) &&
       matchesEntry(op.contract, flow) &&
       (flow.kind ||
         [
@@ -234,7 +238,7 @@ export function operationGroups(items: Operation[], flow: Flow, search = "") {
 export function publicOperations(items: Operation[], legacy = false) {
   const result = new Map<string, Operation>();
   for (const item of items)
-    if (item.id !== "send_text")
+    if (!retiredOperation(item.id))
       result.set(
         [item.scope, item.environment, item.id, item.version].join("/"),
         legacy && item.id === "open_qiwei"

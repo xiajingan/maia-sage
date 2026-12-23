@@ -1,6 +1,6 @@
 import type { Detail, Operation, Flow } from "./action-flow";
 import { outline } from "./flow-branches";
-import { matchesEntry } from "./work-labels";
+import { matchesEntry, retiredOperation } from "./work-labels";
 import { moveDependencies } from "./work-move";
 
 export const systemEntries = {
@@ -127,7 +127,7 @@ export function inspectBuiltins(detail: Detail, operations: Operation[]) {
           o.id === step.type &&
           (o.scope === "common" || o.environment === definition.environment),
       );
-      if (!op?.available || !matchesEntry(op.contract, definition))
+      if (!op?.available || retiredOperation(step.type) || !matchesEntry(op.contract, definition))
         missing.add(op?.name ?? step.type);
     }
   }
@@ -157,11 +157,11 @@ export function canUpgradeReferences(detail: Detail) {
     return false;
   const entries = builtinEntries(detail);
   const version = detail.publishedVersion;
-  if (version !== null && version >= 3 && version <= 15) {
+  if (version !== null && version >= 3 && version <= 16) {
     const fragments: Record<string, number> = {
       "19": version >= 11 ? Math.min(7, version - 6) : Math.min(4, Math.max(1, version - 5)),
-      "20": version >= 13 ? 3 : version >= 10 ? 2 : 1,
-      "22": version >= 13 ? version - 11 : 1,
+      "20": version === 16 ? 4 : version >= 13 ? 3 : version >= 10 ? 2 : 1,
+      "22": version >= 13 ? Math.min(4, version - 11) : 1,
       "21": version >= 11 ? 2 : 1,
     };
     const expected = {

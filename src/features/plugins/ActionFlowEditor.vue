@@ -95,6 +95,7 @@ const {
   move,
   issues,
   insert,
+  canCopy,
   copy,
   remove,
 } = useActionFlow(
@@ -104,32 +105,20 @@ const {
   () => props.compatibility,
   () => props.fragments ?? [],
 );
-// This is an advisory for signed legacy definitions. A fragment can provide
-// either handoff, and a mapped value may be resolved only by the terminal.
+// This advisory checks presence only. The terminal verifies the actual path.
 const needsSendUpgrade = computed(() => {
   if (flow.value.builtin !== "send") return false;
-  const pending = new Set(["open_chat", "sidebar_draft"]);
   const seen = new Set<Flow>();
-  let mapped = 0;
-  let start = false;
-  function inspect(definition: Flow) {
-    if (seen.has(definition)) return;
+  function hasStart(definition: Flow): boolean {
+    if (seen.has(definition)) return false;
     seen.add(definition);
-    for (const { step } of outline(definition)) {
-      if (step.kind === "action_ref") {
-        const child = fragment(step);
-        if (child) inspect(child.definition);
-      } else if (step.kind === "operation") {
-        if (step.type === "start_task") start = true;
-        if (step.type !== "prepare_handoff") continue;
-        const anchor = step.input_mapping.anchor;
-        if (anchor?.kind === "ref") mapped++;
-        if (anchor?.kind === "literal") pending.delete(String(anchor.value));
-      }
-    }
+    return outline(definition).some(({ step }) => {
+      if (step.kind === "operation") return step.type === "start_task";
+      const child = fragment(step);
+      return !!child && hasStart(child.definition);
+    });
   }
-  inspect(flow.value);
-  return !start || pending.size > mapped;
+  return !hasStart(flow.value);
 });
 const current = computed(() => row(selected.value));
 const index = computed(() => current.value?.index ?? -1);
@@ -604,10 +593,10 @@ defineExpose({ focusIssue });
     >
       <h2>需更新发送步骤</h2>
       <p>
-        此流程缺少发送许可步骤。请添加「选择待办入口」并选择「打开任务会话」，
-        核对目标会话后添加「申请任务开始许可」，再添加「选择待办入口」并选择「填入聊天输入框」。检查步骤后重新发布并安装。
+        此流程缺少「申请任务开始许可」。请在确认会话已打开、核对目标会话后添加此步骤。
+        获准后再填入正文，提交前核对填入回执和草稿，提交后核验新增消息。
       </p>
-      <small>缺少显式交接或开始许可。可继续编辑，系统不会自动改写原动作。</small>
+      <small>派发任务时已准备会话和正文入口。系统不会自动改写原动作。</small>
     </section>
     <section
       v-if="(publication || reported.length) && displayed.length"
@@ -929,7 +918,7 @@ defineExpose({ focusIssue });
 
             <button
               type="button"
-              :disabled="rows.length >= 64"
+              :disabled="rows.length >= 64 || !canCopy(step)"
               @click="duplicate"
             >
               复制步骤

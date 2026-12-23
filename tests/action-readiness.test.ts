@@ -128,6 +128,17 @@ it("仅完整、无草稿且版本匹配的内置定义可以升级发送动作"
   expect(canUpgradeReferences({ ...v15, actions: v15.actions.map(a =>
     a.id === "20" ? { ...a, version: 4 } : a) })).toBe(false);
   expect(canUpgradeReferences({ ...v15, publishedVersion: 16 })).toBe(false);
+  const v16 = { ...v15, publishedVersion: 16, actions: v15.actions.map(a => ({
+    ...a, version: a.id === "1" ? 13 : a.id === "20" ? 4 : a.version,
+  })) };
+  expect(canUpgradeReferences(v16)).toBe(true);
+  expect(canUpgradeReferences({ ...v16, actions: v16.actions.map(a =>
+    a.id === "21" ? { ...a, hasDraft: true } : a) })).toBe(false);
+  expect(canUpgradeReferences({ ...v16, actions: v16.actions.map(a =>
+    a.id === "21" ? { ...a, version: 3 } : a) })).toBe(false);
+  expect(canUpgradeReferences({ ...v16, actions: v16.actions.map(a =>
+    a.id === "20" ? { ...a, version: 3 } : a) })).toBe(false);
+  expect(canUpgradeReferences({ ...v16, publishedVersion: 17 })).toBe(false);
   expect(canUpgradeReferences({...detail,hasDraft:true})).toBe(false);
   expect(canUpgradeReferences({...detail,actions:detail.actions.filter(a=>a.id!=="22")})).toBe(false);
 });

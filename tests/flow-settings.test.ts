@@ -513,33 +513,71 @@ test("点击延迟与图像位置的有效时间一起校验", () => {
 });
 
 import WorkOperationDetail from "../src/features/plugins/WorkOperationDetail.vue";
-import { operationGroups } from "../src/features/plugins/work-labels";
+import { operationGroups, publicOperations } from "../src/features/plugins/work-labels";
 
 const handoff: Operation = {
-  ...read, id: "prepare_handoff", name: "选择待办入口", scope: "environment", environment: "wecom",
-  risk: "authorization", retry: "never",
+  ...read, id: "read_handoff", name: "读取交接状态", scope: "environment", environment: "wecom",
+  evidence: "verified_control",
   inputs: { anchor: { type: "string", required: true, enum: ["open_chat", "sidebar_draft"] } },
-  outputs: { prepared: "boolean" },
+  outputs: { opened: "boolean" },
   contract: {
-    ...read.contract, entryPoints: ["send"], minimumClient: "0.3.31", retryable: false, defaults: {},
-    preconditions: ["发送入口已授权"], effects: ["申请本次交接"],
-    postconditions: ["允许本轮打开锚点"], failures: ["会话不匹配"],
+    ...read.contract, entryPoints: ["send"], minimumClient: "0.3.44", defaults: {},
+    preconditions: ["发送入口已授权"], effects: ["读取当前交接，不申请新许可"],
+    postconditions: ["返回当前交接状态"], failures: ["会话不匹配"],
+  },
+};
+const start: Operation = {
+  ...handoff, id: "start_task", name: "申请任务开始许可", risk: "authorization", retry: "never",
+  inputs: {}, outputs: { started: "boolean" },
+  contract: {
+    ...handoff.contract, minimumClient: "0.3.31", retryable: false,
+    effects: ["向服务端申请一次任务开始许可"], postconditions: ["已获开始许可"],
   },
 };
 
 // TC-SAGE-017
+test("旧目录中的交接准备不再可选，原步骤和锚点保留供人工修订", async () => {
+  const old: Operation = {
+    ...start, id: "prepare_handoff", name: "选择待办入口",
+    inputs: handoff.inputs, outputs: { prepared: "boolean" },
+  };
+  const operations = [old, handoff, start];
+  expect(publicOperations(operations).map(o => o.id)).toEqual(["read_handoff", "start_task"]);
+  const draft: Flow = {
+    name: "填入草稿", environment: "wecom", kind: "sub_action", inputs: {}, outputs: {},
+    steps: [{ id: "offer_draft", kind: "operation", type: old.id,
+      input_mapping: { anchor: { kind: "literal", value: "sidebar_draft" } } }],
+  };
+  const original = structuredClone(draft);
+  const editor = useActionFlow(ref(draft), () => operations, () => []);
+  expect(operationGroups(operations, draft).flatMap(g => g.items)).not.toContain(old);
+  expect(editor.insert(0, "operation", old.id)).toBeUndefined();
+  expect(editor.copy("offer_draft")).toBeUndefined();
+  const html = await renderToString(h(PluginActionEditor, {
+    modelValue: draft, resources: [], operations, initialNode: "offer_draft",
+  }));
+  expect(html).toContain("offer_draft");
+  expect(html).toContain("prepare_handoff");
+  expect(html).toContain("填入聊天输入框（单聊侧边栏）");
+  expect(html).toContain("原有参数（只读）");
+  expect(html).toContain("派发任务时已准备入口");
+  expect(draft).toEqual(original);
+});
+
+// TC-SAGE-017
 test("按入口选择操作，片段不预判调用方，授权步骤不可重试", () => {
   const flow = ref<Flow>({ name: "动作", kind: "action", environment: "wecom", inputs:{}, outputs:{}, steps:[] });
-  const ops = [handoff, { ...read, contract: { ...read.contract, retryable: false } }];
+  const ops = [handoff, start, { ...read, contract: { ...read.contract, retryable: false } }];
   const editor = useActionFlow(flow, () => ops, () => []);
   const choices = () => operationGroups(ops, flow.value).flatMap(group => group.items.map(op => op.id));
   expect(choices()).toEqual(["ocr_verify"]);
   expect(editor.insert(0, "operation", handoff.id)).toBeUndefined();
   flow.value.kind = "sub_action";
-  expect(choices()).toContain("prepare_handoff");
+  expect(choices()).toContain("read_handoff");
+  expect(choices()).toContain("start_task");
   flow.value.kind = "action";
   flow.value.builtin = "send";
-  const step = editor.insert(0, "operation", handoff.id);
+  const step = editor.insert(0, "operation", start.id);
   expect(editor.canRetry(step!)).toBe(false);
   expect(editor.canRetry(editor.insert(1,"operation",read.id)!)).toBe(false);
   flow.value.builtin = "bind";
@@ -550,25 +588,43 @@ test("按入口选择操作，片段不预判调用方，授权步骤不可重�
 test("详情展示入口、默认值、可选输出和交接影响，枚举值对人可读", async () => {
   const detail = (op: Operation) => renderToString(h(WorkOperationDetail, { op, scope:"企业微信" }));
   const html = await detail(handoff);
-  for (const note of ["发送企微消息", "申请本次交接", "发送入口已授权", "允许本轮打开锚点", "会话不匹配",
-    "0.3.31", "打开任务会话", "填入聊天输入框"]) expect(html).toContain(note);
+  for (const note of ["发送企微消息", "读取当前交接，不申请新许可", "发送入口已授权", "返回当前交接状态", "会话不匹配",
+    "0.3.44", "打开任务会话（工作台或单聊侧边栏）", "填入聊天输入框"]) expect(html).toContain(note);
   const optional = await detail({ ...read, contract: { ...read.contract, optionalOutputs: ["verified"] } });
   expect(optional).toContain("默认值 0.9");
   expect(optional).toContain("可选输出");
 });
 
 // TC-SAGE-017
-test("新版发送步骤不足时提示重新编排，不自动改写历史步骤", async () => {
+test("发送只在缺少开始许可时提示升级，读取两次交接无需另行准备", async () => {
   const draft: Flow = { name: "发送", environment: "wecom", kind: "action", builtin: "send", inputs: {}, outputs: {}, steps: [] };
-  const view = () => renderToString(h(PluginActionEditor, { modelValue:draft, resources:[], operations:[handoff] }));
-  expect(await view()).toContain("此流程缺少发送许可步骤");
+  const view = () => renderToString(h(PluginActionEditor, { modelValue:draft, resources:[], operations:[handoff, start] }));
+  const missing = await view();
+  expect(missing).toContain("申请任务开始许可");
+  expect(missing).not.toContain("选择待办入口");
   expect(draft.steps).toEqual([]);
+  const checkOpened = (id: string): Flow["steps"][number] => ({
+    id: id + "_opened",
+    kind: "condition",
+    condition: {
+      logic: "and",
+      clauses: [{ source: "$" + id + ".output.opened", operator: "is_true" }],
+      on_true: { action: "continue" },
+      on_false: { action: "stop_failure" },
+    },
+  });
   draft.steps.push(
-    {id:"prepare", kind:"operation", type:"prepare_handoff", input_mapping:{anchor:{ kind:"literal", value:"open_chat" }}},
+    {id:"chat", kind:"operation", type:"read_handoff", input_mapping:{anchor:{ kind:"literal", value:"open_chat" }}},
+    checkOpened("chat"),
     {id:"start", kind:"operation", type:"start_task", input_mapping:{}},
-    {id:"draft", kind:"operation", type:"prepare_handoff", input_mapping:{anchor:{ kind:"literal", value:"sidebar_draft" }}},
+    {id:"draft", kind:"operation", type:"read_handoff", input_mapping:{anchor:{ kind:"literal", value:"sidebar_draft" }}},
+    checkOpened("draft"),
   );
+  const original = structuredClone(draft);
+  const editor = useActionFlow(ref(draft), () => [handoff, start], () => []);
+  expect(editor.issues.value).toEqual([]);
   expect(await view()).not.toContain("需更新发送步骤");
+  expect(draft).toEqual(original);
 });
 
 // TC-SAGE-017

@@ -109,7 +109,10 @@ const { busy, failure, result, expired, refresh } = useActionCheck(
       aria-label="升级内置动作"
     >
       <p>
-        <template v-if="plugin.publishedVersion === 15">
+        <template v-if="plugin.publishedVersion === 16">
+          只更新「发送企微消息」和「填入草稿」。会话和正文入口随任务派发准备，移除两处重复的准备步骤。仍须核对交接回执、目标会话和发送结果，并申请任务开始许可。需要 Celt 0.3.68 或更高版本。
+        </template>
+        <template v-else-if="plugin.publishedVersion === 15">
           更新「发送企微消息」和「进入目标单聊」。侧栏已有本轮「打开会话」按钮时直接开聊，否则从工作台进入。填入前仍核对当前客户。需要 Celt 0.3.65 或更高版本。
         </template>
         <template v-else-if="plugin.publishedVersion === 14">

@@ -208,14 +208,30 @@ export async function checkCatalog(page, origin) {
                 environment,
                 {
                   ...environment,
-                  id: "prepare_handoff",
-                  name: "选择待办入口",
+                  id: "start_task",
+                  name: "申请任务开始许可",
                   risk: "authorization",
+                  evidence: "verified_control",
                   contract: {
                     ...environment.contract,
-                    effects: ["申请本轮交接凭据"],
+                    effects: ["向服务端申请一次任务开始许可"],
                     entryPoints: ["send"],
                     minimumClient: "0.3.31",
+                  },
+                  outputs: { started: "boolean" },
+                },
+                {
+                  ...environment,
+                  id: "read_handoff",
+                  name: "读取交接状态",
+                  risk: "read",
+                  retry: "read_only",
+                  evidence: "verified_control",
+                  contract: {
+                    ...common.contract,
+                    effects: ["读取当前交接，不申请新许可"],
+                    entryPoints: ["send"],
+                    minimumClient: "0.3.44",
                   },
                   inputs: {
                     anchor: {
@@ -224,7 +240,7 @@ export async function checkCatalog(page, origin) {
                       enum: ["open_chat", "sidebar_draft"],
                     },
                   },
-                  outputs: { prepared: "boolean" },
+                  outputs: { opened: "boolean" },
                 },
                 {
                   ...environment,
@@ -657,13 +673,18 @@ export async function checkCatalog(page, origin) {
   await capture("builtin360");
   await page.setViewportSize({ width: 1440, height: 900 });
   await button("添加步骤").click();
-  await button("选择待办入口").click();
+  await expect(button("选择待办入口")).toHaveCount(0);
+  await button("申请任务开始许可").click();
   await main.getByText("适用入口与操作影响").click();
-  await expect(main.getByText("申请本轮交接凭据")).toBeVisible();
+  await expect(main.getByText("向服务端申请一次任务开始许可")).toBeVisible();
+  await expect(main.getByLabel("发送步骤升级提示")).toHaveCount(0);
+  await expect(field("失败重试")).toHaveCount(0);
+  await button("添加步骤").click();
+  await button("读取交接状态").click();
+  await main.getByLabel("业务锚点来源").selectOption("literal");
   const anchor = main.getByLabel("常量值");
   await expect(anchor).toHaveValue("open_chat");
   await anchor.selectOption({ label: "填入聊天输入框（单聊侧边栏）" });
-  await expect(field("失败重试")).toHaveCount(0);
   await node("Action 输出").click();
   await button("添加输出").click();
   await field("字段标识").fill("found");
@@ -679,8 +700,10 @@ export async function checkCatalog(page, origin) {
   const action = calls.at(-1).definition;
   assert.equal(action.kind, "action");
   assert.equal(action.builtin, "send");
+  assert.ok(!action.steps.some((s) => s.type === "prepare_handoff"));
+  assert.deepEqual(action.steps.find((s) => s.type === "start_task").input_mapping, {});
   assert.equal(
-    action.steps.find((s) => s.type === "prepare_handoff").input_mapping.anchor
+    action.steps.find((s) => s.type === "read_handoff").input_mapping.anchor
       .value,
     "sidebar_draft",
   );
@@ -909,7 +932,8 @@ export async function checkCatalog(page, origin) {
   await link("新建动作").click();
   await field("动作名称").fill("保留未保存输入");
   await button("添加步骤").click();
-  await expect(button("选择待办入口")).toHaveCount(0);
+  await expect(button("读取交接状态")).toHaveCount(0);
+  await expect(button("申请任务开始许可")).toHaveCount(0);
   await expect(button("打开企微")).toHaveCount(1);
   connected = false;
   await page.evaluate(() =>
@@ -1134,6 +1158,25 @@ export async function checkCatalog(page, origin) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(main).toContainText("核对结果已过期，请重新核对。");
   await expect(main.locator(".action-readiness")).toHaveCount(0);
+  const versions = { 1: 13, 2: 12, 3: 2, 17: 2, 18: 1, 19: 7, 20: 4, 21: 2, 22: 4, 23: 1, 24: 1 };
+  first.publishedVersion = 16;
+  first.versionLabel = "default-v16";
+  for (const id of ["18", "19", "20", "21", "22", "23"])
+    first.actions.push(member(id, { ...regular.definition, kind: "sub_action", name: "片段" + id }));
+  first.actionCount = first.actions.length;
+  for (const action of first.actions) action.version = versions[action.id];
+  await page.reload();
+  const upgrade = main.getByLabel("升级内置动作");
+  await expect(upgrade).toContainText("填入草稿");
+  await expect(upgrade).toContainText("0.3.68");
+  await button("升级内置动作").click();
+  await expect(button("确认升级并发布整包")).toBeVisible();
+  await button("取消").click();
+  assert.equal(publications.length, 1);
+  first.actions.find(a => a.id === "21").hasDraft = true;
+  await page.reload();
+  await expect(checks).toBeVisible();
+  await expect(upgrade).toHaveCount(0);
   await page.unroute(/\/api\/mud\/v1\/work-plugins\/default(?:\?|\/|$)/);
   await page.unroute(/\/api\/mud\/v1\/work-plugins/);
 }

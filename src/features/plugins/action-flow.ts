@@ -19,7 +19,7 @@ import {
   type Branch,
 } from "./flow-branches";
 import { upgradeBlocker, upgradedPath } from "./flow-upgrade";
-import { fieldName, matchesEntry, retryable } from "./work-labels";
+import { fieldName, matchesEntry, retiredOperation, retryable } from "./work-labels";
 import { settingIssues } from "./step-settings";
 import { computed, shallowRef, type Ref } from "vue";
 import type {
@@ -97,6 +97,7 @@ export function useActionFlow(
   fragments: () => Action[] = () => [],
 ) {
   function operation(type: string) {
+    if (retiredOperation(type)) return;
     const op = operations().find((item) => item.id === type);
     if (!op) return;
     const key = op.inputs.key;
@@ -323,15 +324,6 @@ export function useActionFlow(
           : kind === "loop"
             ? { id, kind, type, input_mapping: {}, loop: { repeat: 3 } }
             : { id, kind, type, input_mapping: {} };
-    if (
-      step.kind === "operation" &&
-      type === "prepare_handoff" &&
-      action?.inputs.anchor?.enum?.[0]
-    )
-      step.input_mapping.anchor = {
-        kind: "literal",
-        value: action.inputs.anchor.enum[0],
-      };
     if (previous) {
       if (
         previous.kind === "operation" &&
@@ -448,11 +440,16 @@ export function useActionFlow(
       invalid: invalid.map(({ id, field }) => ({ id, field })),
     };
   }
+  function canCopy(step: Step): boolean {
+    if (step.kind === "condition")
+      return sides.every(({ key }) => step.condition[key].steps?.every(canCopy) ?? true);
+    return step.kind === "action_ref" || !retiredOperation(step.type);
+  }
   function copy(id: string) {
     const steps = siblings(id);
     const index = steps.findIndex((s) => s.id === id);
     const original = steps[index];
-    if (!original || index < 0 || rows.value.length >= 64) return;
+    if (!original || index < 0 || rows.value.length >= 64 || !canCopy(original)) return;
     if (
       original.kind === "condition" &&
       rows.value.length +
@@ -920,7 +917,13 @@ export function useActionFlow(
       }
       const op = target(s);
       if (!op?.available) {
-        list.push({ id: s.id, field: "操作", message: "操作不可用" });
+        list.push({
+          id: s.id,
+          field: "操作",
+          message: s.kind === "operation" && s.type === "prepare_handoff"
+            ? "派发任务时已准备入口。请核对原映射和下游引用，删除此旧步骤后再保存。"
+            : "操作不可用",
+        });
         continue;
       }
       if (!matchesEntry(op.contract, flow.value))
@@ -1104,6 +1107,7 @@ export function useActionFlow(
     reusableInputs,
     previewOperation,
     insert,
+    canCopy,
     copy,
     remove,
     sources,
