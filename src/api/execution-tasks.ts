@@ -18,6 +18,7 @@ const summary = Type.Object({
   status: Type.Union([
     Type.Literal("queued"),
     Type.Literal("running"),
+    Type.Literal("needs_attention"),
     Type.Literal("completed"),
   ]),
   createdAt: Type.String(),
@@ -32,7 +33,11 @@ const detail = Type.Object({
     Type.Object({
       targetId: id,
       name: Type.String(),
-      status: Type.Union([Type.Literal("queued"), Type.Literal("completed")]),
+      status: Type.Union([
+        Type.Literal("queued"),
+        Type.Literal("completed"),
+        Type.Literal("failed"),
+      ]),
       sendStatus: Type.Union([
         Type.Literal("unknown"),
         Type.Literal("sent"),

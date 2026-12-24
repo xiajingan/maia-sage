@@ -59,6 +59,10 @@ test("执行任务详情分开展示交接和发送，拒绝串任务及无效�
   );
   await expect(api.detail("test", "55", signal)).resolves.toEqual(task);
   await expect(api.detail("test", "56", signal)).rejects.toThrow();
+  task.items[0]!.status = "failed";
+  task.completedCount = 0;
+  task.status = "needs_attention";
+  await expect(api.detail("test", "55", signal)).resolves.toEqual(task);
   task.items[0]!.sendStatus = "completed";
   await expect(api.detail("test", "55", signal)).rejects.toThrow();
 });
