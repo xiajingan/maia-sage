@@ -3,7 +3,7 @@ import { ref, onMounted, onScopeDispose, watch } from "vue";
 import Dialog from "primevue/dialog";
 import type { AutomationApi } from "../../api/automation";
 import type { ExecutionApi } from "../../api/execution-tasks";
-import type { FixedTaskApi, AccountResourceApi } from "../../api/mud";
+import type { AccountResourceApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import CursorPagination from "../../ui/CursorPagination.vue";
@@ -17,11 +17,8 @@ const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
   workspaceId: string;
   templateChoice?: { id: string; version: number };
-  getOptions: FixedTaskApi["getFixedTaskOptions"];
-  searchRecipients: FixedTaskApi["searchWecomRecipients"];
   getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
 }>();
-const emit = defineEmits<{ desktop: [id: string] }>();
 const tasks = useWorkspaceRead<Awaited<ReturnType<ExecutionApi["list"]>>>(
   props.controller,
   props.workspaceId,
@@ -62,12 +59,8 @@ function open(id: string, retain = false) {
     retain,
   );
 }
-function created(id: string, desktop: boolean) {
+function created(id: string) {
   creating.value = false;
-  if (desktop) {
-    emit("desktop", id);
-    return;
-  }
   createdId.value = id;
   void load();
   void open(id);
@@ -105,10 +98,10 @@ onMounted(() => void load());
 <template>
   <section
     class="panel asset-panel"
-    aria-label="模板任务"
+    aria-label="任务"
   >
     <div class="actions">
-      <h2>模板任务</h2>
+      <h1>任务</h1>
       <button
         :disabled="tasks.busy.value"
         @click="load(cursor, true)"
@@ -142,7 +135,7 @@ onMounted(() => void load());
       v-if="tasks.busy.value && !tasks.result.value"
       role="status"
     >
-      正在读取模板任务…
+      正在读取任务…
     </p>
     <p
       v-if="tasks.failure.value"
@@ -150,15 +143,15 @@ onMounted(() => void load());
     >
       {{
         tasks.failure.value === "denied"
-          ? "当前无法查看模板任务。"
-          : "读取模板任务失败，请刷新进度。"
+          ? "当前无法查看任务。"
+          : "读取任务失败，请刷新进度。"
       }}
     </p>
     <template v-if="tasks.result.value">
       <table
         v-if="tasks.result.value.items.length"
         class="work-table"
-        aria-label="模板任务清单"
+        aria-label="任务清单"
       >
         <thead>
           <tr>
@@ -205,7 +198,7 @@ onMounted(() => void load());
         </tbody>
       </table>
       <p v-else>
-        还没有模板任务，可从正式模板创建。
+        还没有任务，可从正式模板创建。
       </p>
       <CursorPagination
         :has-first="!!cursor"

@@ -14,11 +14,9 @@ import {
   settingIssues,
   timingSummary,
 } from "../src/features/plugins/step-settings";
-import { availableResources } from "../src/features/plugins/pinned-resources";
 import { moveDependencies } from "../src/features/plugins/work-move";
 import FlowMappings from "../src/features/plugins/FlowMappings.vue";
 import PluginActionEditor from "../src/features/plugins/PluginActionEditor.vue";
-import BuiltinResourceView from "../src/features/plugins/BuiltinResourceView.vue";
 
 const read: Operation = {
   id: "ocr_verify",
@@ -377,10 +375,6 @@ test("步骤说明不可越界，重试成对且只取决于操作本身的只�
 });
 
 test("初始资源可按动作与步骤核对，可固定引用并用于兼容替换", async () => {
-  const source = {
-    file: "images/search.png",
-    uses: [{ actionId: "100", stepIds: ["open_app_search"] }],
-  };
   const resource: Resource = {
     id: "12",
     version: 1,
@@ -388,7 +382,6 @@ test("初始资源可按动作与步骤核对，可固定引用并用于兼容�
     hasDraft: false,
     modifiedAt: "2026-12-13T00:00:00Z",
     definition: { name: "搜索按钮", content: { type: "image", png: "aQ==" } },
-    builtinSource: source,
   };
   const step: MapStep = {
     id: "open",
@@ -410,27 +403,10 @@ test("初始资源可按动作与步骤核对，可固定引用并用于兼容�
       resources: [],
       operations: [],
       initialNode: step.id,
-      stepResources: [resource],
-      actionId: "100",
-      resourcePath: (id) => "/resources/" + id,
     }),
   );
-  expect(html).toContain('href="/resources/12"');
-  expect(html).toContain("搜索按钮");
   expect(html).not.toContain("失败重试");
-  const detail = await renderToString(
-    h(BuiltinResourceView, {
-      workspaceId: "1",
-      pluginId: "default",
-      actions: [],
-      source,
-      definition: resource.definition,
-    }),
-  );
-  expect(detail).toContain("搜索按钮 主图");
-  expect(detail).toContain("images/search.png");
-  expect(availableResources([resource], [resource])).toEqual([resource]);
-  const regular = { ...resource, id: "13", builtinSource: undefined };
+  const regular = { ...resource, id: "13" };
   const copied: Flow = {
     ...flow,
     builtin: undefined,

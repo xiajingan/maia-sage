@@ -50,11 +50,7 @@ export async function checkTerminalAccess({ page, card, sample, setTerminals }) 
   await trigger("详情").click();
   await expect(hasState("已激活")).toBeVisible();
   await expect(trigger("暂停接入")).toHaveCount(0);
-  const useMenu = await openTerminalMenu(page, card("102"));
-  await expect(useMenu.getByRole("menuitem", { name: /^(暂停|恢复|解除)接入$/ })).toHaveCount(0);
-  await useMenu.press("Escape");
-  await expect(terminalMore(card("102"))).toBeFocused();
-
+  await expect(terminalMore(card("102"))).toHaveCount(0);
   const pauseRequest = Promise.withResolvers();
   reply = async (route) => {
     await pauseRequest.promise;
@@ -137,9 +133,7 @@ export async function checkTerminalAccess({ page, card, sample, setTerminals }) 
   await choose("恢复接入");
   await expect(terminal.getByRole("status")).toContainText("已失去接入管理权限");
   await expect(hasState("已暂停")).toBeVisible();
-  const lostOwnMenu = await openTerminalMenu(page, terminal);
-  await expect(lostOwnMenu.getByRole("menuitem", { name: /^(暂停|恢复|解除)接入$/ })).toHaveCount(0);
-  await lostOwnMenu.press("Escape");
+  await expect(terminalMore(terminal)).toHaveCount(0);
   assert.equal(detailReads.length, 4);
 
   const refresh = page.getByRole("button", { name: "刷新终端", exact: true });
@@ -181,9 +175,7 @@ export async function checkTerminalAccess({ page, card, sample, setTerminals }) 
   await expect(audit.locator("time")).toHaveAttribute("datetime", "2026-11-05T08:12:00.000Z");
   await expect(terminal).toContainText("从「添加终端」重新下载新版专属 ZIP，解压后双击 Celt.exe");
   await expect(trigger("绑定企微账号")).toHaveCount(0);
-  const revokedMenu = await openTerminalMenu(page, terminal);
-  await expect(revokedMenu.getByRole("menuitem", { name: /^(暂停|恢复|解除)接入$/ })).toHaveCount(0);
-  await revokedMenu.press("Escape");
+  await expect(terminalMore(terminal)).toHaveCount(0);
   assert.deepEqual(writes.at(-1), {
     action: "revoke", expectedVersion: 4, confirmed: true, reason: "电脑丢失",
   });
@@ -238,12 +230,10 @@ export async function checkTerminalAccess({ page, card, sample, setTerminals }) 
   await expect.poll(() => writes.length).toBe(9);
   await refresh.click();
   await expect(hasState("已暂停")).toBeVisible();
-  const newListMenu = await openTerminalMenu(page, terminal);
-  await expect(newListMenu.getByRole("menuitem", { name: "恢复接入" })).toHaveCount(0);
+  await expect(terminalMore(terminal)).toHaveCount(0);
   commandReply.resolve();
   await expect(terminal.getByRole("status")).toContainText("接入状态已更新");
-  await expect(newListMenu.getByRole("menuitem", { name: "恢复接入" })).toHaveCount(0);
-  await newListMenu.press("Escape");
+  await expect(terminalMore(terminal)).toHaveCount(0);
 
   // The original reconciliation read may also arrive after the list learned about permission loss.
   owner.access = paused(9);

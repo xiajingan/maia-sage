@@ -18,6 +18,7 @@ import vFocusTrap from "primevue/focustrap";
 import Dialog from "primevue/dialog";
 import ParameterDialog from "./ParameterDialog.vue";
 import OperationContract from "./OperationContract.vue";
+import type { Branch } from "./flow-branches";
 import FlowPath from "./FlowPath.vue";
 import StepPicker from "./StepPicker.vue";
 import { sampleCandidates } from "./sampling";
@@ -108,14 +109,24 @@ const {
 const current = computed(() => row(selected.value));
 const index = computed(() => current.value?.index ?? -1);
 const step = computed(() => current.value?.step);
-const insertion = ref<{ position: number; steps?: Step[] }>();
+const insertion = ref<{
+  position: number;
+  steps?: Step[];
+  branch?: Branch;
+  change?: string;
+}>();
 const branchSteps = computed(() =>
   picking.value === "replace"
     ? current.value?.parent && current.value.siblings
     : insertion.value?.steps,
 );
-function add(position: number, steps?: Step[]) {
-  insertion.value = { position, steps };
+function add(
+  position: number,
+  steps?: Step[],
+  branch?: Branch,
+  change?: string,
+) {
+  insertion.value = { position, steps, branch, change };
   picking.value = "add";
 }
 const affected = computed(() =>
@@ -446,7 +457,18 @@ function chooseStep(position: number, kind: Step["kind"], type: string) {
     picking.value === "replace" ? selected.value : undefined,
     branchSteps.value,
   );
-  if (next) void select(next.id);
+  if (!next) return;
+  const destination = insertion.value;
+  if (
+    destination?.branch &&
+    (destination.branch.action !== "run" || !destination.branch.steps)
+  ) {
+    if (next.kind !== "operation" && next.kind !== "action_ref") return;
+    destination.branch.action = "run";
+    destination.branch.steps = [next];
+    delete destination.branch.targets;
+  }
+  void select(next.id);
 }
 const pendingChange = ref<{
   id: string;
@@ -535,6 +557,7 @@ defineExpose({ focusIssue });
       :operations="operations"
       :fragments="candidates"
       :initial-position="insertion?.position"
+      :branch-change="insertion?.change"
       :branch-steps="branchSteps"
       :affected="affected"
       :preview-operation="previewOperation"
@@ -601,7 +624,10 @@ defineExpose({ focusIssue });
       aria-label="步骤流程"
     >
       <div class="flow-bar">
-        <h2>步骤流程</h2>
+        <div>
+          <h2>步骤流程</h2>
+          <small v-if="!readOnly && rows.length < 64">点击连线上的加号，在当前位置插入步骤。</small>
+        </div>
         <button
           v-if="!readOnly"
           type="button"

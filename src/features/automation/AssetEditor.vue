@@ -88,7 +88,14 @@ const selection = ref(
 );
 const directory = computed(() => references(props.items));
 const formal = computed(() => record.value && published(record.value));
-const editable = computed(() => !record.value || record.value.canManage);
+const systemOnly = computed(
+  () => !!flow.value?.builtin && flow.value.builtin !== "send",
+);
+const editable = computed(
+  () =>
+    !record.value ||
+    (!record.value.system && !systemOnly.value && record.value.canManage),
+);
 const dirty = computed<boolean>(
   (): boolean =>
     editable.value &&
@@ -428,7 +435,9 @@ function restore() {
                   : record?.hasDraft
                     ? "我的草稿 · 修订 " + record.editRevision
                     : !editable
-                      ? "只读 · 可使用并另存"
+                      ? systemOnly
+                        ? "系统专用 · 只读"
+                        : "只读 · 可使用并另存"
                       : record?.sharedUserIds.length
                         ? "已共享给 " + record.sharedUserIds.length + " 人"
                         : "仅自己"
@@ -444,7 +453,7 @@ function restore() {
             预览
           </button>
           <button
-            v-if="record?.version"
+            v-if="record?.version && !systemOnly"
             :disabled="dirty || locked"
             @click="
               name = '';
@@ -512,7 +521,10 @@ function restore() {
       >
         正式版本交付失败，暂时不可用于任务。
       </p>
-      <p v-if="!editable">
+      <p v-if="systemOnly">
+        此动作仅供绑定或退出企微时使用，不能由其他动作调用。
+      </p>
+      <p v-else-if="!editable">
         修改前请改名另存。复制的依赖归你所有，原件升级或撤回共享不影响副本。
       </p>
     </header>
@@ -527,9 +539,9 @@ function restore() {
       @open="openAction"
     />
     <template v-if="flow">
-      <div class="panel asset-panel">
+      <div class="work-summary asset-panel">
         <div class="actions">
-          <label>工作环境<select
+          <label class="environment">工作环境<select
             v-model="flow.environment"
             :disabled="!editable || locked || !!flow.builtin"
           >
@@ -570,10 +582,7 @@ function restore() {
         :fragment-disabled="locked || !record"
         :read-only="!editable || locked"
         :resources="directory.resources"
-        :step-resources="directory.resources"
-        :action-id="record?.id"
         :problems="problems"
-        :resource-path="(id) => assetPath(workspaceId, 'resource', id)"
         @fragment="openAction"
       />
     </template>
@@ -768,6 +777,12 @@ function restore() {
   </template>
 </template>
 <style scoped>
+.environment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
 .asset-heading {
   display: flex;
   flex-wrap: wrap;

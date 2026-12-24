@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import TemplateDevice from "./TemplateDevice.vue";
+import TemplateSample from "./TemplateSample.vue";
 import Dialog from "primevue/dialog";
 import type { Template } from "../../api/automation";
 const props = defineProps<{ template: Template }>();
@@ -54,7 +56,7 @@ function advance() {
         {{ results.length + (phase === "report" ? 1 : 0) }} / 2
       </h2>
       <section
-        class="panel asset-panel"
+        class="asset-panel preview"
         aria-live="polite"
       >
         <strong v-if="results.length === 2">所有目标已交接</strong>
@@ -76,19 +78,18 @@ function advance() {
         <template v-else>
           <small>{{ phase === "contact" ? "工作台" : "聊天侧栏" }} · 模拟目标
             {{ target }}</small>
-          <p>
-            {{
-              phase === "contact"
-                ? "模拟联系人 " + target
-                : "模拟正文 · 祝你今天工作顺利。"
-            }}
-          </p>
-          <button
-            class="primary"
-            @click="advance"
+          <TemplateDevice
+            :name="template.name"
+            :host="phase === 'contact' ? '工作台' : '聊天侧栏'"
           >
-            {{ component?.label }}
-          </button>
+            <TemplateSample
+              v-if="component"
+              :item="component"
+              :target="target"
+              simulated
+              @click="advance"
+            />
+          </TemplateDevice>
           <button @click="phase = 'timeout'">
             模拟超时
           </button>
@@ -103,3 +104,8 @@ function advance() {
     </div>
   </Dialog>
 </template>
+<style scoped>
+.preview {
+  justify-items: center;
+}
+</style>

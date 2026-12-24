@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Action 与 Resource · Maia 原型</title><style>:root {
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务 · Maia 原型</title><style>:root {
   --color-page: #fffefa;
   --color-workspace-chrome: #f6f6ed;
   --color-surface: #fffefa;
@@ -747,6 +747,9 @@ tbody tr:last-child td {
 @media (max-width: 48rem) {
   .workspace-nav > ul { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: start; }
   .workspace-nav > ul > li { flex: auto; }
+  .workspace-nav .environment-nav { display: contents; }
+  .workspace-nav .environment-nav > ul { display:flex; flex-wrap:wrap; inline-size:100%; margin:0; }
+  .workspace-nav .environment-nav > ul > li { flex:auto; }
 }
 .compact-header .page-heading, .accessible-heading {
   position: absolute;
@@ -814,133 +817,32 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 .workspace-layout .list-toolbar { padding-inline: var(--space-1); margin-block-end: var(--space-2); }
 
 .task-kind { display: block; font-weight: var(--weight-normal); }
-
-.plugin-versions,
-.plugin-operations {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.plugin-operations > li + li {
-  margin-block-start: var(--space-3);
-}
-.plugin-operations details > div {
-  padding-inline-start: var(--space-3);
-}
-.plugin-operations pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.plugin-version-list,
-.plugin-operation-section,
-.plugin-manifest {
-  overflow-wrap: anywhere;
-}
-
-.plugin-version-list {
-  container-type: inline-size;
-}
-.plugin-version-list .resource-identity h2 {
-  margin: 0;
-  font-size: var(--text-section);
-}
-.plugin-registration-form {
-  display: grid;
-  gap: var(--space-3);
-}
-.plugin-registration-form :is(p, h2) {
-  margin: 0;
-}
-.plugin-registration-form input {
-  max-inline-size: 100%;
-}
-
-.authoring-form,
-.authoring-fields,
-.authoring-form fieldset {
-  display: grid;
-  gap: var(--space-3);
-  min-inline-size: 0;
-}
-.authoring-form fieldset {
-  margin: 0;
-  border: var(--line-thin) solid var(--color-line);
-  border-radius: var(--radius-control);
-}
-.authoring-form :is(input, select, textarea) {
-  max-inline-size: 100%;
-  min-inline-size: 0;
-  font: inherit;
-}
-.authoring-form textarea {
-  resize: vertical;
-}
-.authoring-bounds {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-  gap: var(--space-3);
-}
-.authoring-bounds label {
-  display: grid;
-}
-.authoring-form img {
-  max-inline-size: 100%;
-  max-block-size: 16rem;
-  object-fit: contain;
-}
-.authoring-form :is(p, h2, h3) { margin: 0; overflow-wrap: anywhere; }
-.authoring-issue { color: var(--color-danger); }
-.authoring-form pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-</style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="fixed-tasks.html">任务</a><a href="plugins.html" aria-current="page">工作插件</a></nav></aside><main id="main" tabindex="-1"><header class="page-header"><div class="page-breadcrumb"><a href="plugins.html">返回 Plugin 版本</a></div><div class="page-header-row"><h1 id="author-title">Action 管理</h1><div class="page-actions"><button class="primary" id="new-definition">新建草稿</button></div></div></header>
-<nav class="actions" aria-label="版本定义"><button data-view="action" aria-pressed="true">Action</button><button data-view="resource" aria-pressed="false">Resource</button></nav>
-<section class="panel feature-section notice" id="versions" aria-label="版本列表"><ul id="prototype-versions" class="plugin-versions"></ul></section>
-<section class="panel feature-section notice" id="author-form" hidden></section>
+</style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="tasks.html" aria-current="page">任务</a><a href="action-editor.html">执行动作</a></nav></aside><main><header class="page-header"><h1>任务</h1></header>
+<section class="panel"><button class="primary" id="create">创建任务</button>
+<form id="form" hidden>
+<fieldset><legend>执行账号</legend><label><input type="radio" checked>陈晨 · 销售号</label></fieldset>
+<label>执行模板 <select><option>节日问候 · v2</option></select></label>
+<fieldset><legend>外部客户</legend>
+<label><input type="checkbox" value="林晓" checked>林晓</label>
+<label><input type="checkbox" value="周宁">周宁</label></fieldset>
+<label>消息正文 <textarea required maxlength="1000">你好，祝你今天工作顺利！</textarea></label>
+<div class="actions"><button type="button" id="cancel">关闭</button><button class="primary">预览并核对</button></div></form>
+<p id="result" role="status">还没有任务，可从正式模板创建。</p>
+<dialog><form method="dialog"><h2>确认创建任务</h2><p>节日问候 · v2　主动作 · v3</p><p id="message"></p><button>返回修改</button><button id="submit" class="primary">确认创建</button></form></dialog>
+<small>交互样稿，仅在本页模拟，不发送消息。</small></section>
+<style>#form{line-height:var(--line-body);max-width:var(--reading-width)}#form fieldset,#form label{margin-block:var(--space-3)}#form>label{display:grid;gap:var(--space-2)}#form :is(textarea,select){font:inherit;min-height:var(--control-height)}#message{white-space:pre-wrap;overflow-wrap:anywhere}dialog{max-width:min(100%,var(--reading-width));color:inherit;border:var(--line-thin) solid var(--color-line);border-radius:var(--radius-panel)}</style>
 <script>
-const id = name => document.getElementById(name);
-const form = id('author-form');
-const states = {action:[],resource:[]};
-let view = 'action';
-const actions = '<label for="draft-operation">Operation</label><select id="draft-operation"><option>核对企微草稿 · v1</option></select><fieldset><legend>联系人</legend><label for="contact-binding">值来源</label><select id="contact-binding"><option>Action 输入</option></select><label for="contact-input">下任务时填写的字段</label><input id="contact-input" value="contactName"></fieldset><fieldset><legend>识别区域</legend><label for="region-binding">Resource 版本</label><select id="region-binding"><option>搜索框区域 · v1</option></select></fieldset><details><summary>Operation 输出</summary><p>核对结果。</p></details>';
-const adapt = '<label for="app-version">企微版本</label><input id="app-version" value="4.1.0.0"><label for="dpi">DPI</label><input id="dpi" type="number" min="48" max="768" value="96">';
-const region = '<fieldset><legend>识别区域坐标</legend><div class="authoring-bounds"><label>左 <input type="number" value="10"></label><label>上 <input type="number" value="20"></label><label>右 <input type="number" value="100"></label><label>下 <input type="number" value="40"></label></div></fieldset>';
-const resource = '<label for="resource-type">类型</label><select id="resource-type"><option value="region">识别区域</option><option value="image">模板图片</option></select>' + adapt + '<div id="resource-content">' + region + '</div>';
-let editing;
-function renderList() {
-  id('prototype-versions').innerHTML = states[view].map((entry, index) => '<li class="resource-row"><strong>'+entry.name+'</strong><span class="status-text" data-tone="'+(entry.published?'success':'neutral')+'">'+(entry.published?'已发布':'草稿')+' · v'+entry.version+'</span><div class="resource-actions"><button data-open="'+index+'">查看版本</button></div></li>').join('') || '<li role="status">当前暂无版本。</li>';
+const get=id=>document.getElementById(id), form=get("form"), dialog=document.querySelector("dialog")
+get("create").onclick=()=>{form.hidden=false}
+get("cancel").onclick=()=>{form.hidden=true}
+form.onsubmit=e=>{
+ e.preventDefault()
+ const names=[...form.querySelectorAll("input[type=checkbox]:checked")].map(n=>n.value)
+ const message=form.querySelector("textarea").value
+ if(!names.length||!message.trim()){get("result").textContent="请选择客户并填写正文。";return}
+ get("message").textContent="执行账号 陈晨 · "+names.join("、")+"\n"+message
+ dialog.showModal()
+ get("submit").onclick=()=>{get("result").textContent="节日问候 · v2　陈晨　排队中　0 / "+names.length;form.hidden=true}
 }
-function open(entry) {
-  editing = entry;
-  form.hidden = false;
-  form.innerHTML = '<form class="authoring-form"><h2 tabindex="-1">'+(entry?'v'+entry.version+' 版本详情':'新建草稿')+'</h2><fieldset '+(entry?.published?'disabled':'')+'><label for="draft-name">名称</label><input required id="draft-name">'+(view==='action'?actions:resource)+'</fieldset><div class="actions"><button type="button" id="close-form">返回列表</button>'+(entry?.published?'<button type="button" id="fork-draft">派生新草稿</button>':'<button class="primary">保存草稿</button>'+(entry?'<button type="button" id="publish-draft">发布版本</button>':''))+'</div></form>';
-  id('draft-name').value = entry?.name ?? '';
-  form.querySelector('h2').focus();
-}
-document.querySelector('[aria-label="版本定义"]').onclick = event => {
-  if (!event.target.dataset.view) return;
-  view = event.target.dataset.view;
-  id('author-title').textContent = view === 'action' ? 'Action 管理' : 'Resource 管理';
-  for (const button of event.currentTarget.querySelectorAll('button')) button.setAttribute('aria-pressed',String(button === event.target));
-  form.hidden = true;
-  renderList();
-};
-id('new-definition').onclick = () => open();
-id('versions').onclick = event => { if(event.target.dataset.open)open(states[view][Number(event.target.dataset.open)]); };
-form.onchange = event => {
-  if(event.target.id !== 'resource-type') return;
-  id('resource-content').innerHTML = event.target.value === 'region' ? region : '<label for="png">PNG 模板</label><input id="png" type="file" accept="image/png">';
-};
-form.onsubmit = event => {
-  event.preventDefault();
-  if (!editing) { editing = { name: '', version: 1, published: false }; states[view].push(editing); }
-  editing.name = id('draft-name').value;
-  renderList();
-  open(editing);
-};
-form.onclick = event => {
-  if (event.target.id==='close-form') { form.hidden=true; id('new-definition').focus(); }
-  if (event.target.id==='publish-draft') { editing.published=true; renderList(); open(editing); }
-  if (event.target.id==='fork-draft') { const next={...editing,version:editing.version+1,published:false}; states[view].push(next); renderList(); open(next); }
-};
-renderList();
 </script>
 </main></div></body></html>

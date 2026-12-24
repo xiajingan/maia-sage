@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
-import { chooseTerminalAction, openTerminalMenu, terminalMore } from "./terminal-browser-controls.mjs";
+import { chooseTerminalAction, terminalMore } from "./terminal-browser-controls.mjs";
 
 // TC-SAGE-005
 export async function checkTerminalBindingControls({ page, card, sample, instance, setTerminals }) {
@@ -211,9 +211,7 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   assert.equal(changes.length, 0);
   await page.unroute(roundPath);
 
-  const readerMenu = await openTerminalMenu(page, card("102"));
-  await expect(readerMenu.getByRole("menuitem", { name: "解绑企微账号" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await expect(terminalMore(card("102"))).toHaveCount(0);
   const openUnbind = () => chooseTerminalAction(page, row, "解绑企微账号");
   const unbindDialog = page.getByRole("dialog", { name: "解绑企微账号" });
   await openUnbind();

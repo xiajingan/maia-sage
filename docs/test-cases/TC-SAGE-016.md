@@ -16,9 +16,9 @@ US-015 与[模板创建任务](../../../docs/architecture/execution-template.md#
 1. 从任务页或共享模板进入创建任务。可选项只有正式版本，草稿名称和旧固定名单不出现。选择执行账号，按同名客户备注选择目标。同一账号翻页、重搜保留选择，切换账号清空旧选择并丢弃迟到响应。
 2. 核对客户查询失败和重试。空白正文、空目标、重复目标和超过 32 个目标不可提交。核对模板及主动作版本、目标顺序、首位目标的页面和多行正文，预览前后均未创建任务。连续两次确认只发一次原命令。
 3. 模拟响应丢失，重载后仍能核对原请求号，阻止自动重发。浏览器存储中没有正文、姓名和备注。
-4. 成功后核对按目标区分的交接与发送状态。已交接且无发送回报的目标显示发送未知。桌面与历史任务继续提供原版本及队列详情。
+4. 成功后核对按目标区分的交接与发送状态。已交接且无发送回报的目标显示发送未知。列表和创建表单统一称「任务」，不显示执行方式、桌面动作或历史记录。创建和读取均使用 execution-tasks，提交体没有 type。
 
 ## 测试代码
 
-- [命令与响应](../../tests/execution-tasks.test.ts)、[账号与客户查询](../../tests/fixed-tasks.test.ts)。
-- [Chrome 双目标提交](../../scripts/check-plugins-browser.mjs)、[切换与未知结果](../../scripts/check-wecom-send.mjs)、[历史记录](../../scripts/check-terminal-browser.mjs)。使用合成响应，不联系客户。
+- [命令与响应](../../tests/execution-tasks.test.ts)、[账号与客户查询](../../tests/task-options.test.ts)。
+- [Chrome 双目标提交](../../scripts/check-plugins-browser.mjs)、[切换与未知结果](../../scripts/check-wecom-send.mjs)、[任务导航](../../scripts/check-terminal-browser.mjs)。使用合成响应，不联系客户。

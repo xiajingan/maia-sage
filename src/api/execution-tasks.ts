@@ -1,13 +1,15 @@
 import { Type, type Static, type TSchema } from "typebox";
 import { Check } from "typebox/value";
-import type { PublishFixedTaskData } from "maia-mud-client";
-import { InstallViewSchema } from "maia-mud-client/schemas";
+import type { SearchWecomRecipientsData } from "maia-mud-client";
+import {
+  InstallViewSchema,
+  WecomRecipientPageSchema,
+} from "maia-mud-client/schemas";
 import { ApiFailure } from "../auth/session";
 
 const id = InstallViewSchema.properties.operationId;
 const version = Type.Integer({ minimum: 1 });
 const summary = Type.Object({
-  type: Type.Literal("execution_template"),
   taskId: id,
   templateName: Type.String(),
   templateId: id,
@@ -51,7 +53,6 @@ const created = Type.Object({ taskId: id });
 const requestId = Type.String({ minLength: 1, maxLength: 100 });
 const submit = Type.Object(
   {
-    type: Type.Literal("execution_template"),
     requestId,
     accountId: id,
     templateId: id,
@@ -61,20 +62,11 @@ const submit = Type.Object(
   },
   { additionalProperties: false },
 );
-type Inputs = Extract<
-  PublishFixedTaskData["body"],
-  { type: "action_flow" }
->["inputs"];
-export type TaskSubmission =
-  | Static<typeof submit>
-  | {
-      type: "desktop_action";
-      requestId: string;
-      terminalId: string;
-      actionId: string;
-      actionVersion: number;
-      inputs: Inputs;
-    };
+const options = Type.Object({
+  accounts: Type.Array(Type.Object({ accountId: id, label: Type.String() })),
+  nextCursor: Type.Optional(Type.String()),
+});
+export type TaskSubmission = Static<typeof submit>;
 export type ExecutionApi = ReturnType<typeof createExecutionApi>;
 export function createExecutionApi(baseUrl: string) {
   async function request<T extends TSchema>(
@@ -82,7 +74,7 @@ export function createExecutionApi(baseUrl: string) {
     token: string,
     signal: AbortSignal,
     schema: T,
-    body?: TaskSubmission,
+    body?: TaskSubmission | SearchWecomRecipientsData["body"],
   ) {
     const response = await globalThis.fetch(
       new Request(new URL("/api/mint/v1/" + path, baseUrl), {
@@ -104,6 +96,28 @@ export function createExecutionApi(baseUrl: string) {
     return value as Static<T>;
   }
   return {
+    options(token: string, signal: AbortSignal, cursor?: string) {
+      return request(
+        "execution-tasks/options" +
+          (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
+        token,
+        signal,
+        options,
+      );
+    },
+    recipients(
+      token: string,
+      body: SearchWecomRecipientsData["body"],
+      signal: AbortSignal,
+    ) {
+      return request(
+        "execution-tasks/recipients",
+        token,
+        signal,
+        WecomRecipientPageSchema,
+        body,
+      );
+    },
     list(token: string, signal: AbortSignal, cursor?: string) {
       return request(
         "execution-tasks" +
@@ -129,9 +143,8 @@ export function createExecutionApi(baseUrl: string) {
       return task;
     },
     async publish(token: string, body: TaskSubmission, signal: AbortSignal) {
-      if (body.type === "execution_template" && !Check(submit, body))
-        throw new ApiFailure(400);
-      return request("fixed-tasks/publish", token, signal, created, body);
+      if (!Check(submit, body)) throw new ApiFailure(400);
+      return request("execution-tasks", token, signal, created, body);
     },
   };
 }

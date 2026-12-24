@@ -12,9 +12,6 @@ defineProps<{
   fragmentDisabled?: boolean;
   fragmentMessage?: string;
   resources: Resource[];
-  stepResources?: Resource[];
-  resourcePath?: (id: string) => string;
-  actionId?: string;
   readOnly?: boolean;
   initialNode?: string;
   problems?: import("../../api/work-plugins").WorkFailure["issues"];
@@ -47,9 +44,6 @@ defineExpose({
       <LegacyStepMappings
         :step="step"
         :describe="describe"
-        :action-id="actionId"
-        :step-resources="stepResources"
-        :resource-path="resourcePath"
       />
     </template>
   </ActionFlowEditor>

@@ -3,6 +3,9 @@ import { computed, ref, onScopeDispose } from "vue";
 import Dialog from "primevue/dialog";
 import type { Template } from "../../api/automation";
 import type { Action } from "../plugins/action-flow";
+import TemplateDevice from "./TemplateDevice.vue";
+import TemplateSample from "./TemplateSample.vue";
+import TemplateIcon from "./TemplateIcon.vue";
 import TemplatePreview from "./TemplatePreview.vue";
 import { templateIssue } from "./definition";
 
@@ -33,6 +36,8 @@ const types = {
     result: "确认交接后完成当前执行项，发送结果另计",
   },
 };
+const added = (type: Kind) =>
+  model.value.components.some((c) => c.type === type);
 const host = ref<"完整页面" | "工作台" | "聊天侧栏">("完整页面");
 const active = computed(() =>
   model.value.components.find((c) => c.id === selection.value),
@@ -45,7 +50,9 @@ const visible = computed(() =>
 const candidates = computed(() =>
   props.actions.filter(
     (a) =>
-      a.definition.environment === "wecom" && a.definition.kind === "action",
+      a.definition.environment === "wecom" &&
+      a.definition.kind === "action" &&
+      (!a.definition.builtin || a.definition.builtin === "send"),
   ),
 );
 const main = computed(() =>
@@ -119,28 +126,36 @@ defineExpose({
           v-for="(item, type) in types"
           :key="type"
           class="component-choice"
+          :aria-label="item.title + (added(type) ? ' ✓ ' : ' ＋ ') + item.host"
           :aria-pressed="active?.type === type"
-          :disabled="readOnly && !model.components.some((c) => c.type === type)"
+          :disabled="readOnly && !added(type)"
           @click="select(type)"
         >
-          <strong>{{ item.title }}</strong><span>{{
-            model.components.some((c) => c.type === type) ? "✓" : "＋"
-          }}</span>
-          <small>{{ item.host }}</small>
+          <span
+            class="component-icon"
+            :class="type"
+          ><TemplateIcon :name="type" /></span>
+          <span><strong>{{ item.title }}</strong><small>{{ item.host }}</small></span>
+          <TemplateIcon :name="added(type) ? 'check' : 'plus'" />
+          <span class="example">{{ type === "contact" ? "林晓" : "祝你今天工作顺利！"
+          }}<span v-if="type === 'contact'">打开会话 ›</span></span>
         </button>
       </div>
       <div class="order asset-panel">
         <h2>页面顺序</h2>
-        <small>拖动画布卡片或用配置面板调整</small>
+        <small>{{ readOnly ? "只读" : "拖动画布卡片或在右侧调整" }}</small>
         <button
           v-for="(item, index) in model.components"
           :key="item.id"
-          class="text-action"
+          class="order-button"
+          :aria-pressed="active?.id === item.id"
           @click="select(item.type)"
         >
-          {{ index + 1 }} · {{ types[item.type].title }}
+          <small>{{ index + 1 }}</small><TemplateIcon :name="item.type" />{{ types[item.type].title }}
         </button>
-        <h2>模板输入</h2>
+        <h2 class="divider">
+          模板输入
+        </h2>
         <small
           v-for="item in types"
           :key="item.hook"
@@ -151,7 +166,7 @@ defineExpose({
       class="stage panel asset-panel"
       aria-label="H5 页面布局"
     >
-      <div class="actions">
+      <div class="actions segments">
         <button
           v-for="tab in ['完整页面', '工作台', '聊天侧栏'] as const"
           :key="tab"
@@ -161,17 +176,16 @@ defineExpose({
           {{ tab }}
         </button>
       </div>
-      <div class="device panel asset-panel">
-        <div class="pair">
-          <strong>当前执行</strong><small>布局预览</small>
-        </div>
-        <strong>{{ model.name || "未命名模板" }}</strong>
-        <button
+      <TemplateDevice
+        :name="model.name"
+        :host="host"
+      >
+        <TemplateSample
           v-for="c in visible"
           :key="c.id"
-          class="component-card"
+          :item="c"
+          :active="active?.id === c.id"
           :draggable="!readOnly"
-          :aria-pressed="active?.id === c.id"
           @click="select(c.type)"
           @dragstart="$event.dataTransfer?.setData('text/plain', c.id)"
           @dragover.prevent
@@ -181,28 +195,29 @@ defineExpose({
               $event.dataTransfer.getData('text/plain') !== c.id &&
               move($event.dataTransfer.getData('text/plain'))
           "
-        >
-          <span class="pair"><strong>{{ types[c.type].title }}</strong><small>{{
-            c.type === "text" ? "填入阶段" : "开聊阶段"
-          }}</small></span>
-          <span>{{
-            c.type === "text" ? "任务中的消息正文" : "当前目标的客户名称"
-          }}</span>
-          <span class="sample">{{ c.label || "请设置按钮名称" }}</span>
-        </button>
+        />
         <button
-          v-if="!readOnly && !visible.length"
+          v-if="
+            !readOnly &&
+              (!visible.length || (host === '完整页面' && visible.length < 2))
+          "
           class="empty"
-          @click="select(host === '聊天侧栏' ? 'text' : 'contact')"
+          @click="
+            select(host === '聊天侧栏' || added('contact') ? 'text' : 'contact')
+          "
         >
-          ＋ 添加组件
+          ＋ 添加{{
+            host === "聊天侧栏" || added("contact") ? "文本内容" : "联系人"
+          }}
         </button>
         <small v-else-if="!visible.length">此处尚无组件。</small>
-      </div>
-      <small>布局顺序不改变开聊和填入的执行顺序。此处不会打开真实会话。</small>
+      </TemplateDevice>
+      <small>示例数据，仅预览布局。运行时先开聊，再填入正文。</small>
     </section>
     <aside class="panel asset-panel">
-      <h2>主动作</h2>
+      <h2 class="pair">
+        主动作<TemplateIcon name="flow" />
+      </h2>
       <select
         v-model="model.mainAction"
         aria-label="主动作"
@@ -227,7 +242,7 @@ defineExpose({
       </select>
       <small v-if="!readOnly && !candidates.length">暂无可选择的正式动作，请先发布或取得使用权。</small>
       <p
-        :class="{ warning: problem }"
+        :class="problem ? 'warning' : 'match'"
         role="status"
       >
         {{
@@ -265,20 +280,25 @@ defineExpose({
         "
         @update:visible="drawer = false"
       >
-        <div class="asset-panel">
-          <h2 v-if="!narrow">
-            {{ types[active.type].title }}配置
+        <div class="asset-panel settings">
+          <h2
+            v-if="!narrow"
+            class="pair divider"
+          >
+            {{ types[active.type].title }}配置<TemplateIcon
+              :name="active.type"
+            />
           </h2>
-          <div>
-            数据来源<br><small>{{ types[active.type].input }}</small>
+          <div class="field">
+            数据来源<small>{{ types[active.type].input }}</small>
           </div>
-          <label>按钮名称<input
+          <label class="field">按钮名称<input
             v-model="active.label"
             :readonly="readOnly"
             maxlength="128"
           ></label>
-          <div>
-            锚点标识<br><code>{{ types[active.type].hook }}</code>
+          <div class="field">
+            锚点标识<code>{{ types[active.type].hook }}</code>
           </div>
           <small>{{ types[active.type].host }} ·
             {{ types[active.type].result }}</small>
@@ -293,7 +313,7 @@ defineExpose({
               {{ model.components[0] === active ? "下移" : "上移" }}
             </button>
             <button
-              class="text-action"
+              class="text-action remove"
               @click="remove"
             >
               移除组件
@@ -328,45 +348,109 @@ defineExpose({
   padding: var(--space-4);
 }
 .component-list,
-.component-card,
-.component-choice {
+.component-choice,
+.order {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-inline-size: 0;
+}
+button.component-choice {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
   text-align: start;
-}
-.component-card {
-  background: var(--color-surface);
-  padding: var(--space-4);
-  gap: var(--space-4);
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.component-card[draggable="true"] {
-  cursor: grab;
-}
-.component-choice {
-  grid-template-columns: 1fr auto;
-  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-panel);
+  color: var(--color-ink);
 }
 .component-choice small {
+  display: block;
+}
+.component-icon {
+  display: grid;
+  place-items: center;
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
+  color: var(--color-action);
+  background: var(--color-soft);
+  border-radius: var(--radius-control);
+}
+.component-icon.text {
+  color: var(--color-success);
+  background: var(--color-success-bg);
+}
+.component-choice[aria-pressed="true"] .component-icon {
+  background: var(--color-action);
+  color: var(--color-surface);
+}
+.example {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-1);
+  flex-wrap: wrap;
   grid-column: 1/-1;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-control);
+  padding: var(--space-2);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  line-height: var(--line-heading);
+}
+.example span {
+  color: var(--color-action);
+}
+.component-choice[aria-pressed="true"] .example {
+  background: var(--color-surface);
+}
+.divider,
+.order {
+  border-block-start: var(--line-thin) solid var(--color-line);
+  padding-block-start: var(--space-4);
+  margin-block-start: var(--space-2);
+}
+.order {
+  gap: var(--space-2);
+}
+button.order-button {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: var(--space-2);
+  border-color: transparent;
+  color: var(--color-ink);
 }
 .stage {
-  background: var(--color-surface-muted);
   justify-items: center;
+  background:
+    radial-gradient(
+        var(--color-line) var(--line-thin),
+        transparent var(--line-thin)
+      )
+      center/var(--space-4) var(--space-4),
+    var(--color-surface-muted);
+  gap: var(--space-4);
 }
-.stage .actions {
+.stage .segments {
   justify-content: center;
-  gap: var(--space-1);
+  background: var(--color-surface);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-panel);
+  padding: var(--space-1);
+  gap: 0;
 }
-.stage .actions button {
-  padding-inline: var(--space-2);
+.segments button {
+  padding-inline: var(--space-3);
+  border-color: transparent;
+  color: var(--color-muted);
+  font-size: var(--text-small);
 }
-.device {
-  width: min(100%, calc(var(--reading-width) * 0.62));
-  background: var(--color-page);
-  min-block-size: calc(var(--space-8) * 6);
+.segments button[aria-pressed="true"] {
+  background: var(--color-action);
+  color: var(--color-surface);
+}
+.stage > small {
+  background: var(--color-surface-muted);
+  text-align: center;
 }
 .pair {
   display: flex;
@@ -374,15 +458,54 @@ defineExpose({
   justify-content: space-between;
   gap: var(--space-2);
 }
-.sample {
-  background: var(--color-action);
-  color: var(--color-surface);
-  padding: var(--space-2);
-  border-radius: var(--radius-control);
-  text-align: center;
+.pair svg {
+  color: var(--color-action);
 }
-.empty {
+.field {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+}
+.field input {
+  width: 100%;
+}
+.field code,
+.field small {
+  display: block;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-small);
+  color: var(--color-chrome-text);
+}
+.settings {
+  gap: var(--space-4);
+}
+.settings button.remove {
+  color: var(--color-danger);
+}
+.match {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+  border-radius: var(--radius-control);
+  padding: var(--space-3);
+  font-size: var(--text-small);
+}
+button.empty {
   border-style: dashed;
+  border-color: var(--color-active-line);
+  width: 100%;
+  margin-block-start: var(--space-3);
+}
+@media (max-width: 75rem) {
+  .template-grid .panel {
+    padding: var(--space-3);
+  }
+  button.component-choice {
+    padding: var(--space-2);
+  }
 }
 @media (max-width: 68rem) {
   .template-grid {
@@ -394,8 +517,29 @@ defineExpose({
   .component-list {
     grid-template-columns: 1fr 1fr;
   }
-  .device {
-    min-block-size: auto;
+  .component-choice .example {
+    display: none;
+  }
+  .component-choice span small {
+    font-size: var(--text-small);
+  }
+  .component-list {
+    gap: var(--space-2);
+  }
+  .component-choice {
+    gap: var(--space-1);
+  }
+  .segments button {
+    padding-inline: var(--space-2);
+  }
+  @media (max-width: 24rem) {
+    button.component-choice {
+      grid-template-columns: auto minmax(0, 1fr);
+      font-size: var(--text-small);
+    }
+    .component-choice > svg {
+      display: none;
+    }
   }
   :global(.asset-drawer.p-dialog) {
     inline-size: 100vw;

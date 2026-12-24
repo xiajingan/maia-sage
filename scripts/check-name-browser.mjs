@@ -23,12 +23,11 @@ async function checkCursorPages(page, { apiPath, refresh, firstItem, nextItem, f
   const cursor = "2";
   await page.route(isList, async (route) => {
     const after = new URL(route.request().url()).searchParams.get("cursor");
-    const counts = apiPath.endsWith("/fixed-tasks") ? { totalCount: removed ? 1 : 2, needsAttentionCount: 0 } : {};
-    if (after === null) return route.fulfill({ json: { ...counts, items: [firstItem], nextCursor: cursor } });
+    if (after === null) return route.fulfill({ json: { items: [firstItem], nextCursor: cursor } });
     assert.equal(after, cursor);
     cursoredReads++;
     await (latestPage ?? hold);
-    return route.fulfill({ json: { ...counts, items: removed ? [] : [nextItem], ...(apiPath.endsWith("/accounts") && { nextCursor: null }) } });
+    return route.fulfill({ json: { items: removed ? [] : [nextItem], ...(apiPath.endsWith("/accounts") && { nextCursor: null }) } });
   });
   const pager = page.getByRole("navigation", { name: "列表分页" });
   const next = pager.getByRole("button", { name: "下一页" });
@@ -1072,9 +1071,6 @@ try {
   await accountsPage.route("**/api/mud/v1/terminals?*", (route) =>
     route.fulfill({ json: { items: [resourceTerminal], nextCursor: null } }),
   );
-  await accountsPage.route("**/api/mint/v1/terminals/101/task-queue", route =>
-    route.fulfill({ json: { current: null, waitingCount: 0 } }),
-  );
   const longTerminalName = "前台电脑 · 上海办公区长名称用于验证窄屏显示";
   await accountsPage.route("**/api/mud/v1/accounts", async (route) => {
     if (mode === "account-timing") await new Promise((resolve) => globalThis.setTimeout(resolve, 120));
@@ -1224,21 +1220,16 @@ try {
   const taskAccountRequests = [];
   await taskAccountsPage.route("**/api/mud/v1/accounts", (route) =>
     route.fulfill({ json: { items: [], nextCursor: null } }));
-  await taskAccountsPage.route("**/api/mint/v1/fixed-tasks?*", (route) => route.fulfill({ json: { totalCount: 1, needsAttentionCount: 0, items: [{
-    taskId: "501", name: "合成任务", type: "fixed_test_send", accountId: "125", status: "queued",
-    createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
-  }] } }));
   await taskAccountsPage.route("**/api/mint/v1/execution-tasks*",route=>route.fulfill({json:{items:[]}}));
   await taskAccountsPage.route("**/api/mud/v1/automation-assets*",route=>route.fulfill({json:{items:[]}}));
-  await taskAccountsPage.route("**/api/mint/v1/fixed-tasks/options{,?*}", (route) => route.fulfill({ json: {
-    accounts: [], flowAccounts: [{ accountId: "125", label: "合成备用名称" }],
-    types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
+  await taskAccountsPage.route("**/api/mint/v1/execution-tasks/options{,?*}", (route) => route.fulfill({ json: {
+    accounts: [{ accountId: "125", label: "合成备用名称" }],
   } }));
   await taskAccountsPage.route("**/api/mud/v1/work-account-name-config", (route) => {
     const input = route.request().postDataJSON();
     taskAccountRequests.push(input);
     return route.fulfill({ json: {
-      pageKey: "fixed_tasks", pageUrl: origin + "/workspaces/1/fixed-tasks",
+      pageKey: "fixed_tasks", pageUrl: origin + "/workspaces/1/tasks",
       source: "installation_binding", environment: "web",
       instanceId: "20", scopeVersion: "1", corpId: "synthetic-corp", agentId: "300",
       timestamp: Math.floor(Date.now() / 1000), nonceStr: "1".repeat(32),
@@ -1246,32 +1237,14 @@ try {
       references: [{ accountId: "125", userId: "synthetic-userid", type: "userName" }], nextCursor: null,
     } });
   });
-  await taskAccountsPage.goto(origin + "/workspaces/1/fixed-tasks");
-  await expect(taskAccountsPage.getByRole("cell", { name: "合成成员甲" })).toBeVisible();
+  await taskAccountsPage.goto(origin + "/workspaces/1/tasks");
   await taskAccountsPage.getByRole("button", { name: "创建任务" }).click();
   const publishAccount = taskAccountsPage.getByRole("group", { name: "执行账号" });
   await publishAccount.getByRole("radio", { name: /合成成员甲/ }).check();
-  assert.ok(taskAccountRequests.length >= 2);
+  assert.ok(taskAccountRequests.length >= 1);
   assert.ok(taskAccountRequests.every(({ pageKey, accountIds }) =>
     pageKey === "fixed_tasks" && accountIds.join(",") === "125"));
   await taskAccountsPage.getByRole("button", { name: "关闭" }).click();
-  const taskRecord = {
-    type: "fixed_test_send", accountId: "125", status: "queued",
-    createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
-  };
-  await taskAccountsPage.route("**/api/mint/v1/fixed-tasks/502{,?*}", (route) => route.fulfill({ json: {
-    taskId: "502", status: "queued", todo: { todoId: "602", status: "queued", reason: "retry_wait" },
-    execution: { executionId: "702", status: "failed", startedAt: null },
-  } }));
-  await checkCursorPages(taskAccountsPage, {
-    apiPath: "/api/mint/v1/fixed-tasks", refresh: "刷新任务", backLabel: "返回任务列表",
-    openDetail: taskAccountsPage.getByRole("link", { name: "末页任务" }),
-    detailFact: taskAccountsPage.getByRole("heading", { name: "末页任务" }),
-    firstItem: { ...taskRecord, taskId: "501", name: "首页任务" },
-    nextItem: { ...taskRecord, taskId: "502", name: "末页任务" },
-    firstRecord: taskAccountsPage.getByRole("rowheader", { name: "首页任务" }),
-    nextRecord: taskAccountsPage.getByRole("rowheader", { name: "末页任务" }),
-  });
   await taskAccountsPage.close();
 
   // TC-SAGE-009: a signed-in overview prepares the exact accounts URL in the

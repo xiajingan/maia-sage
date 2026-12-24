@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { WorkApi } from "../../api/work-plugins";
 import Button from "primevue/button";
 import QRCode from "qrcode";
 import {
@@ -10,7 +11,7 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
-import type { PluginApi, WecomApi } from "../../api/mud";
+import type { WecomApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import ListToolbar from "../../ui/ListToolbar.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
@@ -24,7 +25,7 @@ import WecomOperations from "../plugins/WecomOperations.vue";
 import WecomInstallationFacts from "./WecomInstallationFacts.vue";
 import { installationStatus } from "./wecom-status";
 const props = defineProps<{
-  api: WecomApi & Partial<Pick<PluginApi, "listWecomPluginOperations">>;
+  api: WecomApi & {work?:WorkApi};
   session: ReturnType<typeof createSessionController>;
   workspaceId: string;
   returnOperationId?: string;
@@ -35,7 +36,7 @@ const emit = defineEmits<{
   operation: [id: string];
   contacts: [instanceId: string];
   terminals: [event: globalThis.MouseEvent];
-  pluginSource: [event: globalThis.MouseEvent, path: string, itemId: string];
+  operationSource: [event: globalThis.MouseEvent, path: string, itemId: string];
   instance: [instanceId: string, position?: ListPosition];
 }>();
 const page = createWecomPage({
@@ -382,13 +383,13 @@ onBeforeUnmount(page.dispose);
     <WecomOperations
       v-if="
         !operationId && currentInstallation && hasConfirmedWecomInstallation(currentInstallation) &&
-          !state.listBusy && !state.listError && api.listWecomPluginOperations
+          !state.listBusy && !state.listError && api.work
       "
       :key="currentInstallation.instanceId + ':' + currentInstallation.authorizationVersion + ':' + currentInstallation.scopeVersion"
       :workspace-id="workspaceId"
       :instance-id="currentInstallation.instanceId"
       :return-operation-id="returnOperationId"
-      @source="(event, path, itemId) => emit('pluginSource', event, path, itemId)"
+      @source="(event, path, itemId) => emit('operationSource', event, path, itemId)"
     />
     <section
       v-if="state.instances && (state.instances.items.length > 1 || state.instances.nextCursor || state.instanceCursor)"

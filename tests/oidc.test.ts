@@ -264,13 +264,15 @@ test.each([
   "/workspaces/1/wecom/install-operations/10",
   "/workspaces/1/wecom/instances/20",
   "/workspaces/1/channel-app-instances/20/contacts",
-  "/workspaces/1/fixed-tasks/20",
+  "/workspaces/1/tasks",
   "/workspaces/1/accounts/20/readiness",
 ])("稳定返回路径%s按白名单接受", (path) => {
   expect(businessReturnPath(path, config.apiBaseUrl)).toBe(path);
 });
 test.each([
   "/workspaces/0/wecom",
+  "/workspaces/1/fixed-tasks/20",
+  "/workspaces/1/fixed-tasks",
   "/workspaces/9223372036854775808/wecom",
   "/terminals?code=secret",
   "/workspaces/1/accounts/0/readiness",

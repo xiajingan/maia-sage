@@ -201,7 +201,7 @@ try {
       });
     if (path.endsWith("/members"))
       return route.fulfill({ json: { items: [], nextCursor: null } });
-    if (path.endsWith("/work-plugins/operations"))
+    if (path.endsWith("/automation-assets/operations"))
       return route.fulfill({ json: { items: [] } });
     if (path.endsWith("/channel-app-instances")) {
       instanceReads++;

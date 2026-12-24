@@ -1,24 +1,11 @@
 <script setup lang="ts">
 import { computed, toRef } from "vue";
-import { type Step, type Resource } from "./action-flow";
+import { type Step } from "./action-flow";
 const props = defineProps<{
   step: Step;
   describe: (path: string) => string;
-  stepResources?: Resource[];
-  actionId?: string;
-  resourcePath?: (id: string) => string;
 }>();
 const step = toRef(props, "step");
-const usedResources = computed(() =>
-  props.stepResources?.filter((r) =>
-    r.builtinSource?.uses.some(
-      (use) =>
-        use.actionId === props.actionId &&
-        step.value?.kind === "operation" &&
-        use.stepIds.includes(step.value.type),
-    ),
-  ),
-);
 const wait = computed(() =>
   step.value.kind === "operation"
     ? step.value.input_mapping.wait_seconds
@@ -38,19 +25,5 @@ const wait = computed(() =>
             : "—"
       }}</span>
     <span v-if="step.kind === 'operation' && step.input_mapping.recheck">原步骤已开启额外复核</span>
-  </div>
-  <div
-    v-if="usedResources?.length"
-    class="flow-route builtin-source-links"
-  >
-    <strong>内置资源</strong>
-    <a
-      v-for="r in usedResources"
-      :key="r.id"
-      :href="resourcePath?.(r.id)"
-      target="_blank"
-      rel="noopener"
-      :aria-label="r.definition.name + '（新窗口查看）'"
-    >{{ r.definition.name }} ↗</a>
   </div>
 </template>

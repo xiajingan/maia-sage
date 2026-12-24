@@ -8,7 +8,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
 import { checkWecomSend } from "./check-wecom-send.mjs";
-import { checkAffectedTasks } from "./check-affected-tasks.mjs";
 import { checkTerminalAccess } from "./check-terminal-access.mjs";
 import { checkTerminalBindingControls } from "./check-terminal-binding-controls.mjs";
 import { checkTerminalWecomExit } from "./check-terminal-wecom-exit.mjs";
@@ -67,7 +66,7 @@ const server = createServer(async (request, response) => {
       "/account",
       "/wecom/terminal-binding",
       "/wecom/terminal-binding/return",
-    ].includes(path) || /^\/workspaces\/[1-9]\d*\/(?:fixed-tasks(?:\/[1-9]\d*)?|accounts(?:\/[1-9]\d*\/readiness)?)$/.test(path)
+    ].includes(path) || /^\/workspaces\/[1-9]\d*\/(?:tasks|accounts(?:\/[1-9]\d*\/readiness)?)$/.test(path)
   ) {
     const nonce = randomBytes(18).toString("base64url");
     response.writeHead(200, {
@@ -1024,25 +1023,7 @@ try {
   await expect(card("101")).toHaveCount(0);
   failed = false;
   await page.getByRole("link", { name: "终端", exact: true }).click();
-  await checkAffectedTasks({
-    page,
-    origin,
-    card,
-    recoverTerminal: (recoveredAt) => {
-      list = list.map((item) =>
-        item.terminalId === "102"
-          ? {
-              ...sample,
-              terminalId: item.terminalId,
-              readiness: {
-                ...readiness,
-                runtime: { ...readiness.runtime, observedAt: recoveredAt },
-              },
-            }
-          : item,
-      );
-    },
-  });
+  await expect(page.getByText(/查看受影响任务|同步固定任务配置|任务队列/)).toHaveCount(0);
   await checkTerminalAccess({ page, card, sample, setTerminals: (items) => { list = items; } });
   // TC-SAGE-006. The account route uses only its independently authorized view.
   let accountReads = 0;
@@ -1111,273 +1092,14 @@ try {
   await expect(page.getByRole("listitem").getByText("未绑定终端", { exact: true })).toBeVisible();
   await expect(page.getByText("还没有工作账号")).toHaveCount(0);
 
-  // TC-SAGE-016 Historical tasks retain their waiting state and version details.
-  const endpoint = "**/api/mint/v1/fixed-tasks";
-  const taskPath = `${origin}/workspaces/1/fixed-tasks`;
-  const testLabel = "给企鹅发送固定测试消息";
-  let waitingReason = "terminal_offline";
-  await page.route("**/api/mint/v1/execution-tasks*",route=>route.fulfill({json:{items:[]}}));
-  await page.route(endpoint + "{,?*}", (route) => route.fulfill({ json: {
-    totalCount: 1, needsAttentionCount: 0,
-    items: [{
-      taskId: "501", name: testLabel, type: "fixed_test_send", accountId: "125",
-      status: "queued", waitingReason,
-      createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
-    }],
-  } }));
-  await expect(page.getByRole("link",{name:/工作插件|插件自动同步/})).toHaveCount(0);
-  const tasksTab = page.getByRole("link", { name: "任务", exact: true });
-  await tasksTab.click();
-  await expect(page).toHaveURL(taskPath);
-  await expect(tasksTab).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("table", { name: "任务" })).toContainText("等待终端上线");
-  await expect(page.getByRole("table", { name: "任务" })).toContainText("截止");
-  await expect(page.getByRole("table", { name: "任务" }).getByRole("columnheader")).toHaveText(["任务名称", "执行目标", "任务状态", "发布时间"]);
-  await page.setViewportSize({ width: 375, height: 812 });
-  for (const size of ["24px", "32px"]) {
-    await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size);
-    const name = page.getByRole("link", { name: testLabel });
-    await expect(name).toBeVisible();
-    const widths = await name.evaluate(link => ({
-      name: link.closest("th").getBoundingClientRect().width, table: link.closest("table").getBoundingClientRect().width,
-      overflow: document.documentElement.scrollWidth > innerWidth,
-    }));
-    assert(widths.name >= widths.table * 0.65 && !widths.overflow, JSON.stringify(widths));
-  }
-  await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
-  waitingReason = "retry_wait";
-  await expect(page.getByRole("table", { name: "任务" })).toContainText("准备执行时中断，等待自动重试", { timeout: 6500 });
-  await page.route(endpoint + "/501{,?*}", (route) => {
-    assert.equal(new URL(route.request().url()).searchParams.get("includePublishedAction"), "true");
-    return route.fulfill({ json: {
-      taskId: "501", status: "queued", todo: { todoId: "601", status: "queued", reason: "retry_wait" },
-      execution: { executionId: "701", status: "failed", startedAt: null },
-      publishedAction: { id: "801", version: 2 },
-    } });
-  });
-  await page.getByRole("link", { name: testLabel }).click();
-  await expect(page).toHaveURL(`${taskPath}/501`);
-  await expect(page.getByText("准备执行时中断，等待自动重试")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "上一次执行 701" })).toBeVisible();
-  await expect(page.getByText("Action 801 · v2", { exact: true })).toBeVisible();
-  await expect(page.getByText("发送状态", { exact: true })).toHaveCount(0);
-  let detailReads = 0;
-  await page.route(endpoint + "/501{,?*}", (route) => {
-    detailReads++;
-    return route.fulfill({ json: {
-      taskId: "501", status: "needs_attention", todo: { todoId: "601", status: "outcome_unknown", reason: "device_unknown" },
-      execution: { executionId: "701", status: "outcome_unknown", startedAt: null },
-    } });
-  });
-  const detail = page.getByRole("region", { name: "任务状态" });
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    await button("刷新任务详情").click();
-    await expect.poll(() => detailReads).toBe(attempt);
-    await expect(page.getByRole("heading", { name: testLabel, exact: true })).toBeVisible();
-    await expect(detail.getByRole("region", { name: "执行记录" })).toContainText("结果未知");
-    await expect(detail).toContainText("可刷新任务详情，核对同一任务的执行结果。");
-    await expect(detail.getByText("已完成", { exact: true })).toHaveCount(0);
-  }
-  await expect(button("按原版本重试")).toHaveCount(0);
-  const sendResult = detail.getByRole("region", { name: "任务结果" });
-  const checkSend = async (status, actionStatus, steps, expected, id = "1") => {
-    const response = {
-      taskId: "501", publishedAction: { id, version: 11 },
-      status: status === "outcome_unknown" ? "needs_attention" : status,
-      todo: { todoId: "601", status, reason: status === "outcome_unknown" ? "device_unknown" : null },
-      execution: { executionId: "701", status, startedAt: "2026-12-05T08:01:00.000Z", actionStatus, steps },
-    };
-    await page.route(endpoint + "/501{,?*}", route => route.fulfill({ json: response }), { times: 1 });
-    await button("刷新任务详情").click();
-    await expect(sendResult).toContainText(expected);
-  };
-  const failedCheck = stepId => ({
-    stepId, path: ["submit:3"], iteration: 0, durationMs: 16, status: "failed",
-    reason: "CONDITION_FAILED", conditionMet: false, failFast: true,
-  });
-  await checkSend("failed", "failed", [failedCheck("draft_matches")], "未能确认草稿与任务正文一致");
-  await expect(sendResult).toContainText("本次动作未提交消息");
-  await checkSend("outcome_unknown", "unknown", [failedCheck("before_ready")], "请勿重复发送");
-  await expect(sendResult).not.toContainText("未提交");
-  await expect(button("按原版本重试")).toHaveCount(0);
-  await checkSend("succeeded", "succeeded", [], "已确认消息发送成功");
-  await expect(sendResult).toContainText("已发出");
-  for (const [sendStatus, label, execution] of [
-    ["unknown", "未知", null],
-    ["not_sent", "未发出", {executionId: "701", status: "failed", actionStatus: "failed", startedAt: null}],
-    ["sent", "已发出", {executionId: "701", status: "succeeded", actionStatus: "succeeded", startedAt: null}],
-  ]) {
-    await page.route(endpoint + "/501{,?*}", route => route.fulfill({ json: {
-      taskId: "501", status: "succeeded",
-      publishedAction: { id: "1", version: 15 }, canRetry: true,
-      todo: { todoId: "601", status: "succeeded", reason: null }, execution, sendStatus,
-    } }), { times: 1 });
-    await button("刷新任务详情").click();
-    await expect(sendResult).toContainText("待办已完成");
-    await expect(sendResult.getByText("发送状态", { exact: true })).toBeVisible();
-    await expect(sendResult.getByText(label, { exact: true })).toBeVisible();
-    if (sendStatus !== "sent") await expect(sendResult).not.toContainText("发送成功");
-    if (sendStatus === "unknown") {
-      await expect(sendResult).toContainText("请勿重复发送");
-      await expect(detail).toContainText("暂无执行记录");
-    }
-    if (sendStatus === "not_sent")
-      await expect(detail.getByRole("region", { name: "执行记录" })).toContainText("失败");
-    await expect(button("按原版本重试")).toHaveCount(0);
-  }
-  let retried = false;
-  await page.route(endpoint + "/501{,?*}", route => route.fulfill({ json: {
-    taskId:"501",status:retried?"queued":"failed",canRetry:!retried,
-    todo:{todoId:"601",status:retried?"queued":"failed",reason:null},
-    execution:retried?null:{executionId:"701",status:"failed",startedAt:"2026-12-05T08:01:00.000Z",
-      actionStatus:"failed",steps:[
-        {stepId:"locate",iteration:0,durationMs:7,status:"failed",attemptCount:2,detailsExpired:true},
-        {stepId:"click",iteration:0,durationMs:3,status:"failed",attemptCount:1,
-          attemptDetails:[{attemptNo:1,startOffsetMs:0,endOffsetMs:3,outcome:"failed",reason:"NOT_FOUND"}]}
-      ]}
-  } }));
-  await page.route(endpoint+"/retry",route=>{
-    assert.deepEqual(route.request().postDataJSON(),{taskId:"501",executionId:"701"});
-    assert.equal(retried,false);
-    retried=true;
-    return route.fulfill({json:{taskId:"501",todoId:"601"}});
-  });
-  await button("刷新任务详情").click();
-  await expect(detail).toContainText("尝试 2 次");
-  await expect(detail).toContainText("逐次明细已到期");
-  await page.getByText("查看逐次明细").click();
-  await expect(detail).toContainText("第 1 次 · 失败 · 3 毫秒");
-  await button("按原版本重试").click();
-  await button("取消").click();
-  assert.equal(retried,false);
-  await button("按原版本重试").click();
-  await button("确认重试").click();
-  await expect.poll(()=>retried).toBe(true);
-  await expect(button("按原版本重试")).toHaveCount(0);
-  await button("返回任务列表").click();
-  await expect(page).toHaveURL(taskPath);
-  // Third-page item is discoverable from page one. Search and counts come from the same authorized collection.
-  const collection = Array.from({ length: 45 }, (_, i) => ({
-    taskId: String(501 + i), accountId: i === 43 ? "222" : "125", type: "fixed_test_send",
-    name: i === 43 ? "独立核验任务" : "批次任务 " + i, status: i === 43 ? "needs_attention" : "succeeded",
-    createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
-  }));
-  const taskQueryReads = [];
-  let releaseOld;
-  const stale = new Promise(resolve => { releaseOld = resolve; });
-  await page.route(endpoint + "{,?*}", async route => {
-    const params = new URL(route.request().url()).searchParams;
-    assert.equal(params.get("includeCounts"), "true");
-    const q = params.get("q") ?? "";
-    const accountId = params.get("accountId");
-    const state = params.get("status");
-    const cursor = Number(params.get("cursor") ?? 0);
-    taskQueryReads.push({ q, state, cursor, accountId });
-    if (q === "旧查询") await stale;
-    const searched = collection.filter(item => (!accountId || item.accountId === accountId)
-      && (item.name.includes(q) || item.accountId === q));
-    const matching = searched.filter(item => !state || item.status === state);
-    return route.fulfill({ json: {
-      items: matching.slice(cursor, cursor + 20), totalCount: matching.length,
-      needsAttentionCount: searched.filter(item => item.status === "needs_attention").length,
-      ...(matching.length > cursor + 20 && { nextCursor: String(cursor + 20) }),
-    } });
-  });
-  await page.route(endpoint + "/544{,?*}", route => route.fulfill({ json: {
-    taskId: "544", status: "needs_attention", todo: { todoId: "610", status: "outcome_unknown", reason: "session_lost" },
-    execution: { executionId: "710", status: "outcome_unknown", startedAt: null },
-  } }));
-  await button("刷新任务").click();
-  const toolbar = page.getByRole("group", { name: "任务搜索与筛选" });
-  const query = toolbar.getByRole("searchbox", { name: "搜索任务名称或完整执行账号 ID" });
-  const accountSearch = toolbar.getByRole("searchbox", { name: "按完整执行账号 ID 筛选" });
-  const priority = toolbar.getByRole("button", { name: /^需要处理/ });
-  const thirdPageTask = page.getByRole("link", { name: "独立核验任务" });
-  await expect(toolbar).toContainText("45 项任务");
-  await expect(thirdPageTask).toHaveCount(0);
-  await priority.click();
-  await expect(thirdPageTask).toBeVisible();
-  assert.equal(taskQueryReads.at(-1).cursor, 0);
-  await toolbar.getByRole("combobox").selectOption("succeeded");
-  await expect(toolbar).toContainText("44 项任务");
-  await expect(priority).toHaveText(/需要处理\s*1/);
-  await query.fill("222");
-  await expect(toolbar).toContainText("0 项任务");
-  await expect(priority).toHaveText(/需要处理\s*1/);
-  await priority.click();
-  await accountSearch.fill("abc");
-  await expect(accountSearch).toHaveAttribute("aria-invalid", "true");
-  await accountSearch.fill("125");
-  await expect(toolbar).toContainText("0 项任务");
-  await accountSearch.fill("222");
-  await expect(thirdPageTask).toBeVisible();
-  assert.equal(taskQueryReads.at(-1).accountId, "222");
-  await thirdPageTask.click();
-  await expect(page.getByRole("heading", { name: "独立核验任务" })).toBeFocused();
-  await expect(page.getByRole("region", { name: "任务结果" })).toContainText("结果未知");
-  await expect(page.getByRole("region", { name: "任务结果" })).not.toContainText("手动发送");
-  await button("返回任务列表").click();
-  await expect(query).toHaveValue("222");
-  await expect(accountSearch).toHaveValue("222");
-  await expect(priority).toHaveAttribute("aria-pressed", "true");
-  await expect(thirdPageTask).toBeFocused();
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-  await expect(thirdPageTask).toBeVisible();
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await query.fill("旧查询");
-  await expect.poll(() => taskQueryReads.at(-1).q).toBe("旧查询");
-  await query.fill("独立核验");
-  await expect(thirdPageTask).toBeVisible();
-  releaseOld();
-  await expect(thirdPageTask).toBeVisible();
-  await query.fill("没有此任务");
-  await expect(toolbar).toContainText("0 项任务");
-  await expect(priority).toHaveText(/需要处理\s*0/);
-  await expect(page.getByText("没有匹配的任务。可修改搜索词或切换状态。")).toBeVisible();
-
-  // 上游任务只读。排队、普通失败和未知结果均不代表可以手动重发。
-  const manualNotice = "未自动完成，请本人核对会话和发送记录后在企微手动发送。";
-  const upstream = {
-    taskId: "901", name: "企微单聊", type: "send_message", accountId: "125",
-    createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
-  };
-  let manual = false;
-  await page.route(endpoint + "{,?*}", route => route.fulfill({ json: {
-    totalCount: 2, needsAttentionCount: 0, items: [
-      { ...upstream, ...(manual ? { status: "failed", manualSendRequired: true }
-        : { status: "queued", waitingReason: "terminal_offline" }) },
-      { ...upstream, taskId: "902", name: "普通失败", status: "failed" },
-    ],
-  } }));
-  await page.route(endpoint + "/901{,?*}", route => route.fulfill({ json: manual ? {
-    taskId: "901", status: "failed", manualSendRequired: true,
-    todo: { todoId: "801", status: "failed", reason: null },
-    execution: { executionId: "903", status: "failed", startedAt: null },
-  } : {
-    taskId: "901", status: "queued", todo: { todoId: "801", status: "queued", reason: null }, execution: null,
-  } }));
-  await page.goto(taskPath);
-  const messages = page.getByRole("table", { name: "任务" });
-  await expect(messages).toContainText("等待终端上线");
-  await expect(messages).not.toContainText("手动发送");
-  await page.getByRole("link", { name: "企微单聊" }).click();
-  const result = page.getByRole("region", { name: "任务结果" });
-  await expect(result).toContainText("排队中");
-  await expect(result).not.toContainText("手动发送");
-  manual = true;
-  await button("刷新任务详情").click();
-  await expect(result).toContainText(manualNotice);
-  await expect(result).not.toContainText("已完成");
-  await expect(button("按原版本重试")).toHaveCount(0);
-  await button("返回任务列表").click();
-  await expect(messages.getByRole("row", { name: /企微单聊/ })).toContainText(manualNotice);
-  await expect(messages.getByRole("row", { name: /普通失败/ })).not.toContainText("手动发送");
-  await expect(messages).not.toContainText("已完成");
+  await page.route("**/api/mint/v1/execution-tasks",route=>route.fulfill({json:{items:[]}}));
+  await page.getByRole("link",{name:"任务",exact:true}).click();
+  await expect(page).toHaveURL(origin+"/workspaces/1/tasks");
+  await expect(page.getByText(/历史记录|模板任务/)).toHaveCount(0);
   await expect(button("创建任务")).toBeVisible();
   assert.deepEqual(errors, []);
   console.log(
-    `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微账号页、企微退出确认、专属 ZIP、键盘与移动布局通过`,
+    `Chrome ${browser.version()} 终端页面、接入管理、执行观测、任务入口、企微账号页、企微退出确认、专属 ZIP、键盘与移动布局通过`,
   );
 } finally {
   await browser?.close();

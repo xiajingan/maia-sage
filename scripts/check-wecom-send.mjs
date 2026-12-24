@@ -27,21 +27,11 @@ export async function checkWecomSend(browser, origin) {
       },
     }),
   );
-  const endpoint = "**/api/mint/v1/fixed-tasks";
+  const endpoint = "**/api/mint/v1/execution-tasks";
   await page.route(endpoint + "/options{,?*}", (route) =>
     route.fulfill({
       json: {
-        accounts: [{ accountId: "999", label: "原账号" }],
-        types: [
-          {
-            type: "fixed_test_send",
-            label: "固定测试发送",
-            recipient: "企鹅",
-            text: "maia 任务实测",
-          },
-        ],
-        flows: [],
-        flowAccounts: [
+        accounts: [
           { accountId: "125", label: "工作账号甲" },
           { accountId: "126", label: "工作账号乙" },
         ],
@@ -87,22 +77,14 @@ export async function checkWecomSend(browser, origin) {
           },
     });
   });
-  await page.route(endpoint + "/publish", (route) => {
+  await page.route(endpoint, (route) => {
+    if(route.request().method()==="GET") return route.fulfill({json:{items:[]}});
     sent.push(route.request().postDataJSON());
     return route.fulfill({
       status: 503,
       json: { code: "RESULT_UNKNOWN", message: "原始报错" },
     });
   });
-  await page.route(endpoint + "{,?*}", (route) =>
-    route.fulfill({
-      json: { totalCount: 0, needsAttentionCount: 0, items: [] },
-    }),
-  );
-  // TC-SAGE-016
-  await page.route("**/api/mint/v1/execution-tasks*", (route) =>
-    route.fulfill({ json: { items: [] } }),
-  );
   const definition = {
     name: "问候",
     environment: "wecom",
@@ -131,7 +113,7 @@ export async function checkWecomSend(browser, origin) {
   await page.route("**/api/mud/v1/automation-assets*", (route) =>
     route.fulfill({ json: { items: [template] } }),
   );
-  await page.goto(origin + "/workspaces/1/fixed-tasks");
+  await page.goto(origin + "/workspaces/1/tasks");
   await button("创建任务").click();
   await page.getByRole("radio", { name: /工作账号甲/ }).check();
   const choice = page.getByRole("combobox", { name: "执行模板" });
@@ -202,7 +184,6 @@ export async function checkWecomSend(browser, origin) {
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0], {
     accountId: "126",
-    type: "execution_template",
     requestId: sent[0].requestId,
     templateId: "79",
     templateVersion: 2,

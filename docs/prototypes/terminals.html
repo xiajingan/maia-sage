@@ -748,6 +748,9 @@ tbody tr:last-child td {
 @media (max-width: 48rem) {
   .workspace-nav > ul { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: start; }
   .workspace-nav > ul > li { flex: auto; }
+  .workspace-nav .environment-nav { display: contents; }
+  .workspace-nav .environment-nav > ul { display:flex; flex-wrap:wrap; inline-size:100%; margin:0; }
+  .workspace-nav .environment-nav > ul > li { flex:auto; }
 }
 .compact-header .page-heading, .accessible-heading {
   position: absolute;
@@ -1034,7 +1037,7 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 .preview-menu button { display: block; inline-size: 100%; text-align: start; }
 .preview-menu button + button { margin-block-start: var(--space-1); }</style></head><body>
 <a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span><button id="logout">退出登录</button></div></header>
-<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html" aria-current="page">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="fixed-tasks.html">任务</a><a href="plugins.html">工作插件</a></nav></aside><main id="main" tabindex="-1">
+<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html" aria-current="page">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="tasks.html">任务</a><a href="action-editor.html">执行动作</a></nav></aside><main id="main" tabindex="-1">
 <div id="terminal-overview">
 <header class="page-header"><div class="page-header-row"><h1 class="accessible-heading" id="terminal-page-title">终端</h1><div class="page-actions"><button class="primary" id="add">添加终端</button></div></div></header>
 <section class="panel terminal-collection" aria-labelledby="terminal-page-title">
@@ -1390,7 +1393,7 @@ function record(id, name, state, sandbox=false) {
   const access=revoked?'已解除接入':paused?'已暂停':'已激活';
   const config=unknown||state==='low'?'未上报':(previous?'配置状态待确认':'待应用')+'<p class="muted">期望第 3 版，发布于 '+seen+'</p><p class="muted">最近应用第 2 版，应用于 '+seen+'</p>';
   const facts=[['接入状态',access],['终端 ID',id],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':(state==='low'?'0.1.0':'0.2.0')+'<p class="muted">最低 Celt 版本为 0.2.0。</p>'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime+(unknown?'':'<p class="muted">'+(previous?'上次检查 ':'检查时间 ')+seen+'</p>')],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
-  facts.push(['当前可见执行',id==='101'?'给客户 A 发送固定测试消息 · 准备执行':'无'],['可见等待数',id==='101'?'2':'0']);
+
   const displayName=terminalNames.get(id);
   if(displayName){
     facts.splice(1,0,['Windows 设备名',name]);
@@ -1403,7 +1406,7 @@ function record(id, name, state, sandbox=false) {
   const unknownAccess=state==='access-unknown';
   const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="rename">重命名</button><button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
   const unbind=terminalBinding.bound&&id==='101'&&state!=='access-use'&&!revoked?'<button data-access="unbind">解绑企微账号</button>':'';
-  const menu='<div class="preview-menu-anchor"><button id="terminal-more-'+id+'" data-menu="'+id+'" aria-expanded="false" aria-controls="preview-menu-'+id+'">更多</button><div class="panel preview-menu" id="preview-menu-'+id+'" hidden>'+accessActions+unbind+'<button '+(id==='101'?'id="show-affected-tasks"':'')+' data-affected>查看受影响任务</button></div></div>';
+  const menu=accessActions||unbind?'<div class="preview-menu-anchor"><button id="terminal-more-'+id+'" data-menu="'+id+'" aria-expanded="false" aria-controls="preview-menu-'+id+'">更多</button><div class="panel preview-menu" id="preview-menu-'+id+'" hidden>'+accessActions+unbind+'</div></div>':'';
   const message={
     'access-unknown':'接入变更结果未知，请核对当前终端状态。',
     'access-conflict':'接入状态已变化，已核对当前状态。',
@@ -1487,7 +1490,6 @@ byId('view').addEventListener('click',(event)=>{
   const trigger=byId('terminal-more-'+id);
   closeMenu(trigger);
   trigger.focus();
-  if(button.hasAttribute('data-affected')) affectedTasks.open();
   if(action==='rename'){
     renameId=id;
     byId('rename-name').value=byId('terminal-name-'+id).textContent;
@@ -1543,75 +1545,4 @@ byId('revoke-form').onsubmit=(event)=>{
 };
 byId('logout').onclick=()=>{location.href='personal-workspace.html#signed-out'};
 render();
-</script><dialog id="affected-task-dialog" class="panel terminal-dialog" aria-labelledby="affected-tasks-title">
-  <div class="notice">
-    <div><h2 id="affected-tasks-title">受影响任务</h2><p class="muted">前台电脑</p></div>
-    <label>预览任务状态 <select id="affected-task-state">
-      <option value="ready">正常</option><option value="loading">加载</option><option value="empty">空</option>
-      <option value="error">错误</option><option value="denied">无权</option>
-    </select></label>
-    <div id="affected-task-results"></div>
-    <div class="terminal-actions" id="affected-task-actions"></div>
-  </div>
-</dialog>
-<div id="task-detail-view" hidden>
-  <header class="page-header">
-    <div class="page-breadcrumb"><button data-back-task>返回终端</button></div>
-    <div class="page-header-row">
-      <h1 tabindex="-1">任务详情</h1>
-      <div class="page-actions"><button data-refresh-task>刷新任务详情</button></div>
-    </div>
-  </header>
-  <section class="panel" aria-label="任务状态"><div id="task-detail-content" class="notice"></div></section>
-</div>
-<script>
-const affectedTasks = (() => {
-  const dialog = byId('affected-task-dialog');
-  const state = byId('affected-task-state');
-  const detail = byId('task-detail-view');
-  const terminals = byId('terminal-overview');
-  let secondPage = false;
-  let taskId;
-  function render() {
-    const copy = {
-      loading: '<p role="status">正在读取受影响任务…</p>',
-      empty: '<p role="status">当前页没有可查看的受影响任务。</p>',
-      error: '<p role="alert">暂时无法读取受影响任务，请重试。</p>',
-      denied: '<p role="alert">当前无法查看此范围的受影响任务。</p>',
-    };
-    const id = secondPage ? '502' : '501';
-    const reason = secondPage ? '终端不具备执行条件' : '执行期间终端连接中断';
-    byId('affected-task-results').innerHTML = copy[state.value] ?? '<p role="status">当前范围可查看 2 条记录。</p><div class="table-scroll"><table><thead><tr><th scope="col">任务或待办</th><th scope="col">影响原因</th></tr></thead><tbody><tr><th scope="row"><a href="#task-'+id+'" data-task="'+id+'">任务 '+id+'</a></th><td>'+reason+'</td></tr></tbody></table></div>';
-    const pageAction = state.value === 'ready' ? (secondPage ? '<button data-first>任务列表首页</button>' : '<button data-next>下一页任务</button>') : '';
-    byId('affected-task-actions').innerHTML = '<button data-close-tasks autofocus>关闭</button>'+(state.value === 'denied' ? '' : '<button data-refresh-tasks '+(state.value === 'loading' ? 'disabled' : '')+'>'+(state.value === 'error' ? '重试读取' : '刷新任务列表')+'</button>')+pageAction;
-  }
-  function renderDetail() {
-    const unknown = taskId === '501';
-    byId('task-detail-content').innerHTML = '<div class="terminal-title"><h2>任务 '+taskId+'</h2><span class="status-text" data-tone="warning">需要处理</span></div><section aria-label="待办"><h3>待办 '+(unknown ? '601' : '602')+'</h3><dl class="terminal-facts"><div><dt>待办状态</dt><dd>'+(unknown ? '结果未知' : '需要处理')+'</dd></div><div><dt>影响原因</dt><dd>'+(unknown ? '执行期间终端连接中断' : '终端不具备执行条件')+'</dd></div></dl></section>'+(unknown ? '<section aria-label="执行记录"><h3>执行记录 701</h3><dl class="terminal-facts"><div><dt>执行状态</dt><dd>结果未知</dd></div><div><dt>开始时间</dt><dd>'+seen+'</dd></div></dl></section><section aria-label="下一步"><h3>下一步</h3><p>可刷新任务详情，核对同一任务的执行结果。</p></section>' : '<p>暂无执行记录。</p>');
-  }
-  state.onchange = render;
-  dialog.onclick = (event) => {
-    const target = event.target;
-    if (target.hasAttribute('data-close-tasks')) dialog.close();
-    if (target.hasAttribute('data-refresh-tasks')) { state.value = 'ready'; render(); }
-    if (target.hasAttribute('data-first') || target.hasAttribute('data-next')) { secondPage = target.hasAttribute('data-next'); render(); }
-    if (target.dataset.task) {
-      event.preventDefault();
-      taskId = target.dataset.task;
-      dialog.close();
-      terminals.hidden = true;
-      detail.hidden = false;
-      renderDetail();
-      detail.querySelector('h1').focus();
-    }
-  };
-  detail.querySelector('[data-back-task]').onclick = () => {
-    detail.hidden = true;
-    terminals.hidden = false;
-    byId('terminal-more-101')?.focus();
-  };
-  detail.onclick = (event) => { if (event.target.hasAttribute('data-refresh-task')) renderDetail() };
-  return { open() { state.value = 'ready'; secondPage = false; render(); dialog.showModal(); } };
-})();
-</script>
-</main></div></body></html>
+</script></main></div></body></html>

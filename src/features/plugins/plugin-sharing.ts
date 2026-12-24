@@ -1,6 +1,6 @@
-import type { SetWorkPluginAccessData } from "maia-mud-client";
+import type { SetTerminalSharingData } from "maia-mud-client";
 export type Target = { kind: "tree" | "workspace" | "user"; id: string };
-type Grants = SetWorkPluginAccessData["body"]["grants"];
+type Grants = SetTerminalSharingData["body"]["grants"];
 export function readGrants(targets: Target[]): Grants | undefined {
   const result: Grants = [];
   const seen = new Set<string>();

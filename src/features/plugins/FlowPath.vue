@@ -8,7 +8,9 @@ const props = defineProps<{
   canInsert: boolean;
   caption: (id: string) => string;
 }>();
-const emit = defineEmits<{ insert: [position: number, steps?: Step[]] }>();
+const emit = defineEmits<{
+  insert: [position: number, steps?: Step[], branch?: Branch, change?: string];
+}>();
 const destination = (branch: Branch) => {
   switch (branch.action) {
     case "continue":
@@ -68,7 +70,7 @@ const sequence = computed(() =>
           :aria-label="'在第 ' + (index + 1) + ' 步插入'"
           @click="emit('insert', index)"
         >
-          ＋
+          <span aria-hidden="true" />
         </button>
       </div>
       <slot :node="nodes.get(step.id)!" />
@@ -105,31 +107,43 @@ const sequence = computed(() =>
                   "
                   @click="emit('insert', i, lane.branch.steps)"
                 >
-                  ＋
+                  <span aria-hidden="true" />
                 </button>
               </div>
               <slot :node="nodes.get(inner.id)!" />
             </template>
-            <div class="flow-edge">
-              <button
-                v-if="canInsert"
-                type="button"
-                class="insert-node"
-                :aria-label="
-                  caption(step.id) + ' · 在' + lane.name + '分支末尾插入'
-                "
-                @click="
-                  emit(
-                    'insert',
-                    lane.branch.steps?.length ?? 0,
-                    lane.branch.steps,
-                  )
-                "
-              >
-                ＋
-              </button>
-            </div>
           </template>
+          <div
+            v-if="lane.branch.action === 'run' || canInsert"
+            class="flow-edge"
+          >
+            <button
+              v-if="canInsert"
+              type="button"
+              class="insert-node"
+              :aria-label="
+                caption(step.id) + ' · 在' + lane.name + '分支末尾插入'
+              "
+              @click="
+                emit(
+                  'insert',
+                  lane.branch.steps?.length ?? 0,
+                  lane.branch.steps ?? [],
+                  lane.branch,
+                  lane.branch.action === 'run'
+                    ? undefined
+                    : caption(step.id) +
+                      ' · ' +
+                      lane.name +
+                      '分支将从「' +
+                      destination(lane.branch) +
+                      '」改为执行分支步骤后汇合。',
+                )
+              "
+            >
+              <span aria-hidden="true" />
+            </button>
+          </div>
           <span :class="{ 'flow-stop': !lane.returns }">{{
             destination(lane.branch)
           }}</span>
@@ -151,7 +165,7 @@ const sequence = computed(() =>
         :aria-label="'在第 ' + (steps.length + 1) + ' 步插入'"
         @click="emit('insert', steps.length)"
       >
-        ＋
+        <span aria-hidden="true" />
       </button>
     </div>
     <slot :node="nodes.get('outputs')!" />

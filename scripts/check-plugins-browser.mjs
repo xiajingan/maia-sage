@@ -50,6 +50,14 @@ try {
     viewport: { width: 1280, height: 900 },
   });
   const origin = `http://127.0.0.1:${server.address().port}`;
+  const capture = async (name) => {
+    if (process.env.SAGE_SCREENSHOTS)
+      await page.screenshot({
+        path: join(process.env.SAGE_SCREENSHOTS, name + ".png"),
+        fullPage: true,
+        animations: "disabled",
+      });
+  };
   const errors = [];
   page.on("pageerror", (exception) => errors.push(exception.message));
   page.on("console", (message) => {
@@ -87,12 +95,46 @@ try {
       outputs: {},
     },
   };
-  const assets = [send];
+  const protectedAction = {
+    ...send,
+    id: "13",
+    system: true,
+    ownerUserId: null,
+    canManage: false,
+    name: "系统绑定",
+    definition: { ...send.definition, name: "系统绑定", builtin: "bind" },
+  };
+  const assets = [send, protectedAction];
+  const operation = {
+    id: "open_qiwei",
+    version: 1,
+    scope: "environment",
+    environment: "wecom",
+    name: "打开企微",
+    available: true,
+    risk: "focus",
+    evidence: "foreground",
+    retry: "never",
+    inputs: {},
+    outputs: {},
+    contract: {
+      revision: 1,
+      entryPoints: ["ordinary", "send", "bind", "exit_preview", "exit"],
+      preconditions: ["已选择可信窗口"],
+      effects: ["切换窗口"],
+      postconditions: ["企微已在前台"],
+      failures: ["无法核实窗口"],
+      optionalOutputs: [],
+      defaults: {},
+      minimumClient: "0.3.24",
+      retryable: false,
+    },
+  };
+
   let shared = false;
   const submitted = [];
   const digest = "a".repeat(64);
   const task = {
-    type: "execution_template",
     taskId: "41",
     templateId: "21",
     templateVersion: 1,
@@ -126,7 +168,23 @@ try {
         ],
         nextCursor: null,
       });
-    if (path.endsWith("/operations")) return reply({ items: [] });
+    if (path.endsWith("/automation-assets/operations"))
+      return reply({
+        items: [
+          operation,
+          {
+            ...operation,
+            id: "cv_locate",
+            name: "图像定位",
+            scope: "common",
+            environment: undefined,
+            retry: "read_only",
+            risk: "read",
+            evidence: "template",
+            outputs: { found: "boolean" },
+          },
+        ],
+      });
     if (path.endsWith("/automation-assets")) {
       if (url.searchParams.get("workspaceId") !== "1")
         errors.push("cross-workspace");
@@ -231,22 +289,18 @@ try {
       assets.push(action, copy);
       return reply(copy);
     }
-    if (path.endsWith("/fixed-tasks"))
-      return reply({ totalCount: 0, needsAttentionCount: 0, items: [] });
-    if (path.endsWith("/options"))
+    if (path.endsWith("/execution-tasks/options"))
       return reply({
-        types: [],
-        accounts: [],
-        flowAccounts: [{ accountId: "125", label: "测试号" }],
+        accounts: [{ accountId: "125", label: "测试号" }],
       });
-    if (path.endsWith("/recipients"))
+    if (path.endsWith("/execution-tasks/recipients"))
       return reply({
         items: [
           { targetId: "126", label: "目标甲" },
           { targetId: "127", label: "目标乙" },
         ],
       });
-    if (path.endsWith("/fixed-tasks/publish")) {
+    if (path.endsWith("/execution-tasks") && request.method() === "POST") {
       submitted.push(data);
       return reply({ taskId: "41" });
     }
@@ -282,20 +336,30 @@ try {
   await button("新建模板").click();
 
   await page.getByLabel("模板名称").fill("节日问候");
+  await expect(page.getByLabel("主动作")).not.toContainText("系统绑定");
   await page.getByLabel("主动作").selectOption({ label: "企微单聊 · v1" });
   await button("联系人 ＋ 工作台").click();
   await button("文本内容 ＋ 聊天侧栏").click();
 
   await page.getByLabel("按钮名称").fill("填入祝福");
+  const layout = page.getByRole("region", { name: "H5 页面布局" });
+  await expect(layout).toContainText("林晓");
+  await expect(layout).toContainText("祝你今天工作顺利");
+  await expect(layout).toContainText("填入祝福");
+  await capture("template");
   await button("上移").click();
   await button("工作台").click();
-  await expect(
-    button("文本内容 填入阶段 任务中的消息正文 填入祝福"),
-  ).toHaveCount(0);
+  await expect(layout).not.toContainText("填入祝福");
+  await expect(layout).toContainText("林晓");
+  await button("聊天侧栏").click();
+  await expect(layout).toContainText("填入祝福");
+  await expect(layout).not.toContainText("打开会话");
+  await button("完整页面").click();
   await button("预览").click();
   await page.getByRole("dialog").waitFor();
 
   await button("Celt").click();
+  await capture("preview");
   await button("打开会话").click();
   await button("填入祝福").click();
   await button("无发送回报").click();
@@ -315,19 +379,24 @@ try {
   await page.getByLabel("xiaoli · 3").check();
   await button("保存共享范围").click();
   await expect(page.getByText("正式版本的共享范围已更新。")).toBeVisible();
-  assert.deepEqual(assets[1].sharedUserIds, ["3"]);
+  assert.deepEqual(assets.find((a) => a.id === "21").sharedUserIds, ["3"]);
   shared = true;
   await page.reload();
   await expect(page.getByLabel("模板名称")).toHaveAttribute("readonly", "");
   await expect(button("保存草稿")).toHaveCount(0);
   await button("创建任务").click();
 
+  await expect(page).toHaveURL(origin + "/workspaces/1/tasks");
+  await expect(page.locator("main")).not.toContainText(
+    /模板任务|历史记录|Windows|桌面动作|执行方式/,
+  );
   await page.getByLabel("测试号 · 125").check();
   await button("搜索客户").click();
 
   await page.getByLabel("目标甲 · 126").check();
   await page.getByLabel("目标乙 · 127").check();
   await page.getByLabel("消息正文").fill("节日\n快乐");
+  await capture("tasks");
   await button("预览并核对").click();
   await expect(page.getByRole("dialog")).toContainText("共 2 位目标");
 
@@ -335,7 +404,6 @@ try {
   await page.getByRole("table", { name: "逐位客户结果" }).waitFor();
   assert.deepEqual(submitted, [
     {
-      type: "execution_template",
       requestId: submitted[0].requestId,
       accountId: "125",
       targetIds: ["126", "127"],
@@ -362,6 +430,7 @@ try {
   await button("文本内容 ✓ 聊天侧栏").click();
 
   await button("完成").click();
+  await capture("narrow");
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -380,12 +449,52 @@ try {
   await button("确认发布").click();
   await expect(page.getByText("已发布 v1。")).toBeVisible();
   await link("执行动作").click();
+  await link("系统绑定").click();
+  await expect(page.getByLabel("动作名称")).toHaveAttribute("readonly", "");
+  await expect(button("另存为我的动作")).toHaveCount(0);
+  await expect(button("添加步骤")).toHaveCount(0);
+  await expect(page.getByText(/系统专用/)).toBeVisible();
+  await button("返回执行动作").click();
   await button("新建动作").click();
   await page.getByLabel("动作名称").fill("我的动作");
   await button("保存草稿").click();
   await expect(page).toHaveURL(origin + "/workspaces/1/automation/actions/45");
   await expect(page.getByLabel("动作名称")).toHaveValue("我的动作");
   await expect(page.locator("body")).not.toContainText("插件");
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await button("在第 1 步插入").click();
+  await button("打开企微").click();
+  await button("在第 2 步插入").click();
+  await button("打开企微").click();
+  await button("在第 2 步插入").click();
+  await expect(page.getByLabel("插入位置")).toHaveValue("1");
+  await button("判断").click();
+  await button("添加条件判断").click();
+  const branch = page.getByRole("group", { name: "第 2 步 · 是分支" });
+  const no = page.getByRole("group", { name: "第 2 步 · 否分支" });
+  await expect(
+    page
+      .getByRole("region", { name: "步骤流程" })
+      .getByRole("button", { name: /^在第 .*步插入$/ }),
+  ).toHaveCount(4);
+  await button("第 2 步 · 在否分支末尾插入").click();
+  await expect(page.getByRole("dialog")).toContainText("结束失败");
+  await page.keyboard.press("Escape");
+  await expect(no).toContainText("结束失败");
+  await button("第 2 步 · 在是分支末尾插入").click();
+  await button("打开企微").click();
+  await button("第 2 步 · 在是分支末尾插入").click();
+  await button("打开企微").click();
+  await button("第 2 步 · 在是分支第 2 步插入").click();
+  await expect(page.getByLabel("插入位置")).toHaveValue("1");
+  await button("图像定位").click();
+  await expect(branch.locator("[data-node] strong")).toHaveText([
+    "打开企微",
+    "图像定位",
+    "打开企微",
+  ]);
+  await expect(no).toContainText("结束失败");
+  await capture("action");
   // TC-SAGE-012
   await page.goto(origin + "/workspaces/1/automation/operations/20");
   await expect(

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { WorkApi } from "./api/work-plugins";
 import { clearNameReturn } from "./features/contacts/name-context";
 import { defineAsyncComponent,ref, watch, onBeforeUnmount, computed, nextTick } from "vue";
 import type { createSessionController } from "./auth/session";
@@ -6,12 +7,10 @@ import type {
   WecomApi,
   NameApi,
   TerminalBindingApi,
-  FixedTaskApi,
   AccountReadinessApi,
   AccountResourceApi,
   TerminalAccessApi,
   WecomExitApi,
-  PluginApi,
 } from "./api/mud";
 import WecomWorkspace from "./features/wecom/WecomWorkspace.vue";
 import WecomInstanceWorkspace from "./features/wecom/WecomInstanceWorkspace.vue";
@@ -20,11 +19,9 @@ import PersonalWorkspace from "./features/governance/PersonalWorkspace.vue";
 import TerminalWorkspace from "./features/terminals/TerminalWorkspace.vue";
 import AccountWorkspace from "./features/accounts/AccountWorkspace.vue";
 import AccountReadinessWorkspace from "./features/terminals/AccountReadinessWorkspace.vue";
-import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
-import FixedTasksWorkspace from "./features/tasks/FixedTasksWorkspace.vue";
-import { fixedTaskPath, fixedTasksPath } from "./features/tasks/fixed-task-read";
 import type { ListPosition } from "./ui/pagination-focus";
 import type { ExecutionApi } from "./api/execution-tasks";
+import ExecutionTasks from "./features/tasks/ExecutionTasks.vue";
 import type { AutomationApi } from "./api/automation";
 import { automationRoute,assetPath,assetNames } from "./features/automation/route";
 const AutomationWorkspace = defineAsyncComponent(()=>import("./features/automation/AutomationWorkspace.vue"));
@@ -33,7 +30,7 @@ import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & PluginApi & {assets:AutomationApi;execution:ExecutionApi}>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & {work:WorkApi;assets:AutomationApi;execution:ExecutionApi}>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(
@@ -56,11 +53,8 @@ const installRoute = computed(() =>
 const wecomInstanceRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/wecom\/instances\/([1-9]\d*)$/.exec(path.value),
 );
-const fixedTaskRoute = computed(() =>
-  /^\/workspaces\/([1-9]\d*)\/fixed-tasks\/([1-9]\d*)$/.exec(path.value),
-);
-const fixedTasksRoute = computed(() =>
-  /^\/workspaces\/([1-9]\d*)\/fixed-tasks$/.exec(path.value),
+const tasksRoute = computed(() =>
+  /^\/workspaces\/([1-9]\d*)\/tasks$/.exec(path.value),
 );
 const accountRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/accounts\/([1-9]\d*)\/readiness$/.exec(path.value),
@@ -105,7 +99,7 @@ function backToList(target: string) {
   else navigate(target);
 }
 const templateChoice=ref<{id:string;version:number}>();
-watch(path,()=>{if(!fixedTasksRoute.value)templateChoice.value=undefined});
+watch(path,()=>{if(!tasksRoute.value)templateChoice.value=undefined});
 const editor=ref<{ guard:(resume:()=>void)=>boolean }>()
 function replaceWork(target:string){
   globalThis.history.replaceState(globalThis.history.state,"",target)
@@ -127,7 +121,7 @@ function normalizeBusinessUrl() {
     (path.value === "/terminals" || contactsRoute.value ||
       installRoute.value ||
       wecomInstanceRoute.value || automation.value ||
-      fixedTaskRoute.value || fixedTasksRoute.value || accountRoute.value || accountsRoute.value) &&
+      tasksRoute.value || accountRoute.value || accountsRoute.value) &&
     (globalThis.location.search || globalThis.location.hash)
   )
     globalThis.history.replaceState(globalThis.history.state, "", globalThis.location.pathname);
@@ -163,7 +157,7 @@ function accountsPath() {
 }
 function tasksPath() {
   const workspaceId = props.controller?.state.session?.rootWorkspace.id;
-  return workspaceId ? fixedTasksPath(workspaceId) : "/";
+  return workspaceId ? `/workspaces/${workspaceId}/tasks` : "/";
 }
 function operationPath(id: string) {
   const target = `${wecomPath()}/install-operations/${id}`;
@@ -190,11 +184,6 @@ function instancePath(instanceId: string, position?: ListPosition) {
 function backToEnvironment() {
   const source = listEntry.value && positions.get(listEntry.value);
   backToList(source ? source.path : wecomPath());
-}
-function openFixedTask(taskId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">) {
-  const workspaceId = props.controller?.state.session?.rootWorkspace.id;
-  if (workspaceId) navigate(fixedTaskPath(workspaceId, taskId),
-    fixedTasksRoute.value ? rememberList({ itemId: taskId, cursor, ...filters }) : undefined);
 }
 function openAccount(accountId: string, cursor?: string, filters?: Omit<ListPosition, "cursor" | "itemId">) {
   const workspaceId = props.controller?.state.session?.rootWorkspace.id;
@@ -278,15 +267,12 @@ watch(
               <li><span aria-current="page">账号状态</span></li>
             </ul>
           </li>
-          <li v-if="api?.listFixedTasks">
+          <li v-if="api?.execution && api.assets">
             <a
               :href="tasksPath()"
-              :aria-current="fixedTasksRoute ? 'page' : fixedTaskRoute ? 'location' : undefined"
+              :aria-current="tasksRoute ? 'page' : undefined"
               @click="followWorkspace($event, tasksPath())"
             >任务</a>
-            <ul v-if="fixedTaskRoute">
-              <li><span aria-current="page">任务详情</span></li>
-            </ul>
           </li>
           <li
             v-if="api"
@@ -368,7 +354,7 @@ watch(
           @contacts="contactsPath(wecomInstanceRoute[2]!)"
           @terminals="followWorkspace($event, '/terminals')"
           @back="backToEnvironment"
-          @plugin-source="followWorkspace"
+          @operation-source="followWorkspace"
         />
         <WecomWorkspace
           v-else-if="installRoute && api && controller.state.session"
@@ -383,7 +369,7 @@ watch(
           @contacts="contactsPath"
           @terminals="followWorkspace($event, '/terminals')"
           @instance="instancePath"
-          @plugin-source="followWorkspace"
+          @operation-source="followWorkspace"
         />
         <AutomationWorkspace
           v-else-if="automation && api?.work && api.assets && controller.state.session"
@@ -405,37 +391,17 @@ watch(
           :controller="controller"
           :api="api"
           :wecom-names-enabled="wecomNamesEnabled"
-          @open-task="openFixedTask"
           @open-account="openAccount"
         />
-        <FixedTaskWorkspace
-          v-else-if="
-            fixedTaskRoute && api?.getFixedTask && controller.state.session
-          "
+        <ExecutionTasks
+          v-else-if="tasksRoute && api?.execution && api.assets && controller.state.session"
           :key="path"
           :controller="controller"
-          :get-task="api.getFixedTask"
-          :retry-task="api.retryFixedTask"
-          :workspace-id="fixedTaskRoute[1]!"
-          :task-id="fixedTaskRoute[2]!"
-          :object-name="listEntry && positions.get(listEntry)?.itemId === fixedTaskRoute[2] ? positions.get(listEntry)?.objectName : undefined"
-          :back-label="api.listFixedTasks ? '返回任务列表' : '返回终端'"
-          @back="backToList(api.listFixedTasks ? tasksPath() : '/terminals')"
-        />
-        <FixedTasksWorkspace
-          v-else-if="fixedTasksRoute && api?.listFixedTasks && controller.state.session"
-          :key="path"
-          :controller="controller"
-          :workspace-id="fixedTasksRoute[1]!"
-          :return-position="returningList"
-          :list-tasks="api.listFixedTasks"
-          :get-options="api.getFixedTaskOptions"
+          :workspace-id="tasksRoute[1]!"
           :assets="api.assets"
           :execution="api.execution"
           :template-choice="templateChoice"
-          :search-recipients="api.searchWecomRecipients"
           :get-name-config="wecomNamesEnabled ? api.getWorkAccountNameConfig : undefined"
-          @open-task="openFixedTask"
         />
         <AccountWorkspace
           v-else-if="accountsRoute && api?.listAccounts && controller.state.session"

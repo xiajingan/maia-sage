@@ -11,11 +11,9 @@ import {
 import type { createSessionController } from "../../auth/session";
 import type {
   AccountReadinessApi,
-  FixedTaskApi,
   NameApi,
   AccountResourceApi,
   TerminalAccessApi,
-  PluginApi,
   TerminalBindingApi,
   TerminalRelogin,
   WecomExitApi,
@@ -30,7 +28,6 @@ import CursorPagination from "../../ui/CursorPagination.vue";
 import ResourceRow from "../../ui/ResourceRow.vue";
 import ResourceMenu from "../../ui/ResourceMenu.vue";
 import StatusText from "../../ui/StatusText.vue";
-import AffectedTasksDialog from "../tasks/AffectedTasksDialog.vue";
 import { exitBeforeBinding } from "./binding-page";
 import { canStartExit, useCurrentTerminals } from "./current-terminals";
 import { createTerminalPage, type UnbindInput } from "./terminal-page";
@@ -49,10 +46,10 @@ import "./terminal-list.css";
 
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
-  api?: WecomApi & Partial<TerminalBindingApi & NameApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & PluginApi>;
+  api?: WecomApi & Partial<TerminalBindingApi & NameApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi>;
   wecomNamesEnabled?: boolean;
 }>();
-const emit = defineEmits<{ openTask: [taskId: string]; openAccount: [accountId: string] }>();
+const emit = defineEmits<{ openAccount: [accountId: string] }>();
 const { getTerminal, changeTerminalAccess, unbindTerminalBinding } = props.api ?? {};
 const readTerminal = getTerminal && ((id: string, signal: globalThis.AbortSignal) =>
   props.controller.withAccess(signal, (token) => getTerminal(token, id, signal)));
@@ -271,7 +268,6 @@ function recordRelogin(recovery?: ReloginRecovery) {
       { cleanupObservedAfter: saved.cleanupObservedAfter }),
   });
 }
-const affectedTerminalId = ref<string>();
 const renameTarget = ref<{ terminalId: string; name: string }>();
 let renameTrigger: globalThis.HTMLButtonElement | undefined;
 const canRename = (terminal: GetTerminalResponse) =>
@@ -298,7 +294,6 @@ function renamed(displayName: string) {
   if (id) applyDisplayName(id, displayName);
   closeRename();
 }
-let affectedTrigger: globalThis.HTMLButtonElement | undefined;
 let revokeTrigger: globalThis.HTMLButtonElement | undefined;
 let unbindTrigger: globalThis.HTMLButtonElement | undefined;
 let exitTrigger: globalThis.HTMLButtonElement | undefined;
@@ -313,11 +308,6 @@ function restoreRowFocus(trigger?: globalThis.HTMLButtonElement) {
   });
 }
 
-function closeAffected() {
-  affectedTerminalId.value = undefined;
-  restoreRowFocus(affectedTrigger);
-  affectedTrigger = undefined;
-}
 
 function closeRevoke() {
   revokeTarget.value = undefined;
@@ -369,11 +359,6 @@ function confirmUnbind() {
     accountId: target.accountId, bindingVersion: target.bindingVersion,
   });
 }
-const affectedTerminal = computed(() =>
-  result.value?.items.find(
-    (item) => item.terminalId === affectedTerminalId.value,
-  ),
-);
 const bindingTerminal = computed(() => {
   const terminal = result.value?.items.find((item) =>
     item.terminalId === bindingTerminalId.value && !revoked(item),
@@ -400,12 +385,10 @@ watch(
     bindingTerminalId.value = undefined;
     bindingRelogin.value = undefined;
     bindingRecovery.value = undefined;
-    affectedTerminalId.value = undefined;
     revokeTarget.value = undefined;
     unbindTarget.value = undefined;
     renameTarget.value = undefined;
     renameTrigger = undefined;
-    affectedTrigger = undefined;
     revokeTrigger = undefined;
     unbindTrigger = undefined;
     bindingTrigger = undefined;
@@ -420,9 +403,6 @@ watch(
   },
   { flush: "sync" },
 );
-watch(affectedTerminal, (terminal) => {
-  if (!terminal && affectedTerminalId.value) closeAffected();
-});
 function closeBinding() {
   if (!bindingRelogin.value) recordBindingRecovery();
   bindingTerminalId.value = undefined;
@@ -525,14 +505,7 @@ function rowActions(terminal: GetTerminalResponse) {
     label: "查看企微退出操作",
     select: (trigger) => openExit(terminal, trigger),
   });
-  if (!props.api?.listAffectedFixedTasks) return actions;
-  return [...actions, {
-    label: "查看受影响任务",
-    select: (trigger: globalThis.HTMLButtonElement) => {
-      affectedTrigger = trigger;
-      affectedTerminalId.value = terminal.terminalId;
-    },
-  }];
+  return actions;
 }
 
 function act(terminal: GetTerminalResponse, action: AccessAction, trigger: globalThis.HTMLButtonElement) {
@@ -871,11 +844,6 @@ onBeforeUnmount(() => {
                 :access="status.access"
                 :controller="controller"
                 :get-name-config="wecomNamesEnabled ? api?.getWorkAccountNameConfig : undefined"
-                :get-task-queue="api?.getTerminalTaskQueue"
-                :can-open-task="!!api?.getFixedTask"
-                :publish-fixed-task-configuration="api?.publishFixedTaskConfiguration"
-                @open-task="emit('openTask', $event)"
-                @configuration-published="refreshAfterChange"
               />
             </div>
           </article>
@@ -931,20 +899,6 @@ onBeforeUnmount(() => {
     @binding-recovery="recordBindingRecovery"
     @cleanup="openReloginCleanup"
     @close="closeBinding"
-  />
-
-  <AffectedTasksDialog
-    v-if="
-      affectedTerminal && api?.listAffectedFixedTasks && controller.state.session
-    "
-    :key="affectedTerminal.terminalId"
-    :controller="controller"
-    :list-affected-tasks="api.listAffectedFixedTasks"
-    :workspace-id="controller.state.session.rootWorkspace.id"
-    :scope="{ type: 'terminal', terminalId: affectedTerminal.terminalId }"
-    :scope-label="affectedTerminal.displayName ?? affectedTerminal.hostname"
-    @open-task="emit('openTask', $event)"
-    @close="closeAffected"
   />
 
   <TerminalRenameDialog

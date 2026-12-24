@@ -6,7 +6,7 @@ const tokens = readFileSync(new URL("src/styles/tokens.css", root), "utf8");
 const css = readFileSync(new URL("src/styles/workspace.css", root), "utf8");
 const brand = '<span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span>';
 const sidebar = (active) => '<aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间">' +
-  [["personal-workspace.html", "空间概览"], ["terminals.html", "终端"], ["accounts.html", "账号"], ["wecom-onboarding.html", "工作环境"], ["fixed-tasks.html", "任务"], ["plugins.html", "工作插件"]]
+  [["personal-workspace.html", "空间概览"], ["terminals.html", "终端"], ["accounts.html", "账号"], ["wecom-onboarding.html", "工作环境"], ["tasks.html", "任务"], ["action-editor.html", "执行动作"]]
     .map(([href, label], index) => '<a href="' + href + '"' + (index === active ? ' aria-current="page"' : '') + '>' + label + '</a>')
     .join("") + '</nav></aside>';
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 个人工作空间 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */\n${tokens}\n${css}</style></head><body>
@@ -31,10 +31,6 @@ const terminalBinding = readFileSync(
 ).replace(
   "__DEMO_LOGIN_QR__",
   "data:image/svg+xml," + encodeURIComponent(demoLoginQr),
-);
-const affectedTasksPrototype = readFileSync(
-  new URL("scripts/prototypes/affected-tasks.html", root),
-  "utf8",
 );
 const terminalListStyles = readFileSync(new URL("src/features/terminals/terminal-list.css", root), "utf8");
 const terminals = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 终端 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */
@@ -109,7 +105,7 @@ function record(id, name, state, sandbox=false) {
   const access=revoked?'已解除接入':paused?'已暂停':'已激活';
   const config=unknown||state==='low'?'未上报':(previous?'配置状态待确认':'待应用')+'<p class="muted">期望第 3 版，发布于 '+seen+'</p><p class="muted">最近应用第 2 版，应用于 '+seen+'</p>';
   const facts=[['接入状态',access],['终端 ID',id],['最后在线',unknown?'待确认':seen],['Celt 版本',unknown?'待确认':(state==='low'?'0.1.0':'0.2.0')+'<p class="muted">最低 Celt 版本为 0.2.0。</p>'],['Windows 版本',unknown?'待确认':'Windows 11'],['主屏分辨率',unknown?'未上报':'1920 × 1080<p class="muted">上报于 '+seen+'</p>'],['运行检查',runtime+(unknown?'':'<p class="muted">'+(previous?'上次检查 ':'检查时间 ')+seen+'</p>')],['配置状态',config],['本机能力',unknown?'待确认':'<ul class="terminal-capabilities"><li>发送文本消息</li></ul>']];
-  facts.push(['当前可见执行',id==='101'?'给客户 A 发送固定测试消息 · 准备执行':'无'],['可见等待数',id==='101'?'2':'0']);
+
   const displayName=terminalNames.get(id);
   if(displayName){
     facts.splice(1,0,['Windows 设备名',name]);
@@ -122,7 +118,7 @@ function record(id, name, state, sandbox=false) {
   const unknownAccess=state==='access-unknown';
   const accessActions=sandbox||revoked||state==='access-use'?'':'<button data-access="rename">重命名</button><button data-access="'+(paused?'resume':'pause')+'" '+(unknownAccess?'disabled':'')+'>'+(paused?'恢复接入':'暂停接入')+'</button><button data-access="revoke" '+(unknownAccess?'disabled':'')+'>解除接入</button>';
   const unbind=terminalBinding.bound&&id==='101'&&state!=='access-use'&&!revoked?'<button data-access="unbind">解绑企微账号</button>':'';
-  const menu='<div class="preview-menu-anchor"><button id="terminal-more-'+id+'" data-menu="'+id+'" aria-expanded="false" aria-controls="preview-menu-'+id+'">更多</button><div class="panel preview-menu" id="preview-menu-'+id+'" hidden>'+accessActions+unbind+'<button '+(id==='101'?'id="show-affected-tasks"':'')+' data-affected>查看受影响任务</button></div></div>';
+  const menu=accessActions||unbind?'<div class="preview-menu-anchor"><button id="terminal-more-'+id+'" data-menu="'+id+'" aria-expanded="false" aria-controls="preview-menu-'+id+'">更多</button><div class="panel preview-menu" id="preview-menu-'+id+'" hidden>'+accessActions+unbind+'</div></div>':'';
   const message={
     'access-unknown':'接入变更结果未知，请核对当前终端状态。',
     'access-conflict':'接入状态已变化，已核对当前状态。',
@@ -206,7 +202,6 @@ byId('view').addEventListener('click',(event)=>{
   const trigger=byId('terminal-more-'+id);
   closeMenu(trigger);
   trigger.focus();
-  if(button.hasAttribute('data-affected')) affectedTasks.open();
   if(action==='rename'){
     renameId=id;
     byId('rename-name').value=byId('terminal-name-'+id).textContent;
@@ -262,7 +257,7 @@ byId('revoke-form').onsubmit=(event)=>{
 };
 byId('logout').onclick=()=>{location.href='personal-workspace.html#signed-out'};
 render();
-</script>${affectedTasksPrototype}</main></div></body></html>`;
+</script></main></div></body></html>`;
 
 const wecom = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 工作环境 · 交互原型</title><style>${tokens}\n${css}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}<a href="personal-workspace.html">个人工作空间</a></div></header><div class="workspace-layout">${sidebar(3)}<main id="main"><div id="wecom-entry"><header class="page-header"><div class="page-header-row"><div class="page-heading"><h1 class="accessible-heading">工作环境</h1></div><div class="page-actions"><button id="refresh">刷新安装状态</button></div></div></header><p class="footnote">合成数据原型，不代表真实安装通过；复制按钮仅演示失败后的手工传递。<label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="member-scan">等待成员扫码</option><option value="member-completed">本次接入已完成</option><option value="member-expired">本次接入已过期</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="unknown">结果未知</option><option value="administrator">独立管理员身份核验</option><option value="recovery-source">已保存结果可恢复</option><option value="recovery-expired">本轮恢复过期</option><option value="source-expired">已保存结果不可核验</option><option value="copy-failed">复制失败</option><option value="recovery-unknown">核验发起结果未知</option></select></label></p><section id="instances-panel" class="panel feature-section" aria-labelledby="instances-title"><div class="panel-heading"><h2 id="instances-title">已接入的企业</h2></div><div id="instances"></div></section><section id="install-panel" class="panel feature-section" aria-labelledby="install-title"><div class="panel-heading"><h2 id="install-title">本次接入</h2></div><div id="operation" class="notice"></div></section></div>
 <div id="wecom-details" hidden>
@@ -416,42 +411,23 @@ view.addEventListener('click',event=>{
 selector.onchange=render;render();
 </script></body></html>`;
 
-const taskContent = readFileSync(new URL("scripts/prototypes/fixed-tasks.html", root), "utf8");
+const taskContent = readFileSync(new URL("scripts/prototypes/tasks.html", root), "utf8");
 const mobileStyles = readFileSync(new URL("src/styles/wecom-mobile.css", root), "utf8");
 const executionContent = readFileSync(new URL("scripts/prototypes/task-execution.html", root), "utf8");
 const taskPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务 · Maia 原型</title><style>${tokens}
 ${css}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(4)}<main>${taskContent}</main></div></body></html>`;
 
-const pluginContent = readFileSync(new URL("scripts/prototypes/plugins.html", root), "utf8");
-const pluginStyles = readFileSync(new URL("src/features/plugins/plugin-catalog.css", root), "utf8");
-const pluginPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>工作插件 · Maia 原型</title><style>${tokens}
-${css}
-${pluginStyles}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(5)}<main id="main" tabindex="-1">${pluginContent}</main></div></body></html>`;
-
-const installationContent = readFileSync(new URL("scripts/prototypes/plugin-installation.html", root), "utf8");
-const installationStyles = readFileSync(new URL("scripts/prototypes/plugin-installation.css", root), "utf8");
-const installationPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plugin 安装 · Maia 原型</title><style>${tokens}
-${css}
-${terminalListStyles}
-${pluginStyles}
-${installationStyles}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(1)}<main id="main" tabindex="-1">${installationContent}</main></div></body></html>`;
-
-const authoringContent = readFileSync(new URL("scripts/prototypes/plugin-authoring.html", root), "utf8");
+const authoringContent = readFileSync(new URL("scripts/prototypes/action-editor.html", root), "utf8");
 const authoringStyles = readFileSync(new URL("src/features/plugins/plugin-authoring.css", root), "utf8");
 const authoringPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Action 与 Resource · Maia 原型</title><style>${tokens}
 ${css}
-${pluginStyles}
 ${authoringStyles}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(5)}<main id="main" tabindex="-1">${authoringContent}</main></div></body></html>`;
 
 for (const [name, content] of [
   ["action-editor", authoringPrototype
-    .replace(authoringContent, () => readFileSync(new URL("scripts/prototypes/action-editor.html",root),"utf8"))
     .replace("</style>", () => readFileSync(new URL("src/features/plugins/work-plugins.css",root),"utf8")+"</style>")],
-  ["plugins", pluginPrototype],
-  ["plugin-authoring", authoringPrototype],
-  ["plugin-installation", installationPrototype],
   ["task-execution", `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务执行</title><style>${tokens}\n${css}\n${mobileStyles}</style><body>${executionContent}</body></html>`],
-  ["fixed-tasks", taskPrototype],
+  ["tasks", taskPrototype],
   ["personal-workspace", html],
   ["terminals", terminals],
   ["wecom-onboarding", wecom],

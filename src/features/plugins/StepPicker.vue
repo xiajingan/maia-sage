@@ -21,6 +21,7 @@ const props = defineProps<{
   replacingLegacy?: boolean;
   initialOperation?: string;
   initialPosition?: number;
+  branchChange?: string;
   previewOperation: (id: string, type: string) => OperationImpact | undefined;
   caption: (id: string) => string;
   title: (s: Step) => string;
@@ -192,6 +193,12 @@ function choose(type: string) {
         </p>
       </template>
       <template v-else>
+        <p
+          v-if="branchChange"
+          role="status"
+        >
+          选择操作或子动作后，{{ branchChange }}
+        </p>
         <label
           v-if="!replacing && list.length"
           class="work-stack"

@@ -10,7 +10,7 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 
 已登录工作台使用暖白顶栏、浅色导航和叶绿主操作。导航以嵌套列表呈现上级入口与当前子页，用细侧线标识当前位置。平级列表页保留供读屏定位的一级标题，主要操作与查询工具紧邻。桌面侧栏贴近视口左边，随实际顶栏高度填满剩余视口，正文区域独立限宽。窄屏导航紧贴顶栏排列，随可用宽度换行，正文与导航之间保留分隔线。
 
-从账号、任务或企业实例列表进入详情时，当前浏览器历史条目关联该页搜索条件、游标、对象 ID 和列表中的任务名。页面返回按钮和浏览器后退都恢复同一个列表条目，重新向 Mud 读取该页。仍可访问对象时焦点回到原行的详情操作；对象消失时转到可用分页操作或列表区。用户在读取期间已移动的焦点保持原位。游标和对象 ID 只存于当前 SPA 会话内存，历史记录保存随机关联键。会话切换清除这些关联；直接打开详情时，返回入口打开列表首页。
+从账号或企业实例列表进入详情时，当前浏览器历史条目关联该页搜索条件、游标和对象 ID。页面返回按钮和浏览器后退都恢复同一个列表条目，重新向 Mud 读取该页。仍可访问对象时焦点回到原行的详情操作；对象消失时转到可用分页操作或列表区。用户在读取期间已移动的焦点保持原位。游标和对象 ID 只存于当前 SPA 会话内存，历史记录保存随机关联键。会话切换清除这些关联；直接打开详情时，返回入口打开列表首页。
 
 ### 页面导航、标题与焦点
 
@@ -27,11 +27,11 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 |---|---|---|
 | BrandMark、StandaloneHeader | BrandMark 渲染双叶芽标和 Maia 字标；StandaloneHeader 提供品牌顶栏和跳至正文链接。 | App、企微账号页、绑定页和姓名授权独立返回页。 |
 | PageNavigation | label、disabled，触发 back。 | 执行模板、动作、资源和应用可用操作页。 |
-| PageHeader、ResourceHeading | PageHeader 接收 title、description、focusTitle、titleId、compact 及 title、actions 插槽，breadcrumb 仅兼容历史页面；ResourceHeading 接收对象 title 和展示状态的默认插槽。 | 任务、账号和企微实例详情的页面标题与对象状态。 |
+| PageHeader、ResourceHeading | PageHeader 接收 title、description、focusTitle、titleId、compact 及 title、actions 插槽，breadcrumb 仅兼容历史页面；ResourceHeading 接收对象 title 和展示状态的默认插槽。 | 账号和企微实例详情的页面标题与对象状态。 |
 | StatusText、ResourceMenu | StatusText 接收 label、tone。ResourceMenu 接收 items 和可选 describedby，各菜单项包含 label、可选 disabled、danger，以及 select(trigger)。 | 终端行、账号行与详情。打开 Dialog 后用原触发点恢复焦点。 |
 | ResourceRow | identity、status、metadata、actions 具名插槽；selected 表示当前行已选或展开。消费者在容器启用 inline-size 查询以适应窄屏。 | [终端列表](../../src/features/terminals/TerminalWorkspace.vue)和[账号列表](../../src/features/accounts/AccountWorkspace.vue)保留各自的对象标识、按权限显示的操作和姓名控件。 |
-| ListToolbar | searchLabel 与 v-model 提供原生搜索框，maxLength 控制输入上限，count 独立播报结果。默认插槽提供业务筛选与优先事项按钮，actions 容纳刷新或发布。 | 任务、账号、终端、员工列表和有多个实例或游标的工作环境。 |
-| CursorPagination | hasFirst、hasNext 控制可用方向，busy 决定禁用态，firstLabel、nextLabel 可选；first 和 next 事件由页面处理。 | [账号列表](../../src/features/accounts/AccountWorkspace.vue)、[任务列表](../../src/features/tasks/FixedTasksWorkspace.vue)、终端及联系人各自管理游标。[分页状态回归](../../tests/cursor-pagination.test.ts) |
+| ListToolbar | searchLabel 与 v-model 提供原生搜索框，maxLength 控制输入上限，count 独立播报结果。默认插槽提供业务筛选与优先事项按钮，actions 容纳刷新或发布。 | 账号、终端、员工列表和有多个实例或游标的工作环境。 |
+| CursorPagination | hasFirst、hasNext 控制可用方向，busy 决定禁用态，firstLabel、nextLabel 可选；first 和 next 事件由页面处理。 | [账号列表](../../src/features/accounts/AccountWorkspace.vue)、[任务列表](../../src/features/tasks/ExecutionTasks.vue)、终端及联系人各自管理游标。[分页状态回归](../../tests/cursor-pagination.test.ts) |
 
 ## 构建与验收
 
@@ -53,22 +53,17 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 
 [资产目录](../../src/features/automation/AutomationWorkspace.vue)与[编辑器](../../src/features/automation/AssetEditor.vue)共用 Mud 生成的资产接口、本人草稿修订和正式版本。主动作、子动作和资源均按正式版本引用。编辑器沿用多步动作与图片区域控件。个人草稿保存、发布确认、共享及另存均由 Mud 核权。共享选择成员即允许使用和完整复制，另存要求改名，先预览再按摘要确认。已撤回的共享不影响个人副本。
 
-[模板编排](../../src/features/automation/TemplateCanvas.vue)沿用[交互原型](../../../docs/iterations/2026-12-plugin-action/execution-template.html)。组件按受信目录固定映射到目标与正文，文案和顺序可以调整。完整页面、工作台和聊天侧栏用于布局预览。模拟运行可查看本人和 Celt 路径，不访问实际账号。正式任务的交接和发送结果分别展示。见 [TC-SAGE-017](../test-cases/TC-SAGE-017.md)。
+[模板编排](../../src/features/automation/TemplateCanvas.vue)沿用[交互原型](../../../docs/iterations/2026-12-plugin-action/execution-template.html)。组件按受信目录固定映射到目标与正文，文案和顺序可以调整。完整页面、工作台和聊天侧栏使用同一个[手机画布](../../src/features/automation/TemplateDevice.vue)和[组件示例](../../src/features/automation/TemplateSample.vue)。拖动或在配置面板移动组件。窄屏用全屏配置，点击完成后回到画布。模拟运行可查看本人和 Celt 路径，不访问实际账号。正式任务的交接和发送结果分别展示。见 [TC-SAGE-017](../test-cases/TC-SAGE-017.md)。
 
-[创建任务](../../src/features/tasks/CreateExecutionTask.vue)从已签名的正式模板或 Windows 动作选取版本。前者在 Mint 的 `flowAccounts` 中选择本人账号，后者在本人已接入的自有终端中选择设备。两者均支持续页。模板入口预选之前指定的正式版本，若不再可用需重新选择。
+[创建任务](../../src/features/tasks/CreateExecutionTask.vue)从已签名的正式模板选择版本，在 Mint 的 `execution-tasks/options` 中按游标读取 `accounts`。模板入口预选之前指定的正式版本，若不再可用需重新选择。
 
-[客户选择](../../src/features/tasks/WecomRecipientPicker.vue)按账号搜索外部客户，显示姓名、备注和稳定标识。同一账号在搜索和翻页时保留选择，切换账号或执行方式即清空并丢弃旧请求。手动选择 1 至 32 个目标，核对正文、目标顺序、模板与主动作版本后确认一次。提交中锁住表单，结果未知时提示核对任务列表，禁止自动重发。会话存储仅按根空间和用户隔离保存请求号。见 [TC-SAGE-016](../test-cases/TC-SAGE-016.md)。
+[客户选择](../../src/features/tasks/WecomRecipientPicker.vue)按账号搜索外部客户，显示姓名、备注和稳定标识。同一账号在搜索和翻页时保留选择，切换账号即清空并丢弃旧请求。手动选择 1 至 32 个目标，核对正文、目标顺序、模板与主动作版本后确认一次。提交中锁住表单，结果未知时提示核对任务列表，禁止自动重发。会话存储仅按根空间和用户隔离保存请求号。见 [TC-SAGE-016](../test-cases/TC-SAGE-016.md)。
 
-[模板任务](../../src/features/tasks/ExecutionTasks.vue)查询 Mint 分页清单，展示逐位客户的交接进度与发送状态。已交接只表示正文进入聊天输入框。
+[任务页](../../src/features/tasks/ExecutionTasks.vue)位于 `/workspaces/:workspaceId/tasks`。GET 与 POST 均使用 `/api/mint/v1/execution-tasks`，提交账号、有序目标、模板 ID 与版本、正文、请求号，省去类型字段。详情弹窗按任务 ID 查询，展示逐位客户的交接进度与发送状态。已交接只表示正文进入聊天输入框。
 
 ## 列表查询范围
 
-桌面任务与历史记录仍在[任务列表](../../src/features/tasks/FixedTasksWorkspace.vue)与[详情](../../src/features/tasks/FixedTaskWorkspace.vue)查看。仅当服务明确返回失败且 `manualSendRequired=true` 的终止结果时，列表和详情提示「未自动完成，请本人核对会话和发送记录后在企微手动发送」，不提供执行重试。一般失败、排队或结果未知均不提示手动发送。见 [TC-SAGE-006](../test-cases/TC-SAGE-006.md)。
-
-任务使用 Mint 的 `listFixedTasks` 和 `includeCounts=true`。名称按字面包含匹配，账号按完整 ID 匹配，`status` 为五种任务状态之一。任务与通讯录共用 `ListSearch`。任务工具区可用独立的执行账号 ID 与任务关键词、状态叠加。进入详情后返回时恢复两个搜索条件。企微展示姓名由官方组件呈现。总数应用本次所有条件，需要处理数独立于选中的状态。两项计数缺失时展示读取失败。输入变化从首页查询，清除旧行、游标与计数。结果详情显示列表中的任务名。直接打开的详情按授权响应显示任务编号。执行结果未知时只核对原任务。
-
-账号按当前页的终端名或完整账号 ID 查找，可筛出未绑定账号；终端按本页名称、需处理筛选。联系人先按授权部门读取页面，再按本页可见职位查找。各页面的企微姓名由宿主控件绘制，不读取控件文字参与检索。工作环境单实例直接呈现安装状态，多实例或分页时显示可见实例集合，可按本页企业名称或实例标签及待核对、受限状态筛选。企业实例详情及下级联系人沿原父路径返回，恢复本页筛选与来源操作。任务表格保留名称、执行目标、状态、发布时间四列，类型与名称有区别时列在名称下；窄屏时排队原因和截止时间各自换行。总数仅由任务查询提供。可直接打开[任务原型](../prototypes/fixed-tasks.html)与[账号原型](../prototypes/accounts.html)，对照搜索框、优先入口和返回焦点。
-固定测试发送首次提交结果未知时，继续提交只沿用原请求。即使后一次收到了拒绝，也无法据此判定前一次未创建任务。账号解绑或客户关系失效时，可先核对任务列表和企微记录，确认后结束本页核对。此操作不会取消、创建或重发任务。
+账号按当前页的终端名或完整账号 ID 查找，可筛出未绑定账号；终端按本页名称、需处理筛选。联系人先按授权部门读取页面，再按本页可见职位查找。各页面的企微姓名由宿主控件绘制，不读取控件文字参与检索。工作环境单实例直接呈现安装状态，多实例或分页时显示可见实例集合，可按本页企业名称或实例标签及待核对、受限状态筛选。企业实例详情及下级联系人沿原父路径返回，恢复本页筛选与来源操作。[任务原型](../prototypes/tasks.html)与[账号原型](../prototypes/accounts.html)可在浏览器直接打开。
 
 ### 企微账号与当前任务
 
@@ -81,7 +76,7 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 
 Mint 派发时准备会话和正文入口。执行页凭账号会话读取当前活跃待办和本阶段的一次性调用凭据，准备中仅开放会话入口，开始获准后才可按条件开放填入入口。点击时优先使用随待办返回的 `launch`，旧版任务视图缺少该字段时才通过 `launchWecomTaskStep` 领取一次凭据。失效、已消费或绑定冲突时不重复操作。
 
-[页面状态](../../src/features/tasks/task-execution-page.ts)核对当前授权账号、任务与执行编号，过滤未登记或阶段不符的操作。原固定任务的收件人是「企鹅」。上游任务已指定账号、收件人和正文。页面显示任务中的名称，使用对应类别的企微标识开聊，不按名称搜索。内部会话无法自动核实身份时，确认开聊后结束自动任务，提示本人核对再手动发送。准备阶段收到本次执行的 `open_chat` 就显示「打开会话」，不预读 `getContext`。点击时核对收件人类型与标识后直接调用 `openEnterpriseChat`。从另一位客户的侧栏开聊时也只使用任务指定的联系人。只有填入草稿才读取当前侧栏及客户身份。页面使用本轮凭据时消费本次机会，成功后才用原执行和交接回执调用 `confirmWecomTaskStep`。填入操作收到 `sendChatMessage:ok` 后向 Mint 回传本次回执。Mint 确认成功后显示「待办已完成」，禁用填入按钮。同一执行刷新保留提示，换执行时清除。待办完成只说明填入已确认，发送状态单独展示。确认丢失、页面失焦或 SDK 结果未知均不自动重试。当前页面刷新任务后仍阻止重复调用，跨页面的单次消费由服务端保证。验证见 [TC-SAGE-010](../test-cases/TC-SAGE-010.md)。
+[页面状态](../../src/features/tasks/task-execution-page.ts)核对当前授权账号、任务与执行编号，过滤未登记或阶段不符的操作。上游任务已指定账号、收件人和正文。页面显示任务中的名称，使用对应类别的企微标识开聊，不按名称搜索。内部会话无法自动核实身份时，确认开聊后结束自动任务，提示本人核对再手动发送。准备阶段收到本次执行的 `open_chat` 就显示「打开会话」，不预读 `getContext`。点击时核对收件人类型与标识后直接调用 `openEnterpriseChat`。从另一位客户的侧栏开聊时也只使用任务指定的联系人。只有填入草稿才读取当前侧栏及客户身份。页面使用本轮凭据时消费本次机会，成功后才用原执行和交接回执调用 `confirmWecomTaskStep`。填入操作收到 `sendChatMessage:ok` 后向 Mint 回传本次回执。Mint 确认成功后显示「待办已完成」，禁用填入按钮。同一执行刷新保留提示，换执行时清除。待办完成只说明填入已确认，发送状态单独展示。确认丢失、页面失焦或 SDK 结果未知均不自动重试。当前页面刷新任务后仍阻止重复调用，跨页面的单次消费由服务端保证。验证见 [TC-SAGE-010](../test-cases/TC-SAGE-010.md)。
 
 工作台的 `/account` 以三张卡片展示绑定状态和企业成员姓名、绑定终端、可展开的账号管理入口。账号与终端来自当前网页授权的 profile。官方组件显示姓名，缺少终端上报时相应字段显示「未上报」。会话、消息、外部联系人和群目前仅展示接入状态。绑定操作返回明确的成员身份错误时，页面显示 Sage 恢复指引；「重新绑定」发起新的企微认证，再填写本轮绑定码。
 

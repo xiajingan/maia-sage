@@ -234,7 +234,7 @@ export function matchesEntry(
   // context of the caller by Mud when the main action is published.
   if (!contract) return true;
   return flow.kind === "sub_action"
-    ? contract.entryPoints.length > 0
+    ? contract.entryPoints.some(entry => entry === "ordinary" || entry === "send")
     : contract.entryPoints.includes(flow.builtin === "bind_login" ? "bind" : flow.builtin ?? "ordinary");
 }
 export function retryable(operation: Operation | undefined) {

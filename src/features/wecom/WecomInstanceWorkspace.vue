@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import type { WorkApi } from "../../api/work-plugins";
 import Button from "primevue/button";
 import { onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
-import type { PluginApi, WecomApi } from "../../api/mud";
+import type { WecomApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import type { GetChannelAppInstanceResponse } from "maia-mud-client";
 import PageHeader from "../../ui/PageHeader.vue";
@@ -12,7 +13,7 @@ import WecomInstallationFacts from "./WecomInstallationFacts.vue";
 import { installationStatus } from "./wecom-status";
 
 const props = defineProps<{
-  api: WecomApi & Partial<Pick<PluginApi, "listWecomPluginOperations">>;
+  api: WecomApi & {work?:WorkApi};
   session: ReturnType<typeof createSessionController>;
   workspaceId: string;
   returnOperationId?: string;
@@ -22,7 +23,7 @@ const emit = defineEmits<{
   contacts: [];
   back: [];
   terminals: [event: globalThis.MouseEvent];
-  pluginSource: [event: globalThis.MouseEvent, path: string, itemId: string];
+  operationSource: [event: globalThis.MouseEvent, path: string, itemId: string];
 }>();
 const page = shallowRef<GetChannelAppInstanceResponse>();
 const loading = ref(false);
@@ -151,11 +152,11 @@ onBeforeUnmount(() => {
     </div>
   </section>
   <WecomOperations
-    v-if="page && hasConfirmedWecomInstallation(page) && !loading && !message && api.listWecomPluginOperations"
+    v-if="page && hasConfirmedWecomInstallation(page) && !loading && !message && api.work"
     :key="page.instanceId + ':' + page.authorizationVersion + ':' + page.scopeVersion"
     :workspace-id="workspaceId"
     :instance-id="instanceId"
     :return-operation-id="returnOperationId"
-    @source="(event, path, itemId) => emit('pluginSource', event, path, itemId)"
+    @source="(event, path, itemId) => emit('operationSource', event, path, itemId)"
   />
 </template>

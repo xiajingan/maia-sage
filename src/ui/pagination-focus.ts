@@ -1,15 +1,11 @@
 import { nextTick } from "vue";
 
-import type { ListFixedTasksData } from "maia-mud-client";
 
 export type ListPosition = {
   itemId: string;
-  workFilters?: Pick<NonNullable<import("maia-mud-client").ListWorkMembersData["query"]>,"actionKind"|"status"|"entry"|"resourceType"|"environment"|"pluginId">;
   scrollY?: number;
   cursor?: string;
   search?: string;
-  taskAccountSearch?: string;
-  taskStatus?: NonNullable<ListFixedTasksData["query"]>["status"];
   attentionOnly?: boolean;
   objectName?: string;
 };

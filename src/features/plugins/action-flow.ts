@@ -23,16 +23,12 @@ import { fieldName, listedOperation, matchesEntry, retiredOperation, retryable }
 import { initializeRegistered, registeredFields, registeredIssue, registeredTarget } from "./registered-options";
 import { settingIssues } from "./step-settings";
 import { computed, shallowRef, type Ref } from "vue";
-import type {
-  GetWorkPluginResponse,
-  ListWorkOperationsResponse,
-  ListWorkHistoryResponse,
-} from "maia-mud-client";
-export type Detail = GetWorkPluginResponse;
-export type Action = Detail["actions"][number];
-export type Resource = Detail["resources"][number];
-export type Release = ListWorkHistoryResponse["items"][number];
-export type Flow = Action["definition"];
+import type { ListWorkOperationsResponse } from "maia-mud-client";
+import type { Asset, Definition } from "../../api/automation";
+type AssetVersion = Pick<Asset, "id" | "version" | "editRevision" | "hasDraft" | "modifiedAt">;
+export type Flow = Extract<Definition, {steps: unknown}>;
+export type Action = AssetVersion & {definition: Flow};
+export type Resource = AssetVersion & {definition: Extract<Definition, {content:unknown}>};
 export type Operation = ListWorkOperationsResponse["items"][number] & {
   firstOnly?: boolean;
 };

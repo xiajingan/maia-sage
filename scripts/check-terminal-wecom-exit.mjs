@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
-import { chooseTerminalAction, openTerminalMenu } from "./terminal-browser-controls.mjs";
+import { chooseTerminalAction, openTerminalMenu, terminalMore } from "./terminal-browser-controls.mjs";
 
 export async function checkTerminalWecomExit({ page, card, sample, setTerminals }) {
   const terminal = {
@@ -83,9 +83,7 @@ export async function checkTerminalWecomExit({ page, card, sample, setTerminals 
   await expect(allowed.getByRole("menuitem", { name: "退出企微", exact: true })).toHaveCount(0);
   await expect(allowed.getByRole("menuitem", { name: "解绑企微账号", exact: true })).toBeEnabled();
   await allowed.press("Escape");
-  const otherMenu = await openTerminalMenu(page, card("102"));
-  await expect(otherMenu.getByRole("menuitem", { name: "退出企微", exact: true })).toHaveCount(0);
-  await otherMenu.press("Escape");
+  await expect(terminalMore(card("102"))).toHaveCount(0);
   await expect(card("102").getByRole("button", { name: /绑定企微账号|退出企微/ })).toHaveCount(0);
   await expect(card("102")).toContainText("请联系终端管理员");
 

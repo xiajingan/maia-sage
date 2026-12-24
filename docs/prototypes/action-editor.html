@@ -747,6 +747,9 @@ tbody tr:last-child td {
 @media (max-width: 48rem) {
   .workspace-nav > ul { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: start; }
   .workspace-nav > ul > li { flex: auto; }
+  .workspace-nav .environment-nav { display: contents; }
+  .workspace-nav .environment-nav > ul { display:flex; flex-wrap:wrap; inline-size:100%; margin:0; }
+  .workspace-nav .environment-nav > ul > li { flex:auto; }
 }
 .compact-header .page-heading, .accessible-heading {
   position: absolute;
@@ -814,46 +817,6 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 .workspace-layout .list-toolbar { padding-inline: var(--space-1); margin-block-end: var(--space-2); }
 
 .task-kind { display: block; font-weight: var(--weight-normal); }
-
-.plugin-versions,
-.plugin-operations {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.plugin-operations > li + li {
-  margin-block-start: var(--space-3);
-}
-.plugin-operations details > div {
-  padding-inline-start: var(--space-3);
-}
-.plugin-operations pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.plugin-version-list,
-.plugin-operation-section,
-.plugin-manifest {
-  overflow-wrap: anywhere;
-}
-
-.plugin-version-list {
-  container-type: inline-size;
-}
-.plugin-version-list .resource-identity h2 {
-  margin: 0;
-  font-size: var(--text-section);
-}
-.plugin-registration-form {
-  display: grid;
-  gap: var(--space-3);
-}
-.plugin-registration-form :is(p, h2) {
-  margin: 0;
-}
-.plugin-registration-form input {
-  max-inline-size: 100%;
-}
 
 .authoring-form,
 .authoring-fields,
@@ -1055,6 +1018,9 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 }
 .flow-edge button.insert-node {
   position: relative;
+  display: grid;
+  place-items: center;
+  border: var(--line-thin) solid var(--color-active-line);
   border-radius: var(--radius-pill);
   min-inline-size: var(--touch-target);
   padding: 0;
@@ -1062,7 +1028,13 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   font-size: var(--text-section);
   background: var(--color-surface);
 }
-.flow-edge button.insert-node:hover {
+.flow-edge button.insert-node span {
+  inline-size:var(--space-5);
+  block-size:var(--space-5);
+  background:linear-gradient(currentColor,currentColor) center/var(--focus-width) 85% no-repeat,
+    linear-gradient(currentColor,currentColor) center/85% var(--focus-width) no-repeat;
+}
+.flow-edge button.insert-node:not(.p-button):hover:not(:disabled) {
   color: var(--color-surface);
   background: var(--color-action);
 }
@@ -1460,7 +1432,7 @@ fieldset.flow-column {
     appearance: auto;
   }
 }
-</style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="fixed-tasks.html">任务</a><a href="plugins.html" aria-current="page">工作插件</a></nav></aside><main id="main" tabindex="-1"><style>
+</style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="tasks.html">任务</a><a href="action-editor.html" aria-current="page">执行动作</a></nav></aside><main id="main" tabindex="-1"><style>
 #demo .flow-path {justify-items:center}
 #demo label {display:grid;gap:var(--space-1)}
 #demo .flow-node small {display:block}
@@ -1480,17 +1452,17 @@ fieldset.flow-column {
 <div id="demo" class="work-stack">
 <div class="flow-bar"><small>交互样稿 · 仅在本页模拟，刷新后重置</small><small>子动作引用与条件 · US-044</small></div>
 <div id="sub" hidden><button id="parent">返回上级动作</button><h2>定位工作台</h2><small>我的草稿 · 固定引用仍为 v3</small><p>检查工作台图标 → 返回匹配位置</p></div><div id="directory" hidden>
-<div class="list-toolbar"><strong>插件动作</strong><button id="new">基于示例新建</button></div>
+<div class="list-toolbar"><strong>执行动作</strong><button id="new">基于示例新建</button></div>
 <button id="open">检查工作台</button>
 </div>
 <div id="editor" class="work-stack">
-<nav aria-label="页面导航"><button class="text-action" id="return">← 返回插件动作</button></nav>
+<nav aria-label="页面导航"><button class="text-action" id="return">← 返回执行动作</button></nav>
 <section class="work-summary work-stack" aria-label="动作信息">
 <div class="flow-bar"><input class="name" aria-label="动作名称" id="name" value="检查工作台" maxlength="128" placeholder="输入动作名称">
 <div class="actions"><span id="state" role="status">未保存</span><button class="primary" id="save">保存草稿</button></div></div>
-<div class="flow-bar"><label>所属插件<select><option>default</option></select></label><span>工作环境　企业微信</span>
+<div class="flow-bar"><span>工作环境　企业微信</span>
 <div><label class="flow-check"><span><input type="checkbox" role="switch" id="fragment"> 仅作为子动作</span></label>
-<small id="effect">可由任务直接调用</small></div></div>
+<small id="effect">可作为模板的主动作</small></div></div>
 </section>
 <div class="flow-grid">
 <section class="panel notice flow-column" aria-label="步骤流程">
@@ -1502,7 +1474,7 @@ fieldset.flow-column {
 <button class="flow-node" data-tab="gate"><span>02</span><span>检查环境是否就绪<small>检查工作环境 · 是否成功</small></span><span>判断</span></button>
 <div class="flow-fork"><div class="flow-lane returning"><strong>是</strong><div class="flow-edge"><button aria-label="在是分支插入" class="insert-node" id="branch-add">＋</button></div>
 <button hidden class="flow-node" data-tab="child"><span>是1</span><span>定位工作台<small id="summary"></small></span><span>子动作</span></button>
-<span>继续</span></div><div class="flow-lane"><strong>否</strong><span>结束失败</span></div></div><div class="flow-edge"></div><button class="flow-node" data-tab="outputs"><span>出</span><span>动作输出<small id="out-summary">暂无输出</small></span></button>
+<span>继续</span></div><div class="flow-lane"><strong>否</strong><div class="flow-edge"><button aria-label="在否分支插入" class="insert-node" id="negative-add">＋</button></div><span id="negative-end">结束失败</span></div></div><div class="flow-edge"><button aria-label="在第 3 步插入" class="insert-node">＋</button></div><button class="flow-node" data-tab="outputs"><span>出</span><span>动作输出<small id="out-summary">暂无输出</small></span></button>
 </div>
 </section>
 <aside hidden class="flow-column panel notice flow-drawer" aria-label="节点配置">
@@ -1533,7 +1505,7 @@ fieldset.flow-column {
 <div id="operation-example" hidden><p>图像定位 · 只读操作</p><label>重试次数<input type="number" id="retries" min="0" max="10" value="2"></label><label>重试间隔（毫秒）<input type="number" value="500"></label><small id="attempts">最多执行 3 次</small></div>
 <div id="condition-example" hidden><h3>条件判断</h3><p>前序步骤是否成功 · 为真</p><h3>汇合输出</h3><p>ready · 布尔 · 必需</p><p>成立 → 引用检查入口，返回是否成功</p><p>不成立 → 继续，返回否</p></div>
 <div id="fragment-example">
-<small>同一插件和工作环境中可引用的已发布片段</small>
+<small>同一工作环境中可引用的已发布片段</small>
 <button value="child" class="choice">定位工作台<small>default · v3　输入 1 项　输出 2 项</small></button>
 <p class="muted">不列出当前动作、存在循环引用的动作和系统入口。</p></div></form></dialog>
 </div>
@@ -1580,7 +1552,7 @@ function choose(id){
  }
 }
 function update(){
- byId('effect').textContent=byId('fragment').checked?'只能被其他动作引用，不可独立调度':'可由任务直接调用'
+ byId('effect').textContent=byId('fragment').checked?'只能被其他动作引用，不可独立调度':'可作为模板的主动作'
  const constant=byId('mapping').selectedIndex===1
  byId('constant').hidden=!constant
  byId('summary').textContent=byId('version').value+' · '+(constant?'固定值 '+byId('constant').querySelector('input').value:'引用动作输入 · 最低置信度')
@@ -1592,7 +1564,7 @@ function update(){
 }
 document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>choose(button.dataset.tab))
 byId('add').onclick=()=>byId('branch-add').click()
-byId('picker').onclose=()=>{if(byId('picker').returnValue==='child'){insertion.parentElement.after(child);child.hidden=false;child.querySelector('span').textContent=insertion.id==='branch-add'?'是1':'插入';choose('child');update()}}
+byId('picker').onclose=()=>{if(byId('picker').returnValue==='child'){byId('negative-end').textContent=insertion.id==='negative-add'?'汇合':'结束失败';insertion.parentElement.after(child);child.hidden=false;child.querySelector('span').textContent=insertion.id==='branch-add'?'是1':'插入';choose('child');update()}}
 byId('remove').onclick=()=>{child.hidden=true;choose('first');update()}
 byId('editor').oninput=update
 byId('save').onclick=()=>{byId('state').textContent=byId('name').value.trim()?'已保存模拟草稿':'请填写动作名称'}

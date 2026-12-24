@@ -1,6 +1,5 @@
-import type { GetWorkPluginResponse } from "maia-mud-client";
-type Input =
-  GetWorkPluginResponse["actions"][number]["definition"]["inputs"][string];
+import type { Definition } from "../api/automation";
+type Input = Extract<Definition, {steps:unknown}>["inputs"][string];
 export type Value = NonNullable<Input["default"]>;
 export type Shape = Pick<Input, "items" | "fields"> & { type: string };
 export const composite = (type: string) =>

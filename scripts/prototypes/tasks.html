@@ -1,0 +1,28 @@
+<header class="page-header"><h1>任务</h1></header>
+<section class="panel"><button class="primary" id="create">创建任务</button>
+<form id="form" hidden>
+<fieldset><legend>执行账号</legend><label><input type="radio" checked>陈晨 · 销售号</label></fieldset>
+<label>执行模板 <select><option>节日问候 · v2</option></select></label>
+<fieldset><legend>外部客户</legend>
+<label><input type="checkbox" value="林晓" checked>林晓</label>
+<label><input type="checkbox" value="周宁">周宁</label></fieldset>
+<label>消息正文 <textarea required maxlength="1000">你好，祝你今天工作顺利！</textarea></label>
+<div class="actions"><button type="button" id="cancel">关闭</button><button class="primary">预览并核对</button></div></form>
+<p id="result" role="status">还没有任务，可从正式模板创建。</p>
+<dialog><form method="dialog"><h2>确认创建任务</h2><p>节日问候 · v2　主动作 · v3</p><p id="message"></p><button>返回修改</button><button id="submit" class="primary">确认创建</button></form></dialog>
+<small>交互样稿，仅在本页模拟，不发送消息。</small></section>
+<style>#form{line-height:var(--line-body);max-width:var(--reading-width)}#form fieldset,#form label{margin-block:var(--space-3)}#form>label{display:grid;gap:var(--space-2)}#form :is(textarea,select){font:inherit;min-height:var(--control-height)}#message{white-space:pre-wrap;overflow-wrap:anywhere}dialog{max-width:min(100%,var(--reading-width));color:inherit;border:var(--line-thin) solid var(--color-line);border-radius:var(--radius-panel)}</style>
+<script>
+const get=id=>document.getElementById(id), form=get("form"), dialog=document.querySelector("dialog")
+get("create").onclick=()=>{form.hidden=false}
+get("cancel").onclick=()=>{form.hidden=true}
+form.onsubmit=e=>{
+ e.preventDefault()
+ const names=[...form.querySelectorAll("input[type=checkbox]:checked")].map(n=>n.value)
+ const message=form.querySelector("textarea").value
+ if(!names.length||!message.trim()){get("result").textContent="请选择客户并填写正文。";return}
+ get("message").textContent="执行账号 陈晨 · "+names.join("、")+"\n"+message
+ dialog.showModal()
+ get("submit").onclick=()=>{get("result").textContent="节日问候 · v2　陈晨　排队中　0 / "+names.length;form.hidden=true}
+}
+</script>

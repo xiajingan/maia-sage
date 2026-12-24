@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import { ref, watch } from "vue";
-import type { FixedTaskApi } from "../../api/mud";
+import type { ExecutionApi } from "../../api/execution-tasks";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import ListSearch from "../../ui/ListSearch.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
 
-type Search = FixedTaskApi["searchWecomRecipients"];
+type Search = ExecutionApi["recipients"];
 type Page = Awaited<ReturnType<Search>>;
 
 const props = defineProps<{

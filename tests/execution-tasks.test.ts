@@ -7,7 +7,6 @@ afterEach(() => vi.unstubAllGlobals());
 // TC-SAGE-016
 test("多目标任务仅一次提交有序且不重复的目标和固定版本，保留正文换行", async () => {
   const request = {
-    type: "execution_template" as const,
     accountId: "10",
     targetIds: ["20", "21"],
     templateId: "31",
@@ -16,7 +15,7 @@ test("多目标任务仅一次提交有序且不重复的目标和固定版本�
     requestId: crypto.randomUUID(),
   };
   const fetch = vi.fn(async (req: Request) => {
-    expect(req.url).toBe("https://localhost/api/mint/v1/fixed-tasks/publish");
+    expect(req.url).toBe("https://localhost/api/mint/v1/execution-tasks");
     expect(req.headers.get("Authorization")).toBe("Bearer test");
     expect(await req.json()).toEqual(request);
     return Response.json({ taskId: "55" });
@@ -39,7 +38,6 @@ test("多目标任务仅一次提交有序且不重复的目标和固定版本�
 // TC-SAGE-016
 test("执行任务详情分开展示交接和发送，拒绝串任务及无效状态", async () => {
   const task = {
-    type: "execution_template",
     taskId: "55",
     templateName: "问候",
     templateId: "8",

@@ -406,7 +406,7 @@ function toggleLoop(event: globalThis.Event) {
               :value="r.id + '/' + r.version"
             >
               {{ r.definition.name }} · v{{ r.version
-              }}{{ r.pendingFor ? "（待发布副本）" : "" }}
+              }}
             </option>
           </optgroup>
           <FlowSourceOptions

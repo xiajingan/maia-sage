@@ -162,6 +162,9 @@
 }
 .flow-edge button.insert-node {
   position: relative;
+  display: grid;
+  place-items: center;
+  border: var(--line-thin) solid var(--color-active-line);
   border-radius: var(--radius-pill);
   min-inline-size: var(--touch-target);
   padding: 0;
@@ -169,7 +172,13 @@
   font-size: var(--text-section);
   background: var(--color-surface);
 }
-.flow-edge button.insert-node:hover {
+.flow-edge button.insert-node span {
+  inline-size:var(--space-5);
+  block-size:var(--space-5);
+  background:linear-gradient(currentColor,currentColor) center/var(--focus-width) 85% no-repeat,
+    linear-gradient(currentColor,currentColor) center/85% var(--focus-width) no-repeat;
+}
+.flow-edge button.insert-node:not(.p-button):hover:not(:disabled) {
   color: var(--color-surface);
   background: var(--color-action);
 }

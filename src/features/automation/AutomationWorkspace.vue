@@ -97,7 +97,7 @@ function describe(item: Asset) {
     return (
       (d.environment === "windows" ? "Windows" : "企业微信") +
       " · " +
-      (d.kind === "sub_action" ? "子动作" : "主动作")
+      (d.builtin && d.builtin !== "send" ? "系统动作（只读）" : d.kind === "sub_action" ? "子动作" : "主动作")
     );
   return d.content.type === "image" ? "PNG 图片" : "定位区域";
 }
