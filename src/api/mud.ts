@@ -1,3 +1,7 @@
+import type {AutomationApi} from "./automation";
+import {createExecutionApi,type ExecutionApi} from "./execution-tasks";
+import {listAutomationAssets,saveAutomationDraft,publishAutomationAsset,shareAutomationAsset,previewAutomationFork,forkAutomationAsset} from "maia-mud-client";
+import {AutomationAssetSchema,AutomationListSchema,AutomationForkPreviewSchema} from "maia-mud-client/schemas";
 import { trackWorkbenchContext, workbenchViewId } from "./workbench-view";
 import { recordLoginTime } from "./terminal-observation";
 import {
@@ -596,7 +600,7 @@ type MudErrorSchema =
 
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & TaskExecutionApi & WecomExitApi & PluginApi & PluginAuthoringApi {
+): Api & WecomApi & NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & TaskExecutionApi & WecomExitApi & PluginApi & PluginAuthoringApi & {assets:AutomationApi; execution:ExecutionApi} {
   const client = createClient({ baseUrl });
   function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -707,7 +711,17 @@ export function createMudApi(
     restore(token,pluginId,body,signal){return workRead(restoreWorkMember({...workOptions(token,signal),path:{pluginId},body}),WorkPluginDetailSchema)},
     discard(token,pluginId,body,signal){return workRead(discardWorkDraft({...workOptions(token,signal),path:{pluginId},body}),WorkPluginDetailSchema)},
   }
+  const assets:AutomationApi={
+    list(token,workspaceId,signal){return workRead(listAutomationAssets({...workOptions(token,signal),query:{workspaceId}}),AutomationListSchema)},
+    save(token,body,signal){return workRead(saveAutomationDraft({...workOptions(token,signal),body}),AutomationAssetSchema)},
+    publish(token,body,signal){return workRead(publishAutomationAsset({...workOptions(token,signal),body}),AutomationAssetSchema)},
+    share(token,body,signal){return workRead(shareAutomationAsset({...workOptions(token,signal),body}),AutomationAssetSchema)},
+    preview(token,body,signal){return workRead(previewAutomationFork({...workOptions(token,signal),body}),AutomationForkPreviewSchema)},
+    fork(token,body,signal){return workRead(forkAutomationAsset({...workOptions(token,signal),body}),AutomationAssetSchema)},
+  };
   return {
+    assets,
+    execution:createExecutionApi(baseUrl),
     work,
     actions: {
       list(token, scope, cursor, signal) {

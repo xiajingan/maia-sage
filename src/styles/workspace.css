@@ -678,6 +678,9 @@ tbody tr:last-child td {
 @media (max-width: 48rem) {
   .workspace-nav > ul { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: start; }
   .workspace-nav > ul > li { flex: auto; }
+  .workspace-nav .environment-nav { display: contents; }
+  .workspace-nav .environment-nav > ul { display:flex; flex-wrap:wrap; inline-size:100%; margin:0; }
+  .workspace-nav .environment-nav > ul > li { flex:auto; }
 }
 .compact-header .page-heading, .accessible-heading {
   position: absolute;

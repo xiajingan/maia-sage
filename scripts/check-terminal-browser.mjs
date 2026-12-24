@@ -12,7 +12,7 @@ import { checkAffectedTasks } from "./check-affected-tasks.mjs";
 import { checkTerminalAccess } from "./check-terminal-access.mjs";
 import { checkTerminalBindingControls } from "./check-terminal-binding-controls.mjs";
 import { checkTerminalWecomExit } from "./check-terminal-wecom-exit.mjs";
-import { checkPluginInstallation } from "./check-terminal-plugin-installation.mjs";
+import { checkTerminalSharing } from "./check-terminal-plugin-installation.mjs";
 import { checkTerminalWorkbench } from "./check-terminal-workbench.mjs";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-terminal-browser-"));
@@ -139,12 +139,9 @@ try {
     eligible: true,
     binding: { state: "unbound" },
   };
-  const installationPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  try {
-    await checkPluginInstallation({ page: installationPage, origin, sample });
-  } finally {
-    await installationPage.close();
-  }
+  const sharingPage = await browser.newPage({viewport:{width:1280,height:900}});
+  try {await checkTerminalSharing({page:sharingPage,origin,sample})}
+  finally {await sharingPage.close()}
   const observedAt = "2026-11-05T07:59:00.000Z";
   const readiness = {
     registration: "registered",
@@ -1114,117 +1111,25 @@ try {
   await expect(page.getByRole("listitem").getByText("未绑定终端", { exact: true })).toBeVisible();
   await expect(page.getByText("还没有工作账号")).toHaveCount(0);
 
-  // The independent task workspace can queue against an offline terminal and retry the original request.
+  // TC-SAGE-016 Historical tasks retain their waiting state and version details.
   const endpoint = "**/api/mint/v1/fixed-tasks";
   const taskPath = `${origin}/workspaces/1/fixed-tasks`;
-  const sent = [];
   const testLabel = "给企鹅发送固定测试消息";
-  let published = false;
   let waitingReason = "terminal_offline";
-  let failActionPage = true;
-  await page.route(endpoint + "/options{,?*}", (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    assert.equal(params.get("fixedDefinitions"), "true");
-    const cursor = params.get("actionCursor");
-    if (cursor === "900" && failActionPage) {
-      failActionPage = false;
-      return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
-    }
-    return route.fulfill({ json: {
-      accounts: [{ accountId: "125", label: "彦祖" }],
-      types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
-      ...(cursor === "900" ? {
-        actions: [{ id: "801", version: 2, name: "已发布的校验发送",
-          inputs: {
-            recipientName: { type: "string", required: true, label: "联系人名称" },
-            text: { type: "string", required: true, label: "消息文本" },
-          } }],
-      } : { actions: [], nextActionCursor: "900" }),
-    } });
-  });
-  await page.route(endpoint + "/publish", (route) => {
-    assert.equal(route.request().headers().authorization, "Bearer browser-fixture");
-    sent.push(route.request().postDataJSON());
-    if (sent.length === 1 || sent.length === 3) return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
-    if (sent.length === 5) {
-      return route.fulfill({ status: 409, json: {
-        code: "INCOMPATIBLE", requestId: "plugin-missing", message: "合成拒绝", recovery: "核对终端版本",
-      } });
-    }
-    published = true;
-    return route.fulfill({ json: { taskId: "501", todoId: "601" } });
-  });
+  await page.route("**/api/mint/v1/execution-tasks*",route=>route.fulfill({json:{items:[]}}));
   await page.route(endpoint + "{,?*}", (route) => route.fulfill({ json: {
-    totalCount: published ? 1 : 0, needsAttentionCount: 0,
-    items: published ? [{
+    totalCount: 1, needsAttentionCount: 0,
+    items: [{
       taskId: "501", name: testLabel, type: "fixed_test_send", accountId: "125",
       status: "queued", waitingReason,
       createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
-    }] : [],
+    }],
   } }));
+  await expect(page.getByRole("link",{name:/工作插件|插件自动同步/})).toHaveCount(0);
   const tasksTab = page.getByRole("link", { name: "任务", exact: true });
   await tasksTab.click();
   await expect(page).toHaveURL(taskPath);
   await expect(tasksTab).toHaveAttribute("aria-current", "page");
-  await button("发布任务").click();
-  const accounts = page.getByRole("group", { name: "执行账号" });
-  await expect(accounts.getByRole("radio")).toBeChecked();
-  await expect(accounts).toContainText("彦祖");
-  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("fixed_test_send");
-  const preview = page.getByText(/^maia 任务实测 #[A-F0-9]{6}$/);
-  await expect(preview).toBeVisible();
-  const firstPreview = (await preview.textContent()).trim();
-  await button("立即执行").click();
-  await expect(page.getByText("暂未确认发布结果，可继续提交同一请求。")).toBeVisible();
-  await page.reload();
-  await button("发布任务").click();
-  await expect(preview).toHaveText(firstPreview);
-  await button("继续提交原请求").click();
-  await expect(page.getByText("任务已发布。", { exact: true })).toBeVisible();
-  assert.equal(sent.length, 2);
-  assert.deepEqual(sent[0], { accountId: "125", type: "fixed_test_send", requestId: sent[1].requestId });
-  assert.equal(firstPreview, `maia 任务实测 #${sent[0].requestId.slice(-6).toUpperCase()}`);
-
-  await button("发布任务").click();
-  await button("加载更多已发布动作").click();
-  await expect(page.getByText("暂时无法读取后续动作，可以重试。")).toBeVisible();
-  await button("加载更多已发布动作").click();
-  await page.getByRole("combobox", { name: "任务类型" }).selectOption("action:801:2");
-  await expect(button("加载更多已发布动作")).toHaveCount(0);
-  await expect(button("立即执行")).toBeDisabled();
-  await page.getByLabel("联系人名称").fill("企鹅");
-  await page.getByLabel("消息文本", { exact: true }).fill("由动作输入提供的合成文本");
-  await button("立即执行").click();
-  await expect(page.getByText("暂未确认发布结果，可继续提交同一请求。")).toBeVisible();
-  assert.equal(await page.evaluate(() => Object.values(sessionStorage).some(value => value.includes("由动作输入提供的合成文本"))), false);
-  await page.reload();
-  await button("发布任务").click();
-  await expect(page.getByText("请加载更多动作以找回原版本。")).toBeVisible();
-  await button("加载更多已发布动作").click();
-  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("action:801:2");
-  await expect(button("继续提交原请求")).toBeDisabled();
-  await page.getByLabel("联系人名称").fill("企鹅");
-  await page.getByLabel("消息文本", { exact: true }).fill("由动作输入提供的合成文本");
-  await button("继续提交原请求").click();
-  await expect(page.getByText("任务已发布。", { exact: true })).toBeVisible();
-  assert.deepEqual(sent[2], sent[3]);
-  assert.deepEqual(sent[3].action, { id: "801", version: 2 });
-  assert.deepEqual(sent[3].inputs, { recipientName: "企鹅", text: "由动作输入提供的合成文本" });
-  await button("发布任务").click();
-  await button("加载更多已发布动作").click();
-  const typePicker = page.getByRole("combobox", { name: "任务类型" });
-  await typePicker.selectOption("action:801:2");
-  await page.getByLabel("联系人名称").fill("企鹅");
-  const input = page.getByLabel("消息文本");
-  await input.fill("首行\n 第二行 ");
-  await expect(input).toHaveValue("首行\n 第二行 ");
-  await input.fill("用于核对资格的合成文本");
-  await button("立即执行").click();
-  await expect(page.getByText("当前终端缺少此动作所需的 Plugin 版本。", { exact: false })).toBeVisible();
-  await expect(typePicker).toBeEnabled();
-  await expect(page.getByLabel("消息文本")).toHaveValue("用于核对资格的合成文本");
-  await expect(button("继续提交原请求")).toHaveCount(0);
-  await button("关闭发布表单").click();
   await expect(page.getByRole("table", { name: "任务" })).toContainText("等待终端上线");
   await expect(page.getByRole("table", { name: "任务" })).toContainText("截止");
   await expect(page.getByRole("table", { name: "任务" }).getByRole("columnheader")).toHaveText(["任务名称", "执行目标", "任务状态", "发布时间"]);
@@ -1469,9 +1374,7 @@ try {
   await expect(messages.getByRole("row", { name: /企微单聊/ })).toContainText(manualNotice);
   await expect(messages.getByRole("row", { name: /普通失败/ })).not.toContainText("手动发送");
   await expect(messages).not.toContainText("已完成");
-  await button("发布任务").click();
-  await expect(page.getByRole("combobox", { name: "任务类型" })).toHaveValue("fixed_test_send");
-  await expect(page.getByRole("button", { name: "搜索收件人" })).toHaveCount(0);
+  await expect(button("创建任务")).toBeVisible();
   assert.deepEqual(errors, []);
   console.log(
     `Chrome ${browser.version()} 终端页面、接入管理、执行观测、受影响任务、企微账号页、企微退出确认、专属 ZIP、键盘与移动布局通过`,

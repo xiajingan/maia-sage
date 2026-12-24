@@ -597,15 +597,7 @@ onBeforeUnmount(() => {
     compact
     title="终端"
     title-id="terminal-page-title"
-  >
-    <template #actions>
-      <a
-        v-if="controller.state.session && api?.work"
-        class="action-link"
-        :href="'/workspaces/' + controller.state.session.rootWorkspace.id + '/plugins'"
-      >插件自动同步</a>
-    </template>
-  </PageHeader>
+  />
 
   <section
     ref="terminalList"

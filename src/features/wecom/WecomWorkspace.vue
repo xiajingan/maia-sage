@@ -258,7 +258,7 @@ onBeforeUnmount(page.dispose);
 <template>
   <PageHeader
     compact
-    title="工作环境"
+    title="应用授权"
     :focus-title="!returnPosition && !returnOperationId"
   >
     <template

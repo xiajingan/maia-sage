@@ -398,7 +398,7 @@ function toggleLoop(event: globalThis.Event) {
           </option>
           <optgroup
             v-if="available.length"
-            label="插件资源"
+            label="执行资源"
           >
             <option
               v-for="r in available"
@@ -465,7 +465,7 @@ function toggleLoop(event: globalThis.Event) {
       <small v-if="param.type === 'match' && !options.length">请先添加可返回匹配位置的定位步骤，且不要在前序条件中跳过该步骤。</small>
       <small
         v-if="['image', 'region'].includes(param.type) && !available.length"
-      >请先在插件资源中发布相应资源。</small>
+      >请先在执行资源中发布相应资源。</small>
       <template v-if="value?.kind === 'literal'">
         <StructuredValue
           v-if="composite(param.type)"

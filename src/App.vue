@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { clearNameReturn } from "./features/contacts/name-context";
 import { defineAsyncComponent,ref, watch, onBeforeUnmount, computed, nextTick } from "vue";
-import type { PluginAuthoringApi } from "./api/plugin-authoring";
 import type { createSessionController } from "./auth/session";
 import type {
   WecomApi,
@@ -25,16 +24,16 @@ import FixedTaskWorkspace from "./features/tasks/FixedTaskWorkspace.vue";
 import FixedTasksWorkspace from "./features/tasks/FixedTasksWorkspace.vue";
 import { fixedTaskPath, fixedTasksPath } from "./features/tasks/fixed-task-read";
 import type { ListPosition } from "./ui/pagination-focus";
-import WorkDirectory from "./features/plugins/WorkDirectory.vue"
-const WorkPluginDetail=defineAsyncComponent(()=>import("./features/plugins/WorkPluginDetail.vue"))
-import PluginWorkspace from "./features/plugins/PluginWorkspace.vue";
-import { sections,sectionPath,pluginArchivePath,pluginCatalogPath, pluginRoute, pluginVersionPath, type PluginAuthoringArea } from "./features/plugins/plugin-route";
+import type { ExecutionApi } from "./api/execution-tasks";
+import type { AutomationApi } from "./api/automation";
+import { automationRoute,assetPath,assetNames } from "./features/automation/route";
+const AutomationWorkspace = defineAsyncComponent(()=>import("./features/automation/AutomationWorkspace.vue"));
 import BrandMark from "./ui/BrandMark.vue";
 import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & PluginApi & PluginAuthoringApi>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi & FixedTaskApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & PluginApi & {assets:AutomationApi;execution:ExecutionApi}>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(
@@ -42,17 +41,7 @@ const path = ref(
     ? "/"
     : globalThis.location.pathname,
 );
-const pluginsRoute = computed(() => pluginRoute(path.value));
-const authoringApi = computed(() => {
-  const { actions, resources, previewResource } = props.api ?? {};
-  return actions && resources && previewResource ? { actions, resources, previewResource } : undefined;
-});
-const returningDefinition = ref<PluginAuthoringArea>();
-const pluginApi = computed(() => props.api?.listPlugins ? {
-  listPlugins: props.api.listPlugins,
-  registerPlugin: props.api.registerPlugin,
-  enablePluginVersion: props.api.enablePluginVersion,
-} : undefined);
+const automation = computed(() => automationRoute(path.value));
 const appHome = computed(() => path.value === "/" || path.value === "/home");
 const contactsRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/channel-app-instances\/([1-9]\d*)\/contacts$/.exec(
@@ -115,36 +104,9 @@ function backToList(target: string) {
     globalThis.history.back();
   else navigate(target);
 }
+const templateChoice=ref<{id:string;version:number}>();
+watch(path,()=>{if(!fixedTasksRoute.value)templateChoice.value=undefined});
 const editor=ref<{ guard:(resume:()=>void)=>boolean }>()
-function openWork(event:globalThis.MouseEvent,target:string,position:ListPosition) {
-  if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return
-  event.preventDefault()
-  navigate(target,rememberList(position))
-}
-const parentAction = computed(() => {
-  const source = listEntry.value && positions.get(listEntry.value);
-  if (!source || !source.itemId.startsWith("parent-action:")) return;
-  const route = pluginRoute(source.path);
-  const current = pluginsRoute.value;
-  return route?.section === "actions" && route.pluginId === current?.pluginId &&
-    route.workspaceId === current?.workspaceId ? route.member : undefined;
-});
-function openFragment(id: string) {
-  const route = pluginsRoute.value;
-  if (route?.section !== "actions" || !route.pluginId || !route.member || id === route.member) return;
-  const target=sectionPath(route.workspaceId,"actions",route.pluginId,id);
-  if (pluginRoute(target)?.member !== id) return;
-  // Leave the caller's own return entry intact, including for nested fragments.
-  const key = globalThis.crypto.randomUUID();
-  positions.set(key, {path:path.value, itemId:"parent-action:" + route.member});
-  navigate(target,key);
-  void nextTick(focusMain);
-}
-function returnWork(){
-  const route=pluginsRoute.value
-  const source=listEntry.value?positions.get(listEntry.value):undefined
-  backToList(source?.path??(route?.section?sectionPath(route.workspaceId,route.section):pluginsPath()))
-}
 function replaceWork(target:string){
   globalThis.history.replaceState(globalThis.history.state,"",target)
   path.value=target
@@ -155,13 +117,6 @@ function followWorkspace(event: globalThis.MouseEvent, target: string, operation
   event.preventDefault();
   if (path.value === target) return;
   const proceed=()=>{
-    const route=pluginsRoute.value
-    if(!parentAction.value&&route?.member&&route.section&&target===sectionPath(route.workspaceId,route.section)){
-      // The sidebar survives navigation. Release its focus for row restoration.
-      globalThis.document.querySelector<globalThis.HTMLElement>(".workspace-nav a:focus")?.blur()
-      returnWork()
-      return
-    }
     navigate(target, operationId ? rememberList({ itemId: operationId }) : undefined);
     if (!operationId) void nextTick(focusMain);
   }
@@ -171,7 +126,7 @@ function normalizeBusinessUrl() {
   if (
     (path.value === "/terminals" || contactsRoute.value ||
       installRoute.value ||
-      wecomInstanceRoute.value || pluginsRoute.value ||
+      wecomInstanceRoute.value || automation.value ||
       fixedTaskRoute.value || fixedTasksRoute.value || accountRoute.value || accountsRoute.value) &&
     (globalThis.location.search || globalThis.location.hash)
   )
@@ -182,11 +137,6 @@ function onPopState() {
     globalThis.history.pushState(listEntry.value?{sageListEntry:listEntry.value}:null,"",path.value)
     return
   }
-  const route = pluginsRoute.value;
-  if (route?.area && route.item &&
-    globalThis.location.pathname === pluginVersionPath(route.workspaceId, route.item.id, route.item.version))
-    returningDefinition.value = route.area;
-  else returningDefinition.value = undefined;
   listEntry.value = globalThis.history.state?.sageListEntry;
   path.value = globalThis.location.pathname;
   normalizeBusinessUrl();
@@ -205,38 +155,6 @@ onBeforeUnmount(() => {
   if (typeof globalThis.window !== "undefined")
     globalThis.window.removeEventListener("hashchange", onPopState);
 });
-function pluginsPath() {
-  const id = props.controller?.state.session?.rootWorkspace.id;
-  return id ? pluginCatalogPath(id) : "/";
-}
-function openPluginVersion(item: { id: string; version: number }, event?: globalThis.MouseEvent) {
-  if (event && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey))
-    return;
-  event?.preventDefault();
-  const route = pluginsRoute.value;
-  if (!route) return;
-  const target = pluginVersionPath(route.workspaceId, item.id, item.version);
-  navigate(target, !route.item ? rememberList({ itemId: target }) : undefined);
-}
-function openPluginDefinitions(event: globalThis.MouseEvent, target: string) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  returningDefinition.value = undefined;
-  navigate(target, listEntry.value);
-  globalThis.history.replaceState({ ...globalThis.history.state, sagePluginParent: true }, "");
-}
-function backFromPlugin() {
-  const route = pluginsRoute.value;
-  if (!route?.area || !route.item) {
-    backToList(sourceOperation.value?.path ?? (route?.item ? pluginArchivePath(route.workspaceId) : pluginsPath()));
-    return;
-  }
-  if (globalThis.history.state?.sagePluginParent) globalThis.history.back();
-  else {
-    returningDefinition.value = route.area;
-    navigate(pluginVersionPath(route.workspaceId, route.item.id, route.item.version), listEntry.value);
-  }
-}
 function wecomPath() {
   return `/workspaces/${props.controller?.state.session?.rootWorkspace.id}/wecom`;
 }
@@ -370,45 +288,47 @@ watch(
               <li><span aria-current="page">任务详情</span></li>
             </ul>
           </li>
-          <li v-if="pluginApi">
-            <a
-              :href="pluginsPath()"
-              :aria-current="pluginsRoute?.section || pluginsRoute?.item || pluginsRoute?.pluginId || pluginsRoute?.legacy ? 'location' : pluginsRoute ? 'page' : undefined"
-              @click="followWorkspace($event, pluginsPath())"
-            >工作插件</a>
-            <ul v-if="api?.work">
-              <li
-                v-for="(label,section) in sections"
-                :key="section"
-              >
-                <a
-                  :href="sectionPath(controller.state.session.rootWorkspace.id,section)"
-                  :aria-current="pluginsRoute?.section===section?(pluginsRoute.member?'location':'page'):undefined"
-                  @click="followWorkspace($event,sectionPath(controller.state.session.rootWorkspace.id,section))"
-                >{{ label }}</a>
-              </li>
-            </ul>
-            <ul v-if="pluginsRoute?.item">
-              <li><span aria-current="page">{{ pluginsRoute.area === "actions" ? "Action 管理" : pluginsRoute.area === "resources" ? "Resource 管理" : "版本详情" }}</span></li>
-            </ul>
-          </li>
-          <li v-if="api">
+          <li
+            v-if="api"
+            class="environment-nav"
+          >
             <a
               :href="wecomPath()"
-              :aria-current="installRoute && !installRoute[2] ? 'page' : wecomRoute || contactsRoute ? 'location' : undefined"
+              :aria-current="wecomRoute || contactsRoute || automation ? 'location' : undefined"
               @click="followWorkspace($event, wecomPath())"
             >工作环境</a>
-            <ul v-if="contactsRoute || wecomInstanceRoute || installRoute?.[2]">
-              <li v-if="contactsRoute">
+            <ul>
+              <li>
                 <a
-                  :href="wecomPath() + '/instances/' + contactsRoute[2]"
-                  @click="followWorkspace($event, wecomPath() + '/instances/' + contactsRoute[2])"
-                >企业实例</a>
-                <ul><li><span aria-current="page">内部联系人</span></li></ul>
+                  :href="wecomPath()"
+                  :aria-current="installRoute && !installRoute[2] ? 'page' : wecomRoute || contactsRoute || automation?.kind==='operation' ? 'location' : undefined"
+                  @click="followWorkspace($event, wecomPath())"
+                >应用授权</a>
+                <ul v-if="contactsRoute || wecomInstanceRoute || installRoute?.[2]">
+                  <li v-if="contactsRoute">
+                    <a
+                      :href="wecomPath() + '/instances/' + contactsRoute[2]"
+                      @click="followWorkspace($event, wecomPath() + '/instances/' + contactsRoute[2])"
+                    >企业实例</a>
+                    <ul><li><span aria-current="page">内部联系人</span></li></ul>
+                  </li>
+                  <li v-else>
+                    <span aria-current="page">{{ wecomInstanceRoute ? "企业实例" : "本次接入" }}</span>
+                  </li>
+                </ul>
               </li>
-              <li v-else>
-                <span aria-current="page">{{ wecomInstanceRoute ? "企业实例" : "本次接入" }}</span>
-              </li>
+              <template v-if="api.work">
+                <li
+                  v-for="(name,kind) in assetNames"
+                  :key="kind"
+                >
+                  <a
+                    :href="assetPath(controller.state.session.rootWorkspace.id,kind)"
+                    :aria-current="automation?.kind===kind ? automation.id?'location':'page':undefined"
+                    @click="followWorkspace($event,assetPath(controller.state.session.rootWorkspace.id,kind))"
+                  >{{ name }}</a>
+                </li>
+              </template>
             </ul>
           </li>
         </ul>
@@ -465,55 +385,20 @@ watch(
           @instance="instancePath"
           @plugin-source="followWorkspace"
         />
-        <WorkPluginDetail
-          v-else-if="pluginsRoute?.pluginId && api?.work && controller.state.session"
+        <AutomationWorkspace
+          v-else-if="automation && api?.work && api.assets && controller.state.session"
           ref="editor"
-          :key="[pluginsRoute.workspaceId, pluginsRoute.pluginId, pluginsRoute.section, listEntry].join('/')"
-          :parent-action="parentAction"
-          :section="pluginsRoute.section"
-          :member="pluginsRoute.member"
-          :api="api.work"
-          :session="controller"
-          :workspace-id="pluginsRoute.workspaceId"
-          :plugin-id="pluginsRoute.pluginId"
-          :get-task="api.getFixedTask"
-          :list-tasks="api.listFixedTasks"
-          @fragment="openFragment"
-          @back="returnWork"
-          @replace="replaceWork"
-          @open="followWorkspace"
-        />
-        <WorkDirectory
-          v-else-if="pluginsRoute && !pluginsRoute.legacy && !pluginsRoute.item && api?.work && controller.state.session"
           :key="path"
           :api="api.work"
-          :session="controller"
-          :workspace-id="pluginsRoute.workspaceId"
+          :assets="api.assets"
           :position="returningList"
-          :instance-id="pluginsRoute.instanceId"
-          :section="pluginsRoute.section"
-          :filter="pluginsRoute.filter"
-          :list-tasks="api.listFixedTasks"
-          :get-task="api.getFixedTask"
-          @open="openWork"
-        />
-        <PluginWorkspace
-          v-else-if="pluginsRoute && pluginApi && controller.state.session"
-          :key="path"
-          :api="pluginApi"
           :session="controller"
-          :workspace-id="pluginsRoute.workspaceId"
-          :selected="pluginsRoute.item"
-          :focus-detail="!!listEntry && positions.has(listEntry)"
-          :area="pluginsRoute.area"
-          :authoring-api="authoringApi"
-          :returning-definition="returningDefinition"
-          :from-work-environment="Boolean(sourceOperation)"
-          :return-position="returningList"
-          @open="(event, item) => openPluginVersion(item, event)"
-          @registered="openPluginVersion"
-          @open-definitions="openPluginDefinitions"
-          @back="backFromPlugin"
+          :route="automation"
+          :source="listEntry ? positions.get(listEntry) : undefined"
+          @open="(target, position) => navigate(target, rememberList(position))"
+          @back="target => backToList(listEntry && positions.get(listEntry)?.path || target)"
+          @replace="replaceWork"
+          @task="(id,version)=>{templateChoice={id,version};navigate(tasksPath())}"
         />
         <TerminalWorkspace
           v-else-if="path === '/terminals' && controller.state.session"
@@ -545,7 +430,9 @@ watch(
           :return-position="returningList"
           :list-tasks="api.listFixedTasks"
           :get-options="api.getFixedTaskOptions"
-          :publish-task="api.publishFixedTask"
+          :assets="api.assets"
+          :execution="api.execution"
+          :template-choice="templateChoice"
           :search-recipients="api.searchWecomRecipients"
           :get-name-config="wecomNamesEnabled ? api.getWorkAccountNameConfig : undefined"
           @open-task="openFixedTask"

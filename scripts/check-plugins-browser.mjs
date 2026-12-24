@@ -1,4 +1,3 @@
-import {checkCatalog} from "./check-work-catalog-browser.mjs"
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -6,9 +5,6 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
-import {checkWork,common,environment} from "./check-work-plugins-browser.mjs"
-import { checkPluginAuthoring } from "./check-plugin-authoring-browser.mjs";
-
 const outDir = await mkdtemp(join(tmpdir(), "sage-plugins-browser-"));
 const server = createServer(async (request, response) => {
   const path = request.url;
@@ -22,89 +18,10 @@ const server = createServer(async (request, response) => {
   }
   response.setHeader("Content-Type", "text/html");
   response.end(
-    path === "/prototype"
-      ? await readFile(
-          new URL("../docs/prototypes/plugins.html", import.meta.url),
-        )
-      : '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="app"></div><script type="module" src="/fixture.js"></script></html>',
+    '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="app"></div><script type="module" src="/fixture.js"></script></html>',
   );
 });
 
-const operation = {
-  id: "publish-group-announcement",
-  version: 1,
-  name: "发布工作群公告并核对指定工作空间的发布结果",
-  description: "将指定内容发布到当前企微实例中的获准工作群。",
-  application: "wecom",
-  implementation: "wecom.publish-group-announcement",
-  inputSchema: {
-    type: "object",
-    properties: { announcement: { type: "string" } },
-  },
-  outputSchema: {
-    type: "object",
-    properties: { confirmed: { type: "boolean" } },
-  },
-};
-const signed = {
-  id: "wecom-group-management",
-  version: 2,
-  minCeltVersion: "1.12.0",
-  digest: "4".repeat(64),
-  state: "registered",
-  source: "signed",
-  canManage: true,
-  operations: [
-    operation,
-    { ...operation, id: "lookup-group", name: "查询目标工作群" },
-  ],
-  actions: [{ id: "publish-notice", version: 1, file: "notice.json" }],
-  resources: [
-    {
-      id: "group-search-region",
-      version: 1,
-      type: "region",
-      file: "region.json",
-    },
-  ],
-};
-const builtin = {
-  ...signed,
-  id: "wecom-default",
-  version: 1,
-  source: "builtin",
-  state: "enabled",
-  canManage: false,
-};
-const bundle = { manifest: "e30=", signature: "A".repeat(86), files: {} };
-const instance = {
-  instanceId: "20",
-  workspaceId: "1",
-  corporationId: "synthetic-corporation",
-  corporationName: "青禾科技",
-  status: "active",
-  authorizationVersion: "1",
-  scopeVersion: "1",
-  rowVersion: "1",
-  installation: "completed",
-  currentUserWecomBound: true,
-  sync: "partial",
-  archive: "not_enabled",
-  terminal: "not_configured",
-  scope: {
-    authority: "member",
-    basis: "member_self",
-    member: { namespace: "wecom.open_userid", id: "synthetic-member" },
-    completeness: "verified",
-    lastTrustedAt: 1800000000000,
-  },
-};
-const error = (code) => ({
-  code,
-  message: "合成错误",
-  requestId: "test",
-  recovery: "none",
-});
 let browser;
 try {
   await build({
@@ -142,257 +59,351 @@ try {
     )
       errors.push(message.text());
   });
-  let role = "manager";
-  let pluginMode = "empty";
-  let installed = null;
-  let registration = "invalid";
-  let attempts = 0;
-  let operationMode = "unavailable";
-  const operationQueries = [];
-  await page.route("**/api/mud/v1/**", async (route) => {
+  // TC-SAGE-011 TC-SAGE-016 TC-SAGE-017
+  const base = {
+    version: 1,
+    editRevision: 1,
+    hasDraft: false,
+    canManage: true,
+    system: false,
+    ownerUserId: "2",
+    sharedUserIds: [],
+    delivery: "ready",
+    modifiedAt: "2026-12-23T02:00:00.000Z",
+  };
+  const send = {
+    ...base,
+    delivery: "none",
+    id: "12",
+    kind: "action",
+    name: "企微单聊",
+    definition: {
+      name: "企微单聊",
+      kind: "action",
+      builtin: "send",
+      environment: "wecom",
+      steps: [],
+      inputs: {},
+      outputs: {},
+    },
+  };
+  const assets = [send];
+  let shared = false;
+  const submitted = [];
+  const digest = "a".repeat(64);
+  const task = {
+    type: "execution_template",
+    taskId: "41",
+    templateId: "21",
+    templateVersion: 1,
+    templateName: "节日问候",
+    accountId: "125",
+    targetCount: 2,
+    completedCount: 1,
+    status: "running",
+    createdAt: "2026-12-23T02:00:00.000Z",
+  };
+  page.setDefaultTimeout(4000);
+  await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const routePath = url.pathname.replace("/api/mud/v1", "");
+    const path = url.pathname;
+    const data = request.postDataJSON();
+    const reply = (json) => route.fulfill({ json });
     assert.equal(request.headers().authorization, "Bearer browser-fixture");
-    if (routePath === "/session")
-      return route.fulfill({
-        json: {
-          rootWorkspace: { id: "1", name: "合成个人空间" },
-          user: { id: "2", loginName: "operator" },
-          membership: { role },
-          accessContextVersion: "1",
+    if (path.endsWith("/session"))
+      return reply({
+        rootWorkspace: { id: "1", name: "个人工作空间" },
+        user: { id: "2", loginName: "operator" },
+        membership: { role: "manager" },
+        accessContextVersion: "1",
+      });
+    if (path.endsWith("/members"))
+      return reply({
+        items: [
+          { userId: "2", loginName: "operator", role: "manager" },
+          { userId: "3", loginName: "xiaoli", role: "member" },
+        ],
+        nextCursor: null,
+      });
+    if (path.endsWith("/operations")) return reply({ items: [] });
+    if (path.endsWith("/automation-assets")) {
+      if (url.searchParams.get("workspaceId") !== "1")
+        errors.push("cross-workspace");
+      return reply({
+        items: shared
+          ? assets
+              .filter((item) => item.kind === "template" || item.id !== "12")
+              .map((item) =>
+                item.id === "21"
+                  ? {
+                      ...item,
+                      canManage: false,
+                      ownerUserId: "3",
+                      sharedUserIds: [],
+                    }
+                  : item,
+              )
+          : assets,
+      });
+    }
+    if (path.endsWith("/automation-assets/draft")) {
+      const record = {
+        ...base,
+        id:
+          data.id ??
+          { template: "21", resource: "44", action: "45" }[data.kind],
+        version: null,
+        delivery: "none",
+        kind: data.kind,
+        name: data.definition.name,
+        hasDraft: true,
+        definition: data.definition,
+      };
+      assets.push(record);
+      return reply(record);
+    }
+    if (path.endsWith("/automation-assets/publish")) {
+      const record = assets.find((item) => item.id === data.id);
+      Object.assign(record, {
+        editRevision: record.editRevision + 1,
+        version: 1,
+        delivery:
+          record.kind === "template"
+            ? record.hasDraft
+              ? "failed"
+              : "ready"
+            : "none",
+        hasDraft: false,
+        publishedDefinition: record.definition,
+      });
+      return reply(record);
+    }
+    if (path.endsWith("/share")) {
+      const record = assets.find((item) => item.id === data.id);
+      record.sharedUserIds = data.sharedUserIds;
+      record.editRevision++;
+      return reply(record);
+    }
+    if (path.endsWith("/fork-preview"))
+      return reply({
+        digest,
+        items: [
+          {
+            id: "21",
+            version: 1,
+            name: "节日问候",
+            kind: "template",
+            newName: data.name,
+          },
+          {
+            id: "12",
+            name: "企微单聊",
+            kind: "action",
+            newName: "企微单聊副本",
+            version: 1,
+          },
+        ],
+      });
+    if (path.endsWith("/fork")) {
+      assert.equal(data.digest, digest);
+      const original = assets.find((item) => item.id === "21");
+      const action = {
+        ...send,
+        id: "32",
+        name: "企微单聊副本",
+        definition: { ...send.definition, name: "企微单聊副本" },
+      };
+      const copy = {
+        ...base,
+        id: "33",
+        kind: "template",
+        name: data.name,
+        version: null,
+        delivery: "none",
+        hasDraft: true,
+        definition: {
+          ...original.definition,
+          name: data.name,
+          mainAction: { id: "32", version: 1 },
         },
+      };
+      assets.push(action, copy);
+      return reply(copy);
+    }
+    if (path.endsWith("/fixed-tasks"))
+      return reply({ totalCount: 0, needsAttentionCount: 0, items: [] });
+    if (path.endsWith("/options"))
+      return reply({
+        types: [],
+        accounts: [],
+        flowAccounts: [{ accountId: "125", label: "测试号" }],
       });
-    if (routePath === "/workspaces/1/members") {
-      assert.equal(role, "manager");
-      return route.fulfill({ json: { items: [], nextCursor: null } });
-    }
-    if (routePath === "/plugins" && request.method() === "GET") {
-      assert.equal(url.searchParams.get("workspaceId"), "1");
-      if (pluginMode === "unavailable")
-        return route.fulfill({ status: 503, json: error("UNAVAILABLE") });
-      return route.fulfill({
-        json: {
-          items: [
-            ...(pluginMode === "populated" ? [builtin] : []),
-            ...(installed
-              ? [{ ...installed, canManage: role === "manager" }]
-              : []),
-          ],
-        },
+    if (path.endsWith("/recipients"))
+      return reply({
+        items: [
+          { targetId: "126", label: "目标甲" },
+          { targetId: "127", label: "目标乙" },
+        ],
       });
+    if (path.endsWith("/fixed-tasks/publish")) {
+      submitted.push(data);
+      return reply({ taskId: "41" });
     }
-    if (routePath === "/plugins" && request.method() === "POST") {
-      attempts++;
-      if (registration === "duplicate-key") {
-        assert.match(request.postData(), /"files"\s*:\s*\{\}\s*,\s*"files"\s*:/);
-        return route.fulfill({ status: 400, json: error("INVALID_INPUT") });
-      }
-      assert.deepEqual(request.postDataJSON(), { workspaceId: "1", bundle });
-      if (registration === "invalid")
-        return route.fulfill({
-          status: 400,
-          json: error("PLUGIN_SIGNATURE_INVALID"),
-        });
-      if (registration === "duplicate")
-        return route.fulfill({
-          status: 409,
-          json: error("PLUGIN_VERSION_EXISTS"),
-        });
-      installed = signed;
-      return route.fulfill({ status: 201, json: installed });
-    }
-    if (routePath === "/plugins/wecom-group-management/versions/2/enable") {
-      assert.equal(request.method(), "POST");
-      assert.deepEqual(request.postDataJSON(), { workspaceId: "1" });
-      installed = { ...signed, state: "enabled" };
-      return route.fulfill({ json: installed });
-    }
-    if (routePath === "/workspaces/1/channel-app-instances")
-      return route.fulfill({ json: { items: [instance], nextCursor: null } });
-    if (/^\/workspaces\/1\/channel-app-instances\/2[01]$/.test(routePath))
-      return route.fulfill({
-        json: { ...instance, instanceId: routePath.slice(-2) },
+    if (path.endsWith("/execution-tasks"))
+      return reply({ items: submitted.length ? [task] : [] });
+    if (path.endsWith("/execution-tasks/41"))
+      return reply({
+        ...task,
+        items: [
+          {
+            targetId: "126",
+            name: "目标甲",
+            status: "completed",
+            sendStatus: "unknown",
+          },
+          {
+            targetId: "127",
+            name: "目标乙",
+            status: "queued",
+            sendStatus: "unknown",
+          },
+        ],
       });
-    if(routePath==="/work-plugins")return route.fulfill({json:{items:[],nextCursor:null}})
-    if (routePath === "/work-plugins/operations") {
-      assert.equal(request.method(), "GET");
-      assert.equal(url.searchParams.get("workspaceId"), "1");
-      operationQueries.push(url.searchParams.get("instanceId"));
-      if (operationMode === "unavailable")
-        return route.fulfill({ status: 503, json: error("UNAVAILABLE") });
-      if (operationMode === "denied")
-        return route.fulfill({ status: 403, json: error("FORBIDDEN") });
-      return route.fulfill({
-        json: {
-          items:
-            operationMode === "empty"
-              ? []
-              : [common,environment],
-        },
-      });
-    }
-    return route.fulfill({ status: 404, json: error("NOT_FOUND") });
+    errors.push("unexpected " + path);
+    return route.abort();
   });
+  const initial = origin + "/workspaces/1/automation/templates";
+  await page.goto(initial);
 
   const button = (name) => page.getByRole("button", { name, exact: true });
-  const catalogUrl = `${origin}/workspaces/1/plugin-versions`;
-  const versionUrl = `${origin}/workspaces/1/plugins/${signed.id}/versions/2`;
-  const versionLink = page.getByRole("link", {
-    name: `查看版本 ${signed.id} · v2`,
-  });
-  const setPackage = (contents = JSON.stringify(bundle)) =>
-    page.getByLabel("签名插件包").setInputFiles({
-      name: "official-plugin.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(contents),
-    });
+  const link = (name) => page.getByRole("link", { name, exact: true });
+  await expect(link("工作插件")).toHaveCount(0);
+  await button("新建模板").click();
 
-  page.setDefaultTimeout(3500)
-  await checkCatalog(page,origin)
-  await checkWork(page,origin)
+  await page.getByLabel("模板名称").fill("节日问候");
+  await page.getByLabel("主动作").selectOption({ label: "企微单聊 · v1" });
+  await button("联系人 ＋ 工作台").click();
+  await button("文本内容 ＋ 聊天侧栏").click();
 
-  // TC-SAGE-011
-  await page.goto(origin);
-  await page
-    .getByRole("navigation", { name: "工作空间" })
-    .getByRole("link", { name: "工作插件", exact: true })
-    .click();
-  await page.getByRole("link",{name:"签名包登记与历史版本"}).click();
+  await page.getByLabel("按钮名称").fill("填入祝福");
+  await button("上移").click();
+  await button("工作台").click();
   await expect(
-    page.getByText("当前工作空间暂无可查看的插件版本。"),
-  ).toBeVisible();
-  await button("登记插件版本").click();
-  await expect(page.getByLabel("签名插件包")).toBeFocused();
-  registration = "duplicate-key";
-  const rawBundle = JSON.stringify(bundle).replace('"files":{}', '"files":{}, "files":{}');
-  await setPackage(rawBundle);
-  await button("登记").click();
-  await expect(page.getByRole("alert")).toHaveText("插件包格式、大小或内容不符合要求。");
-  registration = "invalid";
-  await setPackage();
-  await button("登记").click();
-  await expect(page.getByRole("alert")).toHaveText(
-    "插件包没有有效的 Maia 官方签名。",
+    button("文本内容 填入阶段 任务中的消息正文 填入祝福"),
+  ).toHaveCount(0);
+  await button("预览").click();
+  await page.getByRole("dialog").waitFor();
+
+  await button("Celt").click();
+  await button("打开会话").click();
+  await button("填入祝福").click();
+  await button("无发送回报").click();
+  await expect(page.getByRole("dialog")).toContainText("模拟目标 B");
+  await page.keyboard.press("Escape");
+  await button("保存草稿").click();
+  await expect(page).toHaveURL(initial + "/21");
+  await button("发布模板").click();
+
+  await button("确认发布").click();
+  await expect(button("创建任务")).toBeDisabled();
+  await button("重试签名").click();
+  await button("确认重试").click();
+  await expect(button("创建任务")).toBeEnabled();
+  await button("共享模板").click();
+
+  await page.getByLabel("xiaoli · 3").check();
+  await button("保存共享范围").click();
+  await expect(page.getByText("正式版本的共享范围已更新。")).toBeVisible();
+  assert.deepEqual(assets[1].sharedUserIds, ["3"]);
+  shared = true;
+  await page.reload();
+  await expect(page.getByLabel("模板名称")).toHaveAttribute("readonly", "");
+  await expect(button("保存草稿")).toHaveCount(0);
+  await button("创建任务").click();
+
+  await page.getByLabel("测试号 · 125").check();
+  await button("搜索客户").click();
+
+  await page.getByLabel("目标甲 · 126").check();
+  await page.getByLabel("目标乙 · 127").check();
+  await page.getByLabel("消息正文").fill("节日\n快乐");
+  await button("预览并核对").click();
+  await expect(page.getByRole("dialog")).toContainText("共 2 位目标");
+
+  await button("确认创建").click();
+  await page.getByRole("table", { name: "逐位客户结果" }).waitFor();
+  assert.deepEqual(submitted, [
+    {
+      type: "execution_template",
+      requestId: submitted[0].requestId,
+      accountId: "125",
+      targetIds: ["126", "127"],
+      templateId: "21",
+      templateVersion: 1,
+      text: "节日\n快乐",
+    },
+  ]);
+  await page.goto(initial + "/21");
+  await button("另存为我的模板").click();
+
+  await page.getByLabel("新名称").fill(" 节日问候 ");
+  await expect(button("预览复制范围")).toBeDisabled();
+  await page.getByLabel("新名称").fill("我的问候");
+  await button("预览复制范围").click();
+  await expect(page.getByRole("dialog")).toContainText("企微单聊副本");
+  await button("确认完整复制").click();
+  await expect(page).toHaveURL(initial + "/33");
+  await expect(page.getByLabel("模板名称")).toHaveValue("我的问候");
+  await expect(
+    page.getByLabel("主动作").locator("option:checked"),
+  ).toContainText("企微单聊副本");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await button("文本内容 ✓ 聊天侧栏").click();
+
+  await button("完成").click();
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
   );
-  assert.equal(installed, null);
-  pluginMode = "populated";
-  registration = "success";
-  await button("登记").click();
-  await expect(page).toHaveURL(versionUrl);
-  await expect(
-    page.getByRole("heading", { name: `${signed.id} · v2` }),
-  ).toBeFocused();
-  await expect(page.getByText("未启用", { exact: true })).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "版本信息" }).getByText("1.12.0"),
-  ).toBeVisible();
-  await expect(
-    page.getByText("group-search-region · v1 · 识别区域"),
-  ).toBeVisible();
-  await page
-    .getByRole("navigation", { name: "版本内容" })
-    .getByRole("link", { name: "Resource", exact: true })
-    .press("Enter");
-  await expect(
-    page.getByRole("heading", { name: "Resource", exact: true }),
-  ).toBeFocused();
-  await page.getByText(operation.name + " · v1").click();
-  await page
-    .locator("details[open]")
-    .getByText("输入与输出", { exact: true })
-    .click();
-  await expect(
-    page.locator("details[open] > pre").getByText(/"announcement"/),
-  ).toBeVisible();
-  await button("启用此版本").click();
-  await expect(page.getByText("已启用", { exact: true })).toBeVisible();
-  await button("返回签名包列表").click();
-  await expect(versionLink).toBeFocused();
-  await expect(page.getByText("随 Celt 内置")).toBeVisible();
-  await button("登记插件版本").click();
-  await setPackage();
-  registration = "duplicate";
-  await button("登记").click();
-  await expect(page.getByRole("alert")).toHaveText("该版本已存在。");
-  assert.equal(attempts, 4);
-
-  role = "member";
-  pluginMode = "unavailable";
-  await page.goto(catalogUrl);
-  await expect(page.getByRole("alert")).toHaveText("暂时无法读取插件目录。");
-  pluginMode = "populated";
-  await button("重试读取").click();
-  await expect(versionLink).toBeVisible();
-  await expect(page.getByRole("region", { name: "签名包与历史版本", exact: true })).toBeFocused();
-  await expect(button("登记插件版本")).toHaveCount(0);
-  await versionLink.click();
-  await expect(
-    page.getByRole("region", { name: "版本信息" }).getByText("1.12.0"),
-  ).toBeVisible();
-  await expect(button("启用此版本")).toHaveCount(0);
-  await page.goto(`${origin}/workspaces/3/plugins`);
-  await expect(page.getByRole("alert")).toHaveText(
-    "当前无权查看工作插件。",
+  await page.getByLabel("模板名称").fill("未保存");
+  await link("执行资源").click();
+  await button("放弃并离开").click();
+  await button("新建区域").click();
+  await page.getByLabel("资源名称").fill("单聊输入区");
+  await button("保存草稿").click();
+  await expect(page).toHaveURL(
+    origin + "/workspaces/1/automation/resources/44",
   );
-
+  await button("发布资源").click();
+  await button("确认发布").click();
+  await expect(page.getByText("已发布 v1。")).toBeVisible();
+  await link("执行动作").click();
+  await button("新建动作").click();
+  await page.getByLabel("动作名称").fill("我的动作");
+  await button("保存草稿").click();
+  await expect(page).toHaveURL(origin + "/workspaces/1/automation/actions/45");
+  await expect(page.getByLabel("动作名称")).toHaveValue("我的动作");
+  await expect(page.locator("body")).not.toContainText("插件");
   // TC-SAGE-012
-  role = "manager";
-  await page.goto(`${origin}/workspaces/1/wecom`);
-  const scoped=()=>page.getByRole("link",{name:"查看可用操作",exact:true}).click()
-  await scoped()
-  const section = page.getByRole("region", { name: "可用操作目录" });
-  await expect(section.getByRole("alert")).toHaveText(
-    /暂时无法读取可用操作。\s*重试读取/,
-  );
-  operationMode = "populated";
-  await button("重试读取").click();
-  await expect(section).toBeFocused();
-  await section.getByText("图像定位 · v1").click()
-  await expect(section.getByText("通用",{exact:true})).toBeVisible()
-  await expect(section.getByText("企微专属",{exact:true})).toBeVisible()
-  await page.setViewportSize({width:360,height:760})
-  await page.evaluate(()=>document.documentElement.style.fontSize="125%")
-  const detail = section.getByRole("dialog", {name:/图像定位/})
-  await expect(detail.getByText("$step_id.output.match")).toBeVisible()
-  await expect(detail.getByText("0.8 至 1", {exact:false})).toBeVisible()
-  assert.equal(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth),true)
-  await detail.getByRole("button",{name:"关闭"}).click()
-  await expect(detail).toHaveCount(0)
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),360)
-  operationMode = "empty";
-  await page.goto(`${origin}/workspaces/1/wecom/instances/21`);
-  await scoped()
-  await expect(section).toContainText("暂无可见操作。");
-  operationMode = "denied";
-  await page.goto(`${origin}/workspaces/1/wecom/instances/20`);
-  await scoped()
-  await expect(section.getByRole("alert")).toHaveText(
-    "当前无权查看可用操作。",
-  );
-  await expect(section.getByText(operation.name, { exact: false })).toHaveCount(
-    0,
-  );
-  assert.deepEqual(operationQueries, ["20", "20", "21", "20"]);
-
-  await page.goto(`${origin}/prototype`);
+  await page.goto(origin + "/workspaces/1/automation/operations/20");
   await expect(
-    page.getByRole("heading", { name: "工作插件", exact: true }),
+    page.getByRole("searchbox", { name: "搜索操作名称" }),
   ).toBeVisible();
-  await page.getByLabel("预览状态").selectOption("wecom");
-  await expect(
-    page.getByRole("heading", { name: "可用操作" }),
-  ).toBeVisible();
-  const authoringPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  authoringPage.on("pageerror", exception => errors.push(exception.message));
-  try {
-    await checkPluginAuthoring({ page: authoringPage, origin });
-  } finally {
-    await authoringPage.close();
-  }
+  await link("执行模板").click();
+  await link("我的问候").click();
+  await page.getByLabel("模板名称").fill("未保存");
+  await page.goBack();
+  await button("放弃并离开").click();
+  await expect(page).toHaveURL(initial);
+  await page.goto(origin + "/workspaces/9/automation/templates");
+  await expect(page.getByRole("alert")).toContainText("无权");
+  await page.goto(origin + "/workspaces/1/plugins");
+  await expect(link("工作插件")).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
-    "TC-SAGE-011、TC-SAGE-012、TC-SAGE-017：Chrome 插件目录、版本写入、企微 Operation、窄屏与原型通过",
+    "TC-SAGE-011、016、017 工作环境、模板编排、共享、完整另存、双目标确认、窄屏与跨空间隔离通过",
   );
 } finally {
   await browser?.close();

@@ -1,0 +1,295 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, useTemplateRef } from "vue";
+import type { createSessionController } from "../../auth/session";
+import type { WorkApi } from "../../api/work-plugins";
+import type { AutomationApi, Asset } from "../../api/automation";
+import type { automationRoute } from "./route";
+import { assetPath, assetNames } from "./route";
+import { useWecomOperations } from "../plugins/wecom-operations";
+import WorkOperations from "../plugins/WorkOperations.vue";
+import PageNavigation from "../../ui/PageNavigation.vue";
+import PageHeader from "../../ui/PageHeader.vue";
+import ListToolbar from "../../ui/ListToolbar.vue";
+import StatusText from "../../ui/StatusText.vue";
+import { useWorkspaceRead } from "../../auth/workspace-read";
+import {
+  withPaginationFocus,
+  type ListPosition,
+} from "../../ui/pagination-focus";
+import AssetEditor from "./AssetEditor.vue";
+import "../plugins/work-table.css";
+import "./automation.css";
+
+const props = defineProps<{
+  session: ReturnType<typeof createSessionController>;
+  route: NonNullable<ReturnType<typeof automationRoute>>;
+  api: WorkApi;
+  assets: AutomationApi;
+  source?: ListPosition & { path: string };
+  position?: ListPosition;
+}>();
+const emit = defineEmits<{
+  open: [path: string, position: ListPosition];
+  replace: [path: string];
+  back: [path: string];
+  task: [id: string, version: number];
+}>();
+const { workspaceId, kind, id, instanceId } = props.route;
+const ops = useWecomOperations(
+  props.session,
+  props.api.operations,
+  workspaceId,
+  instanceId,
+);
+const directory = useWorkspaceRead<{ items: Asset[] }>(
+  props.session,
+  workspaceId,
+);
+const { busy, failure } = kind === "operation" ? ops : directory;
+const title = kind === "operation" ? "可用操作" : assetNames[kind];
+const listPath =
+  kind === "operation"
+    ? `/workspaces/${workspaceId}/wecom/instances/${instanceId}`
+    : assetPath(workspaceId, kind);
+const editor = useTemplateRef("editor");
+defineExpose({
+  guard: (resume: () => void) => editor.value?.guard(resume) ?? false,
+});
+const list = useTemplateRef("list");
+const search = ref(!id ? (props.position?.search ?? "") : "");
+const items = computed(() =>
+  (directory.result.value?.items ?? []).filter(
+    (asset) =>
+      asset.kind === kind &&
+      asset.name.toLowerCase().includes(search.value.toLowerCase().trim()),
+  ),
+);
+const selected = computed(() => items.value.find((item) => item.id === id));
+const creating = id?.startsWith("new");
+function load() {
+  if (kind === "operation") return ops.refresh();
+  return directory.read(
+    (token, signal) => props.assets.list(token, workspaceId, signal),
+    true,
+  );
+}
+function open(target: string) {
+  emit("open", listPath + "/" + target, {
+    itemId: target,
+    search: search.value,
+  });
+}
+function describe(item: Asset) {
+  const d = item.definition;
+  if ("mainAction" in d) {
+    const ref = d.mainAction;
+    if (!ref) return "尚未指定主动作";
+    const action = directory.result.value?.items.find(
+      (x) => x.id === ref.id && x.version === ref.version,
+    );
+    return (
+      (action?.publishedDefinition?.name ?? "主动作 " + ref.id) +
+      " · v" +
+      ref.version
+    );
+  }
+  if ("steps" in d)
+    return (
+      (d.environment === "windows" ? "Windows" : "企业微信") +
+      " · " +
+      (d.kind === "sub_action" ? "子动作" : "主动作")
+    );
+  return d.content.type === "image" ? "PNG 图片" : "定位区域";
+}
+onMounted(() =>
+  props.position
+    ? withPaginationFocus(load, () => list.value, props.position?.itemId)
+    : load(),
+);
+</script>
+<template>
+  <PageNavigation
+    v-if="kind === 'operation'"
+    label="返回应用授权"
+    @back="emit('back', listPath)"
+  />
+  <PageHeader
+    :title="title"
+    compact
+  />
+  <p
+    v-if="busy"
+    role="status"
+  >
+    正在读取{{ title }}…
+  </p>
+  <p
+    v-if="failure"
+    role="alert"
+  >
+    {{ failure === "denied" ? "当前空间无权查看。" : "暂时无法读取，请重试。" }}
+    <button
+      v-if="failure !== 'denied'"
+      @click="load"
+    >
+      重试读取
+    </button>
+  </p>
+  <section
+    v-if="kind === 'operation' && ops.result.value"
+    class="panel"
+  >
+    <WorkOperations :items="ops.result.value.items">
+      <button
+        :disabled="busy"
+        @click="load"
+      >
+        刷新操作
+      </button>
+    </WorkOperations>
+  </section>
+  <template v-else-if="kind !== 'operation' && directory.result.value">
+    <section
+      v-if="!id"
+      ref="list"
+      tabindex="-1"
+      class="panel"
+      :aria-label="title"
+    >
+      <ListToolbar
+        v-model="search"
+        :label="title + '筛选'"
+        :search-label="'搜索' + title"
+        :count="items.length + ' 项'"
+      >
+        <template #actions>
+          <button
+            :disabled="busy"
+            @click="load"
+          >
+            刷新
+          </button>
+          <template v-if="kind === 'resource'">
+            <button @click="open('new-image')">
+              新建图片
+            </button><button
+              class="primary"
+              @click="open('new-region')"
+            >
+              新建区域
+            </button>
+          </template>
+          <button
+            v-else
+            class="primary"
+            @click="open('new')"
+          >
+            新建{{ title.slice(2) }}
+          </button>
+        </template>
+      </ListToolbar>
+      <table
+        v-if="items.length"
+        class="work-table"
+        :aria-label="title + '列表'"
+      >
+        <thead>
+          <tr>
+            <th scope="col">
+              名称
+            </th>
+            <th scope="col">
+              {{ kind === "template" ? "企业微信 · 主动作" : "类型" }}
+            </th>
+            <th scope="col">
+              正式版本
+            </th>
+            <th scope="col">
+              使用范围
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="item in items"
+            :key="item.id"
+          >
+            <td data-key="名称">
+              <a
+                :href="listPath + '/' + item.id"
+                :data-list-action="item.id"
+                @click.left.exact.prevent="open(item.id)"
+              >{{ item.name }}</a><small v-if="item.hasDraft">我的草稿</small>
+            </td>
+            <td data-key="类型">
+              {{ describe(item) }}
+            </td>
+            <td data-key="正式版本">
+              {{ item.version ? "v" + item.version : "未发布" }}
+              <StatusText
+                v-if="item.delivery === 'failed'"
+                tone="danger"
+                label="交付失败"
+              />
+              <StatusText
+                v-else-if="item.delivery === 'ready'"
+                tone="success"
+                label="可用"
+              />
+            </td>
+            <td data-key="使用范围">
+              {{
+                item.system
+                  ? "系统提供"
+                  : !item.canManage
+                    ? "共享给我"
+                    : item.sharedUserIds.length
+                      ? "已共享给 " + item.sharedUserIds.length + " 人"
+                      : "仅自己"
+              }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else>
+        {{
+          search
+            ? "没有匹配的结果，请调整搜索。"
+            : "暂无可查看的" + title + "，可在上方新建。"
+        }}
+      </p>
+    </section>
+    <p
+      v-else-if="!selected && !creating"
+      role="alert"
+    >
+      该条目不存在或当前无权查看。<button @click="emit('back', listPath)">
+        返回{{ title }}
+      </button>
+    </p>
+    <AssetEditor
+      v-else
+      ref="editor"
+      :initial="selected"
+      :items="directory.result.value.items"
+      :kind="kind"
+      :workspace-id="workspaceId"
+      :image="id === 'new-image'"
+      :session="session"
+      :api="api"
+      :assets="assets"
+      :return-label="
+        source?.path.includes('/templates/')
+          ? '返回执行模板'
+          : source?.path.includes('/actions/')
+            ? '返回上级动作'
+            : '返回' + title
+      "
+      :selection="position?.objectName"
+      @open="(path, position) => emit('open', path, position)"
+      @replace="(path) => emit('replace', path)"
+      @back="emit('back', listPath)"
+      @task="(id, version) => emit('task', id, version)"
+    />
+  </template>
+</template>

@@ -15,33 +15,49 @@ const props = defineProps<{
   workspaceId: string;
   accountId: string;
   search: Search;
-  originalTargetId?: string;
   disabled: boolean;
 }>();
-const selected = defineModel<Page["items"][number] | undefined>({ required: true });
+const selected = defineModel<Page["items"]>({ required: true });
 const query = ref("");
 const cursor = ref<string>();
 const { result, busy, failure, read, clear } = useWorkspaceRead<Page>(
-  props.controller, props.workspaceId,
+  props.controller,
+  props.workspaceId,
 );
 
+function checked(id: string) {
+  return selected.value.some((t) => t.targetId === id);
+}
+function toggle(item: Page["items"][number]) {
+  if (checked(item.targetId))
+    selected.value = selected.value.filter((t) => t.targetId !== item.targetId);
+  else if (selected.value.length < 32)
+    selected.value = [...selected.value, item];
+}
 function reset() {
   clear();
   cursor.value = undefined;
-  selected.value = undefined;
 }
 watch(query, reset, { flush: "sync" });
-watch(() => props.accountId, () => {
-  query.value = "";
-  reset();
-}, { flush: "sync" });
+watch(
+  () => props.accountId,
+  () => {
+    selected.value = [];
+    query.value = "";
+    reset();
+  },
+  { flush: "sync" },
+);
 
 function searchPage(next?: string) {
   if (busy.value || props.disabled || !props.accountId) return;
   reset();
   cursor.value = next;
   const body: Parameters<Search>[1] = {
-    accountId: props.accountId, kind: "external", q: query.value.trim(), cursor: next,
+    accountId: props.accountId,
+    kind: "external",
+    q: query.value.trim(),
+    cursor: next,
   };
   return read((token, signal) => props.search(token, body, signal));
 }
@@ -59,9 +75,23 @@ function searchOnEnter(event: globalThis.KeyboardEvent) {
     :disabled="disabled || !accountId"
   >
     <legend>外部客户</legend>
-    <p v-if="originalTargetId">
-      本次只能核对原客户 · {{ originalTargetId }}
+    <p role="status">
+      已选择 {{ selected.length }} / 32 位客户
     </p>
+    <div
+      v-if="selected.length"
+      class="actions"
+    >
+      <button
+        v-for="item in selected"
+        :key="item.targetId"
+        type="button"
+        :aria-label="'移除 ' + item.label + ' ' + item.targetId"
+        @click="toggle(item)"
+      >
+        {{ item.label }} · {{ item.targetId }} ×
+      </button>
+    </div>
     <div class="actions">
       <ListSearch
         v-model="query"
@@ -87,7 +117,11 @@ function searchOnEnter(event: globalThis.KeyboardEvent) {
     </p>
     <div v-else-if="failure">
       <p role="alert">
-        {{ failure === 'denied' ? '当前账号无法读取客户，请核对账号。' : '暂时无法读取客户。' }}
+        {{
+          failure === "denied"
+            ? "当前账号无法读取客户，请核对账号。"
+            : "暂时无法读取客户。"
+        }}
       </p>
       <Button
         type="button"
@@ -99,7 +133,11 @@ function searchOnEnter(event: globalThis.KeyboardEvent) {
     </div>
     <template v-else-if="result">
       <p role="status">
-        {{ result.items.length ? '本页 ' + result.items.length + ' 位，请核对备注或标识后选择。' : '没有匹配的客户，请修改关键词或切换账号。' }}
+        {{
+          result.items.length
+            ? "本页 " + result.items.length + " 位，请核对备注或标识后选择。"
+            : "没有匹配的客户，请修改关键词或切换账号。"
+        }}
       </p>
       <label
         v-for="item in result.items"
@@ -107,14 +145,14 @@ function searchOnEnter(event: globalThis.KeyboardEvent) {
         class="recipient"
       >
         <input
-          v-model="selected"
-          type="radio"
-          name="wecom-recipient"
-          :value="item"
-          :disabled="!!originalTargetId && item.targetId !== originalTargetId"
-          required
+          type="checkbox"
+          :checked="checked(item.targetId)"
+          :disabled="selected.length >= 32 && !checked(item.targetId)"
+          @change="toggle(item)"
         >
-        <span><bdi>{{ item.label }}</bdi><template v-if="item.remark"> · <bdi>{{ item.remark }}</bdi></template> · {{ item.targetId }}</span>
+        <span><bdi>{{ item.label }}</bdi><template v-if="item.remark">
+          · <bdi>{{ item.remark }}</bdi></template>
+          · {{ item.targetId }}</span>
       </label>
       <CursorPagination
         :has-first="!!cursor"
@@ -142,8 +180,12 @@ function searchOnEnter(event: globalThis.KeyboardEvent) {
   border: var(--line-thin) solid var(--color-line);
   border-radius: var(--radius-control);
 }
-.recipients p { margin: 0; }
-.recipients .actions { margin-block-start: 0; }
+.recipients p {
+  margin: 0;
+}
+.recipients .actions {
+  margin-block-start: 0;
+}
 .recipients :deep(input[type="search"]) {
   min-inline-size: 0;
   max-inline-size: 100%;

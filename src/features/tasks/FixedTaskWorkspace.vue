@@ -162,7 +162,7 @@ onScopeDispose(() => globalThis.clearTimeout(refreshTimer));
         无法确认重试结果，请先刷新任务详情，核对最新执行。
       </p>
       <template v-else-if="confirming">
-        <p>再次执行当前失败的待办。系统将核对权限，缺少原版插件时等待自动补装。</p>
+        <p>再次执行当前失败的待办。系统将核对权限，缺少原版执行资产时等待自动同步。</p>
         <Button
           label="确认重试"
           :disabled="busy"

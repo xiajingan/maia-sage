@@ -167,8 +167,8 @@ export function optionLabel(key: string, value: unknown) {
     source: { outgoing: "己方消息" },
     expected: { task_text: "本轮任务正文" },
     endpoint: {
-      "mint.open_chat.v1": "读取开聊回执（Mint）",
-      "mint.sidebar_draft.v1": "读取填入回执（Mint 单聊侧边栏）",
+      "stem.open_chat.v1": "读取开聊回执（Stem）",
+      "stem.sidebar_draft.v1": "读取填入回执（Stem 单聊侧边栏）",
     },
     region_ref: {
       "wecom.settings.profile.v1": "企业微信设置中的身份预览区域",
@@ -282,7 +282,14 @@ export function operationGroups(items: Operation[], flow: Flow, search = "") {
 }
 export function publicOperations(items: Operation[], legacy = false) {
   const result = new Map<string, Operation>();
-  for (const item of items)
+  for (const original of items) {
+    let item = original;
+    const endpoint = original.inputs.endpoint;
+    if (item.id === "read_entity" && endpoint?.enum) {
+      const options = endpoint.enum.filter(value => value === "stem.open_chat.v1" || value === "stem.sidebar_draft.v1");
+      if (!options.length) continue;
+      item = {...original, inputs:{...original.inputs, endpoint:{...endpoint, enum:options}}};
+    }
     if (listedOperation(item))
       result.set(
         [item.scope, item.environment, item.id, item.version].join("/"),
@@ -290,5 +297,6 @@ export function publicOperations(items: Operation[], legacy = false) {
           ? { ...item, firstOnly: true }
           : item,
       );
+  }
   return Array.from(result.values());
 }

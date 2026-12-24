@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, useTemplateRef } from "vue";
-import { sectionPath } from "./plugin-route";
+import { operationsPath } from "../automation/route";
 const props = defineProps<{
   workspaceId: string;
   instanceId: string;
@@ -9,10 +9,7 @@ const props = defineProps<{
 defineEmits<{
   source: [event: globalThis.MouseEvent, path: string, itemId: string];
 }>();
-const path =
-  sectionPath(props.workspaceId, "operations") +
-  "/instances/" +
-  props.instanceId;
+const path = operationsPath(props.workspaceId,props.instanceId);
 const link = useTemplateRef("link");
 onMounted(() => {
   if (

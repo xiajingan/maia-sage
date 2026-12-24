@@ -67,3 +67,34 @@ test("退出待响应页允许重新登录并使旧退出结果失效", async ()
   await leaving;
   expect(controller.state.phase).toBe("authenticating");
 });
+
+// TC-SAGE-011
+test("工作环境下展示授权和独立资产，不提供旧包入口", async () => {
+  const api = createMudApi("https://localhost");
+  const controller = createSessionController({
+    oidc: {
+      signIn: async () => {},
+      clear: () => {},
+      callback: async () => ({
+        expiresAt: Date.now() + 300000,
+        accessToken: "test",
+        idToken: "id",
+        subject: "2",
+      }),
+    },
+    api: {
+      ...api,
+      session: async () => ({
+        rootWorkspace: { id: "1", name: "个人空间" },
+        user: { id: "2", loginName: "operator" },
+        membership: { role: "manager" },
+        accessContextVersion: "1",
+      }),
+      members: async () => ({ items: [], nextCursor: null }),
+    },
+  });
+  await controller.callback("callback");
+  const html = await renderToString(createSSRApp(App, { controller, api }));
+  expect(html).toMatch(/工作环境.*应用授权.*执行模板.*执行动作.*执行资源/s);
+  expect(html).not.toMatch(/工作插件|\/plugins|\/plugin-/);
+});

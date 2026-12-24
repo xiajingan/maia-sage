@@ -924,7 +924,7 @@ export function useActionFlow(
         list.push({
           id: s.id,
           field: "子动作",
-          message: "固定版本不可用，请检查所属插件、环境与版本。",
+          message: "固定版本不可用，请检查使用权限、环境与版本。",
         });
         continue;
       }

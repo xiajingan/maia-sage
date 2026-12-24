@@ -396,7 +396,7 @@ try {
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.goto(`${origin}/workspaces/1/wecom`);
   await page
-    .getByRole("heading", { name: "工作环境", exact: true })
+    .getByRole("heading", { name: "应用授权", exact: true })
     .waitFor();
   if (process.argv.includes("--inspect")) {
     console.log(await page.locator("main").innerText());
@@ -854,7 +854,7 @@ try {
       else {
         await button("查看内部联系人").click();
         await button("返回青禾科技").click();
-        await button("返回工作环境").click();
+        await button("返回应用授权").click();
       }
       await expect(originalAction).toBeFocused();
       await expect(instanceSearch).toHaveValue("青禾");
@@ -863,7 +863,7 @@ try {
     }
     await originalAction.click();
     emptyLastPage = true;
-    await button("返回工作环境").click();
+    await button("返回应用授权").click();
     await expect(authorizedInstances).toContainText("本页没有匹配的企业实例");
     await expect(app.getByText("待核对", { exact: true })).toBeVisible();
     await expect(app.getByText("未安装", { exact: true })).toHaveCount(0);
@@ -924,8 +924,8 @@ try {
     await expect(page.getByRole("alert")).toContainText("无权访问");
     await expect(page.getByRole("heading", { name: "青禾科技" })).toHaveCount(0);
     await expect(button("查看内部联系人")).toHaveCount(0);
-    await button("返回工作环境").click();
-    await expect(page.getByRole("heading", { name: "工作环境" })).toBeFocused();
+    await button("返回应用授权").click();
+    await expect(page.getByRole("heading", { name: "应用授权" })).toBeFocused();
     mode = "ready";
     await page.goto(`${origin}/workspaces/1/channel-app-instances/20/contacts`);
     await button("返回青禾科技").click();
@@ -1059,7 +1059,7 @@ try {
     ).toBeVisible();
     await expect(button("管理员接入")).toHaveCount(0);
     const postsBeforeList = installPosts;
-    await page.getByRole("link", { name: "工作环境", exact: true }).click();
+    await page.getByRole("link", { name: "应用授权", exact: true }).click();
     await expect(page).toHaveURL(`${origin}/workspaces/1/wecom`);
     await expect(card).toBeVisible();
     await expect(button("成员扫码接入")).toHaveCount(0);
@@ -1130,7 +1130,7 @@ try {
     assert.equal(retryInstallBodies.length, 2);
     assert.deepEqual(retryInstallBodies[0], retryInstallBodies[1]);
     await page.evaluate(() => sessionStorage.removeItem("sage.wecom.install"));
-    await page.getByRole("link", { name: "工作环境", exact: true }).click();
+    await page.getByRole("link", { name: "应用授权", exact: true }).click();
     await expect(card).toBeVisible();
     await expect(button("管理员接入")).toHaveCount(0);
     sourceUnavailable = false;
@@ -1201,7 +1201,7 @@ try {
     await expect(button("管理员接入")).toHaveCount(0);
     instance.status = "active";
     assert.equal(installPosts, postsBeforeList + 2);
-    await page.getByRole("link", { name: "工作环境", exact: true }).click();
+    await page.getByRole("link", { name: "应用授权", exact: true }).click();
     instancesEmpty = true;
     mode = "ready";
     await button("刷新安装状态").click();

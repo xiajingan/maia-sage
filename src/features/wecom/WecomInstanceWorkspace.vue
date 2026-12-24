@@ -91,7 +91,7 @@ onBeforeUnmount(() => {
   >
     <template #breadcrumb>
       <Button
-        label="返回工作环境"
+        label="返回应用授权"
         text
         @click="$emit('back')"
       />

@@ -110,7 +110,7 @@ async function save() {
             pattern="[1-9][0-9]{0,18}"
           >
         </label>
-        <p>终端按所有者同步插件。获得终端使用权不会自动获得插件使用权。</p>
+        <p>获得终端使用权不会自动获得执行资产使用权。</p>
         <SharingTargets v-model="targets" />
         <button
           type="button"
@@ -129,7 +129,7 @@ async function save() {
           <label><input
             v-model="confirmed"
             type="checkbox"
-          >已暂停终端并解除账号绑定。确认移交后清理原使用期插件和本地执行记录，按上方范围重新授权。</label>
+          >已暂停终端并解除账号绑定。确认移交后清理原使用期资产和本地执行记录，按上方范围重新授权。</label>
         </p>
         <button
           type="submit"

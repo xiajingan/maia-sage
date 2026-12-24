@@ -250,7 +250,7 @@ function choose(type: string) {
             aria-label="搜索子动作"
             placeholder="搜索子动作名称"
           >
-          <small>同插件、同工作环境的已发布子动作。选择后固定版本。</small>
+          <small>同工作环境的已发布子动作。选择后固定版本。</small>
           <p
             v-if="!pieces.length"
             role="status"

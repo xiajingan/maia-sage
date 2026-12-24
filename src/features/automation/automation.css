@@ -1,0 +1,51 @@
+.asset-panel {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  align-content: start;
+}
+.asset-panel :is(h2, h3, p) {
+  margin: 0;
+}
+.asset-panel h2 {
+  font-size: var(--text-section);
+}
+.asset-panel small {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+.asset-panel
+  :is(select, input:not([type="radio"], [type="checkbox"]), textarea) {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--control-height);
+  padding: var(--space-2);
+  font: inherit;
+  border: var(--line-thin) solid var(--color-active-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+.asset-panel :is(select, textarea) {
+  inline-size: 100%;
+}
+.asset-panel .actions {
+  margin: 0;
+  align-items: center;
+}
+.asset-panel button[aria-pressed="true"] {
+  background: var(--color-soft);
+  border-color: var(--color-action);
+  color: var(--color-action);
+}
+.asset-dialog {
+  width: min(var(--reading-width), 100vw);
+  overflow-wrap: anywhere;
+}
+.asset-panel .warning {
+  padding: var(--space-3);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  border-radius: var(--radius-control);
+}

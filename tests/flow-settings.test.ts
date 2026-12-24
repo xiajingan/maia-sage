@@ -518,7 +518,7 @@ import { operationGroups, publicOperations } from "../src/features/plugins/work-
 const handoff: Operation = {
   ...read, id: "read_entity", name: "读取登记实体", scope: "environment", environment: "wecom",
   evidence: "verified_control",
-  inputs: { endpoint: { type: "string", required: true, enum: ["mint.open_chat.v1", "mint.sidebar_draft.v1"] } },
+  inputs: { endpoint: { type: "string", required: true, enum: ["stem.open_chat.v1", "stem.sidebar_draft.v1"] } },
   outputs: { opened: "boolean" },
   contract: {
     ...read.contract, entryPoints: ["send"], minimumClient: "0.3.69", defaults: {},
@@ -607,29 +607,30 @@ test("实体接口只接受授权目录中的常量，不能改填地址、密�
     inputs: { url: { type: "string", required: true, description: "不受信任的用户输入" } }, outputs: {}, steps: [],
   });
   const scoped: Operation = { ...handoff, inputs: {
-    endpoint: { type: "string", required: true, enum: ["mint.sidebar_draft.v1"] },
+    endpoint: { type: "string", required: true, enum: ["stem.sidebar_draft.v1"] },
   } };
   const incomplete: Operation = { ...handoff, inputs: { endpoint: { type: "string", required: true } } };
   expect(operationGroups([incomplete], flow.value)).toEqual([]);
+  expect(publicOperations([{ ...handoff, inputs: {endpoint: { type:"string", required:true, enum:["mint.open_chat.v1","stem.open_chat.v1"] }}}])[0]?.inputs.endpoint?.enum).toEqual(["stem.open_chat.v1"]);
   expect(useActionFlow(flow, () => [incomplete], () => []).insert(0, "operation", handoff.id)).toBeUndefined();
   const editor = useActionFlow(flow, () => [scoped], () => []);
   const step = editor.insert(0, "operation", scoped.id);
   if (step?.kind !== "operation") throw Error("未添加实体读取步骤");
-  expect(step.input_mapping.endpoint).toEqual({ kind: "literal", value: "mint.sidebar_draft.v1" });
+  expect(step.input_mapping.endpoint).toEqual({ kind: "literal", value: "stem.sidebar_draft.v1" });
   expect(editor.issues.value).toEqual([]);
   const html = await renderToString(h(FlowMappings, {
     modelValue: step, op: editor.target(step)!, resources: [], sources: editor.sources,
   }));
   expect(html).toContain("读取填入回执");
   expect(html).toContain("不能填入地址");
-  expect(html).not.toMatch(/<input|<textarea|\$input.url|mint.open_chat.v1/);
-  for (const value of ["https://example.invalid", "secret", "mint.open_chat.v1"]) {
+  expect(html).not.toMatch(/<input|<textarea|\$input.url|stem.open_chat.v1/);
+  for (const value of ["https://example.invalid", "secret", "stem.open_chat.v1"]) {
     step.input_mapping.endpoint = { kind: "literal", value };
     expect(editor.issues.value).toContainEqual(expect.objectContaining({field: "endpoint"}));
   }
   step.input_mapping.endpoint = { kind: "ref", value: "$input.url" };
   expect(editor.issues.value).toContainEqual(expect.objectContaining({field: "endpoint"}));
-  step.input_mapping.endpoint = { kind: "literal", value: "mint.sidebar_draft.v1" };
+  step.input_mapping.endpoint = { kind: "literal", value: "stem.sidebar_draft.v1" };
   step.input_mapping.anchor = { kind: "literal", value: "sidebar_draft" };
   expect(editor.issues.value).toContainEqual(expect.objectContaining({field: "anchor"}));
 });
@@ -717,7 +718,7 @@ test("固定采集区域、计数来源、窗口状态取登记常量，条件�
   for (const op of operations) editor.insert(flow.value.steps.length, "operation", op.id);
   const last = flow.value.steps.at(-1)!;
   if (last.kind !== "operation") throw Error("缺少读取步骤");
-  editor.selectRegistered(last, "endpoint", "mint.open_chat.v1");
+  editor.selectRegistered(last, "endpoint", "stem.open_chat.v1");
   expect(editor.issues.value).toEqual([]);
   const gate = editor.insert(flow.value.steps.length, "condition", "");
   if (gate?.kind !== "condition") throw Error("缺少判断步骤");
@@ -779,9 +780,9 @@ test("发送无需编排开始许可，仍显示回执、会话和提交核验�
     },
   });
   draft.steps.push(
-    {id:"chat", kind:"operation", type:"read_entity", input_mapping:{endpoint:{ kind:"literal", value:"mint.open_chat.v1" }}},
+    {id:"chat", kind:"operation", type:"read_entity", input_mapping:{endpoint:{ kind:"literal", value:"stem.open_chat.v1" }}},
     checkOpened("chat"),
-    {id:"draft", kind:"operation", type:"read_entity", input_mapping:{endpoint:{ kind:"literal", value:"mint.sidebar_draft.v1" }}},
+    {id:"draft", kind:"operation", type:"read_entity", input_mapping:{endpoint:{ kind:"literal", value:"stem.sidebar_draft.v1" }}},
     checkOpened("draft"),
   );
   const original = structuredClone(draft);

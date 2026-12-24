@@ -1228,8 +1228,10 @@ try {
     taskId: "501", name: "合成任务", type: "fixed_test_send", accountId: "125", status: "queued",
     createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",
   }] } }));
+  await taskAccountsPage.route("**/api/mint/v1/execution-tasks*",route=>route.fulfill({json:{items:[]}}));
+  await taskAccountsPage.route("**/api/mud/v1/automation-assets*",route=>route.fulfill({json:{items:[]}}));
   await taskAccountsPage.route("**/api/mint/v1/fixed-tasks/options{,?*}", (route) => route.fulfill({ json: {
-    accounts: [{ accountId: "125", label: "合成备用名称" }],
+    accounts: [], flowAccounts: [{ accountId: "125", label: "合成备用名称" }],
     types: [{ type: "fixed_test_send", label: "固定测试发送", recipient: "企鹅", text: "maia 任务实测" }],
   } }));
   await taskAccountsPage.route("**/api/mud/v1/work-account-name-config", (route) => {
@@ -1246,13 +1248,13 @@ try {
   });
   await taskAccountsPage.goto(origin + "/workspaces/1/fixed-tasks");
   await expect(taskAccountsPage.getByRole("cell", { name: "合成成员甲" })).toBeVisible();
-  await taskAccountsPage.getByRole("button", { name: "发布任务" }).click();
+  await taskAccountsPage.getByRole("button", { name: "创建任务" }).click();
   const publishAccount = taskAccountsPage.getByRole("group", { name: "执行账号" });
-  await expect(publishAccount.getByRole("radio", { name: "合成成员甲" })).toBeChecked();
+  await publishAccount.getByRole("radio", { name: /合成成员甲/ }).check();
   assert.ok(taskAccountRequests.length >= 2);
   assert.ok(taskAccountRequests.every(({ pageKey, accountIds }) =>
     pageKey === "fixed_tasks" && accountIds.join(",") === "125"));
-  await taskAccountsPage.getByRole("button", { name: "关闭发布表单" }).click();
+  await taskAccountsPage.getByRole("button", { name: "关闭" }).click();
   const taskRecord = {
     type: "fixed_test_send", accountId: "125", status: "queued",
     createdAt: "2026-12-05T08:00:00.000Z", expiresAt: "2026-12-05T08:15:00.000Z",

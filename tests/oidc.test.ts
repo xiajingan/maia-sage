@@ -323,10 +323,9 @@ test("无响应的OIDC发现请求十秒内取消，不导航或无限等待", a
 });
 
 // TC-SAGE-011
-test("登录恢复保留固定 Plugin 版本路径并拒绝无效版本", () => {
-  const version = "/workspaces/1/plugins/wecom-group-management/versions/2";
-  expect(businessReturnPath("/workspaces/1/plugins", config.apiBaseUrl)).toBe("/workspaces/1/plugins");
-  expect(businessReturnPath(version, config.apiBaseUrl)).toBe(version);
-  expect(businessReturnPath(version.replace("/2", "/2147483648"), config.apiBaseUrl)).toBeUndefined();
-  expect(businessReturnPath(version.replace("wecom-group-management", "%2F"), config.apiBaseUrl)).toBeUndefined();
+test("登录恢复只接受工作环境的有效目录和独立资产地址", () => {
+  const path = "/workspaces/1/automation/templates/26";
+  expect(businessReturnPath(path, config.apiBaseUrl)).toBe(path);
+  for (const invalid of ["plugins", "plugins/default/versions/1", "automation/templates/%2F", "automation/actions/0", "automation/resources/12?secret=3"])
+    expect(businessReturnPath("/workspaces/1/" + invalid, config.apiBaseUrl)).toBeUndefined();
 });

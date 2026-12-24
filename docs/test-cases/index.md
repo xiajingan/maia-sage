@@ -12,10 +12,10 @@
 | [TC-SAGE-008](TC-SAGE-008.md) | 终端工作台、需处理筛选及键盘操作         | P1     | US-098、US-099         |
 | [TC-SAGE-009](TC-SAGE-009.md) | 工作台页面与独立入口共用导航和状态       | P1     | US-098、US-099         |
 | [TC-SAGE-010](TC-SAGE-010.md) | 移动任务执行、单聊宿主与终端可见队列     | P0     | US-099 AC-09～11       |
-| [TC-SAGE-011](TC-SAGE-011.md) | 登记并启用获准的 Plugin 版本 | P1 | US-014 |
+| [TC-SAGE-011](TC-SAGE-011.md) | 从工作环境进入应用授权与独立资产 | P1 | US-014 |
 | [TC-SAGE-012](TC-SAGE-012.md) | 按已确认的企业微信实例查看可用 Operation | P1 | US-014 |
-| [TC-SAGE-013](TC-SAGE-013.md) | 选择终端安装指定 Plugin 版本并逐台核对状态 | P1 | US-077 |
+| [TC-SAGE-013](TC-SAGE-013.md) | 查看终端归属并调整使用范围 | P1 | US-077 |
 | [TC-SAGE-014](TC-SAGE-014.md) | 保存和发布固定 Operation 与 Resource 版本的 Action | P1 | US-014、US-015 |
 | [TC-SAGE-015](TC-SAGE-015.md) | 保存和发布适配企微的区域与 PNG 模板 | P1 | US-014 |
-- [TC-SAGE-016](TC-SAGE-016.md) · 使用已发布版本创建固定任务并恢复原请求。
-- [TC-SAGE-017](TC-SAGE-017.md) · 工作插件动作、资源、时间线及执行记录。
+| [TC-SAGE-016](TC-SAGE-016.md) | 选择正式模板创建多目标任务并核对结果 | P1 | US-015 |
+| [TC-SAGE-017](TC-SAGE-017.md) | 编排、共享并完整另存独立执行资产 | P0 | US-014、US-015、US-022、US-044、US-077 |

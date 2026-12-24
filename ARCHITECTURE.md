@@ -32,7 +32,7 @@ Action 编辑器使用 Mud 发布的 Operation/Action Schema；Workflow 编辑�
 |---|---|
 | Governance | 当前根、Workspace/成员、身份源与授权管理 |
 | Data Assets | 账号、联系人/群、图片和常用文字 |
-| Automation | 终端、插件和已采用的 Action 定义 |
+| Automation | 终端、应用授权及独立执行模板、动作与资源 |
 | Runtime | Task、Todo、Execution、Proof 与有权异常处置 |
 | Conversation | 授权消息、账号问答、托管、稿审核和依据 |
 | Reports | 已获准效果视图与数据截至时间 |
