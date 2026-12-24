@@ -17,6 +17,7 @@ import {
   type ListPosition,
 } from "../../ui/pagination-focus";
 import AssetEditor from "./AssetEditor.vue";
+import { presetPurpose, versionLabel } from "./definition";
 import "../../ui/work-table.css";
 import "./automation.css";
 
@@ -61,7 +62,7 @@ const items = computed(() =>
   (directory.result.value?.items ?? []).filter(
     (asset) =>
       asset.kind === kind &&
-      asset.name.toLowerCase().includes(search.value.toLowerCase().trim()),
+      [asset.name, presetPurpose(asset)].join(" ").toLowerCase().includes(search.value.toLowerCase().trim()),
   ),
 );
 const selected = computed(() => items.value.find((item) => item.id === id));
@@ -97,7 +98,7 @@ function describe(item: Asset) {
     return (
       (d.environment === "windows" ? "Windows" : "企业微信") +
       " · " +
-      (d.builtin && d.builtin !== "send" ? "系统动作（只读）" : d.kind === "sub_action" ? "子动作" : "主动作")
+      (d.builtin && d.builtin !== "send" ? "系统动作" : d.kind === "sub_action" ? "子动作" : "主动作")
     );
   return d.content.type === "image" ? "PNG 图片" : "定位区域";
 }
@@ -220,12 +221,13 @@ onMounted(() =>
                 :data-list-action="item.id"
                 @click.left.exact.prevent="open(item.id)"
               >{{ item.name }}</a><small v-if="item.hasDraft">我的草稿</small>
+              <small v-if="presetPurpose(item)">{{ presetPurpose(item) }}</small>
             </td>
             <td data-key="类型">
               {{ describe(item) }}
             </td>
             <td data-key="正式版本">
-              {{ item.version ? "v" + item.version : "未发布" }}
+              {{ versionLabel(item) }}
               <StatusText
                 v-if="item.delivery === 'failed'"
                 tone="danger"
@@ -240,7 +242,7 @@ onMounted(() =>
             <td data-key="使用范围">
               {{
                 item.system
-                  ? "系统提供"
+                  ? item.preset ? "预置 · 本人可调试" : "系统提供"
                   : !item.canManage
                     ? "共享给我"
                     : item.sharedUserIds.length
@@ -286,6 +288,7 @@ onMounted(() =>
             : '返回' + title
       "
       :selection="position?.objectName"
+      @refresh="load"
       @open="(path, position) => emit('open', path, position)"
       @replace="(path) => emit('replace', path)"
       @back="emit('back', listPath)"

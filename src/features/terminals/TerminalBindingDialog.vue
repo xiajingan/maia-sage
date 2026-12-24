@@ -19,6 +19,8 @@ import type { BindingDialogRecovery } from "./binding-dialog-recovery";
 import type { ReloginRecovery } from "./relogin-recovery";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
 import TerminalBoundName from "./TerminalBoundName.vue";
+import { bindingActions } from "../automation/definition";
+import { assetPath } from "../automation/route";
 
 const props = defineProps<{
   api: WecomApi & TerminalBindingApi;
@@ -235,6 +237,23 @@ onBeforeUnmount(() => {
       <h2 id="binding-dialog-title">
         {{ terminal.displayName ?? terminal.hostname }} · {{ title }}
       </h2>
+      <details
+        v-if="workspace && !denied"
+        class="muted"
+      >
+        <summary>核验使用的预置动作</summary>
+        <p>
+          扫码登录使用
+          <a :href="assetPath(workspace, 'action', bindingActions.login.id)">{{ bindingActions.login.name }}</a>。
+          绑定与再次核验使用
+          <a :href="assetPath(workspace, 'action', bindingActions.verify.id)">{{ bindingActions.verify.name }}</a>。
+        </p>
+        <p>
+          如果搜索后没有进入应用，请检查子动作
+          <a :href="assetPath(workspace, 'action', bindingActions.workbench.id)">{{ bindingActions.workbench.name }}</a>
+          中的“打开匹配的应用”。修改发布后仅对下次操作生效。
+        </p>
+      </details>
       <dl
         v-if="relogin"
         class="terminal-facts"

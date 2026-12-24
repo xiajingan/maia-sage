@@ -68,11 +68,18 @@ function signIn() {
   void props.controller?.signIn();
 }
 // History carries only the lookup key. Cursors and row identities belong to this live session.
-const positions = new Map<string, ListPosition & { path: string }>();
+const positions = new Map<string, ListPosition & { path: string; parent?: string }>();
 const listEntry = ref<string>();
 const returningList = computed(() => {
   const position = listEntry.value ? positions.get(listEntry.value) : undefined;
   return position?.path === path.value ? position : undefined;
+});
+// On the way back from a sub-action this entry describes the editor itself.
+// Preserve the preceding link so a second Back returns to its original caller.
+const assetSource = computed(() => {
+  const position = listEntry.value ? positions.get(listEntry.value) : undefined;
+  if (position?.path !== path.value) return position;
+  return position.parent ? positions.get(position.parent) : undefined;
 });
 const sourceOperation = computed(() => {
   const position = listEntry.value ? positions.get(listEntry.value) : undefined;
@@ -84,7 +91,8 @@ const returningOperation = computed(() =>
 function rememberList(position: ListPosition) {
   const key = listEntry.value && positions.get(listEntry.value)?.path === path.value
     ? listEntry.value : globalThis.crypto.randomUUID();
-  positions.set(key, { path: path.value, ...position });
+  const parent = key === listEntry.value ? positions.get(key)?.parent : listEntry.value;
+  positions.set(key, { path: path.value, ...position, parent });
   globalThis.history.replaceState({ ...globalThis.history.state, sageListEntry: key }, "");
   return key;
 }
@@ -97,6 +105,10 @@ function navigate(target: string, entry?: string) {
 function backToList(target: string) {
   if (listEntry.value && positions.get(listEntry.value)?.path === target)
     globalThis.history.back();
+  else navigate(target);
+}
+function backFromAsset(target: string) {
+  if (assetSource.value) globalThis.history.back();
   else navigate(target);
 }
 const templateChoice=ref<{id:string;version:number}>();
@@ -426,9 +438,9 @@ watch(
           :position="returningList"
           :session="controller"
           :route="automation"
-          :source="listEntry ? positions.get(listEntry) : undefined"
+          :source="assetSource"
           @open="(target, position) => navigate(target, rememberList(position))"
-          @back="target => backToList(listEntry && positions.get(listEntry)?.path || target)"
+          @back="backFromAsset"
           @replace="replaceWork"
           @task="(id,version)=>{templateChoice={id,version};navigate(tasksPath())}"
         />

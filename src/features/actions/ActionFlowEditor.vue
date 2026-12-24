@@ -51,6 +51,7 @@ const props = defineProps<{
   resources: Resource[];
   readOnly?: boolean;
   initialNode?: string;
+  preset?: boolean;
   problems?: import("../../api/automation-catalog").AutomationFailure["issues"];
 }>();
 const emit = defineEmits<{ fragment: [id: string] }>();
@@ -404,10 +405,11 @@ async function select(id: string) {
 watch(reported, (issues) => {
   if (issues[0]) void locateIssue(issues[0]);
 });
-function focusIssue(publishing = true) {
+function focusIssue(publishing = true, silent = false) {
   touched.value = true;
   publication.value = publishing;
   const issue = issues.value.find((i) => publishing || !i.incomplete);
+  if (silent) return !!issue;
   if (issue?.id === "name") return true;
   if (issue) void locateIssue(issue);
   return !!issue;
@@ -501,7 +503,7 @@ function duplicate() {
   const next = copy(selected.value);
   if (next) void select(next.id);
 }
-defineExpose({ focusIssue });
+defineExpose({ focusIssue, select });
 </script>
 <template>
   <div class="flow-grid">
@@ -586,7 +588,7 @@ defineExpose({ focusIssue });
       class="work-stack"
       aria-label="发送核验要求"
     >
-      <small>新版参考动作在开聊回执和目标会话核验通过后，由终端宿主处理任务开始许可。获准后填入正文，核对填入回执和焦点，按回车后截图检查输入区是否为空。</small>
+      <small>通过当前执行页面打开会话并填入正文。H5 上报交接完成后，终端宿主核对焦点、按回车并截图检查输入区是否为空，发送状态单独记录。</small>
     </section>
     <section
       v-if="(publication || reported.length) && displayed.length"
@@ -708,7 +710,8 @@ defineExpose({ focusIssue });
         data-field="子动作"
       >
         <strong>固定引用 · {{ operationName(step) }}</strong>
-        <small>打开当前详情和我的草稿。发布子动作不会更新此处的固定版本。</small>
+        <small v-if="preset">打开子动作及我的草稿。发布预置子动作时，会列出随之更新的本人流程。</small>
+        <small v-else>打开当前详情和我的草稿。发布子动作不会更新此处的固定版本。</small>
         <button
           type="button"
           :disabled="fragmentDisabled"

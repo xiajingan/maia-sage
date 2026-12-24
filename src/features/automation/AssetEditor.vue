@@ -22,7 +22,8 @@ import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { ListPosition } from "../../ui/pagination-focus";
 import PageNavigation from "../../ui/PageNavigation.vue";
 import { assetNames, assetPath, type AssetKind } from "./route";
-import { copyIssue, newDefinition, published, references } from "./definition";
+import { bindingActions, copyIssue, newDefinition, presetPurpose, published, references, versionLabel } from "./definition";
+import { outline } from "../actions/flow-branches";
 import { useWecomOperations } from "../actions/wecom-operations";
 import ActionFlowEditor from "../actions/ActionFlowEditor.vue";
 import WorkResourceEditor from "../actions/WorkResourceEditor.vue";
@@ -45,6 +46,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   open: [path: string, position: ListPosition];
   replace: [path: string];
+  refresh: [];
   back: [];
   task: [id: string, version: number];
 }>();
@@ -87,30 +89,38 @@ const selection = ref(
 );
 const directory = computed(() => references(props.items));
 const formal = computed(() => record.value && published(record.value));
+const preset = computed(() => record.value?.system ? record.value.preset : undefined);
+const searchClick = computed(() =>
+  record.value?.system && record.value.id === bindingActions.workbench.id && flow.value &&
+  outline(flow.value).some(({step}) => step.id === "click_result")
+);
 const systemOnly = computed(
   () => !!flow.value?.builtin && flow.value.builtin !== "send",
 );
 const editable = computed(
   () =>
     !record.value ||
+    !!preset.value ||
     (!record.value.system && !systemOnly.value && record.value.canManage),
 );
+const serialized = computed(() => JSON.stringify(draft.value));
 const dirty = computed<boolean>(
   (): boolean =>
     editable.value &&
-    (JSON.stringify(draft.value) !== baseline.value ||
+    (serialized.value !== baseline.value ||
       !!resourceEditor.value?.pending),
 );
 const resign = computed(
   () => record.value?.delivery === "failed" && !record.value?.hasDraft,
 );
 const busy = ref(false),
+  saving = ref(false),
   blocked = ref(false),
   denied = ref(false);
-const locked = computed(() => busy.value || blocked.value);
+const locked = computed(() => (busy.value && !saving.value) || blocked.value);
 const note = ref("");
 const problems = ref<AutomationFailure["issues"]>([]);
-const dialog = ref<"publish" | "share" | "fork" | "leave">();
+const dialog = ref<"publish" | "share" | "fork" | "leave" | "restore">();
 const name = ref("");
 const shared = ref<string[]>([]);
 const preview = shallowRef<ForkPreview>();
@@ -142,14 +152,54 @@ const abort = new globalThis.AbortController();
 const { signal } = abort;
 let resume: (() => void) | undefined;
 let leaving = false;
+let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+let pending: Promise<boolean> | undefined;
+// Serialize writes by edit revision. Keep the live form editable while a snapshot is in flight.
+watch(serialized, () => {
+  globalThis.clearTimeout(timer);
+  if (!preset.value || !dirty.value || busy.value || blocked.value || dialog.value || denied.value) return;
+  note.value = "";
+  problems.value = [];
+  timer = globalThis.setTimeout(() => void flushPreset(true), 650);
+});
+async function flushPreset(automatic = false) {
+  globalThis.clearTimeout(timer);
+  if (pending) return pending;
+  if (!dirty.value || !preset.value || busy.value || dialog.value) return false;
+  saving.value = true;
+  pending = (async () => {
+    do {
+      if (!(await save(automatic))) return false;
+    } while (dirty.value && !signal.aborted);
+    return !signal.aborted;
+  })();
+  try {
+    return await pending;
+  } finally {
+    pending = undefined;
+    saving.value = false;
+  }
+}
 function discardAndLeave() {
   leaving = true;
-  close();
   resume?.();
+  close();
 }
 
 function guard(next: () => void) {
   if (leaving || denied.value) return false;
+  if (preset.value && !blocked.value && !dialog.value && (dirty.value || saving.value)) {
+    if (resume) return true;
+    resume = next;
+    void flushPreset().then((ok) => {
+      if (signal.aborted) return;
+      if (ok || denied.value) {
+        resume = undefined;
+        next();
+      } else dialog.value = "leave";
+    });
+    return true;
+  }
   if (busy.value) return true;
   if (!dirty.value) return false;
   resume = next;
@@ -167,6 +217,7 @@ onMounted(() => {
   if (flow.value) void ops.refresh();
 });
 onScopeDispose(() => {
+  globalThis.clearTimeout(timer);
   abort.abort();
   globalThis.window.removeEventListener("beforeunload", beforeUnload);
 });
@@ -175,7 +226,12 @@ function back() {
   if (!guard(() => emit("back"))) emit("back");
 }
 function close() {
-  if (!busy.value) dialog.value = undefined;
+  if (!busy.value) {
+    const restoreCancelled = dialog.value === "restore";
+    dialog.value = undefined;
+    resume = undefined;
+    if (restoreCancelled && dirty.value) void flushPreset(true);
+  }
 }
 watch(name, () => {
   preview.value = undefined;
@@ -200,7 +256,7 @@ function loadPeople() {
   }, !!before);
 }
 async function send<T>(run: (token: string) => Promise<T>, write = true) {
-  if (locked.value || session.state.session?.rootWorkspace.id !== workspaceId)
+  if (busy.value || blocked.value || session.state.session?.rootWorkspace.id !== workspaceId)
     return;
   busy.value = true;
   note.value = "";
@@ -219,7 +275,11 @@ async function send<T>(run: (token: string) => Promise<T>, write = true) {
       note.value = "当前资产或依赖已不可访问，请返回列表重新核对。";
     } else if (status === 409) {
       preview.value = undefined;
-      note.value = "名称、授权或版本有变化，请检查名称并重新读取当前版本。";
+      if (preset.value) {
+        dialog.value = undefined;
+        blocked.value = true;
+        note.value = "草稿、版本或影响范围已变化，本次更改未提交。请返回列表重新读取后再确认。";
+      } else note.value = "名称、授权或版本有变化，请检查名称并重新读取当前版本。";
     } else if (status >= 400 && status < 500) {
       note.value = "无法提交，请核对名称、组件及引用版本。";
     } else if (write) {
@@ -238,7 +298,7 @@ function accept(asset: Asset, message: string) {
   dialog.value = undefined;
   note.value = message;
 }
-async function save() {
+async function save(automatic = false) {
   if (!editable.value || locked.value) return false;
   draft.value.name = draft.value.name.trim();
   if (!draft.value.name) {
@@ -251,7 +311,7 @@ async function save() {
   }
   if (
     flow.value &&
-    (!actionEditor.value || actionEditor.value.focusIssue(false))
+    (!actionEditor.value || actionEditor.value.focusIssue(false, automatic))
   ) {
     note.value = "请修正标记的步骤或字段。";
     return false;
@@ -261,6 +321,7 @@ async function save() {
     return false;
   }
   const item = record.value;
+  const snapshot = serialized.value;
   const response = await send((token) =>
     assets.save(
       token,
@@ -269,19 +330,23 @@ async function save() {
         kind,
         ...(item && { id: item.id }),
         editRevision: item?.editRevision ?? 0,
-        definition: draft.value,
+        definition: JSON.parse(snapshot) as Definition,
       },
       signal,
     ),
   );
   if (!response) return false;
-  accept(response, "已保存个人草稿。");
+  if (preset.value) {
+    record.value = response;
+    baseline.value = snapshot;
+    note.value = "已保存个人草稿。";
+  } else accept(response, "已保存个人草稿。");
   if (!item) emit("replace", assetPath(workspaceId, kind, response.id));
   return true;
 }
 async function openAction(id: string) {
   if (locked.value || !record.value) return;
-  if (dirty.value && !(await save())) return;
+  if ((dirty.value || saving.value) && !(await (preset.value ? flushPreset() : save()))) return;
   if (!signal.aborted)
     emit("open", assetPath(workspaceId, "action", id), {
       itemId: id,
@@ -330,18 +395,38 @@ async function publish() {
         workspaceId,
         id: asset.id,
         editRevision: asset.editRevision,
+        ...(asset.preset && { impactDigest: asset.preset.impactDigest }),
         commandId,
       },
       signal,
     ),
   );
-  if (result)
+  if (result) {
     accept(
       result,
       result.delivery === "failed"
         ? "已发布，交付失败。"
-        : "已发布 v" + result.version + "。",
+        : result.preset ? "已发布，后续操作使用" + versionLabel(result) + "。" : "已发布 v" + result.version + "。",
     );
+    if (result.preset) emit("refresh");
+  }
+}
+async function restoreDefault() {
+  const item = record.value;
+  if (!item || !preset.value || busy.value) return;
+  const result = await send((token) =>
+    assets.save(token, {
+      workspaceId, kind, id: item.id, editRevision: item.editRevision,
+      restoreDefault: true, definition: item.definition,
+    }, signal),
+  );
+  if (!result) return;
+  accept(result, result.hasDraft
+    ? "默认配置已存为草稿。确认发布前仍使用原个人版。"
+    : "草稿已删除，继续使用系统默认。");
+  if (template.value) selection.value = template.value.components[0]?.id ?? "";
+  if (flow.value) void actionEditor.value?.select("");
+  emit("refresh");
 }
 function openShare() {
   const current = record.value;
@@ -421,23 +506,23 @@ function restore() {
             :aria-label="single + '名称'"
             :placeholder="'请输入' + single + '名称'"
             maxlength="128"
-            :readonly="!editable || locked"
+            :readonly="!editable || locked || !!preset"
           >
           <h2 v-else>
             {{ draft.name || "新建资源" }}
           </h2>
           <div>
-            <small>{{ record?.version ? "正式版 v" + record.version : "未发布" }} ·
+            <small>{{ preset && record ? versionLabel(record) + " · 引用版本 v" + record.version : record?.version ? "正式版 v" + record.version : "未发布" }} ·
               {{
-                dirty
+                saving ? "正在保存草稿" : dirty
                   ? "有未保存更改"
                   : record?.hasDraft
-                    ? "我的草稿 · 修订 " + record.editRevision
+                    ? (preset?.restoring ? "恢复默认草稿" : "我的草稿") + " · 修订 " + record.editRevision
                     : !editable
                       ? systemOnly
                         ? "系统专用 · 只读"
                         : "只读 · 可使用并另存"
-                      : record?.sharedUserIds.length
+                      : preset ? "仅本人可见的修改" : record?.sharedUserIds.length
                         ? "已共享给 " + record.sharedUserIds.length + " 人"
                         : "仅自己"
               }}</small>
@@ -453,7 +538,7 @@ function restore() {
           </button>
           <button
             v-if="record?.version && !systemOnly"
-            :disabled="dirty || locked"
+            :disabled="dirty || locked || busy"
             @click="
               name = '';
               preview = undefined;
@@ -465,37 +550,44 @@ function restore() {
           </button>
           <template v-if="editable">
             <button
-              v-if="formal && (dirty || record?.hasDraft)"
+              v-if="preset"
+              :disabled="locked || busy || (!dirty && !record?.hasDraft && !preset.userVersion)"
+              @click="dialog = 'restore'"
+            >
+              恢复默认
+            </button>
+            <button
+              v-else-if="formal && (dirty || record?.hasDraft)"
               :disabled="locked"
               @click="restore"
             >
               还原正式版
             </button>
             <button
-              v-if="record?.version"
+              v-if="record?.version && record.canManage && !record.system"
               :disabled="dirty || locked"
               @click="openShare"
             >
               共享{{ single }}
             </button>
             <button
-              :disabled="locked || !dirty"
-              @click="save"
+              :disabled="locked || busy || !dirty"
+              @click="preset ? flushPreset() : save()"
             >
               保存草稿
             </button>
             <button
               class="primary"
-              :disabled="locked || dirty || (!record?.hasDraft && !resign)"
+              :disabled="locked || busy || dirty || (!record?.hasDraft && !resign)"
               @click="preparePublish"
             >
-              {{ resign ? "重试签名" : "发布" + single }}
+              {{ resign ? "重试签名" : preset ? "发布个人版本" : "发布" + single }}
             </button>
           </template>
           <button
             v-if="template && record?.version"
             class="primary"
-            :disabled="locked || dirty || record.delivery !== 'ready'"
+            :disabled="locked || busy || dirty || record.delivery !== 'ready'"
             @click="emit('task', record.id, record.version)"
           >
             创建任务
@@ -506,7 +598,7 @@ function restore() {
         v-if="busy"
         role="status"
       >
-        正在处理…
+        {{ saving ? "正在自动保存个人草稿…" : "正在处理…" }}
       </p>
       <p
         v-else-if="note && !dialog"
@@ -520,7 +612,20 @@ function restore() {
       >
         正式版本交付失败，暂时不可用于任务。
       </p>
-      <p v-if="systemOnly">
+      <p v-if="preset && record">
+        <strong v-if="presetPurpose(record)">{{ presetPurpose(record) }}。</strong>
+        更改自动保存到我的草稿，发布后仅对本人后续操作生效。
+        <span v-if="systemOnly">此动作仅供系统调用，不能共享、复制或用作任务入口。</span>
+        <button
+          v-if="searchClick"
+          type="button"
+          :disabled="!actionEditor"
+          @click="actionEditor?.select('click_result')"
+        >
+          定位搜索结果点击步骤
+        </button>
+      </p>
+      <p v-else-if="systemOnly">
         此动作仅供绑定或退出企微时使用，不能由其他动作调用。
       </p>
       <p v-else-if="!editable">
@@ -542,12 +647,12 @@ function restore() {
         <div class="actions">
           <label class="environment">工作环境<select
             v-model="flow.environment"
-            :disabled="!editable || locked || !!flow.builtin"
+            :disabled="!editable || locked || !!flow.builtin || !!preset"
           >
             <option value="wecom">企业微信</option>
             <option value="windows">Windows 通用</option>
           </select></label>
-          <label v-if="!flow.builtin"><input
+          <label v-if="!flow.builtin && !preset"><input
             v-model="flow.kind"
             type="checkbox"
             true-value="sub_action"
@@ -575,6 +680,7 @@ function restore() {
         v-if="ops.result.value"
         ref="actionEditor"
         v-model="flow"
+        :preset="!!preset"
         :operations="ops.result.value.items"
         :fragments="directory.actions.filter((a) => a.id !== record?.id)"
         :dirty="dirty"
@@ -604,7 +710,7 @@ function restore() {
       :close-on-escape="!busy"
       class="asset-dialog"
       :header="
-        dialog === 'share'
+        dialog === 'restore' ? '恢复系统默认？' : dialog === 'share'
           ? '共享' + single
           : dialog === 'fork'
             ? '另存为我的' + single
@@ -612,18 +718,40 @@ function restore() {
               ? '放弃未保存的更改？'
               : resign
                 ? '重新签名'
-                : '确认发布' + single
+                : preset ? '确认发布个人版本' : '确认发布' + single
       "
       @update:visible="close"
     >
       <div class="asset-panel">
         <template v-if="dialog === 'leave'">
+          <p v-if="preset">
+            {{ note || "个人草稿未能保存。" }}
+          </p>
           <p>离开后当前修改会丢失，已保存的草稿不受影响。</p>
         </template>
+        <p v-if="dialog === 'restore'">
+          {{ preset?.userVersion
+            ? "将系统默认配置写入我的草稿，覆盖当前修改。确认发布后才会替换正在使用的个人版。"
+            : "放弃当前修改并删除我的草稿。系统默认配置继续生效，无需发布。" }}
+        </p>
         <template v-if="dialog === 'publish'">
           <p v-if="resign">
             重新签名交付「{{ draft.name }}」v{{ record?.version }}，版本号不变。
           </p>
+          <template v-else-if="preset">
+            <p>{{ preset.restoring ? "恢复系统默认" : "发布个人草稿" }}「{{ draft.name }}」。仅影响本人后续操作，已提交任务继续使用原版本。</p>
+            <template v-if="preset.impacts.length">
+              <strong>同时更新以下本人预置流程</strong>
+              <ul>
+                <li
+                  v-for="impact in preset.impacts"
+                  :key="impact.id"
+                >
+                  {{ assetNames[impact.kind] }} · {{ impact.name }} · 引用版本 v{{ impact.version }}
+                </li>
+              </ul>
+            </template>
+          </template>
           <p v-else>
             将「{{ draft.name }}」草稿修订 {{ record?.editRevision }} 发布为 v{{
               (record?.version ?? 0) + 1
@@ -638,7 +766,7 @@ function restore() {
           <p v-if="actionDependencies.length">
             引用 {{ actionDependencies.join("、") }}
           </p>
-          <p>
+          <p v-if="!preset">
             {{
               record?.sharedUserIds.length
                 ? "已共享的 " +
@@ -746,6 +874,14 @@ function restore() {
           @click="discardAndLeave"
         >
           放弃并离开
+        </button>
+        <button
+          v-else-if="dialog === 'restore'"
+          class="primary"
+          :disabled="busy"
+          @click="restoreDefault"
+        >
+          {{ preset?.userVersion ? "保存默认草稿" : "删除草稿" }}
         </button>
         <button
           v-else-if="dialog === 'publish'"

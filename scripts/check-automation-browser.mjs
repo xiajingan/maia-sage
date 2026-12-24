@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
+import { checkWorkspaceNavigation, checkPhone } from "./workspace-browser.mjs";
 const outDir = await mkdtemp(join(tmpdir(), "sage-automation-browser-"));
 const server = createServer(async (request, response) => {
   const path = request.url;
@@ -104,7 +105,43 @@ try {
     name: "系统绑定",
     definition: { ...send.definition, name: "系统绑定", builtin: "bind" },
   };
-  const assets = [send, protectedAction];
+  const preset = {
+    ...protectedAction,
+    id: "19", name: "打开工作台应用",
+    version: 3,
+    preset: {
+      userVersion: 0, restoring: false, impactDigest: "b".repeat(64),
+      impacts: [
+        {id:"2", kind:"action", name:"扫码后完成绑定", version:2},
+        {id:"26", kind:"action", name:"发送企微消息", version:3},
+        {id:"25", kind:"template", name:"客户单聊文本", version:4}
+      ]
+    },
+    definition: {
+      ...send.definition, builtin: undefined, name: "打开工作台应用", kind:"sub_action",
+      steps:[{kind:"operation",id:"click_result",name:"打开匹配的应用",type:"open_qiwei",input_mapping:{}}],
+    }
+  };
+  const presetTemplate = {
+    ...preset, id:"25", name:"客户单聊文本", kind:"template", delivery:"ready",
+    preset:{ ...preset.preset, impacts:[] },
+    definition:{name:"客户单聊文本",environment:"wecom",mainAction:{id:"12",version:1},components:[
+      {id:"target",type:"contact",label:"打开会话",version:1},
+      {id:"body",type:"text",label:"填入草稿",version:1},
+    ]}
+  };
+  const verify = {
+    ...preset, id:"2", name:"扫码后完成绑定",
+    preset:{ ...preset.preset, impacts:[] },
+    definition:{...send.definition, builtin:"bind", name:"扫码后完成绑定",
+      steps: [{ id:"workbench", name:"打开工作台", kind:"action_ref", action_ref:{action_id:"19",version:3}, input_mapping:{} }],
+    },
+  };
+  const defaults = new Map([preset, presetTemplate, verify].map(item => [item.id, item.definition]));
+  const assets = [send, protectedAction, preset, presetTemplate, verify];
+  let stalePublish = false;
+  let slowSave;
+  const writes = [];
   const operation = {
     id: "open_qiwei",
     version: 1,
@@ -206,6 +243,18 @@ try {
       });
     }
     if (path.endsWith("/automation-assets/draft")) {
+      if (defaults.has(data.id)) {
+        const record = assets.find(item => item.id === data.id);
+        assert.equal(data.editRevision, record.editRevision);
+        writes.push(data.id);
+        if (slowSave) await slowSave;
+        record.editRevision++;
+        record.publishedDefinition ??= record.definition;
+        record.hasDraft = !data.restoreDefault || !!record.preset.userVersion;
+        record.preset.restoring = !!data.restoreDefault && record.hasDraft;
+        record.definition = data.restoreDefault ? defaults.get(data.id) : data.definition;
+        return reply(record);
+      }
       const record = {
         ...base,
         id:
@@ -223,6 +272,18 @@ try {
     }
     if (path.endsWith("/automation-assets/publish")) {
       const record = assets.find((item) => item.id === data.id);
+      if (record.preset) {
+        assert.equal(data.impactDigest, record.preset.impactDigest);
+        assert.equal(data.editRevision, record.editRevision);
+        if (stalePublish) return route.fulfill({status:409, json:{code:"CONFLICT"}});
+        record.editRevision++;
+        record.version++;
+        record.publishedDefinition = record.definition;
+        record.hasDraft = false;
+        record.preset.userVersion = record.preset.restoring ? 0 : record.preset.userVersion + 1;
+        record.preset.restoring = false;
+        return reply(record);
+      }
       Object.assign(record, {
         editRevision: record.editRevision + 1,
         version: 1,
@@ -328,7 +389,7 @@ try {
     return route.abort();
   });
   const initial = origin + "/workspaces/1/automation/templates";
-  await page.goto(initial);
+  await checkWorkspaceNavigation(page, origin);
 
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });
@@ -347,6 +408,7 @@ try {
   await expect(layout).toContainText("祝你今天工作顺利");
   await expect(layout).toContainText("填入祝福");
   await capture("template");
+  await checkPhone(page, layout);
   await button("上移").click();
   await button("工作台").click();
   await expect(layout).not.toContainText("填入祝福");
@@ -412,6 +474,67 @@ try {
       text: "节日\n快乐",
     },
   ]);
+  shared = false;
+  await page.goto(initial + "/25");
+  await expect(page.getByLabel("模板名称")).toHaveAttribute("readonly", "");
+  await expect(button("共享模板")).toHaveCount(0);
+  const label = page.getByLabel("按钮名称");
+  let release;
+  slowSave = new Promise(resolve => { release = resolve; });
+  await label.fill("打开新会话");
+  await expect.poll(() => writes.length).toBe(1);
+  await label.fill("进入新会话");
+  release();
+  slowSave = undefined;
+  await expect.poll(() => writes.length).toBe(2);
+  await expect(label).toHaveValue("进入新会话");
+  await expect(button("发布个人版本")).toBeEnabled();
+  await button("恢复默认").click();
+  await button("删除草稿").click();
+  await expect(label).toHaveValue("打开会话");
+  await expect(button("发布个人版本")).toBeDisabled();
+  await link("执行动作").click();
+  await page.getByRole("searchbox", { name: "搜索执行动作" }).fill("核验");
+  await link(verify.name).click();
+  await expect(button("另存为我的动作")).toHaveCount(0);
+  await expect(button("共享动作")).toHaveCount(0);
+  await expect(page.getByLabel("动作名称")).toHaveAttribute("readonly", "");
+  await page.locator("[data-node=workbench]").click();
+  await button("修改步骤名称").click();
+  await page.getByLabel("步骤名称", { exact:true }).fill("调试核验入口");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /打开子动作$/ }).click();
+  await button("定位搜索结果点击步骤").click();
+  await expect(page.getByRole("combobox", { name: "工作环境" })).toBeDisabled();
+  await button("修改步骤名称").click();
+  await page.getByLabel("步骤名称", { exact:true }).fill("进入应用");
+  await page.keyboard.press("Enter");
+  await button("返回上级动作").click();
+  await expect(page.locator("[data-node=workbench] strong")).toHaveText("调试核验入口");
+  await button("返回执行动作").click();
+  await link(preset.name).click();
+  await expect(page.locator("[data-node=click_result] strong")).toHaveText("进入应用");
+  await button("发布个人版本").click();
+  for (const item of preset.preset.impacts) await expect(page.getByRole("dialog")).toContainText(item.name);
+  await button("确认发布").click();
+  await expect(page.locator(".asset-heading")).toContainText("个人版 v1");
+  await button("恢复默认").click();
+  await button("保存默认草稿").click();
+  await expect(page.locator(".asset-heading")).toContainText("个人版 v1");
+  await expect(page.locator("[data-node=click_result] strong")).toHaveText("打开匹配的应用");
+  await button("发布个人版本").click();
+  await button("确认发布").click();
+  await expect(page.locator(".asset-heading")).toContainText("系统默认");
+  await page.goto(initial + "/25");
+  await label.fill("换一个名称");
+  await button("发布个人版本").click();
+  stalePublish = true;
+  await button("确认发布").click();
+  await expect(page.getByText(/影响范围已变化/)).toBeVisible();
+  await expect(button("发布个人版本")).toBeDisabled();
+  await expect(label).toHaveValue("换一个名称");
+  stalePublish = false;
+  shared = true;
   await page.goto(initial + "/21");
   await button("另存为我的模板").click();
 

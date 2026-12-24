@@ -831,6 +831,10 @@ try {
   );
   await card("101").getByRole("button", { name: "绑定企微账号" }).click();
   const bindingDialog = page.getByRole("dialog", { name: /企微账号绑定/ });
+  await bindingDialog.getByText("核验使用的预置动作").click();
+  for (const [name, id] of [["准备企微登录", "24"], ["扫码后完成绑定", "2"], ["打开工作台应用", "19"]])
+    await expect(bindingDialog.getByRole("link", { name })).toHaveAttribute("href", new RegExp("/automation/actions/" + id + "$"));
+  await bindingDialog.getByText("核验使用的预置动作").click();
   const loginQr = bindingDialog.getByRole("img", {
     name: /本轮企业微信登录二维码/,
   });

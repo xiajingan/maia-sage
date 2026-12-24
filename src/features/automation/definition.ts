@@ -2,6 +2,32 @@ import type { Asset, Definition, Template } from "../../api/automation";
 import type { Action, Resource } from "../actions/action-flow";
 import type { AssetKind } from "./route";
 
+// Stable identifiers of the signed work environment entry points.
+export const bindingActions = {
+  login: { id: "24", name: "准备企微登录" },
+  verify: { id: "2", name: "扫码后完成绑定" },
+  workbench: { id: "19", name: "打开工作台应用" },
+};
+
+export function presetPurpose(asset: Asset) {
+  if (!asset.system || !("steps" in asset.definition)) return "";
+  switch (asset.definition.builtin) {
+    case "bind_login": return "绑定与重新登录 · 准备扫码";
+    case "bind": return "扫码绑定与再次核验 · 提交绑定码";
+    case "exit_preview": return "退出企微 · 身份预览";
+    case "exit": return "退出企微 · 确认退出";
+    case "send": return "发送消息";
+  }
+  return asset.id === bindingActions.workbench.id
+    ? "核验与发送 · 搜索并打开应用"
+    : "";
+}
+export function versionLabel(asset: Asset) {
+  if (asset.preset)
+    return asset.preset.userVersion ? "个人版 v" + asset.preset.userVersion : "系统默认";
+  return asset.version ? "v" + asset.version : "未发布";
+}
+
 export function templateIssue(template: Template, compatible: boolean) {
   if (!template.name.trim()) return "请填写模板名称。";
   if (!template.mainAction) return "请选择已发布的主动作。";
