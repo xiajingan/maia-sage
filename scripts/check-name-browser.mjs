@@ -1229,7 +1229,7 @@ try {
     const input = route.request().postDataJSON();
     taskAccountRequests.push(input);
     return route.fulfill({ json: {
-      pageKey: "fixed_tasks", pageUrl: origin + "/workspaces/1/tasks",
+      pageKey: "tasks", pageUrl: origin + "/workspaces/1/tasks",
       source: "installation_binding", environment: "web",
       instanceId: "20", scopeVersion: "1", corpId: "synthetic-corp", agentId: "300",
       timestamp: Math.floor(Date.now() / 1000), nonceStr: "1".repeat(32),
@@ -1243,7 +1243,7 @@ try {
   await publishAccount.getByRole("radio", { name: /合成成员甲/ }).check();
   assert.ok(taskAccountRequests.length >= 1);
   assert.ok(taskAccountRequests.every(({ pageKey, accountIds }) =>
-    pageKey === "fixed_tasks" && accountIds.join(",") === "125"));
+    pageKey === "tasks" && accountIds.join(",") === "125"));
   await taskAccountsPage.getByRole("button", { name: "关闭" }).click();
   await taskAccountsPage.close();
 

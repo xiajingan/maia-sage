@@ -4,8 +4,9 @@ const lock = readFileSync(
   new URL("../pnpm-lock.yaml", import.meta.url),
   "utf8",
 );
-const current = "0.73.0";
+const current = "0.74.0";
 for (const [version, sha256, sha512] of [
+  ["0.74.0","c14ec19caa17eb22651d6f09406113a6d1c57130b4c4e10d6206731b6bd0a96b","bc16cac08e1f37ff29efc0c6a94368f332774c190b2c5573dbf2bdb1498202dfaf0e5da4d886f999ce08ae56a0b30c37c61884f8114d22d6b54516459da494a1"],
   [
     "0.5.0",
     "53c119750398d610c92a6d4df2c6a6bfbde009a7216fa6a6b22dcd9b2e46500f",
@@ -107,24 +108,10 @@ const client = await import("maia-mud-client");
 for (const key of [
   "createClient",
   "getSession",
-  "listPlugins",
-  "createWorkPlugin","listWorkMembers","setTerminalSharing","getTerminalSharing","getWorkPluginReadiness","listPluginSync","setWorkPluginAccess","reconcilePluginSync","retryFixedTask","listWorkPlugins","listWorkOperations","getWorkPlugin","getWorkRelease","listWorkHistory","saveWorkAction","saveWorkResource","publishWorkMember","restoreWorkMember","discardWorkDraft",
-  "listPluginInstallations",
-  "installPluginVersion",
-  "listPluginActionVersions",
-  "createPluginActionDraft",
-  "forkPluginActionDraft",
-  "updatePluginActionDraft",
-  "publishPluginActionVersion",
-  "listPluginResourceVersions",
-  "createPluginResourceDraft",
-  "forkPluginResourceDraft",
-  "updatePluginResourceDraft",
-  "publishPluginResourceVersion",
-  "getPluginResourcePreview",
-  "registerPlugin",
-  "enablePluginVersion",
-  "listWecomPluginOperations",
+  "listWorkOperations", "getTerminalSharing", "setTerminalSharing",
+  "listAutomationAssets", "saveAutomationDraft", "publishAutomationAsset",
+  "shareAutomationAsset","previewAutomationFork","forkAutomationAsset",
+  "createExecutionTask","listExecutionTasks","getExecutionTask","getExecutionTaskOptions",
   "listMembers",
   "logout",
   "downloadTerminalInstaller",
@@ -147,18 +134,13 @@ for (const key of [
   "listContacts",
   "listContactDepartments",
   "getTerminalBindingNameConfig",
-  "listAffectedFixedTasks",
-  "getFixedTask",
-  "getTerminalTaskQueue",
   "getWecomTaskExecution",
   "searchWecomRecipients",
-  "publishFixedTask",
   "launchWecomTaskStep",
   "confirmWecomTaskStep",
   "getAccountReadiness",
   "setTerminalUseGrant",
   "setAccountUseGrant",
-  "publishTerminalConfiguration",
   "requestContactSync",
   "getContactSync",
   "createNameContext",
@@ -180,32 +162,15 @@ for (const key of [
   "bindWecomAccount",
 ])
   if (typeof client[key] !== "function") throw new Error("client导出缺失");
+for(const key of ["listPlugins","listWorkPlugins","publishFixedTask","getTerminalTaskQueue"])
+  if(key in client)throw new Error("已下线接口仍在 SDK 中");
 const schemas = await import("maia-mud-client/schemas");
 for (const key of [
-  "PluginErrorViewSchema",
-  "PluginBundleSchema",
-  "InstallPluginVersionSchema",
-  "PluginInstallationItemSchema",
-  "PluginInstallationPageSchema",
-  "PluginInstallationQuerySchema",
-  "PluginInstallationsSchema",
-  "PluginAuthoringErrorViewSchema",
-  "PluginActionVersionsSchema",
-  "PluginActionVersionSchema",
-  "PluginResourceVersionsSchema",
-  "PluginResourceVersionSchema",
-  "PluginResourcePreviewSchema",
-  "PluginWorkspaceSchema",
-  "PluginVersionParamsSchema",
-  "PluginCatalogItemSchema",
-  "PluginCatalogSchema",
-  "TerminalSharingSchema","PluginReadinessSchema","PluginSyncPageSchema","WorkPluginListSchema","WorkOperationsSchema","WorkPluginDetailSchema","WorkHistorySchema","WorkResourceSchema","WorkActionSchema","WorkReleaseSchema","WorkErrorSchema",
-  "WecomPluginOperationsSchema",
+  "TerminalSharingSchema","WorkOperationsSchema","WorkErrorSchema",
+  "AutomationAssetSchema","AutomationListSchema","AutomationForkPreviewSchema",
   "BoundNameComponentConfigSchema",
   "TerminalBindingNameConfigSchema",
   "ContactDepartmentPageSchema",
-  "AffectedTaskResponseSchema",
-  "FixedTaskDetailResponseSchema",
   "AccountReadinessViewSchema",
   "InstallViewSchema",
   "InstallRecoveryInputSchema",
@@ -226,7 +191,6 @@ for (const key of [
   "WecomAccountStatusViewSchema",
   "WecomAccountProfileViewSchema",
   "WecomTaskExecutionViewSchema",
-  "TerminalTaskQueueViewSchema",
   "SearchWecomRecipientsSchema",
   "WecomRecipientPageSchema",
   "WecomTaskStepViewSchema",
@@ -242,5 +206,5 @@ for (const key of [
 ])
   if (!schemas[key]) throw new Error("client Schema导出缺失");
 console.log(
-  `maia-mud-client@${current} SHA256/SHA512、锁完整性、接入管理、绑定、执行状态与 Plugin SDK/Schema 校验通过`,
+  `maia-mud-client@${current} SHA256/SHA512、锁完整性、接入管理、绑定、执行状态与执行资产 SDK/Schema 校验通过`,
 );

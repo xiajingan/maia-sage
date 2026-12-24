@@ -72,7 +72,7 @@ const names = useWorkAccountNames(
   () => {
     const accountIds = accountList.value.map((a) => a.accountId);
     return accountIds.length
-      ? { pageKey: "fixed_tasks", accountIds }
+      ? { pageKey: "tasks", accountIds }
       : undefined;
   },
   () => [...(accountChoices.value?.querySelectorAll("ww-open-data") ?? [])],
