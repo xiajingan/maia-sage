@@ -37,7 +37,7 @@ export function changeWait(s: Step, d: Direction, mode: string) {
 function inRange(n: number | undefined, min: number, max: number) {
   return n !== undefined && Number.isInteger(n) && n >= min && n <= max;
 }
-export function settingIssues(s: Step, canRetry: boolean, composed = false) {
+export function settingIssues(s: Step, canRetry: boolean) {
   const issues: { id: string; field: string; message: string }[] = [];
   for (const { key, label, limit } of metadata) {
     const value = s[key];
@@ -76,22 +76,20 @@ export function settingIssues(s: Step, canRetry: boolean, composed = false) {
         message: "请输入 0 至 10000 的整数（毫秒）",
       });
   }
-  if (s.kind === "condition" || s.kind === "action_ref") return issues;
+  if (s.kind === "condition") return issues;
   if (s.retry_count !== undefined || s.retry_interval_ms !== undefined) {
     if (
       !canRetry ||
-      !inRange(s.retry_count, composed ? 0 : 1, composed ? 10 : 3) ||
-      (composed && s.retry_count === 0 && s.retry_interval_ms !== undefined) ||
-      ((!composed || s.retry_interval_ms !== undefined) &&
+      !inRange(s.retry_count, 0, 10) ||
+      (s.retry_count === 0 && s.retry_interval_ms !== undefined) ||
+      (s.retry_interval_ms !== undefined &&
         !inRange(s.retry_interval_ms, 100, 5000))
     )
       issues.push({
         id: s.id,
         field: "失败重试",
         message: canRetry
-          ? "请输入重试次数（" +
-            (composed ? "0 至 10" : "1 至 3") +
-            " 次）和间隔（100 至 5000 毫秒）"
+          ? "请输入重试次数（" + "0 至 10" + " 次）和间隔（100 至 5000 毫秒）"
           : "此操作不允许重试，请关闭重试",
       });
   }

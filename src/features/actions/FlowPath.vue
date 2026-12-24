@@ -1,173 +1,149 @@
-<script setup lang="ts" generic="T">
+<script setup lang="ts">
 import { computed } from "vue";
 import type { Step } from "./action-flow";
-import { sides, type Branch } from "./flow-branches";
+import { sides, continues, returns, type Branch } from "./flow-branches";
+type Node = {
+  id: string;
+  name: string;
+  num: string;
+  timing: string;
+  tag: string;
+  summary: string;
+};
+defineSlots<{ default(props: { node: Node }): unknown }>();
 const props = defineProps<{
   steps: Step[];
-  nodes: Map<string, T>;
+  nodes: Map<string, Node>;
   canInsert: boolean;
   caption: (id: string) => string;
+  branch?: Branch;
+  owner?: string;
+  label?: string;
+  side?: string;
 }>();
 const emit = defineEmits<{
-  insert: [position: number, steps?: Step[], branch?: Branch, change?: string];
+  insert: [position: number, steps?: Step[], branch?: Branch, owner?: string];
+  select: [id: string, side: string];
 }>();
-const destination = (branch: Branch) => {
-  switch (branch.action) {
-    case "continue":
-      return "继续";
-    case "run":
-      return branch.steps?.length ? "汇合" : "暂无分支步骤";
-    case "stop_success":
-      return "结束成功";
-    case "stop_failure":
-      return "结束失败";
-    case "stop_skipped":
-      return "结束跳过";
-    case "skip":
-      return (
-        "跳过 " + (branch.targets?.map(props.caption).join("、") || "待选步骤")
-      );
-  }
-};
-const sequence = computed(() =>
-  props.steps.map((step, index) => {
-    const lanes =
-      step.kind === "condition"
-        ? sides.map(({ key }) => {
-            const branch = step.condition[key];
-            return {
-              key,
-              name: key === "on_true" ? "是" : "否",
-              branch,
-              returns: !branch.action.startsWith("stop_"),
-            };
-          })
-        : [];
+function insert(position: number) {
+  emit(
+    "insert",
+    position,
+    props.branch ? props.steps : undefined,
+    props.branch,
+    props.owner,
+  );
+}
+function destination(b: Branch) {
+  if (b.action === "jump")
+    return (
+      "↶ 回到" +
+      props.caption(b.target ?? "") +
+      " · 最多 " +
+      (b.limit ?? 1) +
+      " 次，耗尽失败"
+    );
+  if (b.action === "stop_success") return "✓ 成功结束";
+  if (b.action === "stop_failure")
+    return "✕ 失败结束 · " + (props.label ?? "分支");
+  return "继续";
+}
+const edges = computed(() =>
+  [...props.steps, undefined].map((step, i) => {
+    const before = props.steps[i - 1];
+    const afterCondition = before?.kind === "condition";
+    const name = afterCondition
+      ? "在判断 " + props.nodes.get(before.id)?.num + " 之后 · 在上层添加"
+      : props.branch
+        ? props.label +
+          " · " +
+          (step
+            ? "在 " + props.caption(step.id) + " 之前插入"
+            : "在本分支末尾插入")
+        : "在第 " + (i + 1) + " 步插入";
     return {
       step,
-      index,
-      lanes,
-      ends: lanes.length > 0 && lanes.every((l) => !l.returns),
+      name,
+      afterCondition,
+      reachable: continues(props.steps.slice(0, i)),
     };
   }),
 );
 </script>
 <template>
   <div class="flow-path">
-    <slot :node="nodes.get('inputs')!" />
+    <slot
+      v-if="!branch"
+      :node="nodes.get('inputs')!"
+    />
     <template
-      v-for="{ step, index, lanes, ends } in sequence"
-      :key="step.id"
+      v-for="({ step, name, afterCondition, reachable }, i) in edges"
+      :key="step?.id ?? '$end'"
     >
       <div
+        v-if="reachable"
         class="flow-edge"
-        :class="{ disconnected: sequence[index - 1]?.ends }"
       >
         <button
           v-if="canInsert"
           type="button"
           class="insert-node"
-          :aria-label="'在第 ' + (index + 1) + ' 步插入'"
-          @click="emit('insert', index)"
+          :class="{ upper: afterCondition }"
+          :aria-label="name"
+          :title="name"
+          @click="insert(i)"
         >
-          <span aria-hidden="true" />
+          <span aria-hidden="true" /><small v-if="afterCondition">在上层添加</small>
         </button>
       </div>
-      <slot :node="nodes.get(step.id)!" />
-      <div
-        v-if="lanes.length"
-        class="flow-fork"
-      >
+      <small v-else-if="afterCondition">两侧均结束或回跳，无法在此追加步骤。</small>
+      <template v-if="step">
+        <slot :node="nodes.get(step.id)!" />
         <div
-          v-for="lane in lanes"
-          :key="lane.key"
-          role="group"
-          :aria-label="caption(step.id) + ' · ' + lane.name + '分支'"
-          class="flow-lane"
-          :class="{ returning: lane.returns }"
+          v-if="step.kind === 'condition'"
+          class="flow-fork"
         >
-          <strong>{{ lane.name }}</strong>
-          <template v-if="lane.branch.action === 'run'">
-            <template
-              v-for="(inner, i) in lane.branch.steps"
-              :key="inner.id"
-            >
-              <div class="flow-edge">
-                <button
-                  v-if="canInsert"
-                  type="button"
-                  class="insert-node"
-                  :aria-label="
-                    caption(step.id) +
-                      ' · 在' +
-                      lane.name +
-                      '分支第 ' +
-                      (i + 1) +
-                      ' 步插入'
-                  "
-                  @click="emit('insert', i, lane.branch.steps)"
-                >
-                  <span aria-hidden="true" />
-                </button>
-              </div>
-              <slot :node="nodes.get(inner.id)!" />
-            </template>
-          </template>
           <div
-            v-if="lane.branch.action === 'run' || canInsert"
-            class="flow-edge"
+            v-for="lane in sides"
+            :key="lane.key"
+            role="group"
+            class="flow-lane"
+            :class="{ returning: returns(step.condition[lane.key]) }"
+            :aria-label="caption(step.id) + ' · ' + lane.name + '分支'"
           >
-            <button
-              v-if="canInsert"
-              type="button"
-              class="insert-node"
-              :aria-label="
-                caption(step.id) + ' · 在' + lane.name + '分支末尾插入'
-              "
-              @click="
-                emit(
-                  'insert',
-                  lane.branch.steps?.length ?? 0,
-                  lane.branch.steps ?? [],
-                  lane.branch,
-                  lane.branch.action === 'run'
-                    ? undefined
-                    : caption(step.id) +
-                      ' · ' +
-                      lane.name +
-                      '分支将从「' +
-                      destination(lane.branch) +
-                      '」改为执行分支步骤后汇合。',
-                )
-              "
+            <strong><span v-if="branch">{{ nodes.get(step.id)?.num }} · </span>{{ lane.name }}</strong>
+            <FlowPath
+              :steps="step.condition[lane.key].steps ?? []"
+              :branch="step.condition[lane.key]"
+              :owner="step.id"
+              :side="lane.name"
+              :label="caption(step.id) + ' · ' + lane.name + '分支'"
+              :nodes="nodes"
+              :caption="caption"
+              :can-insert="canInsert && reachable"
+              @insert="(pos, group, b, id) => emit('insert', pos, group, b, id)"
+              @select="(id, sideName) => emit('select', id, sideName)"
             >
-              <span aria-hidden="true" />
-            </button>
+              <template #default="{ node }">
+                <slot :node="node" />
+              </template>
+            </FlowPath>
           </div>
-          <span :class="{ 'flow-stop': !lane.returns }">{{
-            destination(lane.branch)
-          }}</span>
         </div>
-      </div>
-      <small v-if="ends">两侧均结束，不继续执行后续步骤</small>
-    </template>
-    <small v-if="!steps.length">{{
-      canInsert ? "还没有步骤。点击加号选择第一个操作。" : "暂无步骤"
-    }}</small>
-    <div
-      class="flow-edge"
-      :class="{ disconnected: sequence.at(-1)?.ends }"
-    >
+      </template>
       <button
-        v-if="canInsert"
+        v-else-if="branch && owner && reachable"
+        class="flow-stop"
+        :class="branch.action"
         type="button"
-        class="insert-node"
-        :aria-label="'在第 ' + (steps.length + 1) + ' 步插入'"
-        @click="emit('insert', steps.length)"
+        @click="emit('select', owner, side!)"
       >
-        <span aria-hidden="true" />
+        {{ destination(branch) }}
       </button>
-    </div>
-    <slot :node="nodes.get('outputs')!" />
+      <slot
+        v-else-if="!branch && reachable"
+        :node="nodes.get('outputs')!"
+      />
+    </template>
   </div>
 </template>

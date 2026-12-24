@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { initial, composite } from "../../ui/action-values";
-import type { Branch } from "./flow-branches";
-import type { Condition, useActionFlow } from "./action-flow";
+
+import type { Flow, useActionFlow } from "./action-flow";
 import FlowSourceOptions from "./FlowSourceOptions.vue";
 import { typeName } from "./work-labels";
 import { computed } from "vue";
-const branch=defineModel<Branch>({required:true});
+const branch = defineModel<Pick<Flow, "output_mapping">>({ required: true });
 const props = defineProps<{
   name: string;
   field: string;
-  output: NonNullable<Condition["outputs"]>[string];
+  output: Flow["outputs"][string];
   options: ReturnType<ReturnType<typeof useActionFlow>["sources"]>;
   describe?: (path: string) => string;
 }>();
@@ -28,14 +28,18 @@ function select(value: string) {
     class="work-stack"
     :data-field="name + ' · ' + field"
   >
-    <label>{{ name }} · {{ field }} · {{ typeName(output.type)
-    }}{{ output.required === false ? "（可选）" : "（必需）" }}
+    <label>{{ name }} · {{ field }} · {{ typeName(output.type) }}
       <select
         :value="mapping?.kind === 'ref' ? mapping.value : (mapping?.kind ?? '')"
         @change="select(($event.target as HTMLSelectElement).value)"
       >
-        <option value="">选择汇合值</option>
-        <option value="literal">常量</option>
+        <option value="">
+          默认 · {{ output.type === "boolean" ? "false" : "null" }}
+        </option>
+        <option
+          v-if="output.type !== 'match'"
+          value="literal"
+        >常量</option>
         <FlowSourceOptions
           :options="options"
           :describe="describe"

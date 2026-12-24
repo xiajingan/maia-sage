@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { setRecognitionMode } from "./recognition";
 import ActionTextValue from "../../ui/ActionTextValue.vue";
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { composite, initial, shapeMatches } from "../../ui/action-values";
 import { computed } from "vue";
 import FlowSourceOptions from "./FlowSourceOptions.vue";
-import { canonicalPath, compatible } from "./action-flow";
-import { typeName, fieldName, optionLabel, terminalRequirement } from "./work-labels";
-import { registeredFields } from "./registered-options";
+import { compatible } from "./action-flow";
+import {
+  typeName,
+  fieldName,
+  optionLabel,
+  terminalRequirement,
+} from "./work-labels";
+
 import type {
   Flow,
   MapStep,
@@ -27,44 +31,17 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   select: [id: string];
-  registered: [step: MapStep, field: string, value: string];
 }>();
-const labels: Record<string, string> = {
-  key: "按键",
-  text: "文本",
-  region: "识别区域",
-  resource: "图片模板",
-  confidence: "最低置信度",
-  threshold: "最低置信度",
-  count: "按键次数",
-  interval_ms: "按键间隔（毫秒）",
-  keys: "组合键",
-  match: "点击位置",
-  expect: "期望文字",
-  expected_present: "期望存在",
-};
 function label(name: string) {
-  return name === "threshold" && step.value.kind === "operation"
-    ? "二值化阈值"
-    : (labels[name] ?? fieldName(name));
-}
-const exits = computed(() =>
-  Object.keys(props.op.outputs).filter(
-    (key) => props.op.outputs[key] === "boolean",
-  ),
-);
-function exitLabel(key: string) {
-  if (key === "found") return "命中时退出";
-  if (key === "verified") return "验证通过时退出";
-  return fieldName(key) + " 为真时退出";
+  return name === "target" ? "点击位置" : fieldName(name);
 }
 const notification = computed(
   () => step.value.kind !== "action_ref" && step.value.type === "send_webhook",
 );
-const fixed = computed(() => step.value.kind === "action_ref" ? [] : registeredFields(step.value.type));
 function selectFixed(name: string, event: globalThis.Event) {
   const value = (event.target as globalThis.HTMLSelectElement).value;
-  emit("registered", step.value, name, value);
+  if (value) step.value.input_mapping[name] = { kind: "literal", value };
+  else delete step.value.input_mapping[name];
 }
 function setNotification(event: globalThis.Event) {
   step.value.input_mapping.notification = {
@@ -81,10 +58,13 @@ const fields = computed(() =>
           (r) => !!r.version && r.definition.content.type === param.type,
         );
         const options = props
-          .sources(step.value.id, param.type)
+          .sources(step.value.id, param.type, undefined, !param.required)
           .filter((o) => !composite(param.type) || shapeMatches(o, param));
         const optional = Object.entries(props.inputs ?? {}).filter(
-          ([, input]) => !input.required && compatible(param.type, input.type),
+          ([key, input]) =>
+            !input.required &&
+            compatible(param.type, input.type) &&
+            !options.some((o) => o.path === "$input." + key),
         );
         return {
           reusable: props.reusableInputs?.(step.value.id, param) ?? [],
@@ -96,7 +76,7 @@ const fields = computed(() =>
           options,
           source:
             value?.kind === "ref"
-              ? options.find((o) => o.path === canonicalPath(value.value))
+              ? options.find((o) => o.path === value.value)
               : undefined,
           resource:
             value?.kind === "resource"
@@ -114,11 +94,6 @@ const fields = computed(() =>
                 : (value?.value ?? ""),
         };
       }),
-);
-const elements = computed(() =>
-  Object.entries(props.op.inputs)
-    .filter(([name, p]) => p.type === "string" && !notification.value && !fixed.value.includes(name))
-    .map(([name]) => name),
 );
 function choose(name: string, event: globalThis.Event) {
   const key = (event.target as globalThis.HTMLSelectElement).value;
@@ -154,83 +129,8 @@ function choose(name: string, event: globalThis.Event) {
     };
   else map[name] = { kind: "ref", value: key };
 }
-function toggleLoop(event: globalThis.Event) {
-  if (step.value.kind !== "loop") return;
-  const each = (event.target as globalThis.HTMLSelectElement).value === "each";
-  if (each && elements.value[0]) {
-    step.value.loop = { for_each: "", item_param: elements.value[0] };
-    delete step.value.input_mapping[elements.value[0]];
-  } else step.value.loop = { repeat: 3 };
-}
 </script>
 <template>
-  <fieldset v-if="step.kind === 'loop'">
-    <legend>循环设置</legend>
-    <label>循环方式<select
-      :value="'repeat' in step.loop ? 'repeat' : 'each'"
-      @change="toggleLoop"
-    >
-      <option value="repeat">按次数</option>
-      <option
-        v-if="elements.length"
-        value="each"
-      >逐项循环</option>
-    </select></label>
-    <template v-if="'for_each' in step.loop">
-      <label>数组来源<select v-model="step.loop.for_each">
-        <option value="">请选择</option>
-        <FlowSourceOptions
-          :options="
-            sources(step.id, 'string').filter((o) => o.id === 'inputs')
-          "
-          :describe="describe"
-          :selected="step.loop.for_each"
-        /></select></label>
-      <small>使用包含 1 至 20 个字符串的 JSON 数组。</small>
-      <label>接收参数<select
-        v-model="step.loop.item_param"
-        @change="
-          step.loop.item_param &&
-            delete step.input_mapping[step.loop.item_param]
-        "
-      >
-        <option :value="undefined">自行映射当前项</option>
-        <option
-          v-for="name in elements"
-          :key="name"
-          :value="name"
-        >
-          {{ label(name) }}
-        </option>
-      </select></label>
-      <small v-if="!step.loop.item_param">请在下方至少一个文本参数中选择「当前循环 · 当前项」。</small>
-    </template>
-    <label v-else>最多循环次数<input
-      v-model.number="step.loop.repeat"
-      type="number"
-      min="1"
-      max="20"
-      required
-    ></label>
-    <label data-field="提前退出">提前退出<select v-model="step.loop.until">
-      <option
-        v-if="step.loop.until && !exits.includes(step.loop.until)"
-        :value="step.loop.until"
-        disabled
-      >
-        {{ step.loop.until }} · 输出不可用
-      </option>
-      <option :value="undefined">执行全部轮次</option>
-      <option
-        v-for="key in exits"
-        :key="key"
-        :value="key"
-      >
-        {{ exitLabel(key) }}
-      </option>
-    </select></label>
-  </fieldset>
-
   <fieldset
     v-if="notification"
     data-field="notification"
@@ -251,7 +151,9 @@ function toggleLoop(event: globalThis.Event) {
     </label>
     <small>使用终端管理员配置的通知代号。不能填写网址或引用变量。</small>
   </fieldset>
-  <small v-else-if="step.kind !== 'action_ref' && fixed.length">{{ terminalRequirement(step.type) }}</small>
+  <small
+    v-else-if="step.kind === 'operation' && terminalRequirement(step.type)"
+  >{{ terminalRequirement(step.type) }}</small>
   <small v-else-if="fields.length">只列出类型匹配的动作输入和可用的前序结果。<button
     type="button"
     class="text-action"
@@ -269,12 +171,7 @@ function toggleLoop(event: globalThis.Event) {
         : "此操作无需填写参数。"
     }}
   </p>
-  <small
-    v-if="
-      step.kind === 'operation' &&
-        ['click', 'double_click', 'right_click'].includes(step.type)
-    "
-  >
+  <small v-if="step.kind === 'operation' && step.type === 'click'">
     普通任务可点击已获准工作环境内可复核的控件。敏感提交须另获本轮授权。
   </small>
   <small
@@ -284,7 +181,7 @@ function toggleLoop(event: globalThis.Event) {
         op.inputs.key?.enum?.includes('enter')
     "
   >
-    回车仅用于获准的发送或绑定提交，按键次数请留空或设为 1。
+    回车仅用于获准的发送或绑定提交。
   </small>
   <template
     v-for="{
@@ -302,57 +199,58 @@ function toggleLoop(event: globalThis.Event) {
     :key="name"
   >
     <label
-      v-if="fixed.includes(name)"
+      v-if="param.enum"
       :data-field="name"
     >{{ label(name) }}
       <select
-        :value="value?.kind === 'literal' ? value.value : ''"
-        :disabled="!param.enum?.length"
-        required
+        :value="
+          value?.kind === 'literal'
+            ? value.value
+            : (op.contract?.defaults[name] ?? '')
+        "
+        :disabled="param.enum.length <= 1"
+        :required="param.required"
         @change="selectFixed(name, $event)"
       >
         <option
-          disabled
+          :disabled="param.required"
           value=""
-        >请选择</option>
+        >
+          {{ param.required ? "请选择" : "使用默认值" }}
+        </option>
         <option
           v-for="option in param.enum"
           :key="option"
           :value="option"
-        >{{ optionLabel(name, option) }}</option>
-      </select>
-      <small v-if="op.inputDescriptions?.[name]">{{ op.inputDescriptions[name] }}</small>
-    </label>
-    <label
-      v-else-if="name === 'by' && step.kind === 'operation'"
-      data-field="by"
-    >识别方式
-      <select
-        :value="value?.kind === 'literal' ? value.value : ''"
-        required
-        @change="
-          setRecognitionMode(step, ($event.target as HTMLSelectElement).value)
-        "
-      >
-        <option
-          disabled
-          value=""
-        >请选择</option>
-        <option
-          v-for="mode in param.enum"
-          :key="mode"
-          :value="mode"
         >
-          {{ optionLabel(name, mode) }}
+          {{ optionLabel(name, option) }}
         </option>
       </select>
+      <small v-if="op.inputDescriptions?.[name]">{{
+        op.inputDescriptions[name]
+      }}</small>
+      <small v-if="param.enum.length === 1">当前授权目录仅允许此选项。</small>
     </label>
+    <details
+      v-else-if="param.type === 'frame' && !param.required"
+      :open="!!value"
+      :data-field="name"
+    >
+      <summary>使用已有截图</summary>
+      <label>取样画面<select
+        :value="selected"
+        @change="choose(name, $event)"
+      >
+        <option value="">实时画面（默认）</option>
+        <FlowSourceOptions
+          :options="options"
+          :selected="value?.kind === 'ref' ? value.value : undefined"
+          :describe="describe"
+        /></select></label>
+      <small>同一截图只匹配一次。需要重取画面时，请重试包含截图的只读定位子动作。</small>
+    </details>
     <fieldset
-      v-else-if="
-        step.kind !== 'loop' ||
-          !('item_param' in step.loop) ||
-          step.loop.item_param !== name
-      "
+      v-else
       :data-field="name"
     >
       <legend>
@@ -370,7 +268,8 @@ function toggleLoop(event: globalThis.Event) {
             v-for="(field, key) in param.fields"
             :key="key"
           >
-            <code>{{ key }}</code> · {{ typeName(field.type) }} · {{ field.required ? "必填" : "可选" }}
+            <code>{{ key }}</code> · {{ typeName(field.type) }} ·
+            {{ field.required ? "必填" : "可选" }}
             <small v-if="field.description">{{ field.description }}</small>
           </li>
         </ul>
@@ -383,7 +282,19 @@ function toggleLoop(event: globalThis.Event) {
       <small v-if="op.inputDescriptions?.[name]">{{
         op.inputDescriptions[name]
       }}</small>
-      <label>{{ label(name) }}来源
+      <label>{{ label(name)
+             }}{{
+               [
+                 "string",
+                 "number",
+                 "integer",
+                 "boolean",
+                 "object",
+                 "array",
+               ].includes(param.type)
+                 ? "来源"
+                 : ""
+             }}
         <select
           :value="selected"
           :required="param.required"
@@ -391,7 +302,16 @@ function toggleLoop(event: globalThis.Event) {
         >
           <option value="">请选择</option>
           <option
-            v-if="!['image', 'region', 'match'].includes(param.type)"
+            v-if="
+              [
+                'string',
+                'integer',
+                'number',
+                'boolean',
+                'array',
+                'object',
+              ].includes(param.type)
+            "
             value="literal"
           >
             常量
@@ -405,8 +325,7 @@ function toggleLoop(event: globalThis.Event) {
               :key="r.id + '/' + r.version"
               :value="r.id + '/' + r.version"
             >
-              {{ r.definition.name }} · v{{ r.version
-              }}
+              {{ r.definition.name }} · v{{ r.version }}
             </option>
           </optgroup>
           <FlowSourceOptions
@@ -415,7 +334,17 @@ function toggleLoop(event: globalThis.Event) {
             :selected="value?.kind === 'ref' ? value.value : undefined"
           />
           <optgroup
-            v-if="reusable.length"
+            v-if="
+              reusable.length &&
+                ![
+                  'image',
+                  'region',
+                  'match',
+                  'frame',
+                  'control',
+                  'window',
+                ].includes(param.type)
+            "
             label="复用前序步骤的输入（复制映射）"
           >
             <option
@@ -436,8 +365,7 @@ function toggleLoop(event: globalThis.Event) {
           <option
             v-for="[key, input] in optional.filter(
               ([key, i]) =>
-                i.default === undefined &&
-                canonicalPath(selected) !== '$input.' + key,
+                i.default === undefined && selected !== '$input.' + key,
             )"
             :key="key"
             disabled
@@ -462,7 +390,8 @@ function toggleLoop(event: globalThis.Event) {
       >
         前往动作输入设置默认值 ↗
       </button>
-      <small v-if="param.type === 'match' && !options.length">请先添加可返回匹配位置的定位步骤，且不要在前序条件中跳过该步骤。</small>
+      <small v-if="param.type === 'match' && !options.length">请先添加可返回点击目标的定位步骤。</small>
+      <small v-if="source?.nullable && param.required">未找到将失败。需要继续或回退时，请先判断是否找到。</small>
       <small
         v-if="['image', 'region'].includes(param.type) && !available.length"
       >请先在执行资源中发布相应资源。</small>
@@ -475,19 +404,7 @@ function toggleLoop(event: globalThis.Event) {
         />
         <label v-else>常量值
           <select
-            v-if="param.enum"
-            v-model="value.value"
-          >
-            <option
-              v-for="v in param.enum"
-              :key="v"
-              :value="v"
-            >
-              {{ optionLabel(name, v) }}
-            </option>
-          </select>
-          <select
-            v-else-if="param.type === 'boolean'"
+            v-if="param.type === 'boolean'"
             v-model="value.value"
           >
             <option :value="true">是</option>
@@ -515,7 +432,7 @@ function toggleLoop(event: globalThis.Event) {
         </label>
       </template>
       <a
-        v-if="source && !source.path.startsWith('$loop.')"
+        v-if="source"
         href="#flow-drawer"
         class="flow-jump"
         @click.prevent="emit('select', source.id)"

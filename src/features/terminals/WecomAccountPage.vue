@@ -48,7 +48,7 @@ function clearNotice() {
 }
 const reloginTrigger = useTemplateRef("reloginTrigger");
 const lifetime = new globalThis.AbortController();
-const showCodeForm = computed(() => !pending.value && !reauthorizing.value && !bindingMismatch.value &&
+const showCodeForm = computed(() => !profileFailed.value && !pending.value && !reauthorizing.value && !bindingMismatch.value &&
   (relogin.value || (!reloginReturn.value && profile.value?.bindingState === "unbound")));
 const title = computed(() => showCodeForm.value ? "账号绑定" : "企微账号");
 watchEffect(() => { globalThis.document.title = title.value; });
@@ -282,23 +282,19 @@ function dispose() {
 }
 function refreshBindingOverview() {
   if (context && !busy.value && !pending.value && !relogin.value && globalThis.document.visibilityState === "visible")
-    void refreshProfile(context, false);
+    void refreshProfile(context, !profile.value);
 }
 function resumeOverview() {
   clearNotice();
   refreshBindingOverview();
 }
 let bindingTimer: ReturnType<typeof globalThis.setInterval> | undefined;
-function restore(event: globalThis.PageTransitionEvent) {
-  if (event.persisted) globalThis.location.reload();
-}
 onMounted(() => {
   globalThis.document.addEventListener("visibilitychange", resumeOverview, { signal: lifetime.signal });
   globalThis.window.addEventListener("focus", resumeOverview, { signal: lifetime.signal });
   globalThis.window.addEventListener("blur", clearNotice, { signal: lifetime.signal });
   bindingTimer = globalThis.setInterval(refreshBindingOverview, 4000);
   globalThis.window.addEventListener("pagehide", dispose, { once: true });
-  globalThis.window.addEventListener("pageshow", restore);
   if (!props.api) message.value = "暂时无法打开企微账号页面。";
   else if (props.session) {
     context = props.session.context;
@@ -309,7 +305,6 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   globalThis.window.removeEventListener("pagehide", dispose);
-  globalThis.window.removeEventListener("pageshow", restore);
   dispose();
 });
 </script>
@@ -482,7 +477,7 @@ onBeforeUnmount(() => {
             刷新状态
           </button>
           <button
-            v-if="canVerifyRelogin"
+            v-if="canVerifyRelogin && !profileFailed"
             ref="reloginTrigger"
             type="button"
             class="text-action mobile-relogin"
@@ -516,7 +511,7 @@ onBeforeUnmount(() => {
       </template>
     </main>
     <footer
-      v-if="account && bindingState === 'bound' && !relogin && !pending"
+      v-if="account && !profileFailed && bindingState === 'bound' && !relogin && !pending"
       class="mobile-footer"
     >
       <a

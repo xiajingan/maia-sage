@@ -160,10 +160,30 @@
   background: var(--color-surface);
 }
 .flow-edge button.insert-node span {
-  inline-size:var(--space-5);
-  block-size:var(--space-5);
-  background:linear-gradient(currentColor,currentColor) center/var(--focus-width) 85% no-repeat,
-    linear-gradient(currentColor,currentColor) center/85% var(--focus-width) no-repeat;
+  inline-size: var(--space-5);
+  block-size: var(--space-5);
+  background:
+    linear-gradient(currentColor, currentColor) center/var(--focus-width) 85%
+      no-repeat,
+    linear-gradient(currentColor, currentColor) center/85% var(--focus-width)
+      no-repeat;
+}
+.flow-edge:has(.upper) {
+  min-block-size: calc(var(--touch-target) + 2 * var(--space-3));
+}
+.flow-edge button.insert-node.upper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  min-block-size: var(--touch-target);
+}
+.flow-edge button.insert-node.upper small {
+  color: inherit;
+}
+.flow-edge button.insert-node.upper span {
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
 }
 .flow-edge button.insert-node:not(.p-button):hover:not(:disabled) {
   color: var(--color-surface);
@@ -223,10 +243,45 @@
   background: var(--color-soft);
   color: var(--color-action);
 }
-.flow-lane > span.flow-stop {
-  color: var(--color-ink);
-  background: var(--color-surface-muted);
-  border: var(--line-thin) solid var(--color-active-line);
+.flow-lane > .flow-path {
+  inline-size: 100%;
+}
+.flow-lane .flow-fork {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.flow-lane .flow-fork .flow-lane > strong {
+  align-self: start;
+}
+.flow-lane .flow-fork .flow-lane {
+  background: color-mix(in srgb, var(--color-soft) 40%, transparent);
+  border-radius: var(--radius-control);
+}
+.flow-lane .flow-fork .flow-lane {
+  border-inline-start: var(--line-thin) solid var(--color-line);
+  padding-block: var(--space-2);
+}
+.flow-lane .flow-fork .flow-lane::before,
+.flow-lane .flow-fork .flow-lane::after {
+  display: none;
+}
+.flow-path button.flow-stop {
+  border-width: var(--line-thin);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.flow-path button.flow-stop.stop_failure {
+  color: var(--color-danger);
+  border-color: currentColor;
+}
+.flow-path button.flow-stop.stop_success,
+.flow-path button.flow-node.success-end {
+  border-radius: var(--radius-pill);
+  color: var(--color-success);
+  background: var(--color-success-bg);
+}
+.flow-path button.flow-stop.jump {
+  color: var(--color-action);
 }
 .flow-path button.flow-node {
   inline-size: min(100%, var(--reading-width));
@@ -241,9 +296,6 @@
   border-color: var(--color-line);
   color: var(--color-ink);
   overflow-wrap: anywhere;
-}
-.flow-path button.flow-node.sample-node {
-  border-inline-start: var(--space-1) solid var(--color-action);
 }
 .flow-path button.flow-node[aria-pressed="true"] {
   border-color: var(--color-action);

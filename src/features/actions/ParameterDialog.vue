@@ -1,37 +1,26 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
 import Dialog from "primevue/dialog";
-import { type Flow, type useActionFlow } from "./action-flow";
+import { type Flow } from "./action-flow";
 
-import FlowSourceOptions from "./FlowSourceOptions.vue";
 import FieldShape from "./FieldShape.vue";
 import { structure } from "../../ui/action-values";
 import FlowDefault from "./FlowDefault.vue";
 const props = defineProps<{
   inputs: boolean;
-  composed?: boolean;
-  merge?: boolean;
+
   keys: string[];
-  options: ReturnType<ReturnType<typeof useActionFlow>["sources"]>;
-  describe: (key: string) => string;
+  allowMatch?: boolean;
 }>();
 const emit = defineEmits<{
   close: [];
-  addMerge: [
-    string,
-    {
-      type: Flow["inputs"][string]["type"];
-      description: string;
-      required: boolean;
-    },
-  ];
   addInput: [string, Flow["inputs"][string]];
   addOutput: [string, Flow["outputs"][string]];
 }>();
 const description = ref("");
 const key = ref(""),
-  label = ref(""),
-  source = ref("");
+  label = ref("");
+const match = ref(false);
 const input = ref<Flow["inputs"][string]>({ type: "string", required: true });
 const error = computed(() =>
   !key.value
@@ -45,15 +34,6 @@ const error = computed(() =>
 );
 function submit() {
   if (!key.value || error.value || props.keys.length >= 32) return;
-  if (props.merge) {
-    emit("addMerge", key.value, {
-      type: input.value.type,
-      ...structure(input.value),
-      description: description.value,
-      required: input.value.required,
-    });
-    return;
-  }
   if (props.inputs)
     emit("addInput", key.value, {
       ...input.value,
@@ -61,18 +41,11 @@ function submit() {
       ...(label.value ? { label: label.value } : {}),
     });
   else {
-    const result = props.options.find((item) => item.path === source.value);
-    if (!result) return;
     emit("addOutput", key.value, {
-      type: result.type as Flow["outputs"][string]["type"],
-      ...structure(result),
-      source: result.path,
-      ...(props.composed
-        ? {
-            required: input.value.required,
-            ...(description.value ? { description: description.value } : {}),
-          }
-        : {}),
+      type: match.value ? "match" : input.value.type,
+      ...(match.value ? {} : structure(input.value)),
+      required: match.value ? false : input.value.required,
+      ...(description.value ? { description: description.value } : {}),
     });
   }
 }
@@ -82,7 +55,7 @@ function submit() {
     visible
     modal
     :draggable="false"
-    :header="merge ? '添加汇合输出' : inputs ? '添加输入参数' : '添加输出参数'"
+    :header="inputs ? '添加输入参数' : '添加输出参数'"
     class="work-dialog work-dialog-compact"
     @update:visible="emit('close')"
   >
@@ -106,15 +79,12 @@ function submit() {
       >{{
         error || "以小写字母开头，可用小写字母、数字和下划线。"
       }}</small>
-      <label
-        v-if="composed"
-        class="work-stack"
-      >字段说明<input
+      <label class="work-stack">字段说明<input
         v-model.trim="description"
         maxlength="512"
         placeholder="说明用途和取值含义"
       ></label>
-      <template v-if="inputs || merge">
+      <template v-if="!match">
         <label
           v-if="inputs"
           class="work-stack"
@@ -123,10 +93,7 @@ function submit() {
           placeholder="例如 最低置信度"
           maxlength="128"
         ></label>
-        <FieldShape
-          :model-value="input"
-          :composed="composed"
-        />
+        <FieldShape :model-value="input" />
         <label><input
           v-model="input.required"
           type="checkbox"
@@ -136,22 +103,11 @@ function submit() {
           :model-value="input"
         />
       </template>
-      <template v-else>
-        <label v-if="composed"><input
-          v-model="input.required"
-          type="checkbox"
-        > 必需输出</label>
-        <label class="work-stack">返回来源<select
-          v-model="source"
-          required
-        >
-          <option value="">选择输入或步骤输出</option>
-          <FlowSourceOptions
-            :options="options"
-            :describe="describe"
-          /></select></label>
-        <small v-if="!options.length">请先声明可用输入或添加有返回值的步骤。</small>
-      </template>
+      <label v-if="allowMatch && !inputs"><input
+        v-model="match"
+        type="checkbox"
+      >
+        返回临时点击目标（仅同步子动作）</label>
     </form>
     <template #footer>
       <button
@@ -164,12 +120,7 @@ function submit() {
         class="primary"
         form="add-flow-parameter"
         type="submit"
-        :disabled="
-          !key ||
-            !!error ||
-            (!inputs && !merge && !source) ||
-            (merge && !description)
-        "
+        :disabled="!key || !!error"
       >
         确认添加
       </button>

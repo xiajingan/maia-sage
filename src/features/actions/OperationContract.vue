@@ -23,7 +23,10 @@ const sections = [
     class="work-stack"
   >
     <div class="operation-facts">
-      <span>适用入口 · {{ contract.entryPoints.map(id => entries[id]).join("、") || "暂无" }}</span>
+      <span>适用入口 ·
+        {{
+          contract.entryPoints.map((id) => entries[id]).join("、") || "暂无"
+        }}</span>
       <span>最低版本 · Celt {{ contract.minimumClient }}</span>
     </div>
     <div class="operation-cards">
@@ -38,6 +41,18 @@ const sections = [
         >
           {{ line }}
         </p>
+      </article>
+      <article>
+        <h4>结果有效期</h4>
+        <p>{{ contract.lifetime }}</p>
+      </article>
+      <article>
+        <h4>示例</h4>
+        <p>{{ contract.example }}</p>
+      </article>
+      <article>
+        <h4>反例</h4>
+        <p>{{ contract.counterexample }}</p>
       </article>
     </div>
   </section>

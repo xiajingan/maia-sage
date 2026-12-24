@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { recognitionTarget } from "./recognition";
-import { computed, ref, onMounted, useTemplateRef } from "vue";
+import { computed, onMounted, useTemplateRef } from "vue";
 import type { Operation } from "./action-flow";
 import OperationContract from "./OperationContract.vue";
-import { fieldName, optionLabel, typeName, retryable, terminalRequirement, outputLabel } from "./work-labels";
+import {
+  fieldName,
+  optionLabel,
+  typeName,
+  retryable,
+  terminalRequirement,
+  outputLabel,
+} from "./work-labels";
 import StatusText from "../../ui/StatusText.vue";
 const props = defineProps<{ op: Operation; scope: string }>();
 defineEmits<{ close: [] }>();
 const dialog = useTemplateRef("dialog");
 onMounted(() => dialog.value?.showModal());
-const mode = ref(props.op.inputs.by?.enum?.[0] ?? "");
-const target = computed(() => recognitionTarget(props.op, mode.value));
-const inputs = computed(() => Object.entries(target.value.inputs));
+const inputs = computed(() => Object.entries(props.op.inputs));
 const outputs = computed(() => Object.entries(props.op.outputs));
 const evidence: Record<string, string> = {
   foreground: "前台窗口",
@@ -76,15 +80,6 @@ const evidence: Record<string, string> = {
         <h3>
           输入参数 <small>{{ inputs.length }} 项</small>
         </h3>
-        <label v-if="op.inputs.by?.enum">预览识别方式
-          <select v-model="mode">
-            <option
-              v-for="name in op.inputs.by.enum"
-              :key="name"
-              :value="name"
-            >{{ optionLabel("by",name) }}</option>
-          </select>
-        </label>
         <div
           v-if="inputs.length"
           class="operation-cards"
@@ -94,7 +89,7 @@ const evidence: Record<string, string> = {
             :key="key"
           >
             <h4>
-              {{ key === "threshold" ? "二值化阈值" : fieldName(key) }}
+              {{ fieldName(key) }}
               <code>{{ key }}</code>
             </h4>
             <small>{{ typeName(field.type) }} ·
@@ -110,8 +105,8 @@ const evidence: Record<string, string> = {
               <template v-else-if="field.maximum !== undefined">
                 · 最大 {{ field.maximum }}</template>
             </small>
-            <small v-if="target.contract?.defaults[key] !== undefined">
-              默认值 {{ optionLabel(key, target.contract.defaults[key]) }}
+            <small v-if="op.contract?.defaults[key] !== undefined">
+              默认值 {{ optionLabel(key, op.contract.defaults[key]) }}
             </small>
             <p v-if="op.inputDescriptions?.[key]">
               {{ op.inputDescriptions[key] }}
@@ -144,7 +139,12 @@ const evidence: Record<string, string> = {
             >
               <h4>
                 {{ outputLabel(key, op.id) }}
-                <small>{{ typeName(type) }}{{ op.contract?.optionalOutputs.includes(key) ? " · 可选输出" : "" }}</small>
+                <small>{{ typeName(type)
+                }}{{
+                  op.contract?.optionalOutputs.includes(key)
+                    ? " · 可选输出"
+                    : ""
+                }}</small>
               </h4>
               <code>$step_id.output.{{ key }}</code>
               <p v-if="op.outputDescriptions?.[key]">

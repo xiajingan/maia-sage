@@ -2,18 +2,38 @@ import { computed, ref, shallowRef } from "vue";
 import type { TaskExecutionApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
 import { TaskSdkFailure } from "./task-host";
-import { executeTaskAnchor, resolveAnchor, type ApplyAnchor } from "./task-anchors";
+import {
+  executeTaskAnchor,
+  resolveAnchor,
+  type ApplyAnchor,
+} from "./task-anchors";
 
-type Api = Pick<TaskExecutionApi, "getWecomTaskExecution" | "launchWecomTaskStep" | "confirmWecomTaskStep">;
+type Api = Pick<
+  TaskExecutionApi,
+  "getWecomTaskExecution" | "launchWecomTaskStep" | "confirmWecomTaskStep"
+>;
 type View = Awaited<ReturnType<Api["getWecomTaskExecution"]>>;
 type Task = NonNullable<View["currentTask"]>;
-type Host = { apply: ApplyAnchor; inspect?: (config: NonNullable<View["hostConfig"]>, signal: AbortSignal,
-  recipient: string) => Promise<import("./task-anchors").TaskHost> };
+type Host = {
+  apply: ApplyAnchor;
+  inspect?: (
+    config: NonNullable<View["hostConfig"]>,
+    signal: AbortSignal,
+    recipient: string,
+  ) => Promise<import("./task-anchors").TaskHost>;
+};
 
-export function createTaskExecutionPage(api: Api, context: string, identity: View["account"], adapter: Host) {
+export function createTaskExecutionPage(
+  api: Api,
+  context: string,
+  identity: View["account"],
+  adapter: Host,
+) {
   const account = shallowRef<View["account"]>(identity);
   const task = shallowRef<Task>();
-  const phase = ref<"loading" | "idle" | "active" | "unavailable" | "unauthorized" | "unbound">("loading");
+  const phase = ref<
+    "loading" | "idle" | "active" | "unavailable" | "unauthorized" | "unbound"
+  >("loading");
   const ready = ref(false);
   const message = ref("");
   const draftConfirmed = ref(false);
@@ -21,8 +41,13 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
   const consumed = ref<string>();
   const action = computed(() => {
     const current = task.value;
-    if (!ready.value || busy.value || !current ||
-        consumed.value === key(current)) return undefined;
+    if (
+      !ready.value ||
+      busy.value ||
+      !current ||
+      consumed.value === key(current)
+    )
+      return undefined;
     return resolveAnchor(current);
   });
   let read: AbortController | undefined;
@@ -30,13 +55,30 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
   let dispatched = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  function sameView(a: Task, b: Task) {
+    return (
+      a.taskId === b.taskId &&
+      a.executionId === b.executionId &&
+      a.stage === b.stage &&
+      a.viewRevision === b.viewRevision &&
+      a.actionType === b.actionType &&
+      a.actionVersion === b.actionVersion &&
+      a.recipientKind === b.recipientKind &&
+      a.recipientRef === b.recipientRef
+    );
+  }
   let foreground = true;
-  function key(current: Task) { return `${current.taskId}/${current.executionId}/${current.stage}`; }
+  function key(current: Task) {
+    return `${current.taskId}/${current.executionId}/${current.stage}`;
+  }
 
   function schedule() {
     clearTimeout(timer);
     if (foreground && !stopped && phase.value !== "unauthorized")
-      timer = setTimeout(() => void refresh(false), task.value?.step === "none" && !busy.value ? 1000 : 4000);
+      timer = setTimeout(
+        () => void refresh(false),
+        task.value?.step === "none" && !busy.value ? 1000 : 4000,
+      );
   }
   function clearWork() {
     operation?.abort();
@@ -65,33 +107,87 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       if (!dispatched && !draftConfirmed.value) clearWork();
     }
     try {
-      let view = initial ?? await api.getWecomTaskExecution({ context, includeInternal: true }, signal);
+      let view =
+        initial ??
+        (await api.getWecomTaskExecution(
+          { context, includeInternal: true },
+          signal,
+        ));
       if (signal.aborted) return;
       // The OAuth identity remains the boundary of this document, even after a binding change.
-      const sameAccount = (next: View["account"]) => next.state !== "bound" ||
-        (identity.state === "bound" && next.accountId === identity.accountId && next.memberId === identity.memberId);
+      const sameAccount = (next: View["account"]) =>
+        next.state !== "bound" ||
+        (identity.state === "bound" &&
+          next.accountId === identity.accountId &&
+          next.memberId === identity.memberId);
       if (!sameAccount(view.account)) return deny();
       const first = view.currentTask;
-      if (first?.stage === "running" && first.recipientKind === "external" && view.hostConfig && adapter.inspect) {
-        const host = await adapter.inspect(view.hostConfig, signal, first.recipientRef);
+      if (task.value && (!first || !sameView(task.value, first))) {
+        clearWork();
+        task.value = undefined;
+      }
+      if (
+        view.account.state === "bound" &&
+        first?.stage === "running" &&
+        first.recipientKind === "external" &&
+        view.hostConfig &&
+        adapter.inspect
+      ) {
+        ready.value = false;
+        const host = await adapter.inspect(
+          view.hostConfig,
+          signal,
+          first.recipientRef,
+        );
         if (signal.aborted) return;
         if (host === "sidebar") {
-          view = await api.getWecomTaskExecution({ context, includeInternal: true,
-            sidebarRecipient: first.recipientRef }, signal);
+          view = await api.getWecomTaskExecution(
+            {
+              context,
+              includeInternal: true,
+              sidebarRecipient: first.recipientRef,
+            },
+            signal,
+          );
           if (signal.aborted) return;
           if (!sameAccount(view.account)) return deny();
+          // A sidebar observation only authorizes the exact view it inspected.
+          if (
+            view.currentTask?.step === "sidebar_draft" &&
+            !sameView(first, view.currentTask)
+          ) {
+            task.value = undefined;
+            clearWork();
+            phase.value = "loading";
+            return;
+          }
+        } else if (first.step === "sidebar_draft" || first.text) {
+          // Do not expose another customer's draft even if a stale snapshot
+          // supplied text before its host check completed.
+          view = {
+            ...view,
+            currentTask: {
+              ...first,
+              step: "none",
+              text: "",
+              waitingReason: "wrong_host",
+            },
+          };
         }
       }
       const current = view.account.state === "bound" ? view.currentTask : null;
       const previous = task.value;
-      const sameAttempt = previous && current && previous.taskId === current.taskId &&
-        previous.executionId === current.executionId && previous.stage === current.stage &&
-        previous.actionType === current.actionType && previous.actionVersion === current.actionVersion &&
-        previous.recipientKind === current.recipientKind && previous.recipientRef === current.recipientRef;
+      const sameAttempt = previous && current && sameView(previous, current);
       // Stem withdraws the one-use step as soon as it issues the launch.
       // Keep its callback or outcome when the same stage loses the button.
-      const withdrawn = current?.step === "none" && (operation || consumed.value === key(current));
-      if (!sameAttempt || (previous.step !== current.step && !withdrawn && !draftConfirmed.value)) clearWork();
+      const withdrawn =
+        current?.step === "none" &&
+        (operation || consumed.value === key(current));
+      if (
+        !sameAttempt ||
+        (previous.step !== current.step && !withdrawn && !draftConfirmed.value)
+      )
+        clearWork();
       account.value = view.account;
       task.value = current ?? undefined;
       if (!current) {
@@ -102,7 +198,8 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       ready.value = true;
     } catch (error) {
       if (signal.aborted) return;
-      if (error instanceof ApiFailure && [401, 403, 410].includes(error.status)) return deny();
+      if (error instanceof ApiFailure && [401, 403, 410].includes(error.status))
+        return deny();
       clearWork();
       task.value = undefined;
       phase.value = "unavailable";
@@ -116,10 +213,23 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
 
   async function perform(draft = false) {
     const current = task.value;
-    if (!foreground || stopped || !ready.value || busy.value || !current || (!draft && !action.value)) return;
-    if (draft && (current.recipientKind !== "external" || draftConfirmed.value)) return;
+    if (
+      !foreground ||
+      stopped ||
+      !ready.value ||
+      busy.value ||
+      !current ||
+      (!draft && !action.value)
+    )
+      return;
+    if (draft && (current.recipientKind !== "external" || draftConfirmed.value))
+      return;
     if (!draft && action.value !== "open_chat") return;
-    if (draft && current.stage === "running" && consumed.value === key(current)) {
+    if (
+      draft &&
+      current.stage === "running" &&
+      consumed.value === key(current)
+    ) {
       message.value = "本轮许可已领取，不会重复填入。";
       return;
     }
@@ -137,23 +247,41 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     message.value = "";
     const { signal } = request;
     try {
-      const result = await executeTaskAnchor(api, context, current, signal, adapter.apply,
-        () => { consumed.value = key(current); },
-        () => { dispatched = true; });
+      const result = await executeTaskAnchor(
+        api,
+        context,
+        current,
+        signal,
+        adapter.apply,
+        () => {
+          consumed.value = key(current);
+        },
+        () => {
+          dispatched = true;
+        },
+      );
       if (!signal.aborted) {
         draftConfirmed.value = draft;
         message.value = result;
         ready.value = false;
-        if (foreground) await refresh(false);
+        if (foreground) await refresh();
       }
     } catch (error) {
       if (signal.aborted) return;
-      if (error instanceof ApiFailure && [401, 403, 410].includes(error.status)) return deny();
-      const detail = error instanceof TaskSdkFailure ? error.message
-        : error instanceof ApiFailure && error.status === 409 ? "本轮许可已被使用或任务阶段已变化。"
-        : error instanceof ApiFailure && error.status >= 500 ? "任务服务暂时不可用，请稍后刷新。"
-        : draft && !dispatched ? "未能核实企微会话或取得填入许可，请刷新当前任务。" : "";
-      message.value = dispatched ? detail + "本次操作结果待核实，请等待 Celt 核对。"
+      if (error instanceof ApiFailure && [401, 403, 410].includes(error.status))
+        return deny();
+      const detail =
+        error instanceof TaskSdkFailure
+          ? error.message
+          : error instanceof ApiFailure && error.status === 409
+            ? "本轮许可已被使用或任务阶段已变化。"
+            : error instanceof ApiFailure && error.status >= 500
+              ? "任务服务暂时不可用，请稍后刷新。"
+              : draft && !dispatched
+                ? "未能核实企微会话或取得填入许可，请刷新当前任务。"
+                : "";
+      message.value = dispatched
+        ? detail + "本次操作结果待核实，请等待 Celt 核对。"
         : detail || "未能完成当前步骤，请刷新当前任务。";
       if (consumed.value !== key(current)) ready.value = false;
     } finally {
@@ -179,5 +307,18 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
     clearWork();
     task.value = undefined;
   }
-  return { account, task, phase, action, busy, message, draftConfirmed, refresh, perform: () => perform(), fillDraft: () => perform(true), suspend, dispose };
+  return {
+    account,
+    task,
+    phase,
+    action,
+    busy,
+    message,
+    draftConfirmed,
+    refresh,
+    perform: () => perform(),
+    fillDraft: () => perform(true),
+    suspend,
+    dispose,
+  };
 }

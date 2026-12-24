@@ -237,6 +237,16 @@ try {
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), []);
   assert.equal(authorizations.at(-1), "/task-execution");
   assert.equal(await page.evaluate(() => typeof globalThis.wx), "undefined");
+  const beforeCache = executionPages.length;
+  await page.evaluate(() => {
+    globalThis.cachedDocument = true;
+    globalThis.dispatchEvent(new globalThis.PageTransitionEvent("pagehide", { persisted: true }));
+  });
+  await expect(fill).toHaveCount(0);
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.PageTransitionEvent("pageshow", { persisted: true })));
+  await expect(fill).toBeVisible();
+  assert.equal(await page.evaluate(() => globalThis.cachedDocument), true);
+  assert.equal(executionPages.length, beforeCache + 1);
   const readsBeforeResume = executionPages.length;
   const authCount = authorizations.length;
   await page.reload();
@@ -282,9 +292,7 @@ try {
   await expect(fill).toHaveCount(0);
   await expect(page.locator("[data-anchor]")).toHaveCount(0);
   const manual = page.getByRole("button", { name: "填入聊天输入框", exact: true });
-  await expect(manual).toBeEnabled();
-  await manual.click();
-  await expect(page.getByRole("status").filter({ hasText: "不会重复填入" })).toBeVisible();
+  await expect(manual).toHaveCount(0);
   assert.equal(launches.length, 2);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), ["getContext", "getCurExternalContact"]);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), []);
@@ -298,7 +306,7 @@ try {
   const completed = page.getByRole("status").filter({ hasText: "待办已完成" });
   await expect(completed).toBeVisible();
   await expect(completed).not.toContainText(/已发送|发送成功|已送达/);
-  await expect(manual).toBeDisabled();
+  await expect(manual).toHaveCount(0);
   assert.equal(launches.length, 3);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), [
     "getContext", "getCurExternalContact", "getContext", "getCurExternalContact", "sendChatMessage",
@@ -308,7 +316,7 @@ try {
   await refresh.click();
   await expect(nextFill).toHaveCount(0);
   await expect(completed).toBeVisible();
-  await expect(manual).toBeDisabled();
+  await expect(manual).toHaveCount(0);
   await expect(page.locator("[data-anchor]")).toHaveCount(0);
   assert.equal(confirmations.length, 2);
   status = 503;

@@ -35,8 +35,23 @@ function navigate(path: Page) {
   page.value = path;
 }
 function pop() { page.value = currentPage(); }
-onMounted(() => globalThis.addEventListener("popstate", pop));
-onBeforeUnmount(() => globalThis.removeEventListener("popstate", pop));
+// A cached document retains the OAuth context, never the old controls or
+// pending requests. Remount the visible page to rebuild its own observers.
+const generation = ref(0);
+function restore(event: globalThis.PageTransitionEvent) {
+  if (!event.persisted) return;
+  entry.value = { kind: "entry" };
+  pop();
+  generation.value++;
+}
+onMounted(() => {
+  globalThis.addEventListener("popstate", pop);
+  globalThis.addEventListener("pageshow", restore);
+});
+onBeforeUnmount(() => {
+  globalThis.removeEventListener("popstate", pop);
+  globalThis.removeEventListener("pageshow", restore);
+});
 </script>
 
 <template>
@@ -46,6 +61,7 @@ onBeforeUnmount(() => globalThis.removeEventListener("popstate", pop));
   >
     <WecomAccountPage
       v-if="page === wecomAccountPath"
+      :key="generation"
       :api="api"
       :entry="entry"
       :session="session"
@@ -55,7 +71,7 @@ onBeforeUnmount(() => globalThis.removeEventListener("popstate", pop));
     />
     <TaskExecutionPage
       v-else
-      :key="page"
+      :key="page + generation"
       :api="api"
       :entry="entry"
       :session="session"

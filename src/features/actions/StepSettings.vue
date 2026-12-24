@@ -4,7 +4,6 @@ import type { Step } from "./action-flow";
 import { metadata, directions, changeWait, waitMode } from "./step-settings";
 const step = defineModel<Step>({ required: true });
 defineProps<{
-  composed?: boolean;
   last?: boolean;
   canRetry: boolean;
   operationName: string;
@@ -30,7 +29,7 @@ function finish(commit: boolean, focus = false) {
 }
 function toggleRetry(enabled: boolean) {
   const s = step.value;
-  if (s.kind !== "operation" && s.kind !== "loop") return;
+  if (s.kind === "condition") return;
   if (enabled) {
     s.retry_count = 1;
     s.retry_interval_ms = 500;
@@ -102,7 +101,7 @@ function toggleRetry(enabled: boolean) {
       </label>
     </div>
   </fieldset>
-  <fieldset v-if="composed || step.kind !== 'condition'">
+  <fieldset>
     <legend>{{ canRetry ? "执行等待与重试" : "执行等待" }}</legend>
     <div
       v-for="d in directions"
@@ -155,25 +154,22 @@ function toggleRetry(enabled: boolean) {
       </template>
     </div>
     <small>每段等待可设 0 至 10000 毫秒，1000 毫秒等于 1 秒。</small>
-    <template v-if="composed">
-      <label class="flow-check"><input
-        type="checkbox"
-        :checked="step.fail_fast === false"
-        @change="
-          step.fail_fast = !($event.target as HTMLInputElement).checked
-        "
-      >可选步骤</label>
-      <small v-if="last && step.fail_fast === false">可选末步失败仅记录诊断，不改变已达成的动作结果。</small>
-      <small v-else>{{
-        step.fail_fast === false
-          ? "最终失败后继续，后续步骤可判断这一步是否成功。"
-          : "这一步最终失败时结束当前动作。"
-      }}</small>
-    </template>
-    <small v-if="composed && step.kind === 'operation' && !canRetry">此操作未获准自动重试。执行结果不明时，请先核实。</small>
+
+    <label class="flow-check"><input
+      type="checkbox"
+      :checked="step.fail_fast === false"
+      @change="step.fail_fast = !($event.target as HTMLInputElement).checked"
+    >可选步骤</label>
+    <small v-if="last && step.fail_fast === false">可选末步失败仅记录诊断，不改变已达成的动作结果。</small>
+    <small v-else>{{
+      step.fail_fast === false
+        ? "最终失败后继续，后续步骤可判断这一步是否成功。"
+        : "这一步最终失败时结束当前动作。"
+    }}</small>
+    <small v-if="step.kind === 'operation' && !canRetry">此操作未获准自动重试。执行结果不明时，请先核实。</small>
     <div
       v-if="
-        (step.kind === 'operation' || step.kind === 'loop') &&
+        step.kind !== 'condition' &&
           (canRetry ||
             step.retry_count !== undefined ||
             step.retry_interval_ms !== undefined)
@@ -188,17 +184,17 @@ function toggleRetry(enabled: boolean) {
             step.retry_interval_ms !== undefined
         "
         @change="toggleRetry(($event.target as HTMLInputElement).checked)"
-      >失败重试</label>
+      >重试</label>
       <template v-if="canRetry && step.retry_count !== undefined">
         <label>重试次数<input
           v-model.number="step.retry_count"
           type="number"
-          :min="composed ? 0 : 1"
-          :max="composed ? 10 : 3"
+          min="0"
+          max="10"
           required
           @input="
             (event) => {
-              if (step && 'retry_count' in step && composed) {
+              if (step && 'retry_count' in step) {
                 if (!(event.target as HTMLInputElement).valueAsNumber)
                   delete step.retry_interval_ms;
                 else step.retry_interval_ms ??= 1000;
@@ -216,9 +212,9 @@ function toggleRetry(enabled: boolean) {
         ></label>
       </template>
     </div>
-    <small v-if="composed && step.kind === 'operation' && canRetry">最多执行
+    <small v-if="step.kind !== 'condition' && canRetry">最多执行
       {{ (step.retry_count || 0) + 1 }}
-      次。成功或用完重试次数后才有结果，可选设置不影响重试。</small>
+      次。重试次数不含首次。定位每次重新采集，未命中耗尽后返回 0。</small>
   </fieldset>
 </template>
 <style scoped>

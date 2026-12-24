@@ -119,7 +119,7 @@ try {
     },
     definition: {
       ...send.definition, builtin: undefined, name: "打开工作台应用", kind:"sub_action",
-      steps:[{kind:"operation",id:"click_result",name:"打开匹配的应用",type:"open_qiwei",input_mapping:{}}],
+      steps:[{kind:"operation",id:"click_result",name:"打开匹配的应用",type:"activate_window",input_mapping:{}}],
     }
   };
   const presetTemplate = {
@@ -143,8 +143,8 @@ try {
   let slowSave;
   const writes = [];
   const operation = {
-    id: "open_qiwei",
-    version: 1,
+    id: "activate_window",
+    version: 2,
     scope: "environment",
     environment: "wecom",
     name: "打开企微",
@@ -155,7 +155,7 @@ try {
     inputs: {},
     outputs: {},
     contract: {
-      revision: 1,
+      revision: 2, example:"激活授权窗口", counterexample:"无法启动应用", lifetime:"当前执行",
       entryPoints: ["ordinary", "send", "bind", "exit_preview", "exit"],
       preconditions: ["已选择可信窗口"],
       effects: ["切换窗口"],
@@ -163,7 +163,7 @@ try {
       failures: ["无法核实窗口"],
       optionalOutputs: [],
       defaults: {},
-      minimumClient: "0.3.24",
+      minimumClient: "0.3.73",
       retryable: false,
     },
   };
@@ -598,17 +598,17 @@ try {
   await expect(
     page
       .getByRole("region", { name: "步骤流程" })
-      .getByRole("button", { name: /^在第 .*步插入$/ }),
+      .getByRole("button", { name: /^在第 .*步插入$|^在判断 2 之后 · 在上层添加$/ }),
   ).toHaveCount(4);
-  await button("第 2 步 · 在否分支末尾插入").click();
-  await expect(page.getByRole("dialog")).toContainText("结束失败");
+  await button("第 2 步 · 否分支 · 在本分支末尾插入").click();
+  await expect(page.getByRole("dialog")).toContainText("失败结束");
   await page.keyboard.press("Escape");
-  await expect(no).toContainText("结束失败");
-  await button("第 2 步 · 在是分支末尾插入").click();
+  await expect(no).toContainText("失败结束");
+  await button("第 2 步 · 是分支 · 在本分支末尾插入").click();
   await button("打开企微").click();
-  await button("第 2 步 · 在是分支末尾插入").click();
+  await button("第 2 步 · 是分支 · 在本分支末尾插入").click();
   await button("打开企微").click();
-  await button("第 2 步 · 在是分支第 2 步插入").click();
+  await button("第 2 步 · 是分支 · 在 第 2.2 步 之前插入").click();
   await expect(page.getByLabel("插入位置")).toHaveValue("1");
   await button("图像定位").click();
   await expect(branch.locator("[data-node] strong")).toHaveText([
@@ -616,7 +616,26 @@ try {
     "图像定位",
     "打开企微",
   ]);
-  await expect(no).toContainText("结束失败");
+  await expect(no).toContainText("失败结束");
+  await button("第 2 步 · 是分支 · 在本分支末尾插入").click();
+  await button("判断").click();
+  await button("添加条件判断").click();
+  const nested = page.getByRole("group",{name:"第 2.4 步 · 是分支",exact:true});
+  await expect(nested).toBeVisible();
+  await button("第 2.4 步 · 是分支 · 在本分支末尾插入").click();
+  await button("回到主流程").click();
+  await expect(nested).toContainText("回到第 1 步");
+  await expect(nested).toContainText("最多 1 次");
+  await page.getByLabel("最多回跳次数").fill("3");
+  await expect(nested).toContainText("最多 3 次");
+  await expect(branch).toContainText("无法在此追加步骤");
+  await expect(button("添加步骤")).toBeDisabled();
+  await button("第 2 步 · 否分支 · 在本分支末尾插入").click();
+  await button("继续").click();
+  await expect(button("添加步骤")).toBeEnabled();
+  await button("在判断 2 之后 · 在上层添加").click();
+  await expect(page.getByLabel("插入位置")).toHaveValue("2");
+  await page.keyboard.press("Escape");
   await capture("action");
   // TC-SAGE-012
   await page.goto(origin + "/workspaces/1/automation/operations/20");

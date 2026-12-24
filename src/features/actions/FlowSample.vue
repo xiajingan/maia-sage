@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { allClauses } from "./sampling";
+import { outline } from "./flow-branches";
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { composite, type Shape, type Value } from "../../ui/action-values";
 import { computed, ref, toRef } from "vue";
 import {
-  canonicalPath,
   useActionFlow,
   type Flow,
   type Action,
@@ -28,24 +27,27 @@ const fields = computed(() => {
   const entries = new Map<string, Shape & { fallback?: Value }>();
   for (const [key, input] of Object.entries(props.flow.inputs))
     entries.set("$input." + key, { ...input, fallback: input.default });
-  for (const step of props.flow.steps) {
+  for (const { step } of outline(props.flow)) {
     if (step.kind !== "condition") continue;
-    for (const {clause} of allClauses(step.condition)) {
-      const expected=typeof clause.expected==="object"&&clause.expected.kind==="ref"?clause.expected.value:undefined
-      for(const path of [clause.source,expected]){
-        if(!path||entries.has(canonicalPath(path)))continue
-        const option=sources(step.id).find(o=>o.path===path)
-        if(option)entries.set(path,option)
+    for (const clause of step.condition.clauses) {
+      const expected =
+        typeof clause.expected === "object" && clause.expected.kind === "ref"
+          ? clause.expected.value
+          : undefined;
+      for (const path of [clause.source, expected]) {
+        if (!path || entries.has(path)) continue;
+        const option = sources(step.id).find((o) => o.path === path);
+        if (option) entries.set(path, option);
       }
     }
   }
   return entries;
 });
 function read(path: string) {
-  const key = canonicalPath(path);
+  const key = path;
   return values.value[key] ?? fields.value.get(key)?.fallback;
 }
-function evaluate(clauses: Condition["clauses"],logic:Condition["logic"]) {
+function evaluate(clauses: Condition["clauses"], logic: Condition["logic"]) {
   const tests = clauses.map((c) => {
     const value = read(c.source);
     if (value === undefined) return undefined;
@@ -55,59 +57,64 @@ function evaluate(clauses: Condition["clauses"],logic:Condition["logic"]) {
           ? read(c.expected.value)
           : c.expected.value
         : c.expected;
-    if (c.operator === "equals" || c.operator === "contains") {
-      if (expected === undefined) return undefined;
-      if (
-        c.operator === "equals" &&
-        typeof value === "object" &&
-        typeof expected === "object"
-      ) {
-        return (
-          Object.keys(value).length === Object.keys(expected).length &&
-          Object.entries(value).every(
-            ([k, v]) =>
-              Object.hasOwn(expected, k) &&
-              v === (expected as Record<string, unknown>)[k],
-          )
-        );
-      }
-      return c.operator === "equals"
-        ? value === expected
-        : String(value).includes(String(expected));
-    }
-    if (c.operator === "is_empty")
-      return (
+    if (c.operator === "is_empty" || c.operator === "is_not_empty") {
+      const empty =
+        value === null ||
         value === "" ||
-        (typeof value === "object" && !Object.keys(value).length)
-      );
+        (typeof value === "object" && !Object.keys(value).length);
+      return empty === (c.operator === "is_empty");
+    }
+    if (value === null) return false;
     if (c.operator === "is_zero") return value === 0;
-    return value === (c.operator === "is_true");
+    if (c.operator === "is_true" || c.operator === "is_false")
+      return value === (c.operator === "is_true");
+    if (expected === undefined) return undefined;
+    if (c.operator === "equals" || c.operator === "not_equals") {
+      const same =
+        typeof value === "object" && typeof expected === "object"
+          ? Array.isArray(value) === Array.isArray(expected) &&
+            Object.keys(value).length === Object.keys(expected).length &&
+            Object.entries(value).every(
+              ([k, v]) =>
+                Object.hasOwn(expected, k) &&
+                v === (expected as Record<string, unknown>)[k],
+            )
+          : value === expected;
+      return same === (c.operator === "equals");
+    }
+    if (c.operator === "contains" || c.operator === "not_contains")
+      return (
+        typeof value === "string" &&
+        typeof expected === "string" &&
+        value.includes(expected) === (c.operator === "contains")
+      );
+    if (typeof value !== "number" || typeof expected !== "number") return false;
+    return {
+      gt: value > expected,
+      gte: value >= expected,
+      lt: value < expected,
+      lte: value <= expected,
+    }[c.operator];
   });
-  if(tests.includes(undefined))return;
-  return logic==="and" ? tests.every(Boolean):tests.some(Boolean);
+  if (tests.includes(undefined)) return;
+  return logic === "and" ? tests.every(Boolean) : tests.some(Boolean);
 }
-function branch(condition:Condition) {
-  const yes=evaluate(condition.clauses,condition.logic);
-  if(yes===undefined)return "等待样例值";
-  const sample=condition.sample;
-  if(!yes && sample && sample.limit>1) {
-    const retry=evaluate(sample.while??[],"and");
-    if(retry===undefined)return "等待样例值";
-    if(retry)return "首次未满足 → 时限内重读 "+sample.steps.join("、")+"，最多 "+sample.limit+" 轮";
-  }
+function branch(condition: Condition) {
+  const yes = evaluate(condition.clauses, condition.logic);
+  if (yes === undefined) return "等待样例值";
   const b = yes ? condition.on_true : condition.on_false;
   const actions = {
     continue: "继续",
-    run:
-      "执行 " +
-      (b.steps ?? []).map((s) => s.name || s.id).join(" → ") +
-      " 后汇合",
-    skip: "跳过 " + (b.targets ?? []).join("、"),
-    stop_skipped: "结束 · 跳过",
-    stop_failure: "结束 · 失败",
-    stop_success: "结束 · 成功",
+    stop_success: "成功结束",
+    stop_failure: "失败结束",
+    jump: "回到 " + b.target + "（最多 " + b.limit + " 次）",
   };
-  return (yes ? "满足条件 → " : "不满足条件 → ") + actions[b.action];
+  return (
+    (yes ? "满足条件 → " : "不满足条件 → ") +
+    [...(b.steps ?? []).map((s) => s.name || s.id), actions[b.action]].join(
+      " → ",
+    )
+  );
 }
 </script>
 <template>
@@ -148,11 +155,12 @@ function branch(condition:Condition) {
           :placeholder="String(field.fallback ?? '请输入样例值')"
           :type="field.type === 'string' ? 'text' : 'number'"
           :step="field.type === 'integer' ? 1 : 'any'"
-        > </label>
+        >
+      </label>
     </template>
     <h3>逐步核对</h3>
     <template
-      v-for="step in flow.steps"
+      v-for="{ step } in outline(flow)"
       :key="step.id"
     >
       <div

@@ -68,7 +68,7 @@ async function enter() {
     const resumed = !props.session && entry.kind === "entry"
       ? await resumeTaskDocument(api, props.taskPath, signal) : undefined;
     if (signal.aborted) return;
-    if (!resumed) forgetTaskDocument();
+    if (!resumed && !props.session) forgetTaskDocument();
     if (!resumed && !props.session && entry.kind === "entry") {
       const result = await api.startWecomAccountAuthorization(signal, { returnTo: props.taskPath });
       if (!signal.aborted) globalThis.location.replace(wecomAuthorizationDestination(result.authorizationUrl));
@@ -96,10 +96,10 @@ async function enter() {
 }
 function visibility() {
   if (globalThis.document.hidden) page.value?.suspend();
-  else if (!page.value?.busy.value) void page.value?.refresh();
-}
-function restore(event: globalThis.PageTransitionEvent) {
-  if (event.persisted) globalThis.location.reload();
+  else if (page.value && !lifetime.signal.aborted) {
+    if (props.session) void refreshProfile(props.session.context, !profile.value);
+    void page.value.refresh();
+  }
 }
 function dispose() {
   lifetime.abort();
@@ -110,14 +110,12 @@ onMounted(() => {
   globalThis.document.title = "任务执行";
   globalThis.document.addEventListener("visibilitychange", visibility);
   globalThis.window.addEventListener("focus", visibility);
-  globalThis.window.addEventListener("pageshow", restore);
   globalThis.window.addEventListener("pagehide", dispose);
   void enter();
 });
 onBeforeUnmount(() => {
   globalThis.document.removeEventListener("visibilitychange", visibility);
   globalThis.window.removeEventListener("focus", visibility);
-  globalThis.window.removeEventListener("pageshow", restore);
   globalThis.window.removeEventListener("pagehide", dispose);
   dispose();
 });
@@ -166,7 +164,7 @@ onBeforeUnmount(() => {
         </p>
         <button
           v-if="action === 'open_chat'"
-          :key="task.executionId"
+          :key="task.executionId + '/' + task.viewRevision"
           type="button"
           class="mobile-target"
           :data-component-id="task.componentId"
@@ -190,10 +188,11 @@ onBeforeUnmount(() => {
             {{ task.text }}
           </p>
           <button
+            v-if="action === 'sidebar_draft'"
+            :key="task.executionId + '/' + task.viewRevision"
             type="button"
             class="mobile-primary primary"
             :data-component-id="task.componentId"
-            :disabled="task.recipientKind === 'internal' || page?.busy.value || page?.draftConfirmed.value"
             :data-anchor="action === 'sidebar_draft' ? action : undefined"
             :aria-label="action === 'sidebar_draft' ? anchor?.label(task) : undefined"
             @click="page?.fillDraft()"

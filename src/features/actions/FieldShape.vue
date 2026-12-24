@@ -2,9 +2,11 @@
 import { ref } from "vue";
 import { scalarTypes, type Flow } from "./action-flow";
 import { typeName } from "./work-labels";
-const input=defineModel<Flow["inputs"][string]>({required:true});
+const input = defineModel<
+  Flow["outputs"][string] & { default?: Flow["inputs"][string]["default"] }
+>({ required: true });
 defineProps<{
-  composed?: boolean;
+  allowMatch?: boolean;
 }>();
 const key = ref("");
 function reset() {
@@ -33,9 +35,12 @@ function add() {
     @change="reset"
   >
     <option
-      v-for="t in composed
-        ? [...scalarTypes, 'array', 'object']
-        : scalarTypes"
+      v-for="t in [
+        ...scalarTypes,
+        'array',
+        'object',
+        ...(allowMatch ? ['match'] : []),
+      ]"
       :key="t"
       :value="t"
     >

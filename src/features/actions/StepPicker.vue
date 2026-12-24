@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { continues, type Branch } from "./flow-branches";
 import Dialog from "primevue/dialog";
 import { fieldName, operationGroups, typeName } from "./work-labels";
 import { shapeMatches } from "../../ui/action-values";
@@ -20,13 +21,15 @@ const props = defineProps<{
   replacing?: Step;
   initialOperation?: string;
   initialPosition?: number;
-  branchChange?: string;
+  branch?: Branch;
+  canJump?: boolean;
   previewOperation: (id: string, type: string) => OperationImpact | undefined;
   caption: (id: string) => string;
   title: (s: Step) => string;
 }>();
 const emit = defineEmits<{
   close: [];
+  exit: [action: Branch["action"]];
   choose: [number, Step["kind"], string];
 }>();
 const list = computed(() => props.branchSteps ?? props.flow.steps);
@@ -35,11 +38,7 @@ const position = ref(
     ? list.value.indexOf(props.replacing)
     : (props.initialPosition ?? list.value.length),
 );
-const kind = ref<Step["kind"]>(
-  props.replacing?.kind === "loop"
-    ? "operation"
-    : (props.replacing?.kind ?? "operation"),
-);
+const kind = ref<Step["kind"]>(props.replacing?.kind ?? "operation");
 const search = ref("");
 const groups = computed(() =>
   operationGroups(props.operations, props.flow, search.value),
@@ -99,8 +98,8 @@ const kinds = computed(
   () =>
     [
       ["operation", "操作"],
-      ...(props.flow.kind ? [["action_ref", "引用子动作"]] : []),
-      ...(props.branchSteps ? [] : [["condition", "判断"]]),
+      ["action_ref", "引用子动作"],
+      ["condition", "判断"],
     ] as [Step["kind"], string][],
 );
 const canConfirm = computed(
@@ -192,12 +191,40 @@ function choose(type: string) {
         </p>
       </template>
       <template v-else>
-        <p
-          v-if="branchChange"
-          role="status"
+        <fieldset
+          v-if="branch && position === list.length"
+          class="work-stack"
         >
-          选择操作或子动作后，{{ branchChange }}
-        </p>
+          <legend>本分支执行完毕后</legend>
+          <div class="actions">
+            <button
+              type="button"
+              @click="emit('exit', 'continue')"
+            >
+              继续
+            </button>
+            <button
+              type="button"
+              @click="emit('exit', 'stop_success')"
+            >
+              成功结束
+            </button>
+            <button
+              type="button"
+              @click="emit('exit', 'stop_failure')"
+            >
+              失败结束
+            </button>
+            <button
+              type="button"
+              :disabled="!canJump"
+              @click="emit('exit', 'jump')"
+            >
+              回到主流程
+            </button>
+          </div>
+          <small v-if="!canJump">最外层判断之前没有可回跳的主流程步骤。</small>
+        </fieldset>
         <label
           v-if="!replacing && list.length"
           class="work-stack"
@@ -208,8 +235,9 @@ function choose(type: string) {
               v-for="(s, i) in list"
               :key="s.id"
               :value="i + 1"
+              :disabled="!continues(list.slice(0, i + 1))"
             >
-              第 {{ i + 1 }} 步「{{ title(s) }}」之后{{
+              {{ caption(s.id) }}「{{ title(s) }}」之后{{
                 i === list.length - 1 ? "（末尾）" : ""
               }}
             </option>
@@ -237,14 +265,11 @@ function choose(type: string) {
           <p>根据动作输入或前序结果，分别设置条件满足和不满足时的去向。</p>
           <button
             type="button"
-            :disabled="
-              (!position && !flow.kind) || replacing?.kind === 'condition'
-            "
+            :disabled="replacing?.kind === 'condition'"
             @click="choose('condition')"
           >
             添加条件判断
           </button>
-          <small v-if="!position && !flow.kind">判断前需先有一个操作步骤。</small>
         </template>
         <section
           v-else-if="kind === 'action_ref'"
@@ -306,15 +331,12 @@ function choose(type: string) {
               type="button"
               :aria-label="item.name"
               :disabled="
-                (replacing?.kind === 'operation' &&
-                  replacing.type === item.id) ||
-                  (item.firstOnly && (!!branchSteps || position !== 0))
+                replacing?.kind === 'operation' && replacing.type === item.id
               "
               @click="choose(item.id)"
             >
               {{ item.name }}
-              <small v-if="item.firstOnly && (!!branchSteps || position !== 0)">只能放在第一步</small>
-              <small v-else-if="item.description">{{ item.description }}</small>
+              <small v-if="item.description">{{ item.description }}</small>
             </button>
           </section>
         </template>
