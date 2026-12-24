@@ -12,7 +12,6 @@ type Anchor = {
   revision: 1;
   host: "task_page" | "sidebar";
   stage: Task["stage"];
-  versions: readonly number[];
   method: "openEnterpriseChat" | "sendChatMessage";
   label: (task: Task) => string;
   guidance: (task: Task) => string;
@@ -23,16 +22,16 @@ type Anchor = {
 // Methods and URLs come only from the registered task anchors.
 const anchors = {
   open_chat: {
-    revision: 1, host: "task_page", stage: "preparing", versions: [1, 2],
+    revision: 1, host: "task_page", stage: "preparing",
     method: "openEnterpriseChat",
     label: task => `打开任务会话：${task.recipient}（执行 ${task.executionId}）`,
     guidance: task => task.recipientKind === "internal"
-      ? "按成员标识打开单聊。未核实当前会话时不会自动发送。" : task.actionVersion === 2
-      ? "打开任务指定的客户单聊。填入前会核对当前客户。" : "点击联系人名称打开目标单聊。",
+      ? "按成员标识打开单聊。未核实当前会话时不会自动发送。"
+      : "打开任务指定的客户单聊。填入前会核对当前客户。",
     confirmed: "已打开任务会话。",
   },
   sidebar_draft: {
-    revision: 1, host: "sidebar", stage: "running", versions: [2],
+    revision: 1, host: "sidebar", stage: "running",
     method: "sendChatMessage",
     label: task => `填入聊天输入框（执行 ${task.executionId}）`,
     guidance: () => "点击填入时将核对当前客户。",
@@ -46,10 +45,10 @@ export function taskAnchor(id: unknown): Anchor | undefined {
 }
 
 export function resolveAnchor(task: Task): AnchorId | undefined {
-  if ((task.type !== "fixed_test_send" && task.type !== "send_message") || task.actionType !== "wecom.send_message" || task.step === "none") return;
+  if (task.type !== "send_message" || task.actionVersion !== 2 || task.actionType !== "wecom.send_message" || task.step === "none") return;
   if (task.recipientKind === "internal" && task.step === "sidebar_draft") return;
   const anchor = taskAnchor(task.step);
-  if (anchor && task.stage === anchor.stage && anchor.versions.includes(task.actionVersion)) return task.step;
+  if (anchor && task.stage === anchor.stage) return task.step;
 }
 
 // One grant is bound to the original execution, step and recipient. The caller
@@ -59,20 +58,23 @@ export async function executeTaskAnchor(api: Handoff, context: string, current: 
   const step = resolveAnchor(current);
   const anchor = taskAnchor(step);
   if (!step || !anchor) throw new Error("当前任务不能执行本次操作");
-  const input = { context, taskId: current.taskId, executionId: current.executionId, recipientKind: current.recipientKind, step };
-  const execution = current.viewRevision === undefined ? input :
-    { ...input, viewRevision: current.viewRevision, recipientRef: current.recipientRef };
+  const execution = {
+    context, step, taskId: current.taskId, executionId: current.executionId,
+    viewRevision: current.viewRevision, recipientKind: current.recipientKind, recipientRef: current.recipientRef,
+  };
   signal.throwIfAborted();
-  // Older task views may still require an explicit one-use launch.
-  const launch: Launch = current.launch ?? (await api.launchWecomTaskStep(execution, signal)).launch;
-  if(current.launch && launch.expiresAt<=Date.now())throw new Error("当前待办已过期");
+  const { launch } = await api.launchWecomTaskStep(execution, signal);
   signal.throwIfAborted();
   issued();
-  if (launch.recipientKind !== current.recipientKind || launch.recipientRef !== current.recipientRef) throw new Error("目标已变更");
+  if (launch.expiresAt <= Date.now()) throw new Error("当前待办已过期");
+  if (launch.recipientKind !== current.recipientKind || launch.recipientRef !== current.recipientRef)
+    throw new Error("目标已变更");
+  if (step === "sidebar_draft" && (!launch.text || launch.text !== current.text))
+    throw new Error("待发送正文已变更");
   let dispatched = false;
-  await apply(launch, signal, step, launch.text ?? current.text, () => {
+  await apply(launch, signal, step, launch.text ?? "", () => {
     signal.throwIfAborted();
-    if(current.launch && launch.expiresAt<=Date.now())throw new Error("当前待办已过期");
+    if (launch.expiresAt <= Date.now()) throw new Error("当前待办已过期");
     if (dispatched) throw new Error("本次交接已调用");
     dispatched = true;
     onDispatch();
@@ -80,12 +82,12 @@ export async function executeTaskAnchor(api: Handoff, context: string, current: 
   signal.throwIfAborted();
   if (!dispatched) throw new Error("未调用宿主能力");
   const callback = { ...execution, handoffReceipt: launch.handoffReceipt,
-    ...(launch.invocationId && launch.attemptId && { invocationId: launch.invocationId, attemptId: launch.attemptId }) };
+    invocationId: launch.invocationId, attemptId: launch.attemptId };
   try {
     await api.confirmWecomTaskStep(callback, signal);
   } catch (error) {
     // Only an idempotent receipt may be retried. Never replay the SDK operation.
-    if (!launch.invocationId || signal.aborted) throw error;
+    if (signal.aborted) throw error;
     await api.confirmWecomTaskStep(callback, signal);
   }
   return anchor.confirmed;

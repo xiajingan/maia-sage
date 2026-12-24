@@ -35,11 +35,6 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
 
   function schedule() {
     clearTimeout(timer);
-    const pinned=task.value?.launch;
-    if (foreground && !stopped && pinned && task.value && !busy.value && consumed.value!==key(task.value) && pinned.expiresAt>Date.now()){
-      timer=setTimeout(()=>void refresh(),pinned.expiresAt-Date.now());
-      return;
-    }
     if (foreground && !stopped && phase.value !== "unauthorized")
       timer = setTimeout(() => void refresh(false), task.value?.step === "none" && !busy.value ? 1000 : 4000);
   }
@@ -70,18 +65,18 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       if (!dispatched && !draftConfirmed.value) clearWork();
     }
     try {
-      let view = initial ?? await api.getWecomTaskExecution({ context, includeInternal: true, includeLaunch:true }, signal);
+      let view = initial ?? await api.getWecomTaskExecution({ context, includeInternal: true }, signal);
       if (signal.aborted) return;
       // The OAuth identity remains the boundary of this document, even after a binding change.
       const sameAccount = (next: View["account"]) => next.state !== "bound" ||
         (identity.state === "bound" && next.accountId === identity.accountId && next.memberId === identity.memberId);
       if (!sameAccount(view.account)) return deny();
       const first = view.currentTask;
-      if (first?.viewRevision !== undefined && first.stage === "running" && view.hostConfig && adapter.inspect) {
+      if (first?.stage === "running" && first.recipientKind === "external" && view.hostConfig && adapter.inspect) {
         const host = await adapter.inspect(view.hostConfig, signal, first.recipientRef);
         if (signal.aborted) return;
         if (host === "sidebar") {
-          view = await api.getWecomTaskExecution({ context, includeInternal: true, includeLaunch:true,
+          view = await api.getWecomTaskExecution({ context, includeInternal: true,
             sidebarRecipient: first.recipientRef }, signal);
           if (signal.aborted) return;
           if (!sameAccount(view.account)) return deny();
@@ -92,14 +87,13 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       const sameAttempt = previous && current && previous.taskId === current.taskId &&
         previous.executionId === current.executionId && previous.stage === current.stage &&
         previous.actionType === current.actionType && previous.actionVersion === current.actionVersion &&
-        previous.recipientKind === current.recipientKind && previous.recipientRef === current.recipientRef && previous.text === current.text;
-      // Mint withdraws the one-use step as soon as it issues the launch.
+        previous.recipientKind === current.recipientKind && previous.recipientRef === current.recipientRef;
+      // Stem withdraws the one-use step as soon as it issues the launch.
       // Keep its callback or outcome when the same stage loses the button.
       const withdrawn = current?.step === "none" && (operation || consumed.value === key(current));
       if (!sameAttempt || (previous.step !== current.step && !withdrawn && !draftConfirmed.value)) clearWork();
       account.value = view.account;
-      task.value = sameAttempt && previous?.launch && previous.launch.expiresAt>Date.now() &&
-        current?.step==="none" && !current.launch && consumed.value!==key(previous) ? previous : current ?? undefined;
+      task.value = current ?? undefined;
       if (!current) {
         phase.value = view.account.state === "bound" ? "idle" : "unbound";
         return;
@@ -133,11 +127,9 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       message.value = "尚未获得本轮填入许可，请等待任务更新。";
       return;
     }
-    if (current.viewRevision !== undefined) {
-      clearTimeout(timer);
-      read?.abort();
-      read = undefined;
-    }
+    clearTimeout(timer);
+    read?.abort();
+    read = undefined;
     const request = new AbortController();
     operation = request;
     busy.value = true;
@@ -151,11 +143,8 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       if (!signal.aborted) {
         draftConfirmed.value = draft;
         message.value = result;
-        if (current.viewRevision !== undefined) {
-          ready.value = false;
-          if (draft) task.value = undefined;
-          if (foreground) await refresh(false);
-        }
+        ready.value = false;
+        if (foreground) await refresh(false);
       }
     } catch (error) {
       if (signal.aborted) return;

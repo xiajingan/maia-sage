@@ -41,7 +41,7 @@ export async function resumeTaskDocument(api: TaskExecutionApi, path: string, si
       typeof saved.context !== "string" || !/^[a-f0-9]{64}$/.test(saved.context) ||
       typeof saved.owner !== "string" || !/^[a-f0-9]{64}$/.test(saved.owner)) return;
   try {
-    const view = await api.getWecomTaskExecution({ context: saved.context, includeInternal: true, includeLaunch:true }, signal);
+    const view = await api.getWecomTaskExecution({ context: saved.context, includeInternal: true }, signal);
     if (!signal.aborted && (await fingerprint(view.account)) === saved.owner)
       return { session: { context: saved.context as string, account: view.account }, view };
   } catch (error) {

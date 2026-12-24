@@ -51,7 +51,6 @@ const anchor = computed(() => taskAnchor(action.value));
 const guidance = computed(() => {
   if (!task.value || page.value?.busy.value || page.value?.message.value) return "";
   if (anchor.value) return anchor.value.guidance(task.value);
-  if (task.value.actionVersion !== 2) return "本次执行由 Celt 按原版本处理。";
   if (task.value.waitingReason === "occupied") return "正在完成上一位联系人的操作，请稍候。";
   if (task.value.waitingReason === "review") return "上一次操作的结果待核实，请勿重复操作。";
   if (task.value.waitingReason === "wrong_host") return "请进入对应客户的聊天侧栏。";
@@ -175,7 +174,7 @@ onBeforeUnmount(() => {
           :aria-label="anchor?.label(task)"
           @click="page?.perform()"
         >
-          <strong>{{ task.recipient }}</strong><span>{{ task.buttonLabel || "打开会话" }} ›</span>
+          <strong>{{ task.recipient }}</strong><span>{{ task.buttonLabel }} ›</span>
         </button>
         <p
           v-else
@@ -196,7 +195,7 @@ onBeforeUnmount(() => {
           {{ task.text }}
         </p>
         <button
-          v-if="task.viewRevision === undefined || (task.stage === 'running' && task.text)"
+          v-if="task.stage === 'running' && task.text"
           type="button"
           class="mobile-primary primary"
           :data-component-id="task.componentId"
@@ -205,7 +204,7 @@ onBeforeUnmount(() => {
           :aria-label="action === 'sidebar_draft' ? anchor?.label(task) : undefined"
           @click="page?.fillDraft()"
         >
-          {{ task.viewRevision !== undefined ? task.buttonLabel : "填入聊天输入框" }}
+          {{ task.buttonLabel }}
         </button>
         <p
           v-if="guidance || page?.message.value || page?.busy.value"
