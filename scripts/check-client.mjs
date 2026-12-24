@@ -4,8 +4,9 @@ const lock = readFileSync(
   new URL("../pnpm-lock.yaml", import.meta.url),
   "utf8",
 );
-const current = "0.74.0";
+const current = "0.75.0";
 for (const [version, sha256, sha512] of [
+  ["0.75.0","42437cf1bcddd60b6d320cda8bf638e5f5483d6c904c2cd7109db020fb2309c8","4ada3fff96609b0e48e55eebddc489409a26c8f45d909ac5f55846f4d27daca813c235a83697340d889d691ecf50cdc203edc3286617a2be0a637086fadb1ffb"],
   ["0.74.0","c14ec19caa17eb22651d6f09406113a6d1c57130b4c4e10d6206731b6bd0a96b","bc16cac08e1f37ff29efc0c6a94368f332774c190b2c5573dbf2bdb1498202dfaf0e5da4d886f999ce08ae56a0b30c37c61884f8114d22d6b54516459da494a1"],
   [
     "0.5.0",
