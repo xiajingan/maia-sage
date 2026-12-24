@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AutomationCatalogApi } from "./api/automation-catalog";
 import { clearNameReturn } from "./features/contacts/name-context";
-import { defineAsyncComponent,ref, watch, onBeforeUnmount, computed, nextTick } from "vue";
+import { ref, watch, onBeforeUnmount, computed, nextTick } from "vue";
 import type { createSessionController } from "./auth/session";
 import type {
   WecomApi,
@@ -24,7 +24,8 @@ import type { ExecutionApi } from "./api/execution-tasks";
 import ExecutionTasks from "./features/tasks/ExecutionTasks.vue";
 import type { AutomationApi } from "./api/automation";
 import { automationRoute,assetPath,assetNames } from "./features/automation/route";
-const AutomationWorkspace = defineAsyncComponent(()=>import("./features/automation/AutomationWorkspace.vue"));
+import AutomationWorkspace from "./features/automation/AutomationWorkspace.vue";
+import WorkspaceIcon from "./ui/WorkspaceIcon.vue";
 import BrandMark from "./ui/BrandMark.vue";
 import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
@@ -116,6 +117,21 @@ function followWorkspace(event: globalThis.MouseEvent, target: string, operation
   }
   if(!editor.value?.guard(proceed))proceed()
 }
+// Allow feature views to link to an asset using a normal, copyable deep link.
+// Leave editor-owned clicks, external pages, downloads and new tabs to their handlers.
+function followAssetLink(event: globalThis.MouseEvent) {
+  if (event.defaultPrevented || !(event.target instanceof globalThis.Element)) return;
+  const link = event.target.closest("a[href]");
+  if (
+    !(link instanceof globalThis.HTMLAnchorElement) ||
+    link.hasAttribute("download") ||
+    (link.target && link.target !== "_self") ||
+    link.origin !== globalThis.location.origin || link.search || link.hash
+  ) return;
+  const route = automationRoute(link.pathname);
+  if (route && route.workspaceId === props.controller?.state.session?.rootWorkspace.id)
+    followWorkspace(event, link.pathname);
+}
 function normalizeBusinessUrl() {
   if (
     (path.value === "/terminals" || contactsRoute.value ||
@@ -193,6 +209,11 @@ function openAccount(accountId: string, cursor?: string, filters?: Omit<ListPosi
 const wecomRoute = computed(
   () => installRoute.value || wecomInstanceRoute.value,
 );
+const environmentOpen = ref(true);
+const inEnvironment = computed(() => Boolean(wecomRoute.value || contactsRoute.value || automation.value));
+watch(path, () => {
+  if (inEnvironment.value) environmentOpen.value = true;
+});
 watch(
   () => props.controller?.state.session,
   (value, previous) => {
@@ -248,21 +269,27 @@ watch(
               href="/"
               :aria-current="appHome ? 'page' : undefined"
               @click="followWorkspace($event, '/')"
-            >空间概览</a>
+            >
+              <WorkspaceIcon name="home" />空间概览
+            </a>
           </li>
           <li>
             <a
               href="/terminals"
               :aria-current="path === '/terminals' ? 'page' : undefined"
               @click="followWorkspace($event, '/terminals')"
-            >终端</a>
+            >
+              <WorkspaceIcon name="desktop" />终端
+            </a>
           </li>
           <li v-if="api?.listAccounts">
             <a
               :href="accountsPath()"
               :aria-current="accountsRoute ? 'page' : accountRoute ? 'location' : undefined"
               @click="followWorkspace($event, accountsPath())"
-            >账号</a>
+            >
+              <WorkspaceIcon name="account" />账号
+            </a>
             <ul v-if="accountRoute">
               <li><span aria-current="page">账号状态</span></li>
             </ul>
@@ -272,18 +299,36 @@ watch(
               :href="tasksPath()"
               :aria-current="tasksRoute ? 'page' : undefined"
               @click="followWorkspace($event, tasksPath())"
-            >任务</a>
+            >
+              <WorkspaceIcon name="tasks" />任务
+            </a>
           </li>
           <li
             v-if="api"
             class="environment-nav"
           >
-            <a
-              :href="wecomPath()"
-              :aria-current="wecomRoute || contactsRoute || automation ? 'location' : undefined"
-              @click="followWorkspace($event, wecomPath())"
-            >工作环境</a>
-            <ul>
+            <div class="environment-heading">
+              <a
+                :href="wecomPath()"
+                :aria-current="inEnvironment ? 'location' : undefined"
+                @click="followWorkspace($event, wecomPath()); environmentOpen = true"
+              >
+                <WorkspaceIcon name="settings" />工作环境
+              </a>
+              <button
+                type="button"
+                aria-controls="environment-options"
+                :aria-expanded="environmentOpen"
+                :aria-label="environmentOpen ? '收起工作环境' : '展开工作环境'"
+                @click="environmentOpen = !environmentOpen"
+              >
+                <WorkspaceIcon name="chevron" />
+              </button>
+            </div>
+            <ul
+              v-show="environmentOpen"
+              id="environment-options"
+            >
               <li>
                 <a
                   :href="wecomPath()"
@@ -323,6 +368,7 @@ watch(
     <main
       id="main"
       tabindex="-1"
+      @click="followAssetLink"
     >
       <section
         v-if="bootError"

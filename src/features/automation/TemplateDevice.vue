@@ -64,9 +64,11 @@ defineProps<{ name: string; host: string }>();
 .phone {
   display: flex;
   flex-direction: column;
-  inline-size: min(100%, calc(var(--reading-width) / 2));
+  inline-size: min(100%, calc(var(--reading-width) / 2), max(16rem, 36dvh));
+  aspect-ratio: 390 / 844;
+  align-self: start;
   min-inline-size: 0;
-  min-block-size: calc(var(--space-8) * 7.6);
+  min-block-size: 0;
   border: var(--space-2) solid var(--color-ink);
   border-radius: var(--radius-pill);
   background: var(--color-workspace-chrome);
@@ -115,6 +117,10 @@ defineProps<{ name: string; host: string }>();
   line-height: 1;
 }
 .screen {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   padding: var(--space-3);
   font-size: var(--text-body);
 }
@@ -132,6 +138,6 @@ defineProps<{ name: string; host: string }>();
   inline-size: 32%;
   block-size: var(--line-accent);
   border-radius: var(--radius-pill);
-  margin: auto auto var(--space-2);
+  margin: var(--space-2) auto;
 }
 </style>
