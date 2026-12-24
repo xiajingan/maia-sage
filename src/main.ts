@@ -21,10 +21,10 @@ const styleCsp =
     ? { nonce: styleNonce }
     : undefined;
 async function primeVueOptions() {
-  const [{ default: plugin }, { maiaTheme }] = await Promise.all([
+  const [{ default: primeVue }, { maiaTheme }] = await Promise.all([
     import("primevue/config"), import("./ui/theme"),
   ]);
-  return { plugin, options: { theme: maiaTheme, csp: styleCsp } };
+  return { primeVue, options: { theme: maiaTheme, csp: styleCsp } };
 }
 async function boot() {
   const taskPath = location.pathname === taskExecutionPath ? taskExecutionPath :
@@ -55,10 +55,10 @@ async function boot() {
         api: createMudApi(config.apiBaseUrl),
         returned: bindingReturn,
         authorization: bindingAuthorization,
-      }).use(theme.plugin, theme.options).mount("#app");
+      }).use(theme.primeVue, theme.options).mount("#app");
     } else {
       const { default: App } = await import("./App.vue");
-      createApp(App, { bootError: true }).use(theme.plugin, theme.options).mount("#app");
+      createApp(App, { bootError: true }).use(theme.primeVue, theme.options).mount("#app");
     }
     return;
   }
@@ -91,7 +91,7 @@ async function boot() {
       api,
       wecomNamesEnabled: config.wecomNamesEnabled ?? false,
     })
-      .use(theme.plugin, theme.options)
+      .use(theme.primeVue, theme.options)
       .mount("#app");
     window.addEventListener("pagehide", () => {
       prepareNameNavigation();
@@ -118,7 +118,7 @@ async function boot() {
     }
   } catch {
     createApp(App, { bootError: true })
-      .use(theme.plugin, theme.options)
+      .use(theme.primeVue, theme.options)
       .mount("#app");
   }
 }

@@ -27,27 +27,11 @@
 .work-table tbody tr:hover {
   background: var(--color-surface-muted);
 }
-.work-table summary {
-  cursor: pointer;
-  color: var(--color-action);
-  font-weight: var(--weight-strong);
-}
-.work-table h2 {
-  font-size: var(--text-body);
-  margin: 0;
-}
 .work-table a {
   color: var(--color-action);
   display: inline-flex;
   align-items: center;
   min-height: var(--touch-target);
-}
-.work-table img,
-.work-table svg {
-  width: var(--space-8);
-  max-width: 100%;
-  height: var(--control-height);
-  object-fit: contain;
 }
 @media (max-width: 68rem) {
   .work-table,
@@ -82,22 +66,4 @@
     min-width: 0;
     max-width: 100%;
   }
-}
-.work-preview {
-  max-width: 100%;
-}
-@media (min-width: 68.01rem) {
-  .work-table[aria-label="动作列表"] thead th:last-child,
-  .work-table[aria-label="资源列表"] thead th:last-child {
-    width: 9%;
-  }
-  .work-table[aria-label="动作列表"] thead th:nth-child(2) {
-    width: 17%;
-  }
-  .work-table[aria-label="动作列表"] thead th:nth-child(3) {
-    width: 12%;
-  }
-}
-.work-table a + a {
-  margin-inline-start: var(--space-3);
 }

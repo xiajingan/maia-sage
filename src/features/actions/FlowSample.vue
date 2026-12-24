@@ -20,7 +20,6 @@ const { sources } = useActionFlow(
   toRef(props, "flow"),
   () => props.operations ?? [],
   () => [],
-  undefined,
   () => props.fragments ?? [],
 );
 

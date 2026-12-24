@@ -17,4 +17,4 @@ US-077 与 [自动签名交付](../../../docs/architecture/automation-assets.md)
 
 ## 测试代码
 
-[终端范围浏览器用例](../../scripts/check-terminal-plugin-installation.mjs)随 `pnpm check:terminal-browser` 运行。
+[终端范围浏览器用例](../../scripts/check-terminal-sharing.mjs)随 `pnpm check:terminal-browser` 运行。

@@ -22,7 +22,7 @@
     "prototype": "node scripts/prototype.mjs",
     "check:binding-prototype": "node scripts/check-binding-prototype.mjs",
     "check:prototype": "node scripts/prototype.mjs --check",
-    "check:plugins-browser": "node scripts/check-plugins-browser.mjs",
+    "check:automation-browser": "node scripts/check-automation-browser.mjs",
     "check:wecom-browser": "node scripts/check-wecom-browser.mjs",
     "check:name-browser": "node scripts/check-name-browser.mjs",
     "check:name-recovery-browser": "node scripts/check-name-recovery-browser.mjs"

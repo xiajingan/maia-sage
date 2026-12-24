@@ -1,6 +1,5 @@
-import { setRecognitionMode } from "../src/features/plugins/recognition";
-import { legacySteps } from "../src/features/plugins/legacy-action";
-import ActionFlowEditor from "../src/features/plugins/ActionFlowEditor.vue";
+import { setRecognitionMode } from "../src/features/actions/recognition";
+import ActionFlowEditor from "../src/features/actions/ActionFlowEditor.vue";
 import { expect, test } from "vitest";
 import { renderToString } from "vue/server-renderer";
 import { h } from "vue";
@@ -8,7 +7,7 @@ import {
   useActionFlow,
   type Flow,
   type Operation,
-} from "../src/features/plugins/action-flow";
+} from "../src/features/actions/action-flow";
 import { ref } from "vue";
 const operations = [
   {
@@ -93,7 +92,6 @@ test("动作编辑器显示输入到输出的双向引用，重排保留映射�
   expect(flow.value).toEqual(sample());
   expect(editor.issues.value).toEqual([]);
 });
-import PluginActionEditor from "../src/features/plugins/PluginActionEditor.vue";
 test("命名步骤直接展示当前操作与分组选项，再按操作展示输入及可用输出", async () => {
   const flow = sample();
   flow.kind = "action";
@@ -142,7 +140,7 @@ test("命名步骤直接展示当前操作与分组选项，再按操作展示�
 });
 test("可视化动作以输入和输出包围有序步骤，显示默认值及实际下游", async () => {
   const html = await renderToString(
-    h(PluginActionEditor, { modelValue: sample(), initialNode:"inputs", operations, resources: [] }),
+    h(ActionFlowEditor, { modelValue: sample(), initialNode:"inputs", operations, resources: [] }),
   );
   expect(html).toMatch(
     /Action 输入[\s\S]*打开企业微信[\s\S]*模板定位[\s\S]*点击[\s\S]*Action 输出/,
@@ -297,7 +295,7 @@ test("插入判断后复制循环，跳过目标须在后续；复制不共享�
   expect(editor.insert(3, "operation", "click")?.id).not.toEqual("press");
   expect(editor.issues.value.some((i) => i.id === branch.id)).toBe(true);
 });
-import FlowMappings from "../src/features/plugins/FlowMappings.vue";
+import FlowMappings from "../src/features/actions/FlowMappings.vue";
 test("参数来源仅提供兼容输入，精确展示被引用的历史资源并标出已撤权项", async () => {
   const flow = ref(sample());
   const step = flow.value.steps[1]!;
@@ -333,7 +331,7 @@ test("参数来源仅提供兼容输入，精确展示被引用的历史资源�
   expect(html).toContain("77 · v2");
   expect(html).toContain("不可用");
 });
-import FlowCondition from "../src/features/plugins/FlowCondition.vue";
+import FlowCondition from "../src/features/actions/FlowCondition.vue";
 test("条件按来源类型提供布尔判断与后续跳过目标", async () => {
   const flow = ref(sample());
   const editor = useActionFlow(
@@ -365,7 +363,7 @@ const published = {
   modifiedAt: "2026-12-01T01:00:00Z",
 };
 
-import WorkResourceEditor from "../src/features/plugins/WorkResourceEditor.vue";
+import WorkResourceEditor from "../src/features/actions/WorkResourceEditor.vue";
 test("图片模板主图、变体可预览并替换，区域使用窗口比例", async () => {
   const content = { type: "image" as const, png: "YWJj", variants: ["ZGVm"] };
   const html = await renderToString(
@@ -409,8 +407,8 @@ test("图片模板主图、变体可预览并替换，区域使用窗口比例",
   expect(region).not.toContain("待标定");
   expect(html).not.toContain("企微预制区域");
 });
-import WorkOperations from "../src/features/plugins/WorkOperations.vue";
-test("企业微信操作目录按通用和企微专属分组，不要求操作来源插件版本", async () => {
+import WorkOperations from "../src/features/actions/WorkOperations.vue";
+test("企业微信操作目录按通用和企微专属分组，只依赖当前操作目录", async () => {
   const html = await renderToString(
     h(WorkOperations, {
       items: [
@@ -447,7 +445,7 @@ test("映射排除没有默认值的可选输入和可能跳过的步骤，允�
 });
 test("仅查看时可以选择步骤检查参数，禁止插入和修改", async () => {
   const html = await renderToString(
-    h(PluginActionEditor, {
+    h(ActionFlowEditor, {
       modelValue: sample(),
       initialNode: "find",
       operations,
@@ -459,7 +457,7 @@ test("仅查看时可以选择步骤检查参数，禁止插入和修改", async
   expect(html).toContain("模板定位");
   expect(html).toMatch(/<fieldset[^>]*disabled/);
 });
-import FlowSample from "../src/features/plugins/FlowSample.vue";
+import FlowSample from "../src/features/actions/FlowSample.vue";
 test("样例演算只预览选择的映射和分支，缺失的前序值不会被视作否定", async () => {
   const flow = sample();
   flow.steps.splice(2, 0, {
@@ -515,7 +513,7 @@ test("TC-SAGE-017 不自动插入打开企微，首个通用步骤可复制、�
   expect(editor.insert(0, "operation", "open_qiwei")).toBeDefined();
 });
 
-import { moveDependencies } from "../src/features/plugins/work-move";
+import { moveDependencies } from "../src/features/actions/work-move";
 test("TC-SAGE-017 移动按已用的固定资源去重，排除类型和适配条件冲突的目标", () => {
   const flow = sample();
   const step = flow.steps[1]!;
@@ -548,76 +546,9 @@ test("TC-SAGE-017 移动按已用的固定资源去重，排除类型和适配�
   expect(matches).toHaveLength(1);
   expect(matches[0]?.options.map((x) => x.id)).toEqual(["93"]);
 });
-test("旧内置步骤只读回显，升级后可显式替换同名操作，保留原始草稿", async () => {
-  const original: Flow = {
-    ...sample(),
-    builtin: "send",
-    inputs: {
-      seconds: {
-        type: "integer",
-        required: false,
-        default: 5,
-        label: "核验时长",
-      },
-    },
-    outputs: {},
-    steps: [
-      {
-        id: "old",
-        type: "open_qiwei",
-        kind: "operation",
-        input_mapping: {
-          wait_seconds: { kind: "ref", value: "$params.seconds" },
-        },
-      },
-    ],
-  };
-  const flow = ref(structuredClone(original));
-  const editor = useActionFlow(
-    flow,
-    () => operations,
-    () => [],
-    () => legacySteps,
-  );
-  const html = await renderToString(
-    h(PluginActionEditor, {
-      modelValue: flow.value,
-      initialNode: "old",
-      operations,
-      resources: [],
-    }),
-  );
-  expect(html).toContain("旧版步骤");
-  expect(html).toContain("更换操作");
-  expect(html).not.toContain("提取为动作参数");
-  expect(editor.issues.value).toContainEqual(
-    expect.objectContaining({ id: "inputs", field: "动作格式" }),
-  );
-  expect(editor.upgrade()).toBe(true);
-  expect(flow.value.inputs.seconds?.description).toBe("核验时长");
-  expect(editor.issues.value).toContainEqual(
-    expect.objectContaining({ id: "old", field: "操作" }),
-  );
-  expect(editor.insert(0, "operation", "open_qiwei", "old")).toMatchObject({
-    id: "old",
-    input_mapping: {},
-  });
-  expect(flow.value.steps[0]).toEqual({
-    id: "old",
-    kind: "operation",
-    type: "open_qiwei",
-    input_mapping: {},
-  });
-  expect(editor.issues.value).toEqual([]);
-  expect(original.steps[0]).toHaveProperty(
-    "input_mapping.wait_seconds.value",
-    "$params.seconds",
-  );
-});
-
 test("TC-SAGE-017 插入位置统一在选择步骤时指定，默认显示字段名和步骤号", async () => {
   const html = await renderToString(
-    h(PluginActionEditor, {
+    h(ActionFlowEditor, {
       modelValue: sample(),
       operations: [
         ...operations,
@@ -629,7 +560,7 @@ test("TC-SAGE-017 插入位置统一在选择步骤时指定，默认显示字�
   expect(html.match(/添加步骤/g)?.length).toBe(1);
   expect(html).toContain("第 2 步 · 匹配位置");
   const blank = await renderToString(
-    h(PluginActionEditor, {
+    h(ActionFlowEditor, {
       modelValue: { ...sample(), steps: [] },
       operations: [
         ...operations,
@@ -642,7 +573,7 @@ test("TC-SAGE-017 插入位置统一在选择步骤时指定，默认显示字�
   expect(blank).not.toContain("新字段标识");
   expect(html).not.toContain("$prev.find.output.match");
 });
-test("TC-SAGE-017 旧版专有步骤仅显示原参数并提示迁移", async () => {
+test("TC-SAGE-017 系统动作中未登记的步骤只标为不可用，不解释旧包私有操作", async () => {
   for (const [builtin, id] of [
     ["bind", "submit_account_binding_code"],
     ["exit", "confirm_sign_out"],
@@ -666,14 +597,15 @@ test("TC-SAGE-017 旧版专有步骤仅显示原参数并提示迁移", async ()
       ],
     };
     const html = await renderToString(
-      h(PluginActionEditor, {
+      h(ActionFlowEditor, {
         modelValue: flow,
         initialNode: flow.steps[0]!.id,
         operations: [],
         resources: [],
       }),
     );
-    expect(html).toContain("旧版步骤");
+    expect(html).toContain("不可用");
+    expect(html).not.toContain("旧版步骤");
     expect(html).toContain("更换操作");
     expect(html).not.toContain("提交前再次核验");
   }
@@ -754,7 +686,7 @@ test("TC-SAGE-017 旧步骤名不会隐式改变普通操作的编辑和校验",
   );
   expect(editor.issues.value.map((i) => i.field)).toContain("confidence");
   const html = await renderToString(
-    h(PluginActionEditor, {
+    h(ActionFlowEditor, {
       modelValue: flow,
       operations: [op],
       resources: [],
@@ -791,7 +723,6 @@ test("TC-SAGE-017 替换 H5 或原生按钮的定位图，不改变点击步骤�
     flow,
     () => catalog,
     () => images,
-    () => legacySteps,
   );
   const click = JSON.stringify(flow.value.steps[2]);
   for (const image of images) {
@@ -807,7 +738,7 @@ test("TC-SAGE-017 替换 H5 或原生按钮的定位图，不改变点击步骤�
       type: "match",
     });
     const html = await renderToString(
-      h(PluginActionEditor, {
+      h(ActionFlowEditor, {
         modelValue: flow.value,
         operations: catalog,
         resources: images,
@@ -890,7 +821,7 @@ test("TC-030 三种步骤共用等待与失败策略，仅只读操作提供独�
   }
 });
 
-import type { Action } from "../src/features/plugins/action-flow";
+import type { Action } from "../src/features/actions/action-flow";
 const fragment: Action = {
   id: "601",
   version: 3,
@@ -938,7 +869,6 @@ test("固定子动作版本并只暴露声明，按调用隔离，缺失的版�
     flow,
     () => operations,
     () => [],
-    undefined,
     () => [fragment],
   );
   const first = editor.insert(0, "action_ref", "601:3");
@@ -1023,7 +953,6 @@ test("条件分支仅可引用本侧前序和主线前序，汇合输出覆盖�
     flow,
     () => operations,
     () => [],
-    undefined,
     () => [fragment],
   );
   const node = flow.value.steps[0]!;
@@ -1151,7 +1080,6 @@ test("数组与对象按声明传给子动作，检查默认值类型", async ()
     flow,
     () => [],
     () => [],
-    undefined,
     () => [child],
   );
   expect(editor.issues.value).toEqual([]);
@@ -1311,7 +1239,6 @@ test.each(["send", "bind", "exit"] as const)(
       flow,
       () => ops,
       () => [],
-      () => legacySteps,
     );
     expect(editor.issues.value).toEqual([]);
     const check = editor.insert(0, "operation", "check_session_active")!;
@@ -1327,7 +1254,7 @@ test.each(["send", "bind", "exit"] as const)(
     editor.remove(copy.id);
     expect(editor.issues.value).toEqual([]);
     const html = await renderToString(
-      h(PluginActionEditor, {
+      h(ActionFlowEditor, {
         modelValue: flow.value,
         initialNode: "inputs",
         operations: ops,
@@ -1368,7 +1295,7 @@ test("旧动作不展示只有新版操作能产生的字段，升级定义后�
   expect(editor.operation("key_input")!.inputs.count).toBeDefined();
 });
 
-import { operationGroups } from "../src/features/plugins/work-labels";
+import { operationGroups } from "../src/features/actions/work-labels";
 test("TC-SAGE-017 旧动作不提供新版定位，普通动作可定位点击，Enter 仅供授权提交", () => {
   const ops = [
     ...operations,
@@ -1765,7 +1692,6 @@ test("多个可用来源不擅自绑定片段参数", () => {
     flow,
     () => [],
     () => [],
-    undefined,
     () => [fragment],
   );
   const first = editor.insert(0, "action_ref", "601:3");
@@ -1776,7 +1702,7 @@ test("多个可用来源不擅自绑定片段参数", () => {
 
 test("定位详情按当前方式说明参数，默认图片不出现控件属性", async () => {
   const { default: WorkOperationDetail } =
-    await import("../src/features/plugins/WorkOperationDetail.vue");
+    await import("../src/features/actions/WorkOperationDetail.vue");
   const op: Operation = {
     ...operations[1]!,
     id: "locate",

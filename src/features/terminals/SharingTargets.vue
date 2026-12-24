@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Target } from "./plugin-sharing";
+import type { Target } from "./terminal-sharing";
 const targets = defineModel<Target[]>({ required: true });
 defineProps<{ usersList?: string }>();
 </script>

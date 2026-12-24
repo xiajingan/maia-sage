@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
-const outDir = await mkdtemp(join(tmpdir(), "sage-plugins-browser-"));
+const outDir = await mkdtemp(join(tmpdir(), "sage-automation-browser-"));
 const server = createServer(async (request, response) => {
   const path = request.url;
   if (/^\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.(js|css)$/.test(path)) {

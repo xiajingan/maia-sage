@@ -20,4 +20,4 @@ US-014、[工作环境与执行模板](../../../docs/iterations/2026-12-plugin-a
 ## 测试代码
 
 - [工作台](../../tests/app.test.ts)与[登录恢复](../../tests/oidc.test.ts)。
-- [Chrome 资产路径](../../scripts/check-plugins-browser.mjs)由 `pnpm check:plugins-browser` 执行。
+- [Chrome 资产路径](../../scripts/check-automation-browser.mjs)由 `pnpm check:automation-browser` 执行。

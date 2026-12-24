@@ -30,4 +30,4 @@ US-014 AC-09～11、AC-13 中 Resource 的版本化、适配条件和授权读�
 
 ## 测试代码
 
-[区域预览](../../tests/region-percent.test.ts)、[图片与区域](../../tests/work-plugins.test.ts)、[保存及发布](../../scripts/check-plugins-browser.mjs)。
+[区域预览](../../tests/region-percent.test.ts)、[图片与区域](../../tests/action-editor.test.ts)、[保存及发布](../../scripts/check-automation-browser.mjs)。

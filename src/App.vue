@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { WorkApi } from "./api/work-plugins";
+import type { AutomationCatalogApi } from "./api/automation-catalog";
 import { clearNameReturn } from "./features/contacts/name-context";
 import { defineAsyncComponent,ref, watch, onBeforeUnmount, computed, nextTick } from "vue";
 import type { createSessionController } from "./auth/session";
@@ -30,7 +30,7 @@ import PageHeader from "./ui/PageHeader.vue";
 const props = defineProps<{
   controller?: ReturnType<typeof createSessionController>;
   bootError?: boolean;
-  api?: WecomApi & Partial<NameApi & TerminalBindingApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & {work:WorkApi;assets:AutomationApi;execution:ExecutionApi}>;
+  api?: WecomApi & Partial<NameApi & TerminalBindingApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomExitApi & {work:AutomationCatalogApi;assets:AutomationApi;execution:ExecutionApi}>;
   wecomNamesEnabled?: boolean;
 }>();
 const path = ref(

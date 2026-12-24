@@ -2,7 +2,7 @@
 import { computed, ref, onScopeDispose } from "vue";
 import Dialog from "primevue/dialog";
 import type { Template } from "../../api/automation";
-import type { Action } from "../plugins/action-flow";
+import type { Action } from "../actions/action-flow";
 import TemplateDevice from "./TemplateDevice.vue";
 import TemplateSample from "./TemplateSample.vue";
 import TemplateIcon from "./TemplateIcon.vue";

@@ -154,7 +154,7 @@ import {
   WecomAccountBindViewSchema,
 } from "maia-mud-client/schemas";
 import { Check } from "typebox/value";
-import {WorkFailure,type WorkApi} from "./work-plugins"
+import {AutomationFailure,type AutomationCatalogApi} from "./automation-catalog"
 import { Type, type Static, type TSchema } from "typebox";
 import {
   ApiFailure,
@@ -495,7 +495,7 @@ type MudErrorSchema =
 
 export function createMudApi(
   baseUrl: string,
-): Api & WecomApi & NameApi & TerminalBindingApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & TaskExecutionApi & WecomExitApi & {work:WorkApi;assets:AutomationApi; execution:ExecutionApi} {
+): Api & WecomApi & NameApi & TerminalBindingApi & AccountReadinessApi & AccountResourceApi & TerminalAccessApi & WecomAccountApi & TaskExecutionApi & WecomExitApi & {work:AutomationCatalogApi;assets:AutomationApi; execution:ExecutionApi} {
   const client = createClient({ baseUrl });
   function requireOk(
     result: { data?: unknown; error?: unknown; response?: Response },
@@ -554,10 +554,10 @@ export function createMudApi(
   }
   async function workRead<T>(request:Promise<{data?:unknown;error?:unknown;response?:Response}>,schema:TSchema):Promise<T>{
     const result=await request
-    if(!result.response?.ok&&Check(WorkErrorSchema,result.error))throw new WorkFailure(result.response?.status??0,result.error)
+    if(!result.response?.ok&&Check(WorkErrorSchema,result.error))throw new AutomationFailure(result.response?.status??0,result.error)
     return read<T>(result,schema)
   }
-  const work:WorkApi={
+  const work:AutomationCatalogApi={
     users(token,workspaceId,signal,cursor){return workRead(listMembers({...workOptions(token,signal),path:{workspaceId},query:{limit:20,cursor}}),MembersViewSchema)},
     operations(token,workspaceId,signal,instanceId){
       return workRead(client.get({...workOptions(token,signal),url:"/api/mud/v1/automation-assets/operations",security:[{type:"http",scheme:"bearer"}],query:{workspaceId,instanceId}}),WorkOperationsSchema)

@@ -20,7 +20,7 @@ type Anchor = {
 };
 
 // Only trusted application code binds an anchor to a host method.
-// Neither a plugin nor a DOM attribute supplies methods or URLs.
+// Methods and URLs come only from the registered task anchors.
 const anchors = {
   open_chat: {
     revision: 1, host: "task_page", stage: "preparing", versions: [1, 2],

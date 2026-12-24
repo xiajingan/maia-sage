@@ -9,7 +9,6 @@ defineProps<{
   canRetry: boolean;
   operationName: string;
   readOnly?: boolean;
-  legacy?: boolean;
 }>();
 const editing = ref<string>();
 const titleInput = useTemplateRef("titleInput");
@@ -85,7 +84,7 @@ function toggleRetry(enabled: boolean) {
   </h2>
   <h3>基础信息</h3>
   <slot />
-  <fieldset v-if="!legacy">
+  <fieldset>
     <legend>步骤信息</legend>
     <div class="step-fields">
       <label
@@ -103,7 +102,7 @@ function toggleRetry(enabled: boolean) {
       </label>
     </div>
   </fieldset>
-  <fieldset v-if="!legacy && (composed || step.kind !== 'condition')">
+  <fieldset v-if="composed || step.kind !== 'condition'">
     <legend>{{ canRetry ? "执行等待与重试" : "执行等待" }}</legend>
     <div
       v-for="d in directions"

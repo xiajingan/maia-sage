@@ -5,8 +5,7 @@
 .operation-index .operation-band div,
 .operation-facts,
 .operation-detail header,
-.operation-detail :is(h2, h3, h4),
-.operation-meta {
+.operation-detail :is(h2, h3, h4) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -83,8 +82,7 @@
 .operation-detail::backdrop {
   background: color-mix(in srgb, var(--color-ink) 42%, transparent);
 }
-.operation-detail header,
-.operation-meta {
+.operation-detail header {
   justify-content: space-between;
 }
 .operation-detail header {
@@ -134,13 +132,8 @@
   margin: 0;
 }
 .operation-cards p,
-.operation-facts,
-.operation-meta {
+.operation-facts {
   font-size: var(--text-small);
-}
-.operation-meta {
-  padding-block: var(--space-1);
-  border-block-end: var(--line-thin) solid var(--color-line);
 }
 @media (max-width: 48rem) {
   .operation-detail header,

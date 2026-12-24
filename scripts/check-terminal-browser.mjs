@@ -11,7 +11,7 @@ import { checkWecomSend } from "./check-wecom-send.mjs";
 import { checkTerminalAccess } from "./check-terminal-access.mjs";
 import { checkTerminalBindingControls } from "./check-terminal-binding-controls.mjs";
 import { checkTerminalWecomExit } from "./check-terminal-wecom-exit.mjs";
-import { checkTerminalSharing } from "./check-terminal-plugin-installation.mjs";
+import { checkTerminalSharing } from "./check-terminal-sharing.mjs";
 import { checkTerminalWorkbench } from "./check-terminal-workbench.mjs";
 
 const outDir = await mkdtemp(join(tmpdir(), "sage-terminal-browser-"));

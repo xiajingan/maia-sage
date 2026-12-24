@@ -1,4 +1,4 @@
-import type { WorkApi } from "../../api/work-plugins";
+import type { AutomationCatalogApi } from "../../api/automation-catalog";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import type { createSessionController } from "../../auth/session";
 
@@ -7,7 +7,7 @@ export function useWecomOperations(
     ReturnType<typeof createSessionController>,
     "state" | "withAccess"
   >,
-  list: WorkApi["operations"],
+  list: AutomationCatalogApi["operations"],
   workspaceId: string,
   instanceId?: string,
 ) {

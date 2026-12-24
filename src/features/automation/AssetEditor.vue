@@ -9,8 +9,8 @@ import {
   watch,
 } from "vue";
 import Dialog from "primevue/dialog";
-import type { WorkApi } from "../../api/work-plugins";
-import { WorkFailure } from "../../api/work-plugins";
+import type { AutomationCatalogApi } from "../../api/automation-catalog";
+import { AutomationFailure } from "../../api/automation-catalog";
 import type {
   AutomationApi,
   Asset,
@@ -23,21 +23,20 @@ import type { ListPosition } from "../../ui/pagination-focus";
 import PageNavigation from "../../ui/PageNavigation.vue";
 import { assetNames, assetPath, type AssetKind } from "./route";
 import { copyIssue, newDefinition, published, references } from "./definition";
-import { useWecomOperations } from "../plugins/wecom-operations";
-import PluginActionEditor from "../plugins/PluginActionEditor.vue";
-import WorkResourceEditor from "../plugins/WorkResourceEditor.vue";
-import { fragmentRefs } from "../plugins/pinned-resources";
-import { moveDependencies } from "../plugins/work-move";
+import { useWecomOperations } from "../actions/wecom-operations";
+import ActionFlowEditor from "../actions/ActionFlowEditor.vue";
+import WorkResourceEditor from "../actions/WorkResourceEditor.vue";
+import { fragmentRefs } from "../actions/pinned-resources";
+import { moveDependencies } from "../actions/work-move";
 import TemplateCanvas from "./TemplateCanvas.vue";
-import "../plugins/plugin-authoring.css";
-import "../plugins/work-plugins.css";
+import "../actions/action-editor.css";
 const props = defineProps<{
   workspaceId: string;
   kind: AssetKind;
   image: boolean;
   initial?: Asset;
   items: Asset[];
-  api: WorkApi;
+  api: AutomationCatalogApi;
   assets: AutomationApi;
   session: ReturnType<typeof createSessionController>;
   returnLabel: string;
@@ -52,7 +51,7 @@ const emit = defineEmits<{
 const { workspaceId, kind, assets, session } = props;
 const single = assetNames[kind].slice(2);
 const ops = useWecomOperations(session, props.api.operations, workspaceId);
-const people = useWorkspaceRead<Awaited<ReturnType<WorkApi["users"]>>>(
+const people = useWorkspaceRead<Awaited<ReturnType<AutomationCatalogApi["users"]>>>(
   session,
   workspaceId,
 );
@@ -110,7 +109,7 @@ const busy = ref(false),
   denied = ref(false);
 const locked = computed(() => busy.value || blocked.value);
 const note = ref("");
-const problems = ref<WorkFailure["issues"]>([]);
+const problems = ref<AutomationFailure["issues"]>([]);
 const dialog = ref<"publish" | "share" | "fork" | "leave">();
 const name = ref("");
 const shared = ref<string[]>([]);
@@ -213,7 +212,7 @@ async function send<T>(run: (token: string) => Promise<T>, write = true) {
   } catch (error) {
     if (signal.aborted) return;
     const status = error instanceof ApiFailure ? error.status : 0;
-    if (error instanceof WorkFailure) problems.value = error.issues;
+    if (error instanceof AutomationFailure) problems.value = error.issues;
     if (status === 403 || status === 404) {
       denied.value = true;
       dialog.value = undefined;
@@ -572,7 +571,7 @@ function restore() {
           正在读取可用操作…
         </p>
       </div>
-      <PluginActionEditor
+      <ActionFlowEditor
         v-if="ops.result.value"
         ref="actionEditor"
         v-model="flow"

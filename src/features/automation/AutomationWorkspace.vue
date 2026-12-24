@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef } from "vue";
 import type { createSessionController } from "../../auth/session";
-import type { WorkApi } from "../../api/work-plugins";
+import type { AutomationCatalogApi } from "../../api/automation-catalog";
 import type { AutomationApi, Asset } from "../../api/automation";
 import type { automationRoute } from "./route";
 import { assetPath, assetNames } from "./route";
-import { useWecomOperations } from "../plugins/wecom-operations";
-import WorkOperations from "../plugins/WorkOperations.vue";
+import { useWecomOperations } from "../actions/wecom-operations";
+import WorkOperations from "../actions/WorkOperations.vue";
 import PageNavigation from "../../ui/PageNavigation.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import ListToolbar from "../../ui/ListToolbar.vue";
@@ -17,13 +17,13 @@ import {
   type ListPosition,
 } from "../../ui/pagination-focus";
 import AssetEditor from "./AssetEditor.vue";
-import "../plugins/work-table.css";
+import "../../ui/work-table.css";
 import "./automation.css";
 
 const props = defineProps<{
   session: ReturnType<typeof createSessionController>;
   route: NonNullable<ReturnType<typeof automationRoute>>;
-  api: WorkApi;
+  api: AutomationCatalogApi;
   assets: AutomationApi;
   source?: ListPosition & { path: string };
   position?: ListPosition;

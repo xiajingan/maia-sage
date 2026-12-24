@@ -10,6 +10,7 @@ import {
 import {
   fieldName,
   operationGroups,
+  publicOperations,
   outputLabel,
   optionLabel,
   typeName,
@@ -33,7 +34,6 @@ import FlowMappings from "./FlowMappings.vue";
 import StatusText from "../../ui/StatusText.vue";
 import {
   canonicalPath,
-  type StepCompatibility,
   useActionFlow,
   type Flow,
   type Action,
@@ -41,7 +41,7 @@ import {
   type Resource,
   type Step,
 } from "./action-flow";
-import "./work-plugins.css";
+import "./action-editor.css";
 const props = defineProps<{
   operations: Operation[];
   fragments?: Action[];
@@ -49,13 +49,13 @@ const props = defineProps<{
   fragmentDisabled?: boolean;
   fragmentMessage?: string;
   resources: Resource[];
-  compatibility?: StepCompatibility;
   readOnly?: boolean;
   initialNode?: string;
-  problems?: import("../../api/work-plugins").WorkFailure["issues"];
+  problems?: import("../../api/automation-catalog").AutomationFailure["issues"];
 }>();
 const emit = defineEmits<{ fragment: [id: string] }>();
 const flow = defineModel<Flow>({ required: true });
+const catalog = computed(() => publicOperations(props.operations, !flow.value.kind));
 const narrowScreen = globalThis.matchMedia?.("(max-width: 68rem)");
 const narrow = ref(!!narrowScreen?.matches);
 function resize() {
@@ -85,7 +85,6 @@ const {
   target,
   selectRegistered,
   candidates,
-  isLegacyStep,
   canRetry,
   reusableInputs,
   sources,
@@ -101,9 +100,8 @@ const {
   remove,
 } = useActionFlow(
   flow,
-  () => props.operations,
+  () => catalog.value,
   () => props.resources,
-  () => props.compatibility,
   () => props.fragments ?? [],
 );
 const current = computed(() => row(selected.value));
@@ -145,9 +143,7 @@ const operationName = (s: Step) =>
       ? (fragment(s)?.definition.name ?? "子动作不可用") +
         " · v" +
         s.action_ref.version
-      : isLegacyStep(s)
-        ? (props.compatibility?.name(s.type) ?? s.type)
-        : (operation(s.type)?.name ?? s.type);
+      : (operation(s.type)?.name ?? s.type);
 const title = (s: Step) => s.name || operationName(s);
 function outputDescription(s: Step, path: string) {
   if (!path.includes(".output.")) return;
@@ -259,9 +255,7 @@ const nodes = computed(() => [
       .filter(Boolean)
       .join(" · "),
     tag:
-      s.kind === "operation" && isLegacyStep(s)
-        ? "旧版步骤"
-        : s.kind === "condition"
+      s.kind === "condition"
           ? "判断"
           : s.kind === "loop"
             ? "循环"
@@ -271,9 +265,7 @@ const nodes = computed(() => [
                 ? "通用"
                 : "环境专属",
     summary:
-      s.kind === "operation" && isLegacyStep(s)
-        ? props.compatibility?.summary(s, flow.value, describe)
-        : s.kind === "condition"
+      s.kind === "condition"
           ? (s.condition.logic === "or" ? "任意满足" : "全部满足") +
             " · " +
             s.condition.clauses.map((c) => describe(c.source)).join("、")
@@ -356,13 +348,12 @@ const displayed = computed(() => [
 ]);
 const picking = ref<"add" | "replace">();
 const proposed = ref<string>();
-const groups = computed(() => operationGroups(props.operations, flow.value));
+const groups = computed(() => operationGroups(catalog.value, flow.value));
 const currentOperation = computed(() => {
   const s = step.value;
   if (s?.kind !== "operation") return;
   const op = operation(s.type);
   const selectable =
-    !legacyStep.value &&
     groups.value.some((group) =>
       group.items.some((item) => item.id === s.type),
     );
@@ -370,8 +361,8 @@ const currentOperation = computed(() => {
     id: s.type,
     value: selectable ? s.type : "",
     name: operationName(s),
-    description: legacyStep.value ? undefined : op?.description,
-    contract: legacyStep.value ? undefined : op?.contract,
+    description: op?.description,
+    contract: op?.contract,
     windows: [
       "check_session_active",
       "get_session_info",
@@ -398,9 +389,6 @@ function changeOperation(event: globalThis.Event) {
 const parameter = ref<"inputs" | "outputs">();
 const declarations = computed(() =>
   selected.value === "inputs" ? flow.value.inputs : flow.value.outputs,
-);
-const legacyStep = computed(
-  () => step.value?.kind === "operation" && isLegacyStep(step.value),
 );
 const publication = ref(false);
 async function select(id: string) {
@@ -554,7 +542,7 @@ defineExpose({ focusIssue });
     <StepPicker
       v-if="picking && !readOnly"
       :flow="flow"
-      :operations="operations"
+      :operations="catalog"
       :fragments="candidates"
       :initial-position="insertion?.position"
       :branch-change="insertion?.change"
@@ -564,7 +552,6 @@ defineExpose({ focusIssue });
       :caption="caption"
       :initial-operation="proposed"
       :title="title"
-      :replacing-legacy="legacyStep"
       :replacing="picking === 'replace' ? step : undefined"
       @close="
         picking = undefined;
@@ -766,7 +753,6 @@ defineExpose({ focusIssue });
         <p
           v-if="
             step &&
-              !legacyStep &&
               step.kind !== 'operation' &&
               step.kind !== 'condition' &&
               target(step)?.description
@@ -946,7 +932,6 @@ defineExpose({ focusIssue });
           <small v-if="step.kind === 'loop'">旧版循环按原设置执行。批量客户请改用任务拆分，只读查询可改为操作重试。</small>
           <StepSettings
             :key="'settings:' + step.id"
-            :legacy="legacyStep"
             :model-value="step"
             :can-retry="canRetry(step)"
             :composed="!!flow.kind"
@@ -971,8 +956,7 @@ defineExpose({ focusIssue });
                     value=""
                     disabled
                   >
-                    {{ currentOperation.name }} ·
-                    {{ legacyStep ? "旧版步骤" : "不可用" }}
+                    {{ currentOperation.name }} · 不可用
                   </option>
                   <optgroup
                     v-for="group in groups"
@@ -1020,15 +1004,8 @@ defineExpose({ focusIssue });
             </details>
           </StepSettings>
           <h3>{{ step.kind === "condition" ? "条件判断" : "参数映射" }}</h3>
-          <slot
-            v-if="legacyStep"
-            name="legacy"
-            :step="step"
-            :describe="describe"
-            :select="select"
-          />
           <FlowCondition
-            v-else-if="step.kind === 'condition'"
+            v-if="step.kind === 'condition'"
             :id="step.id"
             :key="step.id"
             v-model="step.condition"

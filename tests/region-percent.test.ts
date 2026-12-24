@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { regionPixels } from "../src/features/plugins/region-percent";
+import { regionPixels } from "../src/features/actions/region-percent";
 
 test("custom preview restores PC2 width and rounds half pixels inside the window", () => {
   const area = { x_ratio: 700/1126, y_ratio: 271/1032, w_ratio: 120/1126, h_ratio: 54/1032 };

@@ -72,25 +72,10 @@ function validLiteral(param: Parameter, value: unknown) {
     );
   return true;
 }
-export type StepCompatibility = {
-  match: (step: Step, operation?: Operation) => boolean;
-  name: (type: string) => string;
-  summary: (
-    step: MapStep,
-    flow: Flow,
-    describe: (path: string) => string,
-  ) => string;
-  issue: (
-    flow: Flow,
-    step: MapStep,
-  ) => { field: string; message: string } | undefined;
-};
-
 export function useActionFlow(
   flow: Ref<Flow>,
   operations: () => Operation[],
   resources: () => Resource[],
-  compatibility?: () => StepCompatibility | undefined,
   fragments: () => Action[] = () => [],
 ) {
   function operation(type: string) {
@@ -98,7 +83,7 @@ export function useActionFlow(
     if (!op) return;
     const key = op.inputs.key;
     if (flow.value.kind && type !== "key_input") return op;
-    // Match the signed legacy schema until the user upgrades this definition.
+    // Keep field mappings consistent with the current action definition until its explicit upgrade.
     const inputs = { ...op.inputs };
     delete inputs.expected_present;
     if (type === "key_input") {
@@ -226,12 +211,6 @@ export function useActionFlow(
     ids.add(id);
     return id;
   }
-  function isLegacyStep(step: Step) {
-    return (
-      step.kind === "operation" &&
-      (compatibility?.()?.match(step, operation(step.type)) ?? false)
-    );
-  }
   function mappingIssue(id: string, param: Parameter, m: Mapping) {
     if (m.kind === "literal" && !validLiteral(param, m.value))
       return { message: "请核对常量类型和范围" };
@@ -285,7 +264,6 @@ export function useActionFlow(
     if (replacing && previous?.id !== replacing) return;
     if (
       previous?.kind === kind &&
-      !isLegacyStep(previous) &&
       (previous.kind === "condition" ||
         (previous.kind !== "action_ref" && previous.type === type))
     )
@@ -334,8 +312,7 @@ export function useActionFlow(
     if (previous) {
       if (
         previous.kind === "operation" &&
-        step.kind === "operation" &&
-        !isLegacyStep(previous)
+        step.kind === "operation"
       ) {
         const before = operation(previous.type);
         for (const [field, mapping] of Object.entries(previous.input_mapping)) {
@@ -415,7 +392,6 @@ export function useActionFlow(
       draft,
       operations,
       resources,
-      compatibility,
       fragments,
     );
     const location = preview.row(id)!;
@@ -745,7 +721,6 @@ export function useActionFlow(
   }
   function canRetry(step: Step) {
     return (
-      !isLegacyStep(step) &&
       (step.kind === "operation" || step.kind === "loop") &&
       retryable(operation(step.type))
     );
@@ -910,11 +885,6 @@ export function useActionFlow(
             field: "循环次数",
             message: "请输入 1 到 20 的整数",
           });
-      }
-      if (isLegacyStep(s)) {
-        const issue = compatibility?.()?.issue(flow.value, s);
-        if (issue) list.push({ id: s.id, ...issue });
-        continue;
       }
       if (s.kind === "action_ref" && !fragment(s)) {
         list.push({
@@ -1115,7 +1085,6 @@ export function useActionFlow(
     fragment,
     target,
     selectRegistered,
-    isLegacyStep,
     canRetry,
     reusableInputs,
     previewOperation,

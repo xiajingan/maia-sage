@@ -7,16 +7,16 @@ import {
   type Operation,
   type Resource,
   useActionFlow,
-} from "../src/features/plugins/action-flow";
+} from "../src/features/actions/action-flow";
 import {
   changeWait,
   directions,
   settingIssues,
   timingSummary,
-} from "../src/features/plugins/step-settings";
-import { moveDependencies } from "../src/features/plugins/work-move";
-import FlowMappings from "../src/features/plugins/FlowMappings.vue";
-import PluginActionEditor from "../src/features/plugins/PluginActionEditor.vue";
+} from "../src/features/actions/step-settings";
+import { moveDependencies } from "../src/features/actions/work-move";
+import FlowMappings from "../src/features/actions/FlowMappings.vue";
+import ActionFlowEditor from "../src/features/actions/ActionFlowEditor.vue";
 
 const read: Operation = {
   id: "ocr_verify",
@@ -398,7 +398,7 @@ test("初始资源可按动作与步骤核对，可固定引用并用于兼容�
     steps: [step],
   };
   const html = await renderToString(
-    h(PluginActionEditor, {
+    h(ActionFlowEditor, {
       modelValue: flow,
       resources: [],
       operations: [],
@@ -488,8 +488,8 @@ test("点击延迟与图像位置的有效时间一起校验", () => {
   );
 });
 
-import WorkOperationDetail from "../src/features/plugins/WorkOperationDetail.vue";
-import { operationGroups, publicOperations } from "../src/features/plugins/work-labels";
+import WorkOperationDetail from "../src/features/actions/WorkOperationDetail.vue";
+import { operationGroups, publicOperations } from "../src/features/actions/work-labels";
 
 const handoff: Operation = {
   ...read, id: "read_entity", name: "读取登记实体", scope: "environment", environment: "wecom",
@@ -533,7 +533,7 @@ test("旧目录中的交接准备不再可选，原步骤和锚点保留供人�
   expect(operationGroups(operations, draft).flatMap(g => g.items)).toEqual([handoff]);
   for (const op of [old, ...retired, start]) expect(editor.insert(0, "operation", op.id)).toBeUndefined();
   expect(editor.copy("offer_draft")).toBeUndefined();
-  const html = await renderToString(h(PluginActionEditor, {
+  const html = await renderToString(h(ActionFlowEditor, {
     modelValue: draft, resources: [], operations, initialNode: "offer_draft",
   }));
   expect(html).toContain("offer_draft");
@@ -737,7 +737,7 @@ test("提交后只重读登记的输入区是否为空，条件引用 empty 布�
 // TC-SAGE-017
 test("发送无需编排开始许可，仍显示回执、会话和提交核验要求", async () => {
   const draft: Flow = { name: "发送", environment: "wecom", kind: "action", builtin: "send", inputs: {}, outputs: {}, steps: [] };
-  const view = () => renderToString(h(PluginActionEditor, { modelValue:draft, resources:[], operations:[handoff, start] }));
+  const view = () => renderToString(h(ActionFlowEditor, { modelValue:draft, resources:[], operations:[handoff, start] }));
   const missing = await view();
   expect(missing).not.toContain("申请任务开始许可");
   expect(missing).toContain("宿主");

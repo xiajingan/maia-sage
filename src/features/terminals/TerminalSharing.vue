@@ -3,8 +3,8 @@ import { computed, ref, watch } from "vue";
 import type { TerminalAccessApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
-import SharingTargets from "../plugins/SharingTargets.vue";
-import { readGrants, targetsFor, type Target } from "../plugins/plugin-sharing";
+import SharingTargets from "./SharingTargets.vue";
+import { readGrants, targetsFor, type Target } from "./terminal-sharing";
 const props = defineProps<{
   controller: ReturnType<typeof createSessionController>;
   workspaceId: string;

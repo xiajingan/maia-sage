@@ -1,5 +1,5 @@
 import type { Asset, Definition, Template } from "../../api/automation";
-import type { Action, Resource } from "../plugins/action-flow";
+import type { Action, Resource } from "../actions/action-flow";
 import type { AssetKind } from "./route";
 
 export function templateIssue(template: Template, compatible: boolean) {

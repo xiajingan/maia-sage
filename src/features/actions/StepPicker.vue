@@ -18,7 +18,6 @@ const props = defineProps<{
   affected?: string[];
   operations: Operation[];
   replacing?: Step;
-  replacingLegacy?: boolean;
   initialOperation?: string;
   initialPosition?: number;
   branchChange?: string;
@@ -308,7 +307,6 @@ function choose(type: string) {
               :aria-label="item.name"
               :disabled="
                 (replacing?.kind === 'operation' &&
-                  !replacingLegacy &&
                   replacing.type === item.id) ||
                   (item.firstOnly && (!!branchSteps || position !== 0))
               "

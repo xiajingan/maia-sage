@@ -1,6 +1,6 @@
 import type * as Client from "maia-mud-client";
 import { ApiFailure } from "../auth/session";
-export interface WorkApi {
+export interface AutomationCatalogApi {
   users(
     token: string,
     workspaceId: string,
@@ -14,7 +14,7 @@ export interface WorkApi {
     instanceId?: string,
   ): Promise<Client.ListWorkOperationsResponse>;
 }
-export class WorkFailure extends ApiFailure {
+export class AutomationFailure extends ApiFailure {
   constructor(status: number, error: Client.SaveAutomationDraftError) {
     super(status, error.requestId, error.recovery, error.code);
     this.issues = error.issues ?? [];

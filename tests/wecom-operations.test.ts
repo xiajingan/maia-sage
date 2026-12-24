@@ -1,7 +1,7 @@
 import { effectScope, shallowReactive } from "vue";
 import { expect, test, vi } from "vitest";
 import { ApiFailure, type SessionState } from "../src/auth/session";
-import { useWecomOperations } from "../src/features/plugins/wecom-operations";
+import { useWecomOperations } from "../src/features/actions/wecom-operations";
 
 // TC-SAGE-012
 test("离开企微实例取消查询，迟到结果和失权不会展示为可用定义", async () => {

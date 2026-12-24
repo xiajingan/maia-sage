@@ -818,42 +818,6 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 
 .task-kind { display: block; font-weight: var(--weight-normal); }
 
-.authoring-form,
-.authoring-fields,
-.authoring-form fieldset {
-  display: grid;
-  gap: var(--space-3);
-  min-inline-size: 0;
-}
-.authoring-form fieldset {
-  margin: 0;
-  border: var(--line-thin) solid var(--color-line);
-  border-radius: var(--radius-control);
-}
-.authoring-form :is(input, select, textarea) {
-  max-inline-size: 100%;
-  min-inline-size: 0;
-  font: inherit;
-}
-.authoring-form textarea {
-  resize: vertical;
-}
-.authoring-bounds {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-  gap: var(--space-3);
-}
-.authoring-bounds label {
-  display: grid;
-}
-.authoring-form img {
-  max-inline-size: 100%;
-  max-block-size: 16rem;
-  object-fit: contain;
-}
-.authoring-form :is(p, h2, h3) { margin: 0; overflow-wrap: anywhere; }
-.authoring-issue { color: var(--color-danger); }
-.authoring-form pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .work-summary {
   margin-block-end: var(--space-3);
   padding: var(--space-3) var(--space-4);
@@ -862,26 +826,13 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   background: var(--color-surface);
   overflow-wrap: anywhere;
 }
-.work-summary .page-header {
-  margin-block-end: var(--space-2);
-}
 .work-summary .actions {
   margin: 0;
+  align-items: center;
 }
 .work-summary small {
   color: var(--color-muted);
   font-size: var(--text-small);
-}
-.work-summary .actions {
-  align-items: center;
-}
-:is(.page-actions, .list-toolbar) .action-link.primary {
-  color: var(--color-surface);
-  background: var(--color-action);
-  text-decoration: none;
-}
-:is(.page-actions, .list-toolbar) .action-link.primary:hover {
-  background: var(--color-action-hover);
 }
 .flow-grid,
 .flow-column,
@@ -1164,12 +1115,6 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
     padding-block: var(--space-2);
   }
 }
-.work-definition {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  min-inline-size: 0;
-}
 .work-dialog {
   width: min(var(--reading-width), calc(100vw - var(--space-6)));
   overflow-wrap: anywhere;
@@ -1188,13 +1133,6 @@ fieldset.flow-column {
   font-size: var(--text-small);
 }
 
-.builtin-source-links {
-  justify-content: start;
-}
-.builtin-source-links strong {
-  flex-basis: 100%;
-}
-.builtin-source-links a,
 .flow-route a {
   color: var(--color-action);
   min-height: var(--touch-target);
@@ -1216,81 +1154,12 @@ fieldset.flow-column {
 .work-dialog [role="alert"] {
   color: var(--color-danger);
 }
-.work-field {
-  font-weight: var(--weight-medium);
-}
-#create-work-plugin {
-  gap: var(--space-2);
-}
-#create-work-plugin .muted {
-  margin-block-end: var(--space-2);
-}
-#create-work-plugin input[aria-invalid="true"] {
-  border-color: var(--color-danger);
-}
-
-.work-summary .page-heading {
-  flex: 1 1 var(--workspace-sidebar-width);
-}
-.action-title,
-.owner-field {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.action-title {
-  position: relative;
-  max-inline-size: var(--reading-width);
-}
-.action-title > svg {
-  color: var(--color-muted);
-  position: absolute;
-  right: var(--space-3);
-  pointer-events: none;
-}
-.action-title input,
-.owner-field select {
-  font: inherit;
-  background: var(--color-surface);
-  color: var(--color-ink);
-  min-width: 0;
-  border: var(--line-thin) solid var(--color-line);
-  border-radius: var(--radius-control);
-  padding: var(--space-1) var(--space-2);
-  min-height: var(--control-height);
-}
-.owner-field select {
-  max-inline-size: var(--workspace-sidebar-width);
-}
-.action-title input {
-  inline-size: 100%;
-  padding-inline-end: var(--space-6);
-  font-weight: var(--weight-strong);
-  font-size: var(--text-section);
-}
-.action-title input:not(:placeholder-shown):not(:hover):not(:focus) {
-  border-color: transparent;
-}
-.action-title input:hover {
-  border-color: var(--color-active-line);
-}
-.work-metadata {
-  justify-content: start;
-  gap: var(--space-2) var(--space-5);
-  margin-bottom: var(--space-2);
-}
-.work-metadata .actions {
-  margin-inline-start: auto;
-}
 .work-dialog button.work-destructive {
   color: var(--color-danger);
 }
 
-.flow-empty {
-  padding-inline-start: var(--space-7);
-}
 .flow-errors {
+  overflow-wrap: anywhere;
   grid-column: 1 / -1;
 }
 .flow-errors button {
@@ -1322,6 +1191,7 @@ fieldset.flow-column {
   font-size: var(--text-small);
 }
 .picker-group button {
+  width: 100%;
   text-align: start;
   padding: var(--space-2) var(--space-3);
   border-color: var(--color-line);
@@ -1347,41 +1217,6 @@ fieldset.flow-column {
   min-width: 0;
 }
 
-.action-title {
-  width: fit-content;
-  max-width: 100%;
-}
-.action-title input {
-  field-sizing: content;
-  min-inline-size: min(var(--workspace-sidebar-width), 100%);
-  max-inline-size: 100%;
-}
-.work-origin {
-  font-size: var(--text-small);
-  color: var(--color-muted);
-}
-.work-origin summary {
-  width: fit-content;
-  cursor: pointer;
-}
-.work-origin p {
-  padding: var(--space-2) 0;
-}
-.picker-group button {
-  width: 100%;
-}
-.flow-errors {
-  overflow-wrap: anywhere;
-}
-@media (max-width: 68rem) {
-  .work-metadata .actions {
-    margin-inline-start: 0;
-  }
-  .work-summary .page-actions {
-    flex-wrap: wrap;
-  }
-}
-
 .flow-path .branch-node {
   border-inline-start-color: var(--color-active-line);
 }
@@ -1390,12 +1225,6 @@ fieldset.flow-column {
   width: auto;
   padding-inline: var(--space-2);
 }
-.work-summary .flow-check {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .work-dialog fieldset.work-stack {
   min-inline-size: 0;
   margin: 0;
@@ -1403,34 +1232,17 @@ fieldset.flow-column {
   border: var(--line-thin) solid var(--color-line);
   border-radius: var(--radius-control);
 }
-.work-summary [role="switch"] {
-  appearance: none;
-  cursor: pointer;
-  inline-size: calc(var(--space-6) + var(--space-1));
-  block-size: calc(var(--space-4) + var(--space-1));
-  margin: 0;
-  padding: calc(var(--space-1) / 2);
-  border-radius: var(--radius-pill);
-  background: var(--color-muted);
+
+.authoring-bounds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-3);
 }
-.work-summary [role="switch"]:checked {
-  background: var(--color-action);
+.authoring-bounds label {
+  display: grid;
 }
-.work-summary [role="switch"]::before {
-  content: "";
-  display: block;
-  inline-size: var(--space-4);
-  block-size: var(--space-4);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-}
-.work-summary [role="switch"]:checked::before {
-  transform: translateX(var(--space-4));
-}
-@media (forced-colors: active) {
-  .work-summary [role="switch"] {
-    appearance: auto;
-  }
+.authoring-issue {
+  color: var(--color-danger);
 }
 </style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="tasks.html">任务</a><a href="action-editor.html" aria-current="page">执行动作</a></nav></aside><main id="main" tabindex="-1"><style>
 #demo .flow-path {justify-items:center}

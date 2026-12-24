@@ -36,7 +36,7 @@ pnpm check:browser
 pnpm check:terminal-browser
 pnpm check:task-execution
 pnpm check:wecom-browser
-pnpm check:plugins-browser
+pnpm check:automation-browser
 ```
 
 `preview`使用同样的进程配置接口，复用已构建 dist。独立 E2E 可设置 SAGE_PORT=16443、独立 SAGE_PUBLIC_CONFIG 和 SAGE_MUD_TARGET=http://127.0.0.1:11600。公开文件提供 issuer、clientId、redirectUri、apiBaseUrl、version 以及按需启用的企微姓名和草稿配置；URL 必须与进程公开 HTTPS 同源。[草稿版本配置](docs/tech/workspace-ui.md#企微账号与当前任务)
@@ -54,7 +54,7 @@ pnpm check:plugins-browser
 - [本工程架构](ARCHITECTURE.md)、[总仓规则](../PROJECT_RULES.md)、[工程规则](PROJECT_RULES.md)
 - [认证与会话技术方案](docs/tech/authentication.md)、[终端接入](docs/tech/terminals.md)、[企微接入与联系人](docs/tech/wecom-onboarding.md)
 - [自动签名交付](docs/tech/terminals.md#资产交付和终端共享)
-- [动作与资源编辑](docs/tech/plugin-catalog.md) · [动作编辑原型](docs/prototypes/action-editor.html) · [任务原型](docs/prototypes/tasks.html)
+- [动作与资源编辑](docs/tech/action-editor.md) · [动作编辑原型](docs/prototypes/action-editor.html) · [任务原型](docs/prototypes/tasks.html)
 - [工作环境与执行模板](docs/tech/workspace-ui.md#工作环境与任务创建) · [模板原型](../docs/iterations/2026-12-plugin-action/execution-template.html)
 - [用例索引](docs/test-cases/index.md)
 - [个人工作空间原型](docs/prototypes/personal-workspace.html)、[终端原型](docs/prototypes/terminals.html)、[企微接入原型](docs/prototypes/wecom-onboarding.html)、[联系人原型](docs/prototypes/contacts.html)可直接打开。`pnpm prototype` 从同一套 token 与布局生成，`pnpm check:prototype` 检查同步。

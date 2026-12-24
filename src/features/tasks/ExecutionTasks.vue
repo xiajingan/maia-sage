@@ -8,7 +8,7 @@ import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import CursorPagination from "../../ui/CursorPagination.vue";
 import CreateExecutionTask from "./CreateExecutionTask.vue";
-import "../plugins/work-table.css";
+import "../../ui/work-table.css";
 import "../automation/automation.css";
 
 const props = defineProps<{

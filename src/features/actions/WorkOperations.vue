@@ -5,7 +5,7 @@ import ListToolbar from "../../ui/ListToolbar.vue";
 import { fieldName, publicOperations, outputLabel, terminalRequirement } from "./work-labels";
 import type { Operation } from "./action-flow";
 import WorkOperationDetail from "./WorkOperationDetail.vue";
-import "./work-table.css";
+import "../../ui/work-table.css";
 import "./work-operations.css";
 
 const props = defineProps<{ items: Operation[] }>();

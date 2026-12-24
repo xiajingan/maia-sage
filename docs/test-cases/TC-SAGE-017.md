@@ -27,4 +27,4 @@ US-014 AC-05、07 至 19，US-015 AC-01 至 04、06 至 10，US-044 AC-12 至 19
 ## 测试代码
 
 - [编排与另存校验](../../tests/automation.test.ts)、[多步动作与读取端点](../../tests/flow-settings.test.ts)、[区域换算](../../tests/region-percent.test.ts)。
-- [Chrome 资产与任务用例](../../scripts/check-plugins-browser.mjs)，执行 `pnpm check:plugins-browser`。
+- [Chrome 资产与任务用例](../../scripts/check-automation-browser.mjs)，执行 `pnpm check:automation-browser`。

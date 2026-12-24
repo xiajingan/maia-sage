@@ -19,4 +19,4 @@ US-014 AC-09，US-015 AC-01、AC-03、AC-04、AC-06、AC-07 的工作区定义�
 
 ## 测试代码
 
-[操作与参数](../../tests/flow-settings.test.ts)、[动作编辑](../../tests/work-plugins.test.ts)、[资产浏览器回归](../../scripts/check-plugins-browser.mjs)。真实发布权限与依赖由 Mud 验证。
+[操作与参数](../../tests/flow-settings.test.ts)、[动作编辑](../../tests/action-editor.test.ts)、[资产浏览器回归](../../scripts/check-automation-browser.mjs)。真实发布权限与依赖由 Mud 验证。

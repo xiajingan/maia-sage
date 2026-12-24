@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { WorkApi } from "../../api/work-plugins";
+import type { AutomationCatalogApi } from "../../api/automation-catalog";
 import Button from "primevue/button";
 import QRCode from "qrcode";
 import {
@@ -21,11 +21,11 @@ import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { createWecomPage } from "./wecom-page";
 import { corporationLabel, hasConfirmedWecomInstallation } from "./corporation-label";
-import WecomOperations from "../plugins/WecomOperations.vue";
+import WecomOperations from "../actions/WecomOperations.vue";
 import WecomInstallationFacts from "./WecomInstallationFacts.vue";
 import { installationStatus } from "./wecom-status";
 const props = defineProps<{
-  api: WecomApi & {work?:WorkApi};
+  api: WecomApi & {work?:AutomationCatalogApi};
   session: ReturnType<typeof createSessionController>;
   workspaceId: string;
   returnOperationId?: string;

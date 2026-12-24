@@ -29,5 +29,5 @@ US-014 AC-12。
 
 ## 测试代码
 
-- `scripts/check-plugins-browser.mjs` — TC-SAGE-012 浏览器路径
+- `scripts/check-automation-browser.mjs` — TC-SAGE-012 浏览器路径
 - `tests/wecom-operations.test.ts` — TC-SAGE-012 实例隔离

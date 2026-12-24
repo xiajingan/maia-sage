@@ -418,14 +418,13 @@ const taskPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="ut
 ${css}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(4)}<main>${taskContent}</main></div></body></html>`;
 
 const authoringContent = readFileSync(new URL("scripts/prototypes/action-editor.html", root), "utf8");
-const authoringStyles = readFileSync(new URL("src/features/plugins/plugin-authoring.css", root), "utf8");
+const authoringStyles = readFileSync(new URL("src/features/actions/action-editor.css", root), "utf8");
 const authoringPrototype = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Action 与 Resource · Maia 原型</title><style>${tokens}
 ${css}
 ${authoringStyles}</style></head><body><header class="topbar"><div class="topbar-inner">${brand}</div></header><div class="workspace-layout">${sidebar(5)}<main id="main" tabindex="-1">${authoringContent}</main></div></body></html>`;
 
 for (const [name, content] of [
-  ["action-editor", authoringPrototype
-    .replace("</style>", () => readFileSync(new URL("src/features/plugins/work-plugins.css",root),"utf8")+"</style>")],
+  ["action-editor", authoringPrototype],
   ["task-execution", `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>任务执行</title><style>${tokens}\n${css}\n${mobileStyles}</style><body>${executionContent}</body></html>`],
   ["tasks", taskPrototype],
   ["personal-workspace", html],

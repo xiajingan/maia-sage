@@ -21,4 +21,4 @@ US-015 与[模板创建任务](../../../docs/architecture/execution-template.md#
 ## 测试代码
 
 - [命令与响应](../../tests/execution-tasks.test.ts)、[账号与客户查询](../../tests/task-options.test.ts)。
-- [Chrome 双目标提交](../../scripts/check-plugins-browser.mjs)、[切换与未知结果](../../scripts/check-wecom-send.mjs)、[任务导航](../../scripts/check-terminal-browser.mjs)。使用合成响应，不联系客户。
+- [Chrome 双目标提交](../../scripts/check-automation-browser.mjs)、[切换与未知结果](../../scripts/check-wecom-send.mjs)、[任务导航](../../scripts/check-terminal-browser.mjs)。使用合成响应，不联系客户。
