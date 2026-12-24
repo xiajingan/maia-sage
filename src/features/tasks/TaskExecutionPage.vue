@@ -182,30 +182,25 @@ onBeforeUnmount(() => {
         >
           <strong>{{ task.recipient }}</strong>
         </p>
-        <p
-          v-if="task.text"
-          class="mobile-label mobile-field-title"
-        >
-          待发送正文
-        </p>
-        <p
-          v-if="task.text"
-          class="mobile-message"
-        >
-          {{ task.text }}
-        </p>
-        <button
-          v-if="task.stage === 'running' && task.text"
-          type="button"
-          class="mobile-primary primary"
-          :data-component-id="task.componentId"
-          :disabled="task.recipientKind === 'internal' || page?.busy.value || page?.draftConfirmed.value"
-          :data-anchor="action === 'sidebar_draft' ? action : undefined"
-          :aria-label="action === 'sidebar_draft' ? anchor?.label(task) : undefined"
-          @click="page?.fillDraft()"
-        >
-          {{ task.buttonLabel }}
-        </button>
+        <template v-if="task.stage === 'running' && task.text">
+          <p class="mobile-label mobile-field-title">
+            待发送正文
+          </p>
+          <p class="mobile-message">
+            {{ task.text }}
+          </p>
+          <button
+            type="button"
+            class="mobile-primary primary"
+            :data-component-id="task.componentId"
+            :disabled="task.recipientKind === 'internal' || page?.busy.value || page?.draftConfirmed.value"
+            :data-anchor="action === 'sidebar_draft' ? action : undefined"
+            :aria-label="action === 'sidebar_draft' ? anchor?.label(task) : undefined"
+            @click="page?.fillDraft()"
+          >
+            {{ task.buttonLabel }}
+          </button>
+        </template>
         <p
           v-if="guidance || page?.message.value || page?.busy.value"
           role="status"

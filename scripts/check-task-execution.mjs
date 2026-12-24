@@ -212,6 +212,8 @@ try {
   await link.click();
   await expect(open).toBeVisible();
   await expect(marker).toHaveCount(0);
+  // A nonempty text in a preparing snapshot must never expose the sidebar draft.
+  await expect(page.locator(".mobile-message")).toHaveCount(0);
   await capture("active");
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await open.scrollIntoViewIfNeeded();
@@ -268,6 +270,8 @@ try {
   profileAvailable = true;
   await page.goto(origin+"/task-execution");
   await expect(fill).toBeVisible();
+  await expect(page.getByText("林禾", { exact: true })).toBeVisible();
+  await capture("draft");
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), []);
   await page.evaluate(() => { globalThis.customer = "customer-b"; });
   await fill.click();
