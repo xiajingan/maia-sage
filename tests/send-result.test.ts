@@ -80,7 +80,7 @@ test("待办完成与发送状态独立，Mint 明确值优先，未知和已完
   expect(sendStatus(done)).toBe("unknown");
   expect(sendResultHint(done)).toContain("请勿重复发送");
   const succeeded = { ...old.execution, status: "succeeded", actionStatus: "succeeded", steps: [] } as const;
-  for (const state of ["sent", "not_sent", "unknown"]) {
+  for (const state of ["sent", "not_sent", "unknown"] as const) {
     const detail = { ...done, sendStatus: state, execution: { ...succeeded, steps: [] } };
     expect(sendStatus(detail)).toBe(state);
     expect(canRetryTask(detail)).toBe(false);
@@ -88,7 +88,7 @@ test("待办完成与发送状态独立，Mint 明确值优先，未知和已完
   }
   const failed = { ...old, canRetry: true };
   expect(canRetryTask(failed)).toBe(true);
-  const uncertain = { ...failed, sendStatus: "unknown" };
+  const uncertain = { ...failed, sendStatus: "unknown" as const };
   expect(canRetryTask(uncertain)).toBe(false);
 });
 

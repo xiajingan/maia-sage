@@ -319,3 +319,26 @@ test("侧栏从等待许可到可填入只等一秒，无需页面预签名", as
   expect(start).not.toHaveBeenCalled();
   page.dispose();
 });
+
+test("模板侧栏核对后才能取得正文，A 确认后只显示 B，不自动打开", async () => {
+  const a = { ...task, stage: "running", step: "none", viewRevision: 3, text: "" } as const;
+  const b = { ...task, recipient: "客户 B", executionId: "702", recipientRef: "customer-b", viewRevision: 4 };
+  const read = vi.fn().mockResolvedValueOnce({ ...fixture, currentTask: a })
+    .mockResolvedValueOnce({ account, currentTask: { ...a, step: "sidebar_draft", text: "正文" } })
+    .mockResolvedValue({ account, currentTask: b });
+  const launch = vi.fn().mockResolvedValue({ launch: { ...fixture.hostConfig, recipientKind: task.recipientKind,
+    recipientRef: task.recipientRef, handoffReceipt: "e".repeat(64), attemptId: "71", invocationId: "a", text: "正文" } });
+  const apply = vi.fn(async (_launch, _signal, _step, _text, dispatch) => dispatch());
+  const confirm = vi.fn().mockResolvedValue({ confirmed: true });
+  const page = createTaskExecutionPage({ getWecomTaskExecution: read, launchWecomTaskStep: launch,
+    confirmWecomTaskStep: confirm }, "context", account, { apply, inspect: async () => "sidebar" });
+  await page.refresh();
+  expect(read.mock.calls[1]?.[0].sidebarRecipient).toBe("customer-a");
+  await page.fillDraft();
+  expect(launch.mock.calls[0]?.[0].viewRevision).toBe(3);
+  expect(confirm.mock.calls[0]?.[0]).toMatchObject({ attemptId: "71", invocationId: "a" });
+  expect(page.task.value?.recipient).toBe("客户 B");
+  expect(page.action.value).toBe("open_chat");
+  expect(apply).toHaveBeenCalledTimes(1);
+  page.dispose();
+});

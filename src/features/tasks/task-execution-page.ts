@@ -7,7 +7,8 @@ import { executeTaskAnchor, resolveAnchor, type ApplyAnchor } from "./task-ancho
 type Api = Pick<TaskExecutionApi, "getWecomTaskExecution" | "launchWecomTaskStep" | "confirmWecomTaskStep">;
 type View = Awaited<ReturnType<Api["getWecomTaskExecution"]>>;
 type Task = NonNullable<View["currentTask"]>;
-type Host = { apply: ApplyAnchor };
+type Host = { apply: ApplyAnchor; inspect?: (config: NonNullable<View["hostConfig"]>, signal: AbortSignal,
+  recipient: string) => Promise<import("./task-anchors").TaskHost> };
 
 export function createTaskExecutionPage(api: Api, context: string, identity: View["account"], adapter: Host) {
   const account = shallowRef<View["account"]>(identity);
@@ -69,12 +70,23 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       if (!dispatched && !draftConfirmed.value) clearWork();
     }
     try {
-      const view = initial ?? await api.getWecomTaskExecution({ context, includeInternal: true, includeLaunch:true }, signal);
+      let view = initial ?? await api.getWecomTaskExecution({ context, includeInternal: true, includeLaunch:true }, signal);
       if (signal.aborted) return;
       // The OAuth identity remains the boundary of this document, even after a binding change.
       const sameAccount = (next: View["account"]) => next.state !== "bound" ||
         (identity.state === "bound" && next.accountId === identity.accountId && next.memberId === identity.memberId);
       if (!sameAccount(view.account)) return deny();
+      const first = view.currentTask;
+      if (first?.viewRevision !== undefined && first.stage === "running" && view.hostConfig && adapter.inspect) {
+        const host = await adapter.inspect(view.hostConfig, signal, first.recipientRef);
+        if (signal.aborted) return;
+        if (host === "sidebar") {
+          view = await api.getWecomTaskExecution({ context, includeInternal: true, includeLaunch:true,
+            sidebarRecipient: first.recipientRef }, signal);
+          if (signal.aborted) return;
+          if (!sameAccount(view.account)) return deny();
+        }
+      }
       const current = view.account.state === "bound" ? view.currentTask : null;
       const previous = task.value;
       const sameAttempt = previous && current && previous.taskId === current.taskId &&
@@ -121,6 +133,11 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       message.value = "尚未获得本轮填入许可，请等待任务更新。";
       return;
     }
+    if (current.viewRevision !== undefined) {
+      clearTimeout(timer);
+      read?.abort();
+      read = undefined;
+    }
     const request = new AbortController();
     operation = request;
     busy.value = true;
@@ -134,6 +151,11 @@ export function createTaskExecutionPage(api: Api, context: string, identity: Vie
       if (!signal.aborted) {
         draftConfirmed.value = draft;
         message.value = result;
+        if (current.viewRevision !== undefined) {
+          ready.value = false;
+          if (draft) task.value = undefined;
+          if (foreground) await refresh(false);
+        }
       }
     } catch (error) {
       if (signal.aborted) return;

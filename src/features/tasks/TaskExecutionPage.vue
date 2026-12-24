@@ -10,7 +10,7 @@ import { loadWecomSdk } from "../contacts/wecom-sdk";
 import { legacyTaskExecutionPath, readWecomAccountEntry, taskExecutionPath, wecomAccountPath, wecomAuthorizationDestination } from "../terminals/wecom-binding-route";
 import { forgetTaskDocument, rememberTaskDocument, resumeTaskDocument } from "./task-session";
 import { taskAnchor } from "./task-anchors";
-import { applyTaskStep } from "./task-host";
+import { applyTaskStep, inspectTaskHost } from "./task-host";
 import { createTaskExecutionPage } from "./task-execution-page";
 
 type Session = Awaited<ReturnType<TaskExecutionApi["completeWecomAccountAuthorization"]>>;
@@ -52,6 +52,9 @@ const guidance = computed(() => {
   if (!task.value || page.value?.busy.value || page.value?.message.value) return "";
   if (anchor.value) return anchor.value.guidance(task.value);
   if (task.value.actionVersion !== 2) return "本次执行由 Celt 按原版本处理。";
+  if (task.value.waitingReason === "occupied") return "正在完成上一位联系人的操作，请稍候。";
+  if (task.value.waitingReason === "review") return "上一次操作的结果待核实，请勿重复操作。";
+  if (task.value.waitingReason === "wrong_host") return "请进入对应客户的聊天侧栏。";
   if (task.value.step === "none") return task.value.stage === "preparing"
     ? "本轮打开会话入口暂不可用。请刷新当前任务，或查看任务执行结果。" : "等待本轮填入许可。";
   return task.value.recipientKind === "internal"
@@ -80,6 +83,8 @@ async function enter() {
     emit("authenticated", result);
     const windows = /\bWindows NT\b/i.test(globalThis.navigator.userAgent);
     page.value = createTaskExecutionPage(api, result.context, result.account, {
+      inspect: async (signature, signal, recipient) =>
+        inspectTaskHost((await loadWecomSdk()).wx, signature, signal, recipient, windows),
       apply: async (launch, request, step, text, dispatch) =>
         applyTaskStep((await loadWecomSdk()).wx, launch, request, step, windows, text, dispatch),
     });
@@ -165,11 +170,12 @@ onBeforeUnmount(() => {
           :key="task.executionId"
           type="button"
           class="mobile-target"
+          :data-component-id="task.componentId"
           :data-anchor="action"
           :aria-label="anchor?.label(task)"
           @click="page?.perform()"
         >
-          <strong>{{ task.recipient }}</strong><span>打开会话 ›</span>
+          <strong>{{ task.recipient }}</strong><span>{{ task.buttonLabel || "打开会话" }} ›</span>
         </button>
         <p
           v-else
@@ -177,21 +183,29 @@ onBeforeUnmount(() => {
         >
           <strong>{{ task.recipient }}</strong>
         </p>
-        <p class="mobile-label mobile-field-title">
+        <p
+          v-if="task.text"
+          class="mobile-label mobile-field-title"
+        >
           待发送正文
         </p>
-        <p class="mobile-message">
+        <p
+          v-if="task.text"
+          class="mobile-message"
+        >
           {{ task.text }}
         </p>
         <button
+          v-if="task.viewRevision === undefined || (task.stage === 'running' && task.text)"
           type="button"
           class="mobile-primary primary"
+          :data-component-id="task.componentId"
           :disabled="task.recipientKind === 'internal' || page?.busy.value || page?.draftConfirmed.value"
           :data-anchor="action === 'sidebar_draft' ? action : undefined"
           :aria-label="action === 'sidebar_draft' ? anchor?.label(task) : undefined"
           @click="page?.fillDraft()"
         >
-          填入聊天输入框
+          {{ task.viewRevision !== undefined ? task.buttonLabel : "填入聊天输入框" }}
         </button>
         <p
           v-if="guidance || page?.message.value || page?.busy.value"

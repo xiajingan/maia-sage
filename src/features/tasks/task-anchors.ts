@@ -60,15 +60,17 @@ export async function executeTaskAnchor(api: Handoff, context: string, current: 
   const anchor = taskAnchor(step);
   if (!step || !anchor) throw new Error("当前任务不能执行本次操作");
   const input = { context, taskId: current.taskId, executionId: current.executionId, recipientKind: current.recipientKind, step };
+  const execution = current.viewRevision === undefined ? input :
+    { ...input, viewRevision: current.viewRevision, recipientRef: current.recipientRef };
   signal.throwIfAborted();
   // Older task views may still require an explicit one-use launch.
-  const launch = current.launch ?? (await api.launchWecomTaskStep(input, signal)).launch;
+  const launch: Launch = current.launch ?? (await api.launchWecomTaskStep(execution, signal)).launch;
   if(current.launch && launch.expiresAt<=Date.now())throw new Error("当前待办已过期");
   signal.throwIfAborted();
   issued();
   if (launch.recipientKind !== current.recipientKind || launch.recipientRef !== current.recipientRef) throw new Error("目标已变更");
   let dispatched = false;
-  await apply(launch, signal, step, current.text, () => {
+  await apply(launch, signal, step, launch.text ?? current.text, () => {
     signal.throwIfAborted();
     if(current.launch && launch.expiresAt<=Date.now())throw new Error("当前待办已过期");
     if (dispatched) throw new Error("本次交接已调用");
@@ -77,6 +79,14 @@ export async function executeTaskAnchor(api: Handoff, context: string, current: 
   });
   signal.throwIfAborted();
   if (!dispatched) throw new Error("未调用宿主能力");
-  await api.confirmWecomTaskStep({ ...input, handoffReceipt: launch.handoffReceipt }, signal);
+  const callback = { ...execution, handoffReceipt: launch.handoffReceipt,
+    ...(launch.invocationId && launch.attemptId && { invocationId: launch.invocationId, attemptId: launch.attemptId }) };
+  try {
+    await api.confirmWecomTaskStep(callback, signal);
+  } catch (error) {
+    // Only an idempotent receipt may be retried. Never replay the SDK operation.
+    if (!launch.invocationId || signal.aborted) throw error;
+    await api.confirmWecomTaskStep(callback, signal);
+  }
   return anchor.confirmed;
 }

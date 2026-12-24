@@ -92,7 +92,7 @@ try {
     if (url.pathname.startsWith("/api/")) {
       const body = route.request().postDataJSON();
       assert.equal(route.request().headers().authorization, undefined);
-      switch (url.pathname.replace("/api/mud/v1/wecom/account/", "").replace("/api/mint/v1/wecom/account/","")) {
+      switch (url.pathname.replace("/api/mud/v1/wecom/account/", "").replace("/api/stem/v2/h5/","")) {
         case "authorize":
           returnTo = body.returnTo ?? "/account";
           assert(["/account", "/account/exec/", "/task-execution"].includes(returnTo));
@@ -113,7 +113,7 @@ try {
           assert.equal(body.context, context);
           assert.equal(body.includeInternal,true);
           assert.equal(body.includeLaunch,true);
-          assert.equal(url.pathname,"/api/mint/v1/wecom/account/execution");
+          assert.equal(url.pathname,"/api/stem/v2/h5/execution");
           assert.notEqual(body.includeHostConfig, true, "ordinary reads do not pre-sign the host");
           executionPages.push(route.request().headers()["x-maia-wecom-page"]);
           reads++;
@@ -123,7 +123,7 @@ try {
           launches.push(body);
           return route.fulfill({ json: { launch: { ...hostConfig, recipientKind: task.recipientKind, recipientRef: task.recipientRef, handoffReceipt: receipt } } });
         case "execution/confirm":
-          assert.equal(url.pathname, "/api/mint/v1/wecom/account/execution/confirm");
+          assert.equal(url.pathname, "/api/stem/v2/h5/execution/confirm");
           confirmations.push(body);
           return route.fulfill({ json: { confirmed: true } });
         default: throw new Error("Unexpected API " + url.pathname);
