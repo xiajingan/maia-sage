@@ -48,6 +48,14 @@ function destination(b: Branch) {
     return "✕ 失败结束 · " + (props.label ?? "分支");
   return "继续";
 }
+// A path takes as many columns as its widest simultaneous fork.
+function columns(steps: Step[] = []): number {
+  if (!steps.length) return 0.5;
+  return steps.reduce((width, step) =>
+    step.kind === "condition"
+      ? Math.max(width, columns(step.condition.on_true.steps) + columns(step.condition.on_false.steps))
+      : width, 1);
+}
 const edges = computed(() =>
   [...props.steps, undefined].map((step, i) => {
     const before = props.steps[i - 1];
@@ -96,7 +104,10 @@ const edges = computed(() =>
           <span aria-hidden="true" /><small v-if="afterCondition">在上层添加</small>
         </button>
       </div>
-      <small v-else-if="afterCondition">两侧均结束或回跳，无法在此追加步骤。</small>
+      <small
+        v-else-if="afterCondition"
+        class="flow-closed"
+      >两侧均结束或回跳，无法在此追加步骤。</small>
       <template v-if="step">
         <slot :node="nodes.get(step.id)!" />
         <div
@@ -109,6 +120,10 @@ const edges = computed(() =>
             role="group"
             class="flow-lane"
             :class="{ returning: returns(step.condition[lane.key]) }"
+            :style="{
+              '--columns': columns(step.condition[lane.key].steps),
+              '--opposite': columns(step.condition[lane.key === 'on_true' ? 'on_false' : 'on_true'].steps),
+            }"
             :aria-label="caption(step.id) + ' · ' + lane.name + '分支'"
           >
             <strong><span v-if="branch">{{ nodes.get(step.id)?.num }} · </span>{{ lane.name }}</strong>
@@ -134,14 +149,15 @@ const edges = computed(() =>
       <button
         v-else-if="branch && owner && reachable"
         class="flow-stop"
+        :aria-label="destination(branch)"
         :class="branch.action"
         type="button"
         @click="emit('select', owner, side!)"
       >
-        {{ destination(branch) }}
+        {{ branch.action === "stop_failure" ? "✕ 失败结束" : destination(branch) }}
       </button>
       <slot
-        v-else-if="!branch && reachable"
+        v-else-if="!branch"
         :node="nodes.get('outputs')!"
       />
     </template>

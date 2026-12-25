@@ -659,27 +659,27 @@ export function useActionFlow(
       retryable(operation(step.type))
     );
   }
-  const defaults = computed(() => {
-    const result: string[] = [];
-    function add(name: string, mapping?: Flow["output_mapping"]) {
-      for (const [key, output] of Object.entries(flow.value.outputs))
-        if (!mapping?.[key])
-          result.push(
-            name +
-              " · " +
-              key +
-              " = " +
-              (output.type === "boolean" ? "false" : "null"),
-          );
-    }
-    if (continues(flow.value.steps)) add("主流程", flow.value.output_mapping);
+  // Field declarations are shared. Each successful path owns its own mapping.
+  const successExits = computed(() => {
+    const result: { id: string; name: string; side?: string; branch?: Branch }[] = [];
+    if (continues(flow.value.steps)) result.push({ id: "outputs", name: "主流程" });
     for (const { step, caption, reachable } of rows.value) {
       if (!reachable || step.kind !== "condition") continue;
       for (const { key, name } of sides) {
-        const b = step.condition[key];
-        if (b.action === "stop_success" && continues(b.steps))
-          add(caption + " · " + name, b.output_mapping);
+        const branch = step.condition[key];
+        if (branch.action === "stop_success" && continues(branch.steps))
+          result.push({ id: step.id, name: caption + " · " + name, side: name, branch });
       }
+    }
+    return result;
+  });
+  const defaults = computed(() => {
+    const result: string[] = [];
+    for (const { name, branch } of successExits.value) {
+      const mapping = (branch ?? flow.value).output_mapping;
+      for (const [key, output] of Object.entries(flow.value.outputs))
+        if (!mapping?.[key])
+          result.push(name + " · " + key + " = " + (output.type === "boolean" ? "false" : "null"));
     }
     return result;
   });
@@ -1005,6 +1005,7 @@ export function useActionFlow(
     rows,
     row,
     defaults,
+    successExits,
     destinations,
     candidates,
     fragment,

@@ -26,6 +26,7 @@ import {
   sides,
   type Branch,
 } from "./flow-branches";
+import FlowViewport from "./FlowViewport.vue";
 import FlowPath from "./FlowPath.vue";
 import StepPicker from "./StepPicker.vue";
 
@@ -88,6 +89,7 @@ const {
   rows,
   row,
   defaults,
+  successExits,
   destinations,
   fragment,
   target,
@@ -233,13 +235,9 @@ const nodes = computed(() => [
   {
     id: "inputs",
     timing: "",
-    num: "始",
-    name: "开始",
-    tag: flow.value.builtin
-      ? "入口参数"
-      : flow.value.kind === "sub_action"
-        ? "调用参数"
-        : "任务参数",
+    num: "开始",
+    name: "输入定义",
+    tag: Object.keys(flow.value.inputs).length + " 项",
     summary:
       [
         ...Object.entries(flow.value.inputs).map(
@@ -299,14 +297,12 @@ const nodes = computed(() => [
   {
     id: "outputs",
     timing: "",
-    num: "终",
-    name: "✓ 成功结束",
-    tag: "返回结果",
-    summary:
-      Object.keys(flow.value.outputs)
-        .map(fieldName)
-        .filter(Boolean)
-        .join(" · ") || "暂无输出",
+    num: continues(flow.value.steps) ? "✓ 成功结束" : "共用",
+    name: "输出定义",
+    tag: Object.keys(flow.value.outputs).length + " 项",
+    summary: Object.entries(flow.value.outputs)
+      .map(([key, value]) => fieldName(key) + " · " + typeName(value.type))
+      .join("、") || "暂无输出",
   },
 ]);
 const nodeMap = computed(() => new Map(nodes.value.map((n) => [n.id, n])));
@@ -408,7 +404,21 @@ function focusIssue(publishing = true, silent = false) {
   if (issue) void locateIssue(issue);
   return !!issue;
 }
-async function locateIssue(issue: { id: string; field: string }) {
+function outputLocation(issue: { id: string; field: string }) {
+  const exit = successExits.value.find(e => e.id === issue.id &&
+    (e.side ? issue.field.startsWith(e.side + " · ") : Object.hasOwn(flow.value.outputs, issue.field)));
+  if (!exit) return issue;
+  const field = exit.side ? issue.field.slice((exit.side + " · ").length) : issue.field;
+  return { id: "outputs", field: exit.name + " · " + field };
+}
+function selectExit(id: string, side: string) {
+  const exit = successExits.value.find(e => e.id === id && e.side === side);
+  if (!exit) return locateIssue({ id, field: side });
+  const key = Object.keys(flow.value.outputs)[0];
+  return key ? locateIssue({ id, field: side + " · " + key }) : select("outputs");
+}
+async function locateIssue(target: { id: string; field: string }) {
+  const issue = outputLocation(target);
   await select(issue.id);
   const panel = inspector.value;
   const field = Array.from(
@@ -620,49 +630,51 @@ defineExpose({ focusIssue, select });
         </button>
       </div>
       <small v-if="defaults.length">成功出口未赋值，将使用默认值 · {{ defaults.join("、") }}</small>
-      <button
-        v-if="!continues(flow.steps)"
-        type="button"
-        @click="select('outputs')"
-      >
-        管理共享输出定义
-      </button>
-      <FlowPath
-        v-slot="{ node }"
-        :nodes="nodeMap"
-        :steps="flow.steps"
-        :caption="caption"
-        :can-insert="!readOnly && rows.length < 64"
-        @insert="add"
-        @select="(id, field) => locateIssue({ id, field })"
-      >
-        <button
-          :key="node.id"
-          :data-node="node.id"
-          type="button"
-          class="flow-node"
-          :class="{
-            'branch-node': row(node.id)?.parent,
-            'success-end': node.id === 'outputs',
-          }"
-          :aria-pressed="node.id === selected"
-          @click="select(node.id)"
+      <FlowViewport :selected="selected">
+        <FlowPath
+          v-slot="{ node }"
+          :nodes="nodeMap"
+          :steps="flow.steps"
+          :caption="caption"
+          :can-insert="!readOnly && rows.length < 64"
+          @insert="add"
+          @select="selectExit"
         >
-          <span>{{ node.num }}</span><span><strong>{{ node.name }}</strong><small>{{ node.summary }}</small><small v-if="node.timing">{{ node.timing }}</small></span>
-          <StatusText
-            :label="
-              displayed.some((i) => i.id === node.id) ? '待修正' : node.tag
-            "
-            :tone="
-              displayed.some((i) => i.id === node.id)
-                ? 'warning'
-                : node.id === selected
-                  ? 'success'
-                  : 'neutral'
-            "
-          />
-        </button>
-      </FlowPath>
+          <button
+            :key="node.id"
+            :data-node="node.id"
+            type="button"
+            class="flow-node"
+            :class="{
+              'branch-node': row(node.id)?.parent,
+              'definition-node': node.id === 'outputs' || node.id === 'inputs',
+              'success-end': node.id === 'outputs' && continues(flow.steps),
+              'shared-end': node.id === 'outputs' && !continues(flow.steps),
+              'decision-node': node.tag === '判断',
+            }"
+            :title="[node.name, node.summary, node.timing].filter(Boolean).join('\n')"
+            :aria-pressed="node.id === selected"
+            @click="select(node.id)"
+          >
+            <span class="flow-number">{{ node.num }}</span>
+            <strong>{{ node.name }}</strong>
+            <small class="node-summary">{{ node.summary }}</small>
+            <small v-if="node.timing">{{ node.timing }}</small>
+            <StatusText
+              :label="
+                displayed.some((i) => outputLocation(i).id === node.id) ? '待修正' : node.tag
+              "
+              :tone="
+                displayed.some((i) => outputLocation(i).id === node.id)
+                  ? 'warning'
+                  : node.id === selected
+                    ? 'success'
+                    : 'neutral'
+              "
+            />
+          </button>
+        </FlowPath>
+      </FlowViewport>
       <small v-if="!readOnly && rows.length >= 64">每个动作最多 64 个步骤。</small>
     </section>
     <aside
@@ -730,7 +742,7 @@ defineExpose({ focusIssue, select });
           </button>
         </div>
         <p
-          v-for="(issue, n) in displayed.filter((i) => i.id === selected)"
+          v-for="(issue, n) in displayed.filter((i) => outputLocation(i).id === selected)"
           :key="n"
           role="alert"
           class="authoring-issue"
@@ -797,7 +809,7 @@ defineExpose({ focusIssue, select });
           </fieldset>
         </template>
         <template v-else-if="selected === 'outputs'">
-          <h3>共享输出定义</h3>
+          <small v-if="!successExits.length">没有可达的成功出口，当前仅能编辑字段定义。</small>
           <button
             v-if="!continues(flow.steps) && flow.output_mapping"
             type="button"
@@ -805,7 +817,7 @@ defineExpose({ focusIssue, select });
           >
             移除不可达的主流程赋值
           </button>
-          <small>每个成功出口单独赋值。未赋值的布尔字段返回 false，其他字段返回
+          <small>按字段为各成功出口赋值，只能引用该路径可用的结果。未赋值的布尔字段返回 false，其他字段返回
             null。</small>
           <label
             v-if="flow.kind === 'sub_action' || flow.lookup_output"
@@ -848,12 +860,13 @@ defineExpose({ focusIssue, select });
               :allow-match="flow.kind === 'sub_action'"
             />
             <BranchValue
-              v-if="continues(flow.steps)"
-              name="主流程"
+              v-for="path in successExits"
+              :key="path.name"
+              :name="path.name"
               :field="key"
               :output="out"
-              :model-value="flow"
-              :options="sources('outputs', out.type, undefined, true)"
+              :model-value="path.branch ?? flow"
+              :options="sources(path.id, out.type, path.branch, true)"
               :describe="describe"
             />
             <button
@@ -1001,12 +1014,9 @@ defineExpose({ focusIssue, select });
           <h3>{{ step.kind === "condition" ? "条件判断" : "参数映射" }}</h3>
           <FlowCondition
             v-if="step.kind === 'condition'"
-            :id="step.id"
             :key="step.id"
             v-model="step.condition"
-            :sources="sources"
             :options="sources(step.id)"
-            :outputs="flow.outputs"
             :caption="caption"
             :describe="describe"
             :destinations="
@@ -1015,6 +1025,7 @@ defineExpose({ focusIssue, select });
                 name: caption(s.id) + ' · ' + title(s),
               }))
             "
+            @assign="selectExit(step.id, $event)"
             @add="
               (key) => {
                 if (step?.kind === 'condition') {

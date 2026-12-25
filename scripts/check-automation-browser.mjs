@@ -505,7 +505,8 @@ try {
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: /打开子动作$/ }).click();
   await button("定位搜索结果点击步骤").click();
-  await expect(page.getByRole("combobox", { name: "工作环境" })).toBeDisabled();
+  await expect(page.getByRole("combobox", { name: "工作环境" })).toHaveCount(0);
+  await expect(page.locator(".asset-heading")).toContainText("工作环境 · 企业微信");
   await button("修改步骤名称").click();
   await page.getByLabel("步骤名称", { exact:true }).fill("进入应用");
   await page.keyboard.press("Enter");
@@ -579,6 +580,14 @@ try {
   await expect(page.getByText(/系统专用/)).toBeVisible();
   await button("返回执行动作").click();
   await button("新建动作").click();
+  await button("Windows 通用").click();
+  await expect(page.locator(".asset-heading")).toContainText("工作环境 · Windows 通用");
+  await page.reload();
+  await expect(page.locator(".asset-heading")).toContainText("工作环境 · Windows 通用");
+  await button("返回执行动作").click();
+  await button("新建动作").click();
+  await button("企业微信").click();
+  await expect(page.locator(".asset-heading")).toContainText("工作环境 · 企业微信");
   await page.getByLabel("动作名称").fill("我的动作");
   await button("保存草稿").click();
   await expect(page).toHaveURL(origin + "/workspaces/1/automation/actions/45");
@@ -637,6 +646,61 @@ try {
   await expect(page.getByLabel("插入位置")).toHaveValue("2");
   await page.keyboard.press("Escape");
   await capture("action");
+  await button("关闭配置").click();
+  await page.setViewportSize({ width: 320, height: 800 });
+  const viewport = page.getByRole("region", { name: "流程画布" });
+  const layoutCheck = await viewport.evaluate((el) => ({
+    widths: [...new Set(Array.from(el.querySelectorAll("[data-node]"), n => n.getBoundingClientRect().width))],
+    parallel: [...el.querySelectorAll(".flow-fork")].every(f => {
+      const [a, b] = [...f.children].map(n => n.getBoundingClientRect());
+      return a.top === b.top && a.right <= b.left;
+    }),
+    scrollable: el.scrollWidth > el.clientWidth,
+    contained: document.documentElement.scrollWidth <= globalThis.innerWidth,
+  }));
+  assert.equal(layoutCheck.widths.length, 1);
+  assert.ok(layoutCheck.parallel && layoutCheck.scrollable && layoutCheck.contained);
+  const offset = () => viewport.evaluate(el => el.scrollLeft);
+  await button("向左查看画布").click();
+  await expect.poll(offset).toBe(0);
+  await button("向右查看画布").click();
+  await expect.poll(offset).toBeGreaterThan(0);
+  await button("回到主线").click();
+  await expect.poll(() => viewport.evaluate(el =>
+    Math.abs(el.scrollLeft - (el.scrollWidth - el.clientWidth) / 2),
+  )).toBeLessThan(1);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // Both paths terminate. Edit one return without changing the other.
+  verify.definition = {
+    ...verify.definition,
+    inputs: { flag: { type: "boolean", required: false, default: false } },
+    outputs: { ok: { type: "boolean", description: "结果" } },
+    steps: [{
+      id: "gate", kind: "condition",
+      condition: {
+        logic: "and", clauses: [{ source: "$input.flag", operator: "is_true" }],
+        on_true: { action: "stop_success", output_mapping: { ok: { kind: "literal", value: true } } },
+        on_false: { action: "stop_success" },
+      },
+    }],
+  };
+  await page.goto(origin + "/workspaces/1/automation/actions/2");
+  await expect(viewport.locator("[data-node=inputs]")).toContainText("输入定义");
+  await expect(viewport.locator("[data-node=outputs]")).toContainText("输出定义");
+  await expect(viewport.locator(".stop_success")).toHaveCount(2);
+  await viewport.locator(".stop_success").last().click();
+  const yesValue = page.getByRole("combobox", { name: "第 1 步 · 是 · ok 常量", exact: true });
+  const noMapping = page.getByRole("combobox", { name: /^第 1 步 · 否 · ok ·/ });
+  await expect(noMapping).toBeFocused();
+  await expect(yesValue).toHaveValue("true");
+  await noMapping.selectOption("literal");
+  await expect(page.getByRole("combobox", { name: "第 1 步 · 否 · ok 常量", exact: true })).toHaveValue("false");
+  await expect(yesValue).toHaveValue("true");
+  await expect.poll(() => verify.definition.steps[0].condition.on_false.output_mapping?.ok?.value).toBe(false);
+  await page.reload();
+  await viewport.locator("[data-node=outputs]").click();
+  await expect(yesValue).toHaveValue("true");
+  await expect(noMapping).toHaveValue("literal");
   // TC-SAGE-012
   await page.goto(origin + "/workspaces/1/automation/operations/20");
   await expect(

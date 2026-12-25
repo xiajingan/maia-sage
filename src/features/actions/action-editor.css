@@ -79,7 +79,15 @@
   color: inherit;
   background: var(--color-surface);
 }
+.flow-grid > section {
+  grid-column: 1 / -1;
+}
 .flow-grid > section.flow-column {
+  overflow: clip;
+  --node-width: 13.75rem;
+  --lane-width: calc(var(--node-width) + var(--space-3));
+  grid-column: 1;
+  grid-template-columns: minmax(0, 1fr);
   background:
     radial-gradient(
         var(--color-line) var(--line-thin),
@@ -139,7 +147,7 @@
   display: grid;
   place-items: center;
   position: relative;
-  min-block-size: var(--header-height);
+  min-block-size: calc(var(--touch-target) + var(--space-2));
 }
 .flow-edge:not(.disconnected)::before {
   content: "";
@@ -190,9 +198,9 @@
   background: var(--color-action);
 }
 .flow-fork {
+  overflow: clip;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  inline-size: min(100%, calc(2 * var(--reading-width)));
+  grid-template-columns: max-content max-content;
   padding-block-start: var(--space-4);
   position: relative;
 }
@@ -207,8 +215,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-inline: var(--space-1);
-  min-inline-size: 0;
+  inline-size: calc(var(--lane-width) * var(--columns));
   position: relative;
   font-size: var(--text-small);
 }
@@ -216,56 +223,48 @@
 .flow-lane.returning::after {
   content: "";
   align-self: flex-end;
-  inline-size: calc(50% + var(--space-1));
+  inline-size: 50%;
   block-size: var(--space-4);
   border-inline-start: var(--line-thin) solid var(--color-active-line);
   border-block-start: var(--line-thin) solid var(--color-active-line);
   border-start-start-radius: var(--radius-control);
-  margin-inline-end: calc(-1 * var(--space-1));
 }
 .flow-lane.returning::after {
   flex-grow: 1;
   transform: scaleY(-1);
 }
-.flow-lane:nth-child(2)::before,
-.flow-lane.returning:nth-child(2)::after {
+.flow-lane:nth-child(2)::before {
   align-self: flex-start;
-  margin-inline-start: calc(-1 * var(--space-1));
   transform: scaleX(-1);
 }
+.flow-lane.returning::after {
+  /* From this lane's center to the trunk, even for asymmetric forks. */
+  align-self: center;
+  inline-size: calc(var(--lane-width) * var(--opposite) / 2);
+  translate: 50%;
+}
 .flow-lane.returning:nth-child(2)::after {
+  translate: -50%;
   transform: scale(-1);
 }
 .flow-lane > strong,
 .flow-lane > span {
+  max-inline-size: 100%;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-control);
   background: var(--color-soft);
   color: var(--color-action);
 }
-.flow-lane > .flow-path {
-  inline-size: 100%;
-}
-.flow-lane .flow-fork {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-}
-.flow-lane .flow-fork .flow-lane > strong {
-  align-self: start;
-}
-.flow-lane .flow-fork .flow-lane {
-  background: color-mix(in srgb, var(--color-soft) 40%, transparent);
-  border-radius: var(--radius-control);
-}
-.flow-lane .flow-fork .flow-lane {
-  border-inline-start: var(--line-thin) solid var(--color-line);
-  padding-block: var(--space-2);
-}
-.flow-lane .flow-fork .flow-lane::before,
-.flow-lane .flow-fork .flow-lane::after {
-  display: none;
+.flow-closed {
+  inline-size: var(--node-width);
+  text-align: center;
+  margin-block: var(--space-2);
 }
 .flow-path button.flow-stop {
+  max-inline-size: min(
+    var(--node-width),
+    calc(var(--columns) * var(--lane-width) - var(--space-3))
+  );
   border-width: var(--line-thin);
   overflow-wrap: anywhere;
   white-space: normal;
@@ -274,8 +273,7 @@
   color: var(--color-danger);
   border-color: currentColor;
 }
-.flow-path button.flow-stop.stop_success,
-.flow-path button.flow-node.success-end {
+.flow-path button.flow-stop.stop_success {
   border-radius: var(--radius-pill);
   color: var(--color-success);
   background: var(--color-success-bg);
@@ -284,43 +282,63 @@
   color: var(--color-action);
 }
 .flow-path button.flow-node {
-  inline-size: min(100%, var(--reading-width));
-  position: relative;
+  inline-size: var(--node-width);
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  text-align: start;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
+  text-align: start;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
   background: var(--color-surface);
   border-color: var(--color-line);
   color: var(--color-ink);
   overflow-wrap: anywhere;
+  font-size: var(--text-body);
+  line-height: var(--line-heading);
+}
+.flow-node > .status-text {
+  grid-area: 1 / 2;
+}
+.flow-number {
+  color: var(--color-action);
+  font-size: var(--text-small);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+.flow-node > :is(strong, small) {
+  grid-column: 1 / -1;
+}
+.flow-node:not(.definition-node) .node-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.flow-path button.definition-node {
+  border-color: var(--color-active-line);
+  background: var(--color-soft);
+}
+.flow-path button.success-end {
+  border-color: var(--color-success);
+  background: var(--color-success-bg);
+}
+.success-end .flow-number {
+  color: var(--color-success);
+}
+.flow-path button.shared-end {
+  margin-block-start: var(--space-3);
+  border-style: dashed;
+}
+.flow-path button.decision-node {
+  border-inline-start: var(--line-accent) solid var(--color-action);
 }
 .flow-path button.flow-node[aria-pressed="true"] {
   border-color: var(--color-action);
+  outline: var(--line-thin) solid var(--color-action);
   background: var(--color-soft);
-}
-.flow-node > span:first-child {
-  display: grid;
-  place-items: center;
-  width: var(--space-6);
-  height: var(--space-6);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-muted);
-  color: var(--color-action);
-}
-.flow-node[aria-pressed="true"] > span:first-child {
-  color: var(--color-surface);
-  background: var(--color-action);
 }
 .flow-node:hover {
   outline: var(--line-thin) solid var(--color-active-line);
-}
-.flow-path .flow-lane button.flow-node {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-1);
-  justify-items: start;
 }
 @media (max-width: 68rem) {
   .flow-grid:has(.flow-drawer:not([hidden])) {
@@ -334,19 +352,8 @@
     border-radius: 0;
     background: var(--color-surface);
   }
-  .flow-grid .flow-node {
-    gap: var(--space-1);
-    padding: var(--space-2);
-  }
-  .flow-grid .flow-node > span:last-child {
-    max-inline-size: var(--resource-row-min);
-  }
 }
-@media (min-width: 68rem) and (pointer: fine) {
-  .flow-path button.flow-node {
-    padding-block: var(--space-2);
-  }
-}
+
 .work-dialog {
   width: min(var(--reading-width), calc(100vw - var(--space-6)));
   overflow-wrap: anywhere;
@@ -451,11 +458,6 @@ fieldset.flow-column {
 
 .flow-path .branch-node {
   border-inline-start-color: var(--color-active-line);
-}
-.flow-path .branch-node > span:first-child {
-  font-size: var(--text-small);
-  width: auto;
-  padding-inline: var(--space-2);
 }
 .work-dialog fieldset.work-stack {
   min-inline-size: 0;

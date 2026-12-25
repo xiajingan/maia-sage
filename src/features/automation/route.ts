@@ -17,7 +17,7 @@ const validId = (id: string) =>
   Check(InstallViewSchema.properties.operationId, id);
 export function automationRoute(path: string) {
   const match =
-    /^\/workspaces\/([1-9]\d*)\/automation\/(template|action|resource|operation)s(?:\/([1-9]\d*|new|new-image|new-region))?$/.exec(
+    /^\/workspaces\/([1-9]\d*)\/automation\/(template|action|resource|operation)s(?:\/([1-9]\d*|new|new-windows|new-image|new-region))?$/.exec(
       path,
     );
   if (!match || !validId(match[1]!)) return;
@@ -32,7 +32,7 @@ export function automationRoute(path: string) {
     !validId(id) &&
     (kind === "resource"
       ? !["new-region", "new-image"].includes(id)
-      : id !== "new")
+      : id !== "new" && !(kind === "action" && id === "new-windows"))
   )
     return;
   return { workspaceId: workspaceId!, kind: kind as AssetKind, id };

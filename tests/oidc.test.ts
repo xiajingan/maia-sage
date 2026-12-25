@@ -328,6 +328,8 @@ test("无响应的OIDC发现请求十秒内取消，不导航或无限等待", a
 test("登录恢复只接受工作环境的有效目录和独立资产地址", () => {
   const path = "/workspaces/1/automation/templates/26";
   expect(businessReturnPath(path, config.apiBaseUrl)).toBe(path);
-  for (const invalid of ["plugins", "plugins/default/versions/1", "automation/templates/%2F", "automation/actions/0", "automation/resources/12?secret=3"])
+  const windows = "/workspaces/1/automation/actions/new-windows";
+  expect(businessReturnPath(windows, config.apiBaseUrl)).toBe(windows);
+  for (const invalid of ["automation/templates/new-windows", "automation/resources/new-windows", "plugins", "plugins/default/versions/1", "automation/templates/%2F", "automation/actions/0", "automation/resources/12?secret=3"])
     expect(businessReturnPath("/workspaces/1/" + invalid, config.apiBaseUrl)).toBeUndefined();
 });

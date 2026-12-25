@@ -43,13 +43,13 @@ export function templateIssue(template: Template, compatible: boolean) {
   }
   return "";
 }
-export function newDefinition(kind: AssetKind, image: boolean): Definition {
+export function newDefinition(kind: AssetKind, image: boolean, environment: "wecom" | "windows" = "wecom"): Definition {
   if (kind === "template")
     return { name: "", environment: "wecom", mainAction: null, components: [] };
   if (kind === "action")
     return {
       name: "",
-      environment: "wecom",
+      environment,
       kind: "action",
       inputs: {},
       outputs: {},

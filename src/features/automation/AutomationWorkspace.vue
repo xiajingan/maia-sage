@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Dialog from "primevue/dialog";
 import { computed, onMounted, ref, useTemplateRef } from "vue";
 import type { createSessionController } from "../../auth/session";
 import type { AutomationCatalogApi } from "../../api/automation-catalog";
@@ -66,6 +67,7 @@ const items = computed(() =>
   ),
 );
 const selected = computed(() => items.value.find((item) => item.id === id));
+const choosingEnvironment = ref(false);
 const creating = id?.startsWith("new");
 function load() {
   if (kind === "operation") return ops.refresh();
@@ -183,12 +185,37 @@ onMounted(() =>
           <button
             v-else
             class="primary"
-            @click="open('new')"
+            @click="kind === 'action' ? (choosingEnvironment = true) : open('new')"
           >
             新建{{ title.slice(2) }}
           </button>
         </template>
       </ListToolbar>
+      <Dialog
+        v-if="kind === 'action'"
+        v-model:visible="choosingEnvironment"
+        modal
+        :draggable="false"
+        class="work-dialog"
+        header="选择工作环境"
+      >
+        <p>创建后工作环境固定，决定可用的操作和子动作。</p>
+        <template #footer>
+          <button
+            type="button"
+            @click="open('new-windows')"
+          >
+            Windows 通用
+          </button>
+          <button
+            type="button"
+            class="primary"
+            @click="open('new')"
+          >
+            企业微信
+          </button>
+        </template>
+      </Dialog>
       <table
         v-if="items.length"
         class="work-table"
@@ -277,6 +304,7 @@ onMounted(() =>
       :kind="kind"
       :workspace-id="workspaceId"
       :image="id === 'new-image'"
+      :environment="id === 'new-windows' ? 'windows' : 'wecom'"
       :session="session"
       :api="api"
       :assets="assets"

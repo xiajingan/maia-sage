@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { composite } from "../../ui/action-values";
-import BranchValue from "./BranchValue.vue";
 import {
   operatorNames,
   sides,
@@ -13,21 +12,17 @@ import FlowSourceOptions from "./FlowSourceOptions.vue";
 import {
   binary,
   comparable,
-  type Flow,
   operators,
   type Condition,
   type useActionFlow,
 } from "./action-flow";
 const props = defineProps<{
-  id: string;
-  outputs: Flow["outputs"];
-  sources: ReturnType<typeof useActionFlow>["sources"];
   describe: (path: string) => string;
   options: ReturnType<ReturnType<typeof useActionFlow>["sources"]>;
   destinations: { id: string; name: string }[];
   caption: (id: string) => string;
 }>();
-const emit = defineEmits<{ add: [side: Side]; select: [id: string] }>();
+const emit = defineEmits<{ add: [side: Side]; select: [id: string]; assign: [side: string] }>();
 const condition = defineModel<Condition>({ required: true });
 const names: Record<string, string> = {
   ...operatorNames,
@@ -257,20 +252,10 @@ function reset(clause: Condition["clauses"][number], changed = false) {
       <template v-if="condition[key].action === 'stop_success'">
         <button
           type="button"
-          @click="emit('select', 'outputs')"
+          @click="emit('assign', name)"
         >
-          管理共享输出定义
+          前往输出定义与赋值
         </button>
-        <BranchValue
-          v-for="(out, field) in outputs"
-          :key="field"
-          :name="name"
-          :field="field"
-          :output="out"
-          :model-value="condition[key]"
-          :describe="describe"
-          :options="sources(id, out.type, condition[key], true)"
-        />
       </template>
       <small v-if="condition[key].action === 'stop_failure'">保留失败步骤和原因，不返回业务成功结果。</small>
     </template>

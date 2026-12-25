@@ -193,7 +193,7 @@ test("可视化动作以输入和输出包围有序步骤，显示默认值及�
     }),
   );
   expect(html).toMatch(
-    /开始[\s\S]*打开企业微信[\s\S]*模板定位[\s\S]*点击[\s\S]*成功结束/,
+    /开始[\s\S]*输入定义[\s\S]*打开企业微信[\s\S]*模板定位[\s\S]*点击[\s\S]*成功结束[\s\S]*输出定义/,
   );
   expect(html).toContain("threshold");
   expect(html).toContain("0.9");
@@ -854,7 +854,7 @@ test("条件分支仅可引用本侧前序和主线前序，每个出口单独�
       initialNode: node.id,
     }),
   );
-  expect(html).toContain("管理共享输出定义");
+  expect(html).toContain("前往输出定义与赋值");
   expect(html).toContain("添加是分支步骤");
   expect(html).toContain("包含");
   expect(html).not.toContain("跳过指定步骤");

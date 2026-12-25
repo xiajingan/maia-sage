@@ -133,6 +133,34 @@ function draft(steps: Step[], fragments: Action[] = []) {
     );
   return { flow, editor, render };
 }
+test("双出口结束后仍展示唯一输出定义，集中配置且仅提供对应分支的来源", async () => {
+  const branch = (id: string): Branch => ({
+    action: "stop_success",
+    steps: [find(id)],
+    output_mapping: { count: { kind: "ref", value: "$" + id + ".output.count" } },
+  });
+  const { flow, editor, render } = draft([
+    find("first"),
+    gate("gate", "$first.output.found", branch("left"), branch("right")),
+  ]);
+  flow.value.outputs = { count: { type: "integer", description: "匹配数" } };
+  expect(editor.successExits.value.map(e => e.name)).toEqual(["第 2 步 · 是", "第 2 步 · 否"]);
+  expect(editor.issues.value).toEqual([]);
+  const html = await render("outputs");
+  expect(html.match(/data-node="outputs"/g)).toHaveLength(1);
+  expect(html).toMatch(/输入定义[\s\S]*成功结束[\s\S]*成功结束[\s\S]*输出定义/);
+  expect(html).not.toContain("主流程 · count");
+  const [yes, no] = html.split('data-field="第 2 步 · 是 · count"')[1]!.split('data-field="第 2 步 · 否 · count"');
+  expect(yes).toContain("$left.output.count");
+  expect(yes).not.toContain("$right.output.count");
+  expect(no).toContain("$right.output.count");
+  expect(no).not.toContain("$left.output.count");
+  const gateStep = flow.value.steps[1]!;
+  if (gateStep.kind !== "condition") throw Error();
+  gateStep.condition.on_false = { action: "stop_failure" };
+  expect(editor.successExits.value.map(e => e.name)).toEqual(["第 2 步 · 是"]);
+  expect(await render("outputs")).not.toContain("第 2 步 · 否 · count");
+});
 test("两侧连续编号，递归复制改写本地引用，分支外只可读取判断本身", async () => {
   const nested = gate(
     "inner",
@@ -177,7 +205,7 @@ test("两侧连续编号，递归复制改写本地引用，分支外只可读�
   ]);
   const html = await render("inner");
   expect(html).toContain("2.2.1");
-  expect(html).toContain("管理共享输出定义");
+  expect(html).toContain("前往输出定义与赋值");
   expect(html).not.toMatch(/汇合|采样|循环|跳过指定/);
   const copy = editor.copy("outer");
   if (copy?.kind !== "condition") throw Error();

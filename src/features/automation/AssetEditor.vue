@@ -35,6 +35,7 @@ const props = defineProps<{
   workspaceId: string;
   kind: AssetKind;
   image: boolean;
+  environment?: "wecom" | "windows";
   initial?: Asset;
   items: Asset[];
   api: AutomationCatalogApi;
@@ -60,7 +61,7 @@ const people = useWorkspaceRead<Awaited<ReturnType<AutomationCatalogApi["users"]
 const record = shallowRef(props.initial);
 const draft = ref<Definition>(
   globalThis.structuredClone(
-    props.initial?.definition ?? newDefinition(kind, props.image),
+    props.initial?.definition ?? newDefinition(kind, props.image, props.environment),
   ),
 );
 const baseline = ref(JSON.stringify(draft.value));
@@ -499,6 +500,12 @@ function restore() {
     <header class="work-summary asset-panel">
       <div class="asset-heading">
         <div>
+          <div
+            v-if="flow"
+            class="environment"
+          >
+            <small>工作环境 · {{ flow.environment === "windows" ? "Windows 通用" : "企业微信" }}</small>
+          </div>
           <input
             v-if="!resource"
             v-model="draft.name"
@@ -529,6 +536,14 @@ function restore() {
           </div>
         </div>
         <div class="actions">
+          <label v-if="flow && !flow.builtin && !preset"><input
+            v-model="flow.kind"
+            type="checkbox"
+            true-value="sub_action"
+            false-value="action"
+            :disabled="!editable || locked"
+          >
+            仅作为子动作</label>
           <button
             v-if="template"
             :disabled="!!canvas?.problem || locked"
@@ -643,24 +658,10 @@ function restore() {
       @open="openAction"
     />
     <template v-if="flow">
-      <div class="work-summary asset-panel">
-        <div class="actions">
-          <label class="environment">工作环境<select
-            v-model="flow.environment"
-            :disabled="!editable || locked || !!flow.builtin || !!preset"
-          >
-            <option value="wecom">企业微信</option>
-            <option value="windows">Windows 通用</option>
-          </select></label>
-          <label v-if="!flow.builtin && !preset"><input
-            v-model="flow.kind"
-            type="checkbox"
-            true-value="sub_action"
-            false-value="action"
-            :disabled="!editable || locked"
-          >
-            仅作为子动作</label>
-        </div>
+      <div
+        v-if="ops.failure.value || ops.busy.value"
+        class="work-summary asset-panel"
+      >
         <p
           v-if="ops.failure.value"
           role="alert"
