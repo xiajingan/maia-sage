@@ -463,7 +463,10 @@ try {
   await expect(page.getByRole("dialog")).toContainText("共 2 位目标");
 
   await button("确认创建").click();
-  await page.getByRole("table", { name: "逐位客户结果" }).waitFor();
+  const taskRows = page.getByRole("table", { name: "逐位客户结果" });
+  await expect(taskRows.getByRole("rowheader").first()).toBeVisible();
+  await expect(taskRows.locator("td").first()).toHaveAttribute("data-key", "交接状态");
+  await capture("task-results");
   assert.deepEqual(submitted, [
     {
       requestId: submitted[0].requestId,
@@ -645,8 +648,12 @@ try {
   await button("在判断 2 之后 · 在上层添加").click();
   await expect(page.getByLabel("插入位置")).toHaveValue("2");
   await page.keyboard.press("Escape");
+  await expect(page.locator(".stop_failure").first()).toHaveCSS("border-top-style", "dashed");
+  assert.ok(await page.locator(".flow-edge").evaluateAll((edges) =>
+    edges.length > 0 && edges.every((edge) => globalThis.getComputedStyle(edge, "::after").content !== "none")));
   await capture("action");
   await button("关闭配置").click();
+  await capture("flow-wide");
   await page.setViewportSize({ width: 320, height: 800 });
   const viewport = page.getByRole("region", { name: "流程画布" });
   const layoutCheck = await viewport.evaluate((el) => ({
@@ -661,6 +668,7 @@ try {
   assert.equal(layoutCheck.widths.length, 1);
   assert.ok(layoutCheck.parallel && layoutCheck.scrollable && layoutCheck.contained);
   const offset = () => viewport.evaluate(el => el.scrollLeft);
+  await capture("flow-narrow");
   await button("向左查看画布").click();
   await expect.poll(offset).toBe(0);
   await button("向右查看画布").click();
