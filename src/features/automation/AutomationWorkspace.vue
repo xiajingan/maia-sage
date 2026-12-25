@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RecordPreview } from "../../ui";
 import RecordTable from "../../ui/RecordTable.vue";
 import RecordRow from "../../ui/RecordRow.vue";
 import Dialog from "primevue/dialog";
@@ -7,10 +8,9 @@ import type { createSessionController } from "../../auth/session";
 import type { AutomationCatalogApi } from "../../api/automation-catalog";
 import type { AutomationApi, Asset } from "../../api/automation";
 import type { automationRoute } from "./route";
-import { assetPath, assetNames } from "./route";
-import { useWecomOperations } from "../actions/wecom-operations";
+import { assetPath, assetNames, operationsPath } from "./route";
+import { useOperationCatalog } from "../actions/operation-catalog";
 import WorkOperations from "../actions/WorkOperations.vue";
-import PageNavigation from "../../ui/PageNavigation.vue";
 import PageHeader from "../../ui/PageHeader.vue";
 import ListToolbar from "../../ui/ListToolbar.vue";
 import StatusText from "../../ui/StatusText.vue";
@@ -37,12 +37,11 @@ const emit = defineEmits<{
   back: [path: string];
   task: [id: string, version: number];
 }>();
-const { workspaceId, kind, id, instanceId } = props.route;
-const ops = useWecomOperations(
+const { workspaceId, kind, id } = props.route;
+const ops = useOperationCatalog(
   props.session,
   props.api.operations,
   workspaceId,
-  instanceId,
 );
 const directory = useWorkspaceRead<{ items: Asset[] }>(
   props.session,
@@ -52,7 +51,7 @@ const { busy, failure } = kind === "operation" ? ops : directory;
 const title = kind === "operation" ? "可用操作" : assetNames[kind];
 const listPath =
   kind === "operation"
-    ? `/workspaces/${workspaceId}/wecom/instances/${instanceId}`
+    ? operationsPath(workspaceId)
     : assetPath(workspaceId, kind);
 const editor = useTemplateRef("editor");
 defineExpose({
@@ -64,7 +63,10 @@ const items = computed(() =>
   (directory.result.value?.items ?? []).filter(
     (asset) =>
       asset.kind === kind &&
-      [asset.name, presetPurpose(asset)].join(" ").toLowerCase().includes(search.value.toLowerCase().trim()),
+      [asset.name, presetPurpose(asset)]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.value.toLowerCase().trim()),
   ),
 );
 const selected = computed(() => items.value.find((item) => item.id === id));
@@ -101,7 +103,11 @@ function describe(item: Asset) {
     return (
       (d.environment === "windows" ? "Windows" : "企业微信") +
       " · " +
-      (d.builtin && d.builtin !== "send" ? "系统动作" : d.kind === "sub_action" ? "子动作" : "主动作")
+      (d.builtin && d.builtin !== "send"
+        ? "系统动作"
+        : d.kind === "sub_action"
+          ? "子动作"
+          : "主动作")
     );
   return d.content.type === "image" ? "PNG 图片" : "定位区域";
 }
@@ -112,11 +118,6 @@ onMounted(() =>
 );
 </script>
 <template>
-  <PageNavigation
-    v-if="kind === 'operation'"
-    label="返回应用授权"
-    @back="emit('back', listPath)"
-  />
   <PageHeader
     :title="title"
     compact
@@ -186,7 +187,9 @@ onMounted(() =>
           <button
             v-else
             class="primary"
-            @click="kind === 'action' ? (choosingEnvironment = true) : open('new')"
+            @click="
+              kind === 'action' ? (choosingEnvironment = true) : open('new')
+            "
           >
             新建{{ title.slice(2) }}
           </button>
@@ -219,7 +222,12 @@ onMounted(() =>
       </Dialog>
       <RecordTable
         v-if="items.length"
-        :columns="{ identity: '名称', type: kind === 'template' ? '企业微信 · 主动作' : '类型', version: '正式版本', sharing: '使用范围' }"
+        :columns="{
+          identity: '名称',
+          type: kind === 'template' ? '企业微信 · 主动作' : '类型',
+          version: '正式版本',
+          sharing: '使用范围',
+        }"
         stacked
         :aria-label="title + '列表'"
       >
@@ -227,6 +235,47 @@ onMounted(() =>
           v-for="item in items"
           :key="item.id"
         >
+          <template
+            v-if="
+              'content' in item.definition &&
+                (item.definition.content.type === 'region' ||
+                  item.definition.content.png)
+            "
+            #preview
+          >
+            <RecordPreview :name="item.name">
+              <img
+                v-if="item.definition.content.type === 'image'"
+                loading="lazy"
+                :src="'data:image/png;base64,' + item.definition.content.png"
+                :alt="item.name"
+              >
+              <svg
+                v-else
+                viewBox="0 0 320 180"
+                role="img"
+                :aria-label="item.name + '相对位置'"
+                class="region-preview"
+              >
+                <rect
+                  width="320"
+                  height="180"
+                />
+                <rect
+                  :x="320 * item.definition.content.x_ratio"
+                  :y="180 * item.definition.content.y_ratio"
+                  :width="320 * item.definition.content.w_ratio"
+                  :height="180 * item.definition.content.h_ratio"
+                />
+              </svg>
+              <template
+                v-if="item.definition.content.type === 'region'"
+                #caption
+              >
+                <small>定位区域 · 相对窗口位置示意</small>
+              </template>
+            </RecordPreview>
+          </template>
           <template #identity>
             <a
               :href="listPath + '/' + item.id"
@@ -259,7 +308,9 @@ onMounted(() =>
           <template #sharing>
             {{
               item.system
-                ? item.preset ? "预置 · 本人可调试" : "系统提供"
+                ? item.preset
+                  ? "预置 · 本人可调试"
+                  : "系统提供"
                 : !item.canManage
                   ? "共享给我"
                   : item.sharedUserIds.length
@@ -313,3 +364,16 @@ onMounted(() =>
     />
   </template>
 </template>
+<style scoped>
+.region-preview rect {
+  fill: var(--color-surface);
+  stroke: var(--color-active-line);
+  vector-effect: non-scaling-stroke;
+}
+.region-preview rect + rect {
+  fill: var(--color-action);
+  fill-opacity: var(--opacity-muted);
+  stroke: var(--color-action);
+  stroke-width: var(--flow-border);
+}
+</style>

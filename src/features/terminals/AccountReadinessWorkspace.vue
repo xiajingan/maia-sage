@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {InfoCard,DetailGroup} from "../../ui";
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
 import Button from "primevue/button";
@@ -113,7 +114,7 @@ onMounted(() => void load());
     aria-label="账号状态"
     :aria-busy="busy"
   >
-    <div class="notice">
+    <div :class="{notice:busy || failure}">
       <div
         v-if="busy"
         role="status"
@@ -133,14 +134,25 @@ onMounted(() => void load());
         />
       </div>
       <template v-else-if="result">
-        <div
-          class="result-summary"
-          :class="{ attention: nextSteps.length }"
-        >
-          <StatusText
-            :label="result.terminal ? '已绑定终端' : '未绑定终端'"
-            :tone="result.terminal ? 'success' : 'neutral'"
-          />
+        <InfoCard icon="account">
+          <template #title>
+            <h2>
+              <WorkAccountName
+                v-if="getNameConfig"
+                :controller="controller"
+                :account-id="accountId"
+                :get-config="getNameConfig"
+              /><template v-else>
+                企业微信
+              </template>
+            </h2>
+          </template>
+          <template #status>
+            <StatusText
+              :label="result.terminal ? '已绑定终端' : '未绑定终端'"
+              :tone="result.terminal ? 'success' : 'neutral'"
+            />
+          </template>
           <section
             v-if="nextSteps.length"
             class="account-next-step"
@@ -158,71 +170,64 @@ onMounted(() => void load());
               </RecordItem>
             </RecordList>
           </section>
-        </div>
-        <dl class="terminal-facts">
-          <div v-if="getNameConfig">
-            <dt>姓名</dt>
-            <dd>
-              <WorkAccountName
-                :controller="controller"
-                :account-id="accountId"
-                :get-config="getNameConfig"
-              />
-            </dd>
-          </div>
-          <div v-if="result.terminal">
-            <dt>绑定终端</dt>
-            <dd>{{ result.terminal.name }}</dd>
-          </div>
-          <div v-if="result.terminal">
-            <dt>连接</dt>
-            <dd>
-              <StatusText
-                :label="connection[result.terminal.connection]"
-                :tone="connectionTone[result.terminal.connection]"
-              />
-              <p
-                v-if="result.terminal.lastSeenAt"
-                class="muted"
-              >
-                最后在线
-                <time :datetime="result.terminal.lastSeenAt">{{
-                  date(result.terminal.lastSeenAt)
-                }}</time>
-              </p>
-            </dd>
-          </div>
-          <div v-if="result.terminal">
-            <dt>运行检查</dt>
-            <dd>
-              {{ runtime }}
-              <p
-                v-if="result.terminal.runtime.observedAt"
-                class="muted"
-              >
-                上次检查
-                <time :datetime="result.terminal.runtime.observedAt">{{
-                  date(result.terminal.runtime.observedAt)
-                }}</time>
-              </p>
-            </dd>
-          </div>
-          <div>
-            <dt>企微登录状态</dt>
-            <dd>
-              {{ login[result.login.state] }}
-              <p
-                v-if="result.login.observedAt"
-                class="muted"
-              >
-                检查于
-                <time :datetime="result.login.observedAt">{{
-                  date(result.login.observedAt)
-                }}</time>
-              </p>
-            </dd>
-          </div>
-        </dl>
+          <DetailGroup
+            facts
+            title="设备与登录"
+          >
+            <div v-if="result.terminal">
+              <dt>绑定终端</dt>
+              <dd>{{ result.terminal.name }}</dd>
+            </div>
+            <div v-if="result.terminal">
+              <dt>连接</dt>
+              <dd>
+                <StatusText
+                  :label="connection[result.terminal.connection]"
+                  :tone="connectionTone[result.terminal.connection]"
+                />
+                <p
+                  v-if="result.terminal.lastSeenAt"
+                  class="muted"
+                >
+                  最后在线
+                  <time :datetime="result.terminal.lastSeenAt">{{
+                    date(result.terminal.lastSeenAt)
+                  }}</time>
+                </p>
+              </dd>
+            </div>
+            <div v-if="result.terminal">
+              <dt>运行检查</dt>
+              <dd>
+                {{ runtime }}
+                <p
+                  v-if="result.terminal.runtime.observedAt"
+                  class="muted"
+                >
+                  上次检查
+                  <time :datetime="result.terminal.runtime.observedAt">{{
+                    date(result.terminal.runtime.observedAt)
+                  }}</time>
+                </p>
+              </dd>
+            </div>
+            <div>
+              <dt>企微登录状态</dt>
+              <dd>
+                {{ login[result.login.state] }}
+                <p
+                  v-if="result.login.observedAt"
+                  class="muted"
+                >
+                  检查于
+                  <time :datetime="result.login.observedAt">{{
+                    date(result.login.observedAt)
+                  }}</time>
+                </p>
+              </dd>
+            </div>
+          </DetailGroup>
+        </InfoCard>
       </template>
     </div>
   </section>
@@ -232,15 +237,10 @@ onMounted(() => void load());
 .account-next-step {
   display: grid;
   gap: var(--space-2);
-  border-block-start: var(--line-thin) solid var(--color-line);
-  padding-block-start: var(--space-3);
+  padding:var(--space-3);background:var(--color-warning-bg);border-radius:var(--radius-control);
 }
 .account-next-step h3 {
   margin: 0;
   font-size: var(--text-section);
-}
-.terminal-title h2,
-.terminal-facts dd {
-  overflow-wrap: anywhere;
 }
 </style>

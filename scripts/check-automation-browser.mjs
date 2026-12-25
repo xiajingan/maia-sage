@@ -139,13 +139,14 @@ try {
   };
   const defaults = new Map([preset, presetTemplate, verify].map(item => [item.id, item.definition]));
   const assets = [send, protectedAction, preset, presetTemplate, verify];
+  assets.push({...base,id:"46",kind:"resource",name:"登录标记",delivery:"none",definition:{name:"登录标记",content:{type:"image",png:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhakAAAAASUVORK5CYII="}}});
   let stalePublish = false;
   let slowSave;
   const writes = [];
   const operation = {
     id: "activate_window",
     version: 2,
-    scope: "environment",
+    scope: "common",
     environment: "wecom",
     name: "打开企微",
     available: true,
@@ -154,8 +155,9 @@ try {
     retry: "never",
     inputs: {},
     outputs: {},
+    environments:["wecom"],
     contract: {
-      revision: 2, example:"激活授权窗口", counterexample:"无法启动应用", lifetime:"当前执行",
+      revision: 2, scenario:"定位并操作已授权的应用", example:"激活授权窗口", counterexample:"无法启动应用", lifetime:"当前执行",
       entryPoints: ["ordinary", "send", "bind", "exit_preview", "exit"],
       preconditions: ["已选择可信窗口"],
       effects: ["切换窗口"],
@@ -163,7 +165,7 @@ try {
       failures: ["无法核实窗口"],
       optionalOutputs: [],
       defaults: {},
-      minimumClient: "0.3.74",
+      minimumClient: "0.3.75",
       retryable: false,
     },
   };
@@ -501,7 +503,8 @@ try {
   await link(verify.name).click();
   await expect(button("另存为我的动作")).toHaveCount(0);
   await expect(button("共享动作")).toHaveCount(0);
-  await expect(page.getByLabel("动作名称")).toHaveAttribute("readonly", "");
+  await expect(button("修改动作名称")).toHaveCount(0);
+  await expect(page.getByRole("textbox",{name:"动作名称"})).toHaveCount(0);
   await page.locator("[data-node=workbench]").click();
   await button("修改步骤名称").click();
   await page.getByLabel("步骤名称", { exact:true }).fill("调试核验入口");
@@ -566,6 +569,11 @@ try {
   await page.getByLabel("模板名称").fill("未保存");
   await link("执行资源").click();
   await button("放弃并离开").click();
+  await button("放大查看登录标记").click();
+  const imageDialog=page.getByRole("dialog",{name:"登录标记"});
+  await expect(imageDialog.getByRole("img")).toHaveJSProperty("naturalWidth",1);
+  await imageDialog.getByRole("button",{name:"关闭"}).click();
+  await expect(button("放大查看登录标记")).toBeFocused();
   await button("新建区域").click();
   await page.getByLabel("资源名称").fill("单聊输入区");
   await button("保存草稿").click();
@@ -575,9 +583,17 @@ try {
   await button("发布资源").click();
   await button("确认发布").click();
   await expect(page.getByText("已发布 v1。")).toBeVisible();
+  await link("执行资源").click();
+  const thumbnail=button("放大查看单聊输入区");
+  await thumbnail.click();
+  await expect(page.getByRole("dialog",{name:"单聊输入区"})).toBeVisible();
+  await capture("thumbnail");
+  await page.keyboard.press("Escape");
+  await expect(thumbnail).toBeFocused();
   await link("执行动作").click();
   await link("系统绑定").click();
-  await expect(page.getByLabel("动作名称")).toHaveAttribute("readonly", "");
+  await expect(button("修改动作名称")).toHaveCount(0);
+  await expect(page.getByRole("textbox",{name:"动作名称"})).toHaveCount(0);
   await expect(button("另存为我的动作")).toHaveCount(0);
   await expect(button("添加步骤")).toHaveCount(0);
   await expect(page.getByText(/系统专用/)).toBeVisible();
@@ -591,14 +607,27 @@ try {
   await button("新建动作").click();
   await button("企业微信").click();
   await expect(page.locator(".asset-heading")).toContainText("工作环境 · 企业微信");
-  await page.getByLabel("动作名称").fill("我的动作");
+  await button("修改动作名称").click();
+  await page.getByLabel("动作名称",{exact:true}).fill("放弃编辑");
+  await page.keyboard.press("Escape");
+  await expect(button("修改动作名称")).toBeFocused();
+  await expect(button("修改动作名称")).toContainText("未命名动作");
+  await button("修改动作名称").click();
+  await page.getByLabel("动作名称",{exact:true}).fill("我的动作");
+  await page.keyboard.press("Enter");
   await button("保存草稿").click();
   await expect(page).toHaveURL(origin + "/workspaces/1/automation/actions/45");
-  await expect(page.getByLabel("动作名称")).toHaveValue("我的动作");
+  await expect(button("修改动作名称")).toContainText("我的动作");
   await expect(page.locator("body")).not.toContainText("插件");
   await page.setViewportSize({ width: 1440, height: 960 });
   await button("在第 1 步插入").click();
+  await capture("picker");
+  await button("引用子动作").click();
+  await expect(page.getByRole("list",{name:"子动作"})).toBeVisible();
+  await capture("picker-action");
+  await button("操作").click();
   await button("打开企微").click();
+  await capture("drawer");
   await button("在第 2 步插入").click();
   await button("打开企微").click();
   await button("在第 2 步插入").click();
@@ -719,10 +748,21 @@ try {
   await expect(yesValue).toHaveValue("true");
   await expect(noMapping).toHaveValue("literal");
   // TC-SAGE-012
-  await page.goto(origin + "/workspaces/1/automation/operations/20");
+  await link("可用操作").click();
+  await expect(page).toHaveURL(origin + "/workspaces/1/automation/operations");
+  await page.reload();
   await expect(
     page.getByRole("searchbox", { name: "搜索操作名称" }),
   ).toBeVisible();
+  await button("查看打开企微详情").click();
+  const opDetail=page.getByRole("dialog",{name:"打开企微"});
+  await expect(opDetail).toContainText("定位并操作已授权的应用");
+  await capture("op-detail");
+  await page.setViewportSize({width:360,height:800});
+  assert(await opDetail.evaluate(element => element.scrollWidth<=element.clientWidth));
+  await capture("op-mobile");
+  await page.setViewportSize({width:1280,height:900});
+  await page.keyboard.press("Escape");
   await link("执行模板").click();
   await link("我的问候").click();
   await page.getByLabel("模板名称").fill("未保存");

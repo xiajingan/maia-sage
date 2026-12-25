@@ -559,8 +559,8 @@ export function createMudApi(
   }
   const work:AutomationCatalogApi={
     users(token,workspaceId,signal,cursor){return workRead(listMembers({...workOptions(token,signal),path:{workspaceId},query:{limit:20,cursor}}),MembersViewSchema)},
-    operations(token,workspaceId,signal,instanceId){
-      return workRead(client.get({...workOptions(token,signal),url:"/api/mud/v1/automation-assets/operations",security:[{type:"http",scheme:"bearer"}],query:{workspaceId,instanceId}}),WorkOperationsSchema)
+    operations(token,workspaceId,signal){
+      return workRead(client.get({...workOptions(token,signal),url:"/api/mud/v1/automation-assets/operations",security:[{type:"http",scheme:"bearer"}],query:{workspaceId}}),WorkOperationsSchema)
     },
   }
   const assets:AutomationApi={

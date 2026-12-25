@@ -13,8 +13,9 @@ const base = {
   risk: "read",
   evidence: "template",
   retry: "read_only",
+  environments: ["wecom","windows"],
   contract: {
-    revision: 2,
+    revision: 2, scenario:"定位并操作已授权的应用",
     example: "定位",
     counterexample: "不点击",
     lifetime: "三秒内",
@@ -25,12 +26,12 @@ const base = {
     failures: ["窗口不可用"],
     optionalOutputs: [],
     defaults: {},
-    minimumClient: "0.3.74",
+    minimumClient: "0.3.75",
     retryable: true,
   },
 } satisfies Pick<
   Operation,
-  "version" | "risk" | "evidence" | "retry" | "contract"
+  "version" | "risk" | "evidence" | "retry" | "contract" | "environments"
 >;
 const operations: Operation[] = [
   {
@@ -1092,7 +1093,7 @@ test("操作目录区分终端配置和可选操作，未接入企微提示权�
   const html = await renderToString(
     h(WorkOperations, {
       items: [
-        { ...operations[1]!, id: "send_webhook", name: "发送 Webhook 通知" },
+        { ...operations[1]!, id: "send_webhook", environments:["windows"], name: "发送 Webhook 通知" },
       ],
     }),
   );

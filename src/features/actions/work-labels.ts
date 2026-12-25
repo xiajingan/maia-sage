@@ -11,6 +11,7 @@ const labels: Record<string, string> = {
   model: "模型",
   gesture: "点击方式",
   opened: "已打开",
+  confirmed: "业务状态已确认",
   app_ref: "已登记应用",
   rule: "文字匹配规则",
   endpoint: "已登记接口",
@@ -21,9 +22,6 @@ const labels: Record<string, string> = {
   passed: "符合预期",
   selected: "已选定窗口",
   performed: "已执行",
-  anchor: "业务锚点",
-  prepared: "交接已准备",
-  started: "已获开始许可",
   control: "目标控件",
   scope: "窗口范围",
   role: "控件角色",
@@ -177,19 +175,12 @@ const types: Record<string, string> = {
   window: "窗口引用",
 };
 export const typeName = (key: string) => types[key] ?? key;
-export function matchesEntry(
-  contract: Operation["contract"] | undefined,
-  flow: Flow,
-  type: string,
-) {
-  if (flow.builtin === "bind_login" || type === "launch_app")
-    return flow.builtin === "bind_login" && type === "launch_app";
-  if (!contract) return true;
+export function matchesEntry(op: Operation | undefined, flow: Flow) {
+  if (!op?.environments.includes(flow.environment)) return false;
+  const contract = op.contract;
   return flow.kind === "sub_action"
     ? contract.entryPoints.length > 0
-    : contract.entryPoints.includes(
-        flow.builtin ?? "ordinary",
-      );
+    : contract.entryPoints.includes(flow.builtin ?? "ordinary");
 }
 export function retryable(operation: Operation | undefined) {
   return (
@@ -205,8 +196,7 @@ export function operationGroups(items: Operation[], flow: Flow, search = "") {
     (op) =>
       op.available &&
       listedOperation(op) &&
-      matchesEntry(op.contract, flow, op.id) &&
-      (op.scope === "common" || op.environment === flow.environment) &&
+      matchesEntry(op, flow) &&
       [op.name, op.description, op.id].join(" ").toLowerCase().includes(query),
   );
   return [

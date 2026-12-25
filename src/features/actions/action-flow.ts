@@ -89,7 +89,6 @@ export function useActionFlow(
       send: ["task", "chat", "sidebar_chat", "sidebar_app", "fill"],
       exit_preview: ["profile_control", "settings_control", "sign_out_control"],
       exit: ["sign_out_control", "confirm_sign_out_control"],
-      bind_login: [],
       ordinary: [
         flow.value.environment === "windows" ? "editor" : "workbench_tab",
       ],
@@ -217,8 +216,7 @@ export function useActionFlow(
   }
   function destinations(id: string) {
     const current = row(id);
-    return flow.value.steps
-      .slice(0, current?.rootIndex ?? 0);
+    return flow.value.steps.slice(0, current?.rootIndex ?? 0);
   }
   function move(id: string, offset: number) {
     const steps = siblings(id),
@@ -283,7 +281,6 @@ export function useActionFlow(
     steps: Step[] = flow.value.steps,
   ) {
     if (
-      flow.value.builtin === "bind_login" ||
       (!replacing && !continues(steps.slice(0, index))) ||
       (!replacing && rows.value.length >= 64) ||
       index < 0 ||
@@ -304,10 +301,7 @@ export function useActionFlow(
     if (
       kind !== "condition" &&
       kind !== "action_ref" &&
-      (!action?.available ||
-        !matchesEntry(action.contract, flow.value, type) ||
-        (action.scope === "environment" &&
-          action.environment !== flow.value.environment))
+      (!action?.available || !matchesEntry(action, flow.value))
     )
       return;
     const id =
@@ -658,14 +652,25 @@ export function useActionFlow(
   }
   // Field declarations are shared. Each successful path owns its own mapping.
   const successExits = computed(() => {
-    const result: { id: string; name: string; side?: string; branch?: Branch }[] = [];
-    if (continues(flow.value.steps)) result.push({ id: "outputs", name: "主流程" });
+    const result: {
+      id: string;
+      name: string;
+      side?: string;
+      branch?: Branch;
+    }[] = [];
+    if (continues(flow.value.steps))
+      result.push({ id: "outputs", name: "主流程" });
     for (const { step, caption, reachable } of rows.value) {
       if (!reachable || step.kind !== "condition") continue;
       for (const { key, name } of sides) {
         const branch = step.condition[key];
         if (branch.action === "stop_success" && continues(branch.steps))
-          result.push({ id: step.id, name: caption + " · " + name, side: name, branch });
+          result.push({
+            id: step.id,
+            name: caption + " · " + name,
+            side: name,
+            branch,
+          });
       }
     }
     return result;
@@ -676,7 +681,13 @@ export function useActionFlow(
       const mapping = (branch ?? flow.value).output_mapping;
       for (const [key, output] of Object.entries(flow.value.outputs))
         if (!mapping?.[key])
-          result.push(name + " · " + key + " = " + (output.type === "boolean" ? "false" : "null"));
+          result.push(
+            name +
+              " · " +
+              key +
+              " = " +
+              (output.type === "boolean" ? "false" : "null"),
+          );
     }
     return result;
   });
@@ -765,12 +776,6 @@ export function useActionFlow(
         field: "查找结果",
         message: "只读定位子动作须声明整数 count",
       });
-    if (flow.value.builtin === "bind_login") {
-      const [open] = flow.value.steps;
-      if (flow.value.steps.length !== 1 || open?.kind !== "operation" || open.id !== "open_app" ||
-          open.type !== "launch_app" || open.fail_fast === false || Object.keys(flow.value.inputs).length)
-        list.push({ id: "inputs", field: "步骤", message: "准备登录只执行一次打开应用，不接受动作输入。" });
-    }
     if (!flow.value.steps.length)
       list.push({
         id: "inputs",
@@ -911,7 +916,10 @@ export function useActionFlow(
       for (const field of Object.keys(s.input_mapping))
         if (!Object.hasOwn(op.inputs, field))
           list.push({ id: s.id, field, message: "当前操作不允许此参数" });
-      if (s.kind === "operation" && !matchesEntry(op.contract, flow.value, s.type))
+      if (
+        s.kind === "operation" &&
+        !matchesEntry(operation(s.type), flow.value)
+      )
         list.push({
           id: s.id,
           field: "操作",

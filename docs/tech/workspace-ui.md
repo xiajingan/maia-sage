@@ -25,15 +25,19 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 
 ### 共享组件与调用位置
 
-组件从 `src/ui/<组件名>.vue` 导入。基础按钮采用 PrimeVue 的动作层级和禁用态。行菜单项由当前页面根据允许操作生成。
+[Sage 组件库](../../src/ui/index.ts)集中导出可复用组件。业务在 feature 层组装，组件只接收展示数据和事件。使用前先查下表及[组合示例](../../src/ui/README.md)。基础按钮采用 PrimeVue 的动作层级和禁用态。行菜单项由当前页面根据允许操作生成。
 
 | 组件 | 公开接口与职责 | 消费者与核验 |
 |---|---|---|
 | BrandMark、StandaloneHeader | BrandMark 渲染双叶芽标和 Maia 字标；StandaloneHeader 提供品牌顶栏和跳至正文链接。 | App、企微账号页、绑定页和姓名授权独立返回页。 |
-| PageNavigation | label、disabled，触发 back。 | 执行模板、动作、资源和应用可用操作页。 |
+| PageNavigation | label、disabled，触发 back。 | 执行模板、动作、资源详情。 |
 | PageHeader、ResourceHeading | PageHeader 接收 title、description、focusTitle、titleId、compact 及 title、actions 插槽，breadcrumb 仅兼容历史页面；ResourceHeading 接收对象 title 和展示状态的默认插槽。 | 账号和企微实例详情的页面标题与对象状态。 |
 | StatusText、ResourceMenu | StatusText 接收 label、tone。ResourceMenu 接收 items 和可选 describedby，各菜单项包含 label、可选 disabled、danger，以及 select(trigger)。 | 终端行、账号行与详情。打开 Dialog 后用原触发点恢复焦点。 |
-| [RecordTable](../../src/ui/RecordTable.vue)、[RecordRow](../../src/ui/RecordRow.vue) | 表格接收有序 columns 字典，键对应行的具名插槽。identity 生成行头。stacked 在窄屏按条目展示，复用同一列名。groups 插槽允许多组 tbody。 | 空间成员、联系人、执行模板、执行动作、执行资源、操作目录、任务与逐位客户结果。 |
+| InfoCard、DetailGroup | title、eyebrow、icon、status 与 actions 插槽。facts 组使用语义化名称和值，compact 适合行内。 | 应用授权、账号状态、终端行和详情、操作与动作详情。 |
+| DetailDialog、RecordPreview | 模态框按 close 事件释放，预览内容由列表插槽提供。 | 操作详情、执行资源缩略图和放大查看。 |
+| ChoiceList | 接受分组标题、图标、候选及禁用态，select 返回候选 ID。 | 选择操作或固定版本子动作。 |
+| InlineName、InspectorDrawer | 点击改名，支持回车和取消。窄屏抽屉限制键盘焦点，关闭交还调用方。 | 动作与步骤名称，输入、输出与步骤配置。 |
+| [RecordTable](../../src/ui/RecordTable.vue)、[RecordRow](../../src/ui/RecordRow.vue) | 表格接收有序 columns 字典，键对应行的具名插槽。identity 生成行头，preview 在行头前提供可选缩略图。stacked 在窄屏按条目展示，复用同一列名。groups 插槽允许多组 tbody。 | 空间成员、联系人、执行模板、执行动作、执行资源、操作目录、任务与逐位客户结果。 |
 | [RecordList](../../src/ui/RecordList.vue)、[RecordItem](../../src/ui/RecordItem.vue) | 以 ul/li 或 ordered 的 ol/li 展示集合。compact 用于短清单，spaced 用于独立卡片，inline 用于可换行的标签。selected 只展示选中标记。焦点、选中语义和提交事件仍由内部原生控件承担。 | 企业实例、账号、终端，以及终端能力与分享对象、客户和账号选择、资产分享、发布影响与另存确认、模板组件、步骤选择、图片模板和区域示例。 |
 | [ResourceColumns](../../src/ui/ResourceColumns.vue) | identity、status 和可选 metadata 与 ResourceRow 对齐。窄屏保留行内状态并隐藏重复表头。 | 账号、企业实例、终端。 |
 | ResourceRow | identity、status、metadata、actions 具名插槽；selected 表示当前行已选或展开。消费者在容器启用 inline-size 查询以适应窄屏。 | [终端列表](../../src/features/terminals/TerminalWorkspace.vue)和[账号列表](../../src/features/accounts/AccountWorkspace.vue)保留各自的对象标识、按权限显示的操作和姓名控件。 |
@@ -62,7 +66,7 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 
 ## 工作环境与任务创建
 
-侧栏在工作环境下列出应用授权、执行模板、执行动作和执行资源。企微接入页保留按企业实例查看可用操作的入口。原包登记、安装管理、发版和历史包的直达路径均不再作为登录恢复目标。见 [TC-SAGE-011](../test-cases/TC-SAGE-011.md)。
+侧栏在工作环境下列出应用授权、可用操作、执行模板、执行动作和执行资源。可用操作按工作空间直达，独立于授权页面。原包登记、安装管理、发版和历史包的直达路径均不再作为登录恢复目标。见 [TC-SAGE-011](../test-cases/TC-SAGE-011.md)。
 
 [资产目录](../../src/features/automation/AutomationWorkspace.vue)与[编辑器](../../src/features/automation/AssetEditor.vue)共用 Mud 生成的资产接口、本人草稿修订和正式版本。主动作、子动作和资源均按正式版本引用。编辑器沿用多步动作与图片区域控件。个人草稿保存、发布确认、共享及另存均由 Mud 核权。共享选择成员即允许使用和完整复制，另存要求改名，先预览再按摘要确认。已撤回的共享不影响个人副本。
 

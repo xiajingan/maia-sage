@@ -781,8 +781,9 @@ try {
     await expect(card.getByText("青禾科技", { exact: true })).toBeVisible();
     await expect(card).toContainText("部分完成");
     await expect(card.getByText("成员本人授权", { exact: true })).toBeVisible();
-    await expect(card.getByText("Mint、Tea 共用此实例", { exact: true })).toBeVisible();
-    await expect(card.getByText("未开通", { exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: "查看接入详情" })).toBeVisible();
+    await expect(card.getByText("Mint、Tea 共用此实例", { exact: true })).toHaveCount(0);
+    await expect(card.getByText("未开通", { exact: true })).toHaveCount(0);
     await expect(card.getByText("本次接入未配置终端", { exact: true })).toBeVisible();
     const terminalNextStep = card.getByRole("link", { name: "接入终端并登记企微账号" });
     await expect(terminalNextStep).toHaveAttribute("href", "/terminals");

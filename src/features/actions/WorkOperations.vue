@@ -4,7 +4,12 @@ import RecordRow from "../../ui/RecordRow.vue";
 import { computed, ref, watch } from "vue";
 import StatusText from "../../ui/StatusText.vue";
 import ListToolbar from "../../ui/ListToolbar.vue";
-import { fieldName, publicOperations, outputLabel, terminalRequirement } from "./work-labels";
+import {
+  fieldName,
+  publicOperations,
+  outputLabel,
+  terminalRequirement,
+} from "./work-labels";
 import type { Operation } from "./action-flow";
 import WorkOperationDetail from "./WorkOperationDetail.vue";
 import "./work-operations.css";
@@ -74,12 +79,23 @@ const groups = computed(() => {
       <slot />
     </template>
   </ListToolbar>
-  <p v-if="items.length && !items.some(item => item.environment === 'wecom')">
+  <p
+    v-if="
+      items.length && !items.some((item) => item.environments.includes('wecom'))
+    "
+  >
     查看企微操作需要接入企业微信，并具备对应的使用权限。
   </p>
   <RecordTable
     v-if="groups.length"
-    :columns="{ identity: '操作名称', description: '使用说明', inputs: '输入参数', outputs: '输出结果', status: '状态', detail: '详情' }"
+    :columns="{
+      identity: '操作名称',
+      description: '使用说明',
+      inputs: '输入参数',
+      outputs: '输出结果',
+      status: '状态',
+      detail: '详情',
+    }"
     stacked
     class="operation-index"
     aria-label="可用操作"
@@ -98,7 +114,7 @@ const groups = computed(() => {
               <strong>{{ name }}</strong><span>{{ ops.length }} 项</span>
               <small>{{
                 name === "通用"
-                  ? "可以在不同工作环境的动作中使用"
+                  ? "可用范围取决于工作环境和授权资源"
                   : name === "Windows 桌面"
                     ? "仅适用于已授权的 Windows 应用窗口"
                     : "仅在已接入且有查看权限的工作环境中提供"
@@ -119,11 +135,17 @@ const groups = computed(() => {
             >
               {{ op.name }} · v{{ op.version }}
             </button>
-            <small>{{ op.category ?? op.id }}</small>
+            <small>{{
+              op.environments
+                .map((env) => (env === "wecom" ? "企业微信" : "Windows"))
+                .join(" · ")
+            }}</small>
           </template>
           <template #description>
             {{ help(op) }}
-            <small v-if="op.available && terminalRequirement(op.id)">{{ terminalRequirement(op.id) }}</small>
+            <small v-if="op.available && terminalRequirement(op.id)">{{
+              terminalRequirement(op.id)
+            }}</small>
           </template>
           <template #inputs>
             {{ fields(op, "inputs").join("、") || "无需填写" }}

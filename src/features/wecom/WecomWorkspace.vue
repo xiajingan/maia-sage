@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import { InfoCard } from "../../ui";
 import ResourceColumns from "../../ui/ResourceColumns.vue";
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
-import type { AutomationCatalogApi } from "../../api/automation-catalog";
 import Button from "primevue/button";
 import QRCode from "qrcode";
 import {
@@ -24,14 +24,12 @@ import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { createWecomPage } from "./wecom-page";
 import { corporationLabel, hasConfirmedWecomInstallation } from "./corporation-label";
-import WecomOperations from "../actions/WecomOperations.vue";
 import WecomInstallationFacts from "./WecomInstallationFacts.vue";
 import { installationStatus } from "./wecom-status";
 const props = defineProps<{
-  api: WecomApi & {work?:AutomationCatalogApi};
+  api: WecomApi;
   session: ReturnType<typeof createSessionController>;
   workspaceId: string;
-  returnOperationId?: string;
   operationId?: string;
   returnPosition?: ListPosition;
 }>();
@@ -39,7 +37,6 @@ const emit = defineEmits<{
   operation: [id: string];
   contacts: [instanceId: string];
   terminals: [event: globalThis.MouseEvent];
-  operationSource: [event: globalThis.MouseEvent, path: string, itemId: string];
   instance: [instanceId: string, position?: ListPosition];
 }>();
 const page = createWecomPage({
@@ -263,7 +260,7 @@ onBeforeUnmount(page.dispose);
   <PageHeader
     compact
     title="应用授权"
-    :focus-title="!returnPosition && !returnOperationId"
+    :focus-title="!returnPosition"
   >
     <template
       v-if="inWorkspace && !state.forbidden"
@@ -295,105 +292,92 @@ onBeforeUnmount(page.dispose);
       :aria-busy="state.listBusy"
       :data-instance-id="currentInstallation?.instanceId"
     >
-      <div class="panel-heading">
-        <div>
-          <p class="muted">
-            企业微信
-          </p>
-          <h2 id="environment-app-title">
-            智能待办应用
-          </h2>
+      <InfoCard
+        title="智能待办应用"
+        title-id="environment-app-title"
+        icon="application"
+        eyebrow="企业微信"
+      >
+        <template #status>
+          <StatusText v-bind="appStatus" />
+        </template>
+        <p
+          v-if="state.listError"
+          class="notice warning"
+          role="alert"
+        >
+          {{ state.listError }}{{ currentInstallation ? " 当前保留上次读取的安装状态。" : "" }}
+        </p>
+        <p
+          v-else-if="needsInstallationReview"
+          class="notice warning"
+          role="alert"
+        >
+          无法确认当前安装。请逐个查看企业实例或刷新安装状态。
+        </p>
+        <div
+          v-else-if="state.listBusy && !state.instances"
+          class="notice"
+          aria-hidden="true"
+        >
+          <div class="skeleton" />
         </div>
-        <StatusText v-bind="appStatus" />
-      </div>
-      <p
-        v-if="state.listError"
-        class="notice warning"
-        role="alert"
-      >
-        {{ state.listError }}{{ currentInstallation ? " 当前保留上次读取的安装状态。" : "" }}
-      </p>
-      <p
-        v-else-if="needsInstallationReview"
-        class="notice warning"
-        role="alert"
-      >
-        无法确认当前安装。请逐个查看企业实例或刷新安装状态。
-      </p>
-      <div
-        v-else-if="state.listBusy && !state.instances"
-        class="notice"
-        aria-hidden="true"
-      >
-        <div class="skeleton" />
-      </div>
-      <div
-        v-if="currentInstallation"
-        class="notice"
-      >
-        <WecomInstallationFacts
-          :instance="currentInstallation"
-          show-corporation
-          @terminals="emit('terminals', $event)"
-        />
-        <div class="terminal-actions">
-          <Button
-            v-if="currentInstallation.status !== 'disabled'"
-            label="查看内部联系人"
-            @click="emit('contacts', currentInstallation.instanceId)"
+        <div
+          v-if="currentInstallation"
+          class="application-facts"
+        >
+          <WecomInstallationFacts
+            :instance="currentInstallation"
+            show-corporation
+            @terminals="emit('terminals', $event)"
           />
-          <Button
-            v-else
-            label="查看接入详情"
-            severity="secondary"
-            outlined
-            :data-list-action="'installation-' + currentInstallation.instanceId"
-            @click="openInstance(currentInstallation.instanceId, false)"
-          />
-        </div>
-      </div>
-      <div
-        v-if="showInstallChoices"
-        class="notice install-choices"
-      >
-        <template v-if="manager">
-          <h3
-            ref="choicesHeading"
-            tabindex="-1"
-          >
-            {{ state.retrySourceId ? "重新选择授权方式" : "选择安装方式" }}
-          </h3>
           <div class="terminal-actions">
             <Button
-              label="成员扫码接入"
-              :disabled="state.busy"
-              @click="startInstallation('member')"
+              v-if="currentInstallation.status !== 'disabled'"
+              label="查看内部联系人"
+              @click="emit('contacts', currentInstallation.instanceId)"
             />
             <Button
-              label="管理员接入"
+              label="查看接入详情"
               severity="secondary"
               outlined
-              :disabled="state.busy"
-              @click="startInstallation('admin')"
+              :data-list-action="'installation-' + currentInstallation.instanceId"
+              @click="openInstance(currentInstallation.instanceId, false)"
             />
           </div>
-        </template>
-        <p v-else>
-          只有当前空间管理者可以发起接入。
-        </p>
-      </div>
+        </div>
+        <div
+          v-if="showInstallChoices"
+          class="notice install-choices"
+        >
+          <template v-if="manager">
+            <h3
+              ref="choicesHeading"
+              tabindex="-1"
+            >
+              {{ state.retrySourceId ? "重新选择授权方式" : "选择安装方式" }}
+            </h3>
+            <div class="terminal-actions">
+              <Button
+                label="成员扫码接入"
+                :disabled="state.busy"
+                @click="startInstallation('member')"
+              />
+              <Button
+                label="管理员接入"
+                severity="secondary"
+                outlined
+                :disabled="state.busy"
+                @click="startInstallation('admin')"
+              />
+            </div>
+          </template>
+          <p v-else>
+            只有当前空间管理者可以发起接入。
+          </p>
+        </div>
+      </InfoCard>
     </section>
-    <WecomOperations
-      v-if="
-        !operationId && currentInstallation && hasConfirmedWecomInstallation(currentInstallation) &&
-          !state.listBusy && !state.listError && api.work
-      "
-      :key="currentInstallation.instanceId + ':' + currentInstallation.authorizationVersion + ':' + currentInstallation.scopeVersion"
-      :workspace-id="workspaceId"
-      :instance-id="currentInstallation.instanceId"
-      :return-operation-id="returnOperationId"
-      @source="(event, path, itemId) => emit('operationSource', event, path, itemId)"
-    />
     <section
       v-if="state.instances && (state.instances.items.length > 1 || state.instances.nextCursor || state.instanceCursor)"
       ref="instanceList"
@@ -723,9 +707,7 @@ onBeforeUnmount(page.dispose);
 .wecom-environment {
   overflow-wrap: anywhere;
 }
-.wecom-environment .panel-heading {
-  flex-wrap: wrap;
-}
+.application-facts { display:grid; gap:var(--space-4); }
 .install-choices {
   border-inline-start: var(--focus-width) solid var(--color-action);
   background: var(--color-soft);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DetailGroup } from "../../ui";
 import type { GetChannelAppInstanceResponse } from "maia-mud-client";
 import StatusText from "../../ui/StatusText.vue";
 import { syncLabels } from "./wecom-status";
@@ -24,7 +25,10 @@ const syncTones = {
 </script>
 
 <template>
-  <dl class="installation-facts">
+  <DetailGroup
+    facts
+    class="installation-facts"
+  >
     <div v-if="showCorporation">
       <dt>企业</dt>
       <dd>{{ instance.corporationName ?? "企业名称暂不可用" }}</dd>
@@ -46,11 +50,11 @@ const syncTones = {
       <dt>授权范围</dt>
       <dd>{{ instance.scope.completeness === "verified" ? scopeBasis[instance.scope.basis] : "范围待核对" }}</dd>
     </div>
-    <div>
+    <div v-if="!showCorporation">
       <dt>业务接入</dt>
       <dd>Mint、Tea 共用此实例</dd>
     </div>
-    <div>
+    <div v-if="!showCorporation">
       <dt>Tea 会话存档</dt>
       <dd>{{ archiveLabel[instance.archive] }}</dd>
     </div>
@@ -80,19 +84,10 @@ const syncTones = {
         </template>
       </dd>
     </div>
-  </dl>
+  </DetailGroup>
 </template>
 
 <style scoped>
-.installation-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: var(--space-4) var(--space-5);
-  margin: 0;
-}
-.installation-facts > div { min-inline-size: 0; overflow-wrap: anywhere; }
-.installation-facts dt { color: var(--color-muted); font-size: var(--text-small); }
-.installation-facts dd { margin: var(--space-1) 0 0; }
 .terminal-next-step { display: block; color: var(--color-action); text-underline-offset: .2em; }
 .installation-facts time { font-variant-numeric: tabular-nums; }
 </style>

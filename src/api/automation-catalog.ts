@@ -11,7 +11,6 @@ export interface AutomationCatalogApi {
     token: string,
     workspaceId: string,
     signal: AbortSignal,
-    instanceId?: string,
   ): Promise<Client.ListWorkOperationsResponse>;
 }
 export class AutomationFailure extends ApiFailure {

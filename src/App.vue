@@ -23,7 +23,7 @@ import type { ListPosition } from "./ui/pagination-focus";
 import type { ExecutionApi } from "./api/execution-tasks";
 import ExecutionTasks from "./features/tasks/ExecutionTasks.vue";
 import type { AutomationApi } from "./api/automation";
-import { automationRoute,assetPath,assetNames } from "./features/automation/route";
+import { automationRoute,assetPath,assetNames, operationsPath } from "./features/automation/route";
 import AutomationWorkspace from "./features/automation/AutomationWorkspace.vue";
 import WorkspaceIcon from "./ui/WorkspaceIcon.vue";
 import BrandMark from "./ui/BrandMark.vue";
@@ -81,13 +81,6 @@ const assetSource = computed(() => {
   if (position?.path !== path.value) return position;
   return position.parent ? positions.get(position.parent) : undefined;
 });
-const sourceOperation = computed(() => {
-  const position = listEntry.value ? positions.get(listEntry.value) : undefined;
-  return position?.itemId.startsWith("wecom-operation:") ? position : undefined;
-});
-const returningOperation = computed(() =>
-  sourceOperation.value?.path === path.value ? sourceOperation.value.itemId : undefined,
-);
 function rememberList(position: ListPosition) {
   const key = listEntry.value && positions.get(listEntry.value)?.path === path.value
     ? listEntry.value : globalThis.crypto.randomUUID();
@@ -118,14 +111,14 @@ function replaceWork(target:string){
   globalThis.history.replaceState(globalThis.history.state,"",target)
   path.value=target
 }
-function followWorkspace(event: globalThis.MouseEvent, target: string, operationId?: string) {
+function followWorkspace(event: globalThis.MouseEvent, target: string) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
     return;
   event.preventDefault();
   if (path.value === target) return;
   const proceed=()=>{
-    navigate(target, operationId ? rememberList({ itemId: operationId }) : undefined);
-    if (!operationId) void nextTick(focusMain);
+    navigate(target);
+    void nextTick(focusMain);
   }
   if(!editor.value?.guard(proceed))proceed()
 }
@@ -344,7 +337,7 @@ watch(
               <li>
                 <a
                   :href="wecomPath()"
-                  :aria-current="installRoute && !installRoute[2] ? 'page' : wecomRoute || contactsRoute || automation?.kind==='operation' ? 'location' : undefined"
+                  :aria-current="installRoute && !installRoute[2] ? 'page' : wecomRoute || contactsRoute ? 'location' : undefined"
                   @click="followWorkspace($event, wecomPath())"
                 >应用授权</a>
                 <ul v-if="contactsRoute || wecomInstanceRoute || installRoute?.[2]">
@@ -361,6 +354,13 @@ watch(
                 </ul>
               </li>
               <template v-if="api.work">
+                <li>
+                  <a
+                    :href="operationsPath(controller.state.session.rootWorkspace.id)"
+                    :aria-current="automation?.kind==='operation'?'page':undefined"
+                    @click="followWorkspace($event,operationsPath(controller.state.session.rootWorkspace.id))"
+                  >可用操作</a>
+                </li>
                 <li
                   v-for="(name,kind) in assetNames"
                   :key="kind"
@@ -408,11 +408,9 @@ watch(
           :session="controller"
           :workspace-id="wecomInstanceRoute[1]!"
           :instance-id="wecomInstanceRoute[2]!"
-          :return-operation-id="returningOperation"
           @contacts="contactsPath(wecomInstanceRoute[2]!)"
           @terminals="followWorkspace($event, '/terminals')"
           @back="backToEnvironment"
-          @operation-source="followWorkspace"
         />
         <WecomWorkspace
           v-else-if="installRoute && api && controller.state.session"
@@ -421,13 +419,11 @@ watch(
           :session="controller"
           :workspace-id="installRoute[1]!"
           :operation-id="installRoute[2]"
-          :return-position="returningOperation ? undefined : returningList"
-          :return-operation-id="returningOperation"
+          :return-position="returningList"
           @operation="operationPath"
           @contacts="contactsPath"
           @terminals="followWorkspace($event, '/terminals')"
           @instance="instancePath"
-          @operation-source="followWorkspace"
         />
         <AutomationWorkspace
           v-else-if="automation && api?.work && api.assets && controller.state.session"

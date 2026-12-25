@@ -1,59 +1,36 @@
 <script setup lang="ts">
-import "./work-operations.css";
 import type { Operation } from "./action-flow";
-
-defineProps<{ operationId?: string; contract: Operation["contract"] }>();
-const entries = {
-  ordinary: "普通动作",
-  bind: "绑定企微账号",
-  send: "发送企微消息",
-  exit_preview: "退出企微确认",
-  exit: "确认后退出企微",
-};
-const sections = [
-  ["preconditions", "执行前提"],
-  ["effects", "操作影响"],
-  ["postconditions", "成功后"],
-  ["failures", "失败情况"],
-] as const;
+defineProps<{ contract: Operation["contract"] }>();
 </script>
 <template>
-  <section
-    aria-label="操作约束"
-    class="work-stack"
-  >
-    <div class="operation-facts">
-      <span>适用场景 ·
-        {{
-          operationId === "launch_app" ? "准备登录时打开已授权的应用" : contract.entryPoints.map((id) => entries[id]).join("、") || "暂无"
-        }}</span>
-      <span>最低版本 · Celt {{ contract.minimumClient }}</span>
+  <dl class="op-context">
+    <div>
+      <dt>执行上下文</dt>
+      <dd>{{ contract.preconditions.join("；") || "无需额外准备" }}</dd>
     </div>
-    <div class="operation-cards">
-      <article
-        v-for="[key, title] in sections"
-        :key="key"
-      >
-        <h4>{{ title }}</h4>
-        <p
-          v-for="line in contract[key]"
-          :key="line"
-        >
-          {{ line }}
-        </p>
-      </article>
-      <article>
-        <h4>结果有效期</h4>
-        <p>{{ contract.lifetime }}</p>
-      </article>
-      <article>
-        <h4>示例</h4>
-        <p>{{ contract.example }}</p>
-      </article>
-      <article>
-        <h4>反例</h4>
-        <p>{{ contract.counterexample }}</p>
-      </article>
+    <div>
+      <dt>执行场景</dt>
+      <dd>{{ contract.scenario }}</dd>
     </div>
-  </section>
+  </dl>
 </template>
+<style scoped>
+.op-context {
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.op-context div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: baseline;
+}
+.op-context dt {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+.op-context dd {
+  margin: 0;
+}
+</style>

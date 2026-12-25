@@ -15,7 +15,25 @@ if (!columns) throw new Error("RecordRow 必须位于 RecordTable 内");
       :data-key="label"
       :data-column="key"
     >
-      <slot :name="key" />
+      <div
+        v-if="key === 'identity' && $slots.preview"
+        class="record-media"
+      >
+        <slot name="preview" />
+        <div><slot name="identity" /></div>
+      </div>
+      <slot
+        v-else
+        :name="key"
+      />
     </component>
   </tr>
 </template>
+<style scoped>
+.record-media {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+</style>

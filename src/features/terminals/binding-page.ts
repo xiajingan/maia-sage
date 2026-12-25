@@ -154,10 +154,7 @@ export function createBindingPage(
       if (previous?.operationId === result.operationId && previous.phase !== "awaiting_member") {
         if (previous.phase !== result.phase || previous.account?.accountId !== result.account?.accountId)
           throw new ApiFailure(0);
-        // A temporary gap in Stem must not erase either phase or stop reconciliation.
-        if (previous.actionResults && (["login", "execute"] as const).some(
-          (phase) => previous.actionResults?.[phase] && !result.actionResults?.[phase],
-        )) {
+        if (previous.actionResults?.execute && !result.actionResults?.execute) {
           message.value = "暂未收到完整的动作回执，本轮业务结果不变。";
           schedule(previous);
           return;

@@ -95,7 +95,7 @@ test("工作环境下展示授权和独立资产，不提供旧包入口", async
   });
   await controller.callback("callback");
   const html = await renderToString(createSSRApp(App, { controller, api }));
-  expect(html).toMatch(/工作环境.*应用授权.*执行模板.*执行动作.*执行资源/s);
+  expect(html).toMatch(/工作环境.*应用授权.*可用操作.*执行模板.*执行动作.*执行资源/s);
   expect(html).toContain('aria-controls="environment-options"');
   expect(html).toContain('aria-expanded="true"');
   expect(html).toContain('id="environment-options"');

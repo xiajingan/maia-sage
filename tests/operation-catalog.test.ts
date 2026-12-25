@@ -1,10 +1,10 @@
 import { effectScope, shallowReactive } from "vue";
 import { expect, test, vi } from "vitest";
 import { ApiFailure, type SessionState } from "../src/auth/session";
-import { useWecomOperations } from "../src/features/actions/wecom-operations";
+import { useOperationCatalog } from "../src/features/actions/operation-catalog";
 
 // TC-SAGE-012
-test("离开企微实例取消查询，迟到结果和失权不会展示为可用定义", async () => {
+test("离开操作目录取消查询，迟到结果和失权不会展示为可用定义", async () => {
   const state = shallowReactive<SessionState>({
     phase: "ready",
     canLogout: true,
@@ -35,13 +35,13 @@ test("离开企微实例取消查询，迟到结果和失权不会展示为可�
     )
     .mockRejectedValueOnce(new ApiFailure(403));
   const first = firstScope.run(() =>
-    useWecomOperations(controller, list, "1", "20"),
+    useOperationCatalog(controller, list, "1"),
   )!;
   const pending = first.refresh();
   firstScope.stop();
   expect((list.mock.calls[0]?.[2] as AbortSignal).aborted).toBe(true);
   const second = secondScope.run(() =>
-    useWecomOperations(controller, list, "1", "21"),
+    useOperationCatalog(controller, list, "1"),
   )!;
   await second.refresh();
   complete({ items: [] });
@@ -49,9 +49,9 @@ test("离开企微实例取消查询，迟到结果和失权不会展示为可�
   expect(first.result.value).toBeUndefined();
   expect(second.result.value).toBeUndefined();
   expect(second.failure.value).toBe("denied");
-  expect(list.mock.calls.map((call) => [call[1],call[3]])).toEqual([
-    ["1", "20"],
-    ["1", "21"],
+  expect(list.mock.calls.map((call) => [call[1], call.length])).toEqual([
+    ["1", 3],
+    ["1", 3],
   ]);
   secondScope.stop();
 });

@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import RecordList from "../../ui/RecordList.vue";
-import RecordItem from "../../ui/RecordItem.vue";
+import { ChoiceList } from "../../ui";
 import { computed, ref } from "vue";
 import { continues, type Branch } from "./flow-branches";
 import Dialog from "primevue/dialog";
@@ -294,31 +293,28 @@ function choose(type: string) {
           >
             暂无匹配的片段。请先发布一个仅作为子动作的定义。
           </p>
-          <RecordList
+          <ChoiceList
             v-if="pieces.length"
-            aria-label="子动作"
-          >
-            <RecordItem
-              v-for="a in pieces"
-              :key="a.id + ':' + a.version"
-            >
-              <button
-                type="button"
-                :disabled="
+            title="子动作"
+            icon="flow"
+            :items="
+              pieces.map((a) => ({
+                id: a.id + ':' + a.version,
+                title: a.definition.name + ' · v' + a.version,
+                description: a.definition.description,
+                detail:
+                  '输入 · ' +
+                  (Object.keys(a.definition.inputs).join('、') || '无') +
+                  ' · 输出 · ' +
+                  (Object.keys(a.definition.outputs).join('、') || '无'),
+                disabled:
                   replacing?.kind === 'action_ref' &&
-                    replacing.action_ref.action_id === a.id &&
-                    replacing.action_ref.version === a.version
-                "
-                @click="choose(a.id + ':' + a.version)"
-              >
-                {{ a.definition.name }} · v{{ a.version }}
-                <small>{{ a.definition.description }}</small>
-                <small>输入 ·
-                  {{ Object.keys(a.definition.inputs).join("、") || "无" }} 输出 ·
-                  {{ Object.keys(a.definition.outputs).join("、") || "无" }}</small>
-              </button>
-            </RecordItem>
-          </RecordList>
+                  replacing.action_ref.action_id === a.id &&
+                  replacing.action_ref.version === a.version,
+              }))
+            "
+            @select="choose"
+          />
         </section>
         <template v-else>
           <input
@@ -333,31 +329,22 @@ function choose(type: string) {
           >
             没有匹配的可用操作，请调整搜索或更换步骤类型。
           </p>
-          <section
+          <ChoiceList
             v-for="group in groups"
             :key="group.label"
-            class="picker-group"
-          >
-            <h3>{{ group.label }}</h3>
-            <RecordList :aria-label="group.label">
-              <RecordItem
-                v-for="item in group.items"
-                :key="item.id"
-              >
-                <button
-                  type="button"
-                  :aria-label="item.name"
-                  :disabled="
-                    replacing?.kind === 'operation' && replacing.type === item.id
-                  "
-                  @click="choose(item.id)"
-                >
-                  {{ item.name }}
-                  <small v-if="item.description">{{ item.description }}</small>
-                </button>
-              </RecordItem>
-            </RecordList>
-          </section>
+            :title="group.label"
+            icon="settings"
+            :items="
+              group.items.map((item) => ({
+                id: item.id,
+                title: item.name,
+                description: item.description || item.contract.scenario,
+                disabled:
+                  replacing?.kind === 'operation' && replacing.type === item.id,
+              }))
+            "
+            @select="choose"
+          />
         </template>
       </template>
     </div>

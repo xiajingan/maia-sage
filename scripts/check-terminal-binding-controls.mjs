@@ -146,7 +146,7 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   await page.clock.fastForward(3000);
   await expect(reloginDialog).toContainText("已重新登录原绑定企微账号");
   await button(reloginDialog, "关闭").click();
-  await expect(row.getByText("已绑定", { exact: true })).toBeVisible();
+  await expect(row.getByText("当前登录账号已核验", { exact: true })).toBeVisible();
   await expect(relogin).toHaveCount(0);
   assert.equal(changes.length, 0);
   assert.equal(confirmed, 1);
@@ -172,7 +172,7 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   let receiptReads = 0;
   await page.route(`${roundPath}/132`, (route) => route.fulfill({ json: {
     ...mismatchRound, operationId: "132", verifyExisting: true,
-    actionResults: { login: "succeeded", execute: ++receiptReads === 1 ? "pending_receipt" : "partial" },
+    actionResults: { execute: ++receiptReads === 1 ? "pending_receipt" : "partial" },
   } }));
   await page.route(`${roundPath}/133`, (route) => {
     owner = { ...owner, binding: { ...owner.binding, loginVerification: "verified" } };
@@ -203,7 +203,7 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   await expect(verifyDialog.getByLabel("动作执行结果")).toContainText("提交绑定码动作");
   await expect(verifyDialog.getByLabel("动作执行结果")).toContainText("成功");
   await button(verifyDialog, "关闭").click();
-  await expect(row.getByText("检测到企微主窗口", { exact: true })).toBeVisible();
+  await expect(row.getByText("检测到企微主窗口", { exact: true })).toHaveCount(0);
   await expect(row.getByText("当前登录账号已核验", { exact: true })).toBeVisible();
   await expect(verify).toHaveCount(0);
   await expect(row.getByText("绑定账号待核验", { exact: true })).toHaveCount(0);
@@ -223,7 +223,7 @@ export async function checkTerminalBindingControls({ page, card, sample, instanc
   await openUnbind();
   await button(unbindDialog, "确认解绑").click();
   await expect(row.getByText(/已核对当前绑定/)).toBeVisible();
-  await expect(row.getByText("已绑定", { exact: true })).toBeVisible();
+  await expect(row.getByText("当前登录账号已核验", { exact: true })).toBeVisible();
   await openUnbind();
   await button(unbindDialog, "确认解绑").click();
   await expect(button(row, "退出企微")).toBeVisible();

@@ -22,8 +22,10 @@ const locate: Operation = {
   risk: "read",
   evidence: "template",
   retry: "read_only",
+  environments: ["wecom", "windows"],
   contract: {
     revision: 2,
+    scenario: "定位并操作已授权的应用",
     entryPoints: ["ordinary", "bind", "send"],
     preconditions: ["窗口可见"],
     effects: ["只读"],
@@ -31,7 +33,7 @@ const locate: Operation = {
     failures: ["截图失败"],
     optionalOutputs: ["target", "score"],
     defaults: {},
-    minimumClient: "0.3.74",
+    minimumClient: "0.3.75",
     example: "图像定位",
     counterexample: "不能执行点击",
     lifetime: "3 秒",
@@ -138,20 +140,27 @@ test("双出口结束后仍展示唯一输出定义，集中配置且仅提供�
   const branch = (id: string): Branch => ({
     action: "stop_success",
     steps: [find(id)],
-    output_mapping: { count: { kind: "ref", value: "$" + id + ".output.count" } },
+    output_mapping: {
+      count: { kind: "ref", value: "$" + id + ".output.count" },
+    },
   });
   const { flow, editor, render } = draft([
     find("first"),
     gate("gate", "$first.output.found", branch("left"), branch("right")),
   ]);
   flow.value.outputs = { count: { type: "integer", description: "匹配数" } };
-  expect(editor.successExits.value.map(e => e.name)).toEqual(["第 2 步 · 是", "第 2 步 · 否"]);
+  expect(editor.successExits.value.map((e) => e.name)).toEqual([
+    "第 2 步 · 是",
+    "第 2 步 · 否",
+  ]);
   expect(editor.issues.value).toEqual([]);
   const html = await render("outputs");
   expect(html.match(/data-node="outputs"/g)).toHaveLength(1);
   expect(html).toMatch(/输入定义[\s\S]*成功结束[\s\S]*成功结束[\s\S]*输出定义/);
   expect(html).not.toContain("主流程 · count");
-  const [yes, no] = html.split('data-field="第 2 步 · 是 · count"')[1]!.split('data-field="第 2 步 · 否 · count"');
+  const [yes, no] = html
+    .split('data-field="第 2 步 · 是 · count"')[1]!
+    .split('data-field="第 2 步 · 否 · count"');
   expect(yes).toContain("$left.output.count");
   expect(yes).not.toContain("$right.output.count");
   expect(no).toContain("$right.output.count");
@@ -159,7 +168,9 @@ test("双出口结束后仍展示唯一输出定义，集中配置且仅提供�
   const gateStep = flow.value.steps[1]!;
   if (gateStep.kind !== "condition") throw Error();
   gateStep.condition.on_false = { action: "stop_failure" };
-  expect(editor.successExits.value.map(e => e.name)).toEqual(["第 2 步 · 是"]);
+  expect(editor.successExits.value.map((e) => e.name)).toEqual([
+    "第 2 步 · 是",
+  ]);
   expect(await render("outputs")).not.toContain("第 2 步 · 否 · count");
 });
 test("两侧连续编号，递归复制改写本地引用，分支外只可读取判断本身", async () => {
@@ -405,18 +416,23 @@ test("运算符区分数值、布尔、文本、集合与临时目标，比较�
   expect(editor.operation("key_input")?.inputs.key?.enum).toEqual(["left"]);
 });
 
-test("打开应用只在准备登录中提供，扫码不进入动作编辑器", async () => {
+test("通用的打开应用仍按授权环境与适用入口筛选", async () => {
   const { flow, render } = draft([find("open_app")]);
-  const opener = { ...locate, id: "launch_app" };
-  const ids = () => operationGroups([locate, opener], flow.value).flatMap(g => g.items.map(o => o.id));
-  flow.value.builtin = "bind_login";
+  const opener = {
+    ...locate,
+    id: "launch_app",
+    environments: ["wecom"] as ("wecom" | "windows")[],
+    contract: { ...locate.contract, entryPoints: ["ordinary" as const] },
+  };
+  const ids = () =>
+    operationGroups([opener], flow.value).flatMap((g) =>
+      g.items.map((o) => o.id),
+    );
   expect(ids()).toEqual(["launch_app"]);
-  const markup = await render("open_app");
-  expect(markup).not.toContain("登录触发事件");
-  expect(markup).not.toContain("添加步骤");
+  expect(await render("open_app")).not.toContain("登录触发事件");
   flow.value.builtin = "bind";
-  expect(ids()).toEqual(["cv_locate"]);
+  expect(ids()).toEqual([]);
   delete flow.value.builtin;
-  flow.value.kind = "sub_action";
-  expect(ids()).toEqual(["cv_locate"]);
+  flow.value.environment = "windows";
+  expect(ids()).toEqual([]);
 });

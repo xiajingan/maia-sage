@@ -27,8 +27,9 @@ const read: Operation = {
   risk: "read",
   retry: "read_only",
   evidence: "template",
+  environments: ["wecom","windows"],
   contract: {
-    revision: 2,
+    revision: 2, scenario:"定位并操作已授权的应用",
     example: "文字定位",
     counterexample: "点击文字",
     lifetime: "三秒",
@@ -494,9 +495,9 @@ import {
 const handoff: Operation = {
   ...read,
   id: "read_entity",
-  name: "读取登记实体",
-  scope: "environment",
-  environment: "wecom",
+  name: "读取业务状态",
+  scope: "common",
+  environments: ["wecom"],
   evidence: "verified_control",
   inputs: {
     endpoint: {
@@ -505,7 +506,7 @@ const handoff: Operation = {
       enum: ["stem.open_chat.v1", "stem.sidebar_draft.v1"],
     },
   },
-  outputs: { opened: "boolean" },
+  outputs: { confirmed: "boolean" },
   contract: {
     ...read.contract,
     entryPoints: ["send"],
@@ -517,7 +518,7 @@ const handoff: Operation = {
     failures: ["会话不匹配"],
   },
 };
-test("按入口选择操作，片段不预判调用方，开始许可由宿主处理", () => {
+test("按入口选择操作，片段不预判调用方，读取业务状态需要获准接口", () => {
   const flow = ref<Flow>({
     name: "动作",
     kind: "action",
@@ -557,22 +558,22 @@ test("按入口选择操作，片段不预判调用方，开始许可由宿主�
 });
 
 // TC-SAGE-017
-test("详情展示入口、默认值、可选输出和交接影响，枚举值对人可读", async () => {
+test("详情仅显示上下文、场景、输入与输出，枚举值对人可读", async () => {
   const detail = (op: Operation) =>
     renderToString(h(WorkOperationDetail, { op, scope: "企业微信" }));
   const html = await detail(handoff);
   for (const note of [
-    "发送企微消息",
-    "读取当前交接，不申请新许可",
+    "执行上下文",
+    "执行场景",
+    "业务状态已确认",
     "发送入口已授权",
-    "返回当前交接状态",
-    "会话不匹配",
-    "0.3.69",
+
     "开聊回执",
     "填入回执",
     "已登记接口",
   ])
     expect(html).toContain(note);
+  expect(html).not.toMatch(/成功后|失败情况|结果有效期|示例|反例|会话不匹配|返回当前交接状态|最低版本/);
   const optional = await detail({
     ...read,
     contract: { ...read.contract, optionalOutputs: ["verified"] },
@@ -682,11 +683,11 @@ test("发送无需编排开始许可，仍显示回执、会话和提交核验�
   expect(missing).not.toContain("选择待办入口");
   expect(draft.steps).toEqual([]);
   const checkOpened = (id: string): Flow["steps"][number] => ({
-    id: id + "_opened",
+    id: id + "_confirmed",
     kind: "condition",
     condition: {
       logic: "and",
-      clauses: [{ source: "$" + id + ".output.opened", operator: "is_true" }],
+      clauses: [{ source: "$" + id + ".output.confirmed", operator: "is_true" }],
       on_true: { action: "continue" },
       on_false: { action: "stop_failure" },
     },
@@ -723,7 +724,7 @@ test("发送无需编排开始许可，仍显示回执、会话和提交核验�
 });
 
 // TC-SAGE-017
-test("通用粘贴保留多行常量与动作输入，焦点核验区分新旧契约", async () => {
+test("通用粘贴保留多行常量与动作输入，焦点要求取自执行上下文", async () => {
   const op: Operation = {
     ...read,
     id: "paste",
@@ -733,14 +734,11 @@ test("通用粘贴保留多行常量与动作输入，焦点核验区分新旧�
     evidence: "focused_control",
     inputs: { text: { type: "string", required: true } },
     outputs: { multiline: "boolean" },
-    contract: { ...read.contract, retryable: false, defaults: {} },
+    contract: { ...read.contract, preconditions:["当前输入控件已获焦点"], retryable: false, defaults: {} },
   };
   const detail = (operation: Operation) =>
     renderToString(h(WorkOperationDetail, { op: operation, scope: "通用" }));
-  expect(await detail(op)).toContain("核验依据 · 当前输入控件焦点");
-  expect(await detail({ ...op, evidence: "search_focus" })).toContain(
-    "核验依据 · 搜索框焦点",
-  );
+  expect(await detail(op)).toContain("当前输入控件已获焦点");
   const text = "第一行\n 第二行 ";
   const flow = ref<Flow>({
     name: "输入备注",

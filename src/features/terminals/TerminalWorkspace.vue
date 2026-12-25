@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { InfoCard } from "../../ui";
 import ResourceColumns from "../../ui/ResourceColumns.vue";
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
@@ -692,29 +693,28 @@ onBeforeUnmount(() => {
               :selected="details.has(terminal.terminalId)"
             >
               <template #identity>
-                <h2
-                  :id="`terminal-name-${terminal.terminalId}`"
-                  class="terminal-record-name"
+                <InfoCard
+                  compact
+                  icon="desktop"
+                  :title="terminal.displayName ?? terminal.hostname"
+                  :title-id="`terminal-name-${terminal.terminalId}`"
                 >
-                  {{ terminal.displayName ?? terminal.hostname }}
-                </h2>
-                <div class="terminal-record-kind">
-                  <span>{{ terminal.terminalType === "sandbox" ? "沙箱终端" : "个人终端" }}</span>
-                  <StatusText
-                    v-if="status.showAccess"
-                    v-bind="status.access"
-                  />
-                  <StatusText v-bind="status.wecomLogin" />
-                  <StatusText
-                    v-if="status.verification"
-                    v-bind="status.verification"
-                  />
-                  <StatusText
-                    v-if="terminal.binding?.state === 'bound'"
-                    label="已绑定"
-                    tone="success"
-                  />
-                </div>
+                  <template #subtitle>
+                    <div class="terminal-record-kind">
+                      <span>{{ terminal.terminalType==="sandbox"?"沙箱终端":"个人终端" }}</span>
+                      <StatusText
+                        v-if="status.showAccess"
+                        v-bind="status.access"
+                      />
+                      <StatusText
+                        v-else-if="status.verification"
+                        v-bind="status.verification"
+                      />
+                      <span v-else-if="terminal.connection==='online'">{{ status.wecomLogin.label }}</span>
+                      <span v-if="terminal.binding?.state==='bound' && !status.verification">已绑定</span>
+                    </div>
+                  </template>
+                </InfoCard>
               </template>
               <template #status>
                 <span class="terminal-mobile-label">连接</span>
@@ -825,6 +825,14 @@ onBeforeUnmount(() => {
               role="region"
               :aria-labelledby="`terminal-name-${terminal.terminalId}`"
             >
+              <TerminalDetails
+                v-if="details.has(terminal.terminalId)"
+                :terminal="terminal"
+                :current="current"
+                :access="status.access"
+                :controller="controller"
+                :get-name-config="wecomNamesEnabled ? api?.getWorkAccountNameConfig : undefined"
+              />
               <TerminalSharing
                 v-if="details.has(terminal.terminalId) && current && !revoked(terminal) && controller.state.session && api?.getTerminalSharing && api.setTerminalSharing"
                 :key="terminal.terminalId"
@@ -834,14 +842,6 @@ onBeforeUnmount(() => {
                 :read-sharing="api.getTerminalSharing"
                 :write-sharing="api.setTerminalSharing"
                 @changed="refreshAfterChange"
-              />
-              <TerminalDetails
-                v-if="details.has(terminal.terminalId)"
-                :terminal="terminal"
-                :current="current"
-                :access="status.access"
-                :controller="controller"
-                :get-name-config="wecomNamesEnabled ? api?.getWorkAccountNameConfig : undefined"
               />
             </div>
           </article>

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { AutomationCatalogApi } from "../../api/automation-catalog";
 import Button from "primevue/button";
 import { onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
 import type { WecomApi } from "../../api/mud";
@@ -7,23 +6,20 @@ import { ApiFailure, type createSessionController } from "../../auth/session";
 import type { GetChannelAppInstanceResponse } from "maia-mud-client";
 import PageHeader from "../../ui/PageHeader.vue";
 import StatusText from "../../ui/StatusText.vue";
-import { corporationLabel, hasConfirmedWecomInstallation } from "./corporation-label";
-import WecomOperations from "../actions/WecomOperations.vue";
+import { corporationLabel } from "./corporation-label";
 import WecomInstallationFacts from "./WecomInstallationFacts.vue";
 import { installationStatus } from "./wecom-status";
 
 const props = defineProps<{
-  api: WecomApi & {work?:AutomationCatalogApi};
+  api: WecomApi;
   session: ReturnType<typeof createSessionController>;
   workspaceId: string;
-  returnOperationId?: string;
   instanceId: string;
 }>();
-const emit = defineEmits<{
+defineEmits<{
   contacts: [];
   back: [];
   terminals: [event: globalThis.MouseEvent];
-  operationSource: [event: globalThis.MouseEvent, path: string, itemId: string];
 }>();
 const page = shallowRef<GetChannelAppInstanceResponse>();
 const loading = ref(false);
@@ -88,7 +84,6 @@ onBeforeUnmount(() => {
 <template>
   <PageHeader
     :title="page ? corporationLabel(page) : `企业微信实例 ${instanceId}`"
-    :focus-title="!returnOperationId"
   >
     <template #breadcrumb>
       <Button
@@ -151,12 +146,4 @@ onBeforeUnmount(() => {
       </template>
     </div>
   </section>
-  <WecomOperations
-    v-if="page && hasConfirmedWecomInstallation(page) && !loading && !message && api.work"
-    :key="page.instanceId + ':' + page.authorizationVersion + ':' + page.scopeVersion"
-    :workspace-id="workspaceId"
-    :instance-id="instanceId"
-    :return-operation-id="returnOperationId"
-    @source="(event, path, itemId) => emit('operationSource', event, path, itemId)"
-  />
 </template>

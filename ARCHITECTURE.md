@@ -18,6 +18,8 @@ Sage 组合业务所有者的查询/命令/事件，不承载领域状态机、�
 
 浏览器通过同源 `/api/*` 调用服务接口，作为 OIDC 公共客户端采用授权码 + PKCE，access token 仅内存并以 Bearer 发送，不持有服务身份或另建 BFF 会话。根切换重新授权；服务校验 token 和当前 User/撤销事实，页面缓存不是权限。入口路由和运行配置见[部署设计](../docs/DEPLOYMENT.md)，不在本文复制 Ingress/ClusterIP 拓扑。
 
+[Sage 组件库](src/ui/README.md)由独立的 src/ui 入口导出。页面级组件负责组装业务数据、权限和请求。新增页面先查[已有组件清单](docs/tech/workspace-ui.md#共享组件与调用位置)，优先复用相同语义的列表、选择器、详情、抽屉和状态。
+
 ## 3. 交互适配
 
 按动作已有业务语义分别处理管理变更确认、任务提交人确认和 Tea 审核。需要影响预览的场景展示资源所属服务返回的预览结果；第一片账号范围预览和动作保存定义比较分别遵守[管理端 §2～3](../docs/architecture/management-ui-contracts.md#2-账号范围预览)，不固定跨服务统一 preview DTO，也不将所有创建/取消强制放进同一审批流程。
@@ -32,7 +34,7 @@ Action 编辑器使用 Mud 发布的 Operation/Action Schema；Workflow 编辑�
 |---|---|
 | Governance | 当前根、Workspace/成员、身份源与授权管理 |
 | Data Assets | 账号、联系人/群、图片和常用文字 |
-| Automation | 终端、应用授权及独立执行模板、动作与资源 |
+| Automation | 终端、应用授权、可用操作及独立执行模板、动作与资源 |
 | Runtime | Task、Todo、Execution、Proof 与有权异常处置 |
 | Conversation | 授权消息、账号问答、托管、稿审核和依据 |
 | Reports | 已获准效果视图与数据截至时间 |

@@ -832,7 +832,7 @@ try {
   await card("101").getByRole("button", { name: "绑定企微账号" }).click();
   const bindingDialog = page.getByRole("dialog", { name: /企微账号绑定/ });
   await bindingDialog.getByText("核验使用的预置动作").click();
-  for (const [name, id] of [["准备企微登录", "24"], ["扫码后完成绑定", "2"], ["打开工作台应用", "19"]])
+  for (const [name, id] of [["扫码后完成绑定", "2"], ["打开工作台应用", "19"]])
     await expect(bindingDialog.getByRole("link", { name })).toHaveAttribute("href", new RegExp("/automation/actions/" + id + "$"));
   await bindingDialog.getByText("核验使用的预置动作").click();
   const loginQr = bindingDialog.getByRole("img", {
@@ -1052,6 +1052,7 @@ try {
   const account = page.getByRole("region", { name: "账号状态" });
   await expect(page.getByRole("heading", { name: "企微账号 125" })).toBeFocused();
   await expect(account.getByText("已绑定终端", { exact: true })).toBeVisible();
+  if (process.env.SAGE_SCREENSHOTS) await account.screenshot({ path: join(process.env.SAGE_SCREENSHOTS, "account-status.png") });
   await expect(account).toContainText(boundTerminalName);
   await expect(account).toContainText("当前账号未登录，暂不能发送");
   await expect(account.getByRole("region", { name: "下一步" })).toContainText("可刷新状态。如需重新绑定，请在「终端」解除绑定后发起绑定。");

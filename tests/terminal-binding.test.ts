@@ -198,12 +198,12 @@ test("核验已拒绝时只读同一申请，等待终端回执后展示部分�
     if (reads === 2) return Response.json(round);
     if (reads === 3) return new Response(null,{status:503});
     return Response.json({...round,actionResults:{
-      login:"succeeded",execute:reads === 1 ? "pending_receipt" : "partial",
+      execute:reads === 1 ? "pending_receipt" : "partial",
     }});
   });
   const page=createBindingPage(api,session,"101");
   await page.resume("20","10");
-  const expected={phase:"failed",actionResults:{login:"succeeded",execute:"pending_receipt"}};
+  const expected={phase:"failed",actionResults:{execute:"pending_receipt"}};
   expect(page.operation.value).toMatchObject(expected);
   await vi.advanceTimersByTimeAsync(6000);
   expect(page.operation.value).toMatchObject(expected);
@@ -246,7 +246,7 @@ test("业务已绑定仍独立等候提交动作回执，不重新发起绑定�
   const { api, session } = await harness((request) => {
     expect(request.method).toBe("GET");
     return Response.json({ ...round, actionResults: {
-      login: "succeeded", execute: ++reads === 1 ? "running" : "unknown",
+      execute: ++reads === 1 ? "running" : "unknown",
     } });
   });
   const page = createBindingPage(api, session, "101");

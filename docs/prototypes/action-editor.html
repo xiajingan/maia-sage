@@ -21,19 +21,19 @@
   --color-warning-bg: #f7ead5;
   --color-danger: #963736;
   --color-danger-bg: #f8e9e6;
-  /* Flow roles must remain distinguishable from workspace selection. */
-  --flow-paper: #eef5fc;
-  --flow-paper-point: #dae6f3;
-  --flow-connector: #7288a2;
-  --flow-line: #b4c4d6;
-  --flow-choice: #be8127;
-  --flow-choice-bg: #fff6df;
-  --flow-reference: #285d9d;
-  --flow-reference-bg: #e0edff;
-  --flow-surface: #ffffff;
+  /* Reuse the workspace palette for canvas roles. */
+  --flow-paper: var(--color-surface);
+  --flow-paper-point: var(--color-line);
+  --flow-connector: var(--color-active-line);
+  --flow-line: color-mix(in srgb, var(--color-active-line) 55%, var(--color-line));
+  --flow-choice: color-mix(in srgb, var(--color-warning) 70%, var(--color-warning-bg));
+  --flow-choice-bg: color-mix(in srgb, var(--color-warning-bg) 65%, var(--color-surface));
+  --flow-reference: var(--color-action);
+  --flow-reference-bg: var(--color-soft);
+  --flow-surface: var(--color-surface);
   --flow-node-width: 13.75rem;
   --flow-border: 2px;
-  --flow-shadow: 0 2px 4px #3453760c;
+  --flow-shadow: 0 2px 4px color-mix(in srgb, var(--color-ink) 6%, transparent);
   --font-body: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-heading: var(--font-body);
   --text-small: 0.8125rem;
@@ -1135,39 +1135,35 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 .flow-grid:has(.flow-drawer:not([hidden])) {
   grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
 }
-.flow-grid .flow-drawer {
-  position: sticky;
-  inset-block-start: var(--space-3);
-  max-block-size: calc(100dvh - 2 * var(--space-3));
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-block-start: 0;
-  scroll-padding-block-start: var(--header-height);
-}
-.flow-drawer .drawer-header {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: var(--z-skip);
-  padding-block: var(--space-2);
-  background: var(--color-surface);
-  border-block-end: var(--line-thin) solid var(--color-line);
-}
 .flow-column fieldset.drawer-content {
   border: 0;
   padding: 0;
 }
-.flow-drawer h2 button.text-action:not(.p-button) {
-  padding-inline: var(--space-1);
-  text-decoration: none;
-  text-align: start;
-  overflow-wrap: anywhere;
-  font: inherit;
-  max-inline-size: 100%;
+.step-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-wrap: wrap;
 }
-.flow-drawer h3 {
-  border-block-start: var(--line-thin) solid var(--color-line);
-  padding-block-start: var(--space-3);
+.step-tools button:not(.p-button) {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-small);
+  background: transparent;
+  border-color: transparent;
   color: var(--color-action);
+}
+.step-tools button:not(.p-button):enabled:hover {
+  background: var(--color-soft);
+}
+.step-tools button:last-child:not(.p-button) {
+  color: var(--color-danger);
+}
+.drawer-content .detail-group + .detail-group {
+  border-block-start: var(--line-thin) solid var(--color-line);
+  padding-block-start: var(--space-4);
+}
+.flow-grid .flow-drawer {
+  padding-block-start: 0;
 }
 .flow-jump {
   display: inline-flex;
@@ -1210,7 +1206,7 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   border-radius: var(--radius-pill);
   min-inline-size: var(--touch-target);
   padding: 0;
-  color: var(--color-focus);
+  color: var(--color-action);
   background: transparent;
 }
 .flow-edge button.insert-node:not(.p-button):hover:not(:disabled) {
@@ -1220,8 +1216,10 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   inline-size: var(--space-5);
   block-size: var(--space-5);
   background:
-    linear-gradient(currentColor, currentColor) center/var(--flow-border) 55% no-repeat,
-    linear-gradient(currentColor, currentColor) center/55% var(--flow-border) no-repeat,
+    linear-gradient(currentColor, currentColor) center/var(--flow-border) 55%
+      no-repeat,
+    linear-gradient(currentColor, currentColor) center/55% var(--flow-border)
+      no-repeat,
     var(--flow-surface);
   border: var(--line-thin) solid var(--flow-line);
   border-radius: inherit;
@@ -1318,7 +1316,7 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   border-radius: var(--radius-pill);
   border: var(--line-thin) solid var(--flow-line);
   background: var(--flow-surface);
-  color: var(--color-focus);
+  color: var(--color-action);
   line-height: var(--line-heading);
 }
 .flow-closed {
@@ -1333,7 +1331,7 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   );
   border: var(--line-thin) solid var(--flow-line);
   border-radius: var(--radius-pill);
-  color: var(--color-focus);
+  color: var(--color-action);
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -1372,7 +1370,7 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   grid-area: 1 / 2;
 }
 .flow-number {
-  color: var(--color-focus);
+  color: var(--color-action);
   font-size: var(--text-small);
   font-weight: var(--weight-strong);
   font-variant-numeric: tabular-nums;
@@ -1422,7 +1420,8 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   outline: var(--flow-border) solid var(--flow-reference);
   outline-offset: var(--focus-offset);
 }
-.flow-path button:is(.flow-node,.flow-stop):not(.p-button):hover:not(:disabled) {
+.flow-path
+  button:is(.flow-node, .flow-stop):not(.p-button):hover:not(:disabled) {
   outline: var(--flow-border) solid var(--color-focus);
   outline-offset: var(--focus-offset);
 }
@@ -1434,14 +1433,6 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 @media (max-width: 68rem) {
   .flow-grid:has(.flow-drawer:not([hidden])) {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .flow-grid .flow-drawer {
-    position: fixed;
-    inset: 0;
-    max-block-size: none;
-    z-index: var(--z-skip);
-    border-radius: 0;
-    background: var(--color-surface);
   }
 }
 
@@ -1516,19 +1507,6 @@ fieldset.flow-column {
   display: grid;
   gap: var(--space-1);
 }
-.step-picker h3 {
-  color: var(--color-muted);
-  font-size: var(--text-small);
-}
-.picker-group button {
-  width: 100%;
-  text-align: start;
-  padding: var(--space-2) var(--space-3);
-  border-color: var(--color-line);
-}
-.picker-group button:hover {
-  background: var(--color-soft);
-}
 .work-dialog .work-stack label:not(:has(input[type="checkbox"])) {
   display: grid;
   gap: var(--space-1);
@@ -1596,7 +1574,7 @@ fieldset.flow-column {
 <div id="editor" class="work-stack">
 <nav aria-label="页面导航"><button class="text-action" id="return">← 返回执行动作</button></nav>
 <section class="work-summary work-stack" aria-label="动作信息">
-<div class="flow-bar"><input class="name" aria-label="动作名称" id="name" value="检查工作台" maxlength="128" placeholder="输入动作名称">
+<div class="flow-bar"><button type="button" class="text-action name" aria-label="修改动作名称" id="edit-action-name">检查工作台 ✎</button><input hidden class="name" aria-label="动作名称" id="name" value="检查工作台" maxlength="128" placeholder="输入动作名称">
 <div class="actions"><span id="state" role="status">未保存</span><button class="primary" id="save">保存草稿</button></div></div>
 <div class="flow-bar"><span>工作环境　企业微信</span>
 <div><label class="flow-check"><span><input type="checkbox" role="switch" id="fragment"> 仅作为子动作</span></label>
@@ -1683,11 +1661,15 @@ document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>choos
 byId('add').onclick=()=>byId('branch-add').click()
 byId('picker').onclose=()=>{if(byId('picker').returnValue==='child'){byId('negative-end').textContent=insertion.id==='negative-add'?'继续':'✕ 失败结束';insertion.parentElement.after(child);child.hidden=false;child.querySelector('span').textContent=insertion.id==='branch-add'?'2.1':'插入';choose('child');update()}}
 byId('remove').onclick=()=>{child.hidden=true;choose('first');update()}
+const editName=byId('edit-action-name'),actionName=byId('name')
+editName.onclick=()=>{editName.hidden=true;actionName.hidden=false;actionName.dataset.initial=actionName.value;actionName.select()}
+actionName.onblur=()=>{actionName.hidden=true;editName.hidden=false;editName.textContent=(actionName.value.trim()||'未命名动作')+' ✎'}
+actionName.onkeydown=e=>{if(!e.isComposing&&['Enter','Escape'].includes(e.key)){e.preventDefault();if(e.key==='Escape')actionName.value=actionName.dataset.initial;actionName.blur();editName.focus()}}
 byId('editor').oninput=update
 byId('save').onclick=()=>{byId('state').textContent=byId('name').value.trim()?'已保存模拟草稿':'请填写动作名称'}
 byId('return').onclick=()=>{byId('open').textContent=byId('name').value||'未命名动作';byId('directory').hidden=false;byId('editor').hidden=true}
 byId('open').onclick=()=>{byId('directory').hidden=true;byId('editor').hidden=false}
-byId('new').onclick=()=>{byId('open').click();byId('name').value='';byId('fragment').checked=false;byId('remove').click();choose('inputs')}
+byId('new').onclick=()=>{byId('open').click();byId('name').value='';editName.textContent='未命名动作 ✎';byId('fragment').checked=false;byId('remove').click();choose('inputs')}
 choose();update()
 </script>
 </main></div></body></html>

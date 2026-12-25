@@ -51,13 +51,6 @@
   overflow-wrap: anywhere;
 }
 
-.terminal-record-name {
-  color: var(--color-ink);
-  font-size: var(--text-body);
-  font-weight: var(--weight-strong);
-  line-height: inherit;
-}
-
 .terminal-record-kind,
 .terminal-record-guidance,
 .terminal-mobile-label,
@@ -105,46 +98,10 @@
   background: var(--color-surface-muted);
 }
 
-.terminal-detail-heading {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-section);
-  line-height: var(--line-heading);
-}
-.terminal-detail-facts + .terminal-detail-heading { margin-block-start: var(--space-5); }
-
-.terminal-detail-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--space-3) var(--space-4);
-  margin: var(--space-0);
-}
-
-.terminal-detail-facts > div {
-  padding-block: var(--space-2);
-  border-block-start: var(--line-thin) solid var(--color-line);
-}
-
-.terminal-detail-facts dd {
-  font-variant-numeric: tabular-nums;
-  margin: var(--space-0);
-}
-
-.terminal-detail-facts dt {
-  color: var(--color-muted);
-  font-size: var(--text-small);
-}
-
-.terminal-audit {
-  margin-block-start: var(--space-4);
-  border-block-start: var(--line-thin) solid var(--color-line);
-  padding-block-start: var(--space-3);
-}
-
-.terminal-audit h3 {
-  margin-block-end: var(--space-2);
-  font-size: var(--text-body);
-}
-
+.terminal-record-summary .info-card .card-identity{flex:1 1 0;}
+.terminal-record-summary .info-card .card-identity h2{font-size:var(--text-body);margin-bottom:var(--space-1);}
+.terminal-record-summary{padding-block:var(--space-3);}
+.terminal-detail-panel > section{margin-block-start:var(--space-4);}
 .terminal-audit-reason {
   grid-column: 1 / -1;
 }

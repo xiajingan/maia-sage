@@ -243,8 +243,6 @@ onBeforeUnmount(() => {
       >
         <summary>核验使用的预置动作</summary>
         <p>
-          扫码登录使用
-          <a :href="assetPath(workspace, 'action', bindingActions.login.id)">{{ bindingActions.login.name }}</a>。
           绑定与再次核验使用
           <a :href="assetPath(workspace, 'action', bindingActions.verify.id)">{{ bindingActions.verify.name }}</a>。
         </p>
@@ -289,15 +287,11 @@ onBeforeUnmount(() => {
         {{ message }}
       </p>
       <dl
-        v-if="operation?.actionResults"
+        v-if="operation?.actionResults?.execute"
         class="terminal-facts"
         aria-label="动作执行结果"
       >
-        <div v-if="operation.actionResults.login">
-          <dt>准备登录动作</dt>
-          <dd>{{ actionLabels[operation.actionResults.login] }}</dd>
-        </div>
-        <div v-if="operation.actionResults.execute">
+        <div>
           <dt>提交绑定码动作</dt>
           <dd>{{ actionLabels[operation.actionResults.execute] }}</dd>
         </div>

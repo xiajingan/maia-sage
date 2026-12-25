@@ -1,3 +1,4 @@
+import { automationRoute } from "../src/features/automation/route";
 import { expect, test } from "vitest";
 import {
   templateIssue,
@@ -33,4 +34,14 @@ test("完整另存前必须改名且不能使用本人的现有同类名称", ()
   expect(copyIssue("问候", " 问候 ", [])).toContain("不同");
   expect(copyIssue("问候", " 每月问候 ", ["每月问候"])).toContain("已有");
   expect(copyIssue("问候", "节日问候", ["每月问候"])).toBe("");
+});
+
+test("可用操作按空间直达，不依赖应用实例", () => {
+  expect(automationRoute("/workspaces/1/automation/operations")).toEqual({
+    workspaceId: "1",
+    kind: "operation",
+  });
+  expect(
+    automationRoute("/workspaces/1/automation/operations/2"),
+  ).toBeUndefined();
 });

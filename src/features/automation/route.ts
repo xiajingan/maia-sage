@@ -10,8 +10,8 @@ export type AssetKind = keyof typeof assetNames;
 export function assetPath(workspaceId: string, kind: AssetKind, id?: string) {
   return `/workspaces/${workspaceId}/automation/${kind}s${id ? "/" + id : ""}`;
 }
-export function operationsPath(workspaceId: string, instanceId: string) {
-  return `/workspaces/${workspaceId}/automation/operations/${instanceId}`;
+export function operationsPath(workspaceId: string) {
+  return "/workspaces/" + workspaceId + "/automation/operations";
 }
 const validId = (id: string) =>
   Check(InstallViewSchema.properties.operationId, id);
@@ -23,8 +23,7 @@ export function automationRoute(path: string) {
   if (!match || !validId(match[1]!)) return;
   const [, workspaceId, kind, id] = match;
   if (kind === "operation") {
-    if (id && validId(id))
-      return { workspaceId: workspaceId!, kind, instanceId: id } as const;
+    if (!id) return { workspaceId: workspaceId!, kind, id: undefined } as const;
     return;
   }
   if (

@@ -28,7 +28,7 @@
 <div id="editor" class="work-stack">
 <nav aria-label="页面导航"><button class="text-action" id="return">← 返回执行动作</button></nav>
 <section class="work-summary work-stack" aria-label="动作信息">
-<div class="flow-bar"><input class="name" aria-label="动作名称" id="name" value="检查工作台" maxlength="128" placeholder="输入动作名称">
+<div class="flow-bar"><button type="button" class="text-action name" aria-label="修改动作名称" id="edit-action-name">检查工作台 ✎</button><input hidden class="name" aria-label="动作名称" id="name" value="检查工作台" maxlength="128" placeholder="输入动作名称">
 <div class="actions"><span id="state" role="status">未保存</span><button class="primary" id="save">保存草稿</button></div></div>
 <div class="flow-bar"><span>工作环境　企业微信</span>
 <div><label class="flow-check"><span><input type="checkbox" role="switch" id="fragment"> 仅作为子动作</span></label>
@@ -115,10 +115,14 @@ document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>choos
 byId('add').onclick=()=>byId('branch-add').click()
 byId('picker').onclose=()=>{if(byId('picker').returnValue==='child'){byId('negative-end').textContent=insertion.id==='negative-add'?'继续':'✕ 失败结束';insertion.parentElement.after(child);child.hidden=false;child.querySelector('span').textContent=insertion.id==='branch-add'?'2.1':'插入';choose('child');update()}}
 byId('remove').onclick=()=>{child.hidden=true;choose('first');update()}
+const editName=byId('edit-action-name'),actionName=byId('name')
+editName.onclick=()=>{editName.hidden=true;actionName.hidden=false;actionName.dataset.initial=actionName.value;actionName.select()}
+actionName.onblur=()=>{actionName.hidden=true;editName.hidden=false;editName.textContent=(actionName.value.trim()||'未命名动作')+' ✎'}
+actionName.onkeydown=e=>{if(!e.isComposing&&['Enter','Escape'].includes(e.key)){e.preventDefault();if(e.key==='Escape')actionName.value=actionName.dataset.initial;actionName.blur();editName.focus()}}
 byId('editor').oninput=update
 byId('save').onclick=()=>{byId('state').textContent=byId('name').value.trim()?'已保存模拟草稿':'请填写动作名称'}
 byId('return').onclick=()=>{byId('open').textContent=byId('name').value||'未命名动作';byId('directory').hidden=false;byId('editor').hidden=true}
 byId('open').onclick=()=>{byId('directory').hidden=true;byId('editor').hidden=false}
-byId('new').onclick=()=>{byId('open').click();byId('name').value='';byId('fragment').checked=false;byId('remove').click();choose('inputs')}
+byId('new').onclick=()=>{byId('open').click();byId('name').value='';editName.textContent='未命名动作 ✎';byId('fragment').checked=false;byId('remove').click();choose('inputs')}
 choose();update()
 </script>

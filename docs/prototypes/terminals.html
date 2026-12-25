@@ -22,19 +22,19 @@
   --color-warning-bg: #f7ead5;
   --color-danger: #963736;
   --color-danger-bg: #f8e9e6;
-  /* Flow roles must remain distinguishable from workspace selection. */
-  --flow-paper: #eef5fc;
-  --flow-paper-point: #dae6f3;
-  --flow-connector: #7288a2;
-  --flow-line: #b4c4d6;
-  --flow-choice: #be8127;
-  --flow-choice-bg: #fff6df;
-  --flow-reference: #285d9d;
-  --flow-reference-bg: #e0edff;
-  --flow-surface: #ffffff;
+  /* Reuse the workspace palette for canvas roles. */
+  --flow-paper: var(--color-surface);
+  --flow-paper-point: var(--color-line);
+  --flow-connector: var(--color-active-line);
+  --flow-line: color-mix(in srgb, var(--color-active-line) 55%, var(--color-line));
+  --flow-choice: color-mix(in srgb, var(--color-warning) 70%, var(--color-warning-bg));
+  --flow-choice-bg: color-mix(in srgb, var(--color-warning-bg) 65%, var(--color-surface));
+  --flow-reference: var(--color-action);
+  --flow-reference-bg: var(--color-soft);
+  --flow-surface: var(--color-surface);
   --flow-node-width: 13.75rem;
   --flow-border: 2px;
-  --flow-shadow: 0 2px 4px #3453760c;
+  --flow-shadow: 0 2px 4px color-mix(in srgb, var(--color-ink) 6%, transparent);
   --font-body: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-heading: var(--font-body);
   --text-small: 0.8125rem;
@@ -1095,13 +1095,6 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   overflow-wrap: anywhere;
 }
 
-.terminal-record-name {
-  color: var(--color-ink);
-  font-size: var(--text-body);
-  font-weight: var(--weight-strong);
-  line-height: inherit;
-}
-
 .terminal-record-kind,
 .terminal-record-guidance,
 .terminal-mobile-label,
@@ -1149,46 +1142,10 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   background: var(--color-surface-muted);
 }
 
-.terminal-detail-heading {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-section);
-  line-height: var(--line-heading);
-}
-.terminal-detail-facts + .terminal-detail-heading { margin-block-start: var(--space-5); }
-
-.terminal-detail-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--space-3) var(--space-4);
-  margin: var(--space-0);
-}
-
-.terminal-detail-facts > div {
-  padding-block: var(--space-2);
-  border-block-start: var(--line-thin) solid var(--color-line);
-}
-
-.terminal-detail-facts dd {
-  font-variant-numeric: tabular-nums;
-  margin: var(--space-0);
-}
-
-.terminal-detail-facts dt {
-  color: var(--color-muted);
-  font-size: var(--text-small);
-}
-
-.terminal-audit {
-  margin-block-start: var(--space-4);
-  border-block-start: var(--line-thin) solid var(--color-line);
-  padding-block-start: var(--space-3);
-}
-
-.terminal-audit h3 {
-  margin-block-end: var(--space-2);
-  font-size: var(--text-body);
-}
-
+.terminal-record-summary .info-card .card-identity{flex:1 1 0;}
+.terminal-record-summary .info-card .card-identity h2{font-size:var(--text-body);margin-bottom:var(--space-1);}
+.terminal-record-summary{padding-block:var(--space-3);}
+.terminal-detail-panel > section{margin-block-start:var(--space-4);}
 .terminal-audit-reason {
   grid-column: 1 / -1;
 }
