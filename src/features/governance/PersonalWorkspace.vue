@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordTable from "../../ui/RecordTable.vue";
+import RecordRow from "../../ui/RecordRow.vue";
 import Button from "primevue/button";
 import type { SessionState } from "../../auth/session";
 import PageHeader from "../../ui/PageHeader.vue";
@@ -76,32 +78,25 @@ defineEmits<{ reload: [] }>();
         v-if="state.members.items.length"
         class="table-scroll"
       >
-        <table aria-labelledby="members-title">
-          <thead>
-            <tr>
-              <th scope="col">
-                成员
-              </th>
-              <th scope="col">
-                角色
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="member in state.members.items"
-              :key="member.userId"
-            >
-              <th scope="row">
-                <span class="member-name">{{ member.loginName }}</span><span
-                  v-if="member.userId === state.session?.user.id"
-                  class="self"
-                >本人</span>
-              </th>
-              <td>{{ member.role === "manager" ? "管理者" : member.role }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <RecordTable
+          :columns="{ identity: '成员', role: '角色' }"
+          aria-labelledby="members-title"
+        >
+          <RecordRow
+            v-for="member in state.members.items"
+            :key="member.userId"
+          >
+            <template #identity>
+              <span class="member-name">{{ member.loginName }}</span><span
+                v-if="member.userId === state.session?.user.id"
+                class="self"
+              >本人</span>
+            </template>
+            <template #role>
+              {{ member.role === "manager" ? "管理者" : member.role }}
+            </template>
+          </RecordRow>
+        </RecordTable>
       </div>
       <div
         v-else

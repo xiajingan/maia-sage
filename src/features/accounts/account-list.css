@@ -3,25 +3,6 @@
   container-type: inline-size;
 }
 
-.account-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.account-row + .account-row {
-  border-block-start: var(--line-thin) solid var(--color-line);
-}
-
-.account-row :is(h2, p) {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.account-row h2 {
-  font-size: var(--text-section);
-}
-
 .account-list + .pagination {
   margin-block-start: var(--space-4);
 }

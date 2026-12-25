@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import PageHeader from "../../ui/PageHeader.vue";
+import ListToolbar from "../../ui/ListToolbar.vue";
+import StatusText from "../../ui/StatusText.vue";
+import RecordTable from "../../ui/RecordTable.vue";
+import RecordRow from "../../ui/RecordRow.vue";
 import { ref, onMounted, onScopeDispose, watch } from "vue";
 import Dialog from "primevue/dialog";
 import type { AutomationApi } from "../../api/automation";
@@ -8,7 +13,6 @@ import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import CursorPagination from "../../ui/CursorPagination.vue";
 import CreateExecutionTask from "./CreateExecutionTask.vue";
-import "../../ui/work-table.css";
 import "../automation/automation.css";
 
 const props = defineProps<{
@@ -37,6 +41,14 @@ const phases = {
   failed: "交接失败",
   needs_attention: "需关注",
 };
+const phaseTones = {
+  queued: "neutral",
+  running: "info",
+  completed: "success",
+  failed: "danger",
+  needs_attention: "warning",
+} as const;
+const sentTones = { unknown: "neutral", sent: "success", not_sent: "warning" } as const;
 const sent = { unknown: "未知", sent: "已发出", not_sent: "未发出" };
 const createdId = ref("");
 function load(next?: string, retain = false) {
@@ -100,25 +112,33 @@ onMounted(() => void load());
     class="panel asset-panel"
     aria-label="任务"
   >
-    <div class="actions">
-      <h1>任务</h1>
-      <button
-        :disabled="tasks.busy.value"
-        @click="load(cursor, true)"
-      >
-        刷新进度
-      </button>
-      <button
-        class="primary"
-        :disabled="creating"
-        @click="
-          creating = true;
-          createdId = '';
-        "
-      >
-        创建任务
-      </button>
-    </div>
+    <PageHeader
+      compact
+      title="任务"
+    />
+    <ListToolbar
+      label="任务列表"
+      :count="tasks.result.value ? '本页 ' + tasks.result.value.items.length + ' 项' : undefined"
+    >
+      <template #actions>
+        <button
+          :disabled="tasks.busy.value"
+          @click="load(cursor, true)"
+        >
+          刷新进度
+        </button>
+        <button
+          class="primary"
+          :disabled="creating"
+          @click="
+            creating = true;
+            createdId = '';
+          "
+        >
+          创建任务
+        </button>
+      </template>
+    </ListToolbar>
     <CreateExecutionTask
       v-if="creating"
       v-bind="props"
@@ -148,55 +168,41 @@ onMounted(() => void load());
       }}
     </p>
     <template v-if="tasks.result.value">
-      <table
+      <RecordTable
         v-if="tasks.result.value.items.length"
-        class="work-table"
+        :columns="{ identity: '执行模板', account: '账号', progress: '交接进度', date: '创建时间' }"
+        stacked
         aria-label="任务清单"
       >
-        <thead>
-          <tr>
-            <th scope="col">
-              执行模板
-            </th>
-            <th scope="col">
-              账号
-            </th>
-            <th scope="col">
-              交接进度
-            </th>
-            <th scope="col">
-              创建时间
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="task in tasks.result.value.items"
-            :key="task.taskId"
-          >
-            <td data-key="执行模板">
-              <button
-                class="text-action"
-                @click="open(task.taskId)"
-              >
-                {{ task.templateName }} · v{{ task.templateVersion }}
-              </button><small>{{ task.taskId }}</small>
-            </td>
-            <td data-key="账号">
-              {{ task.accountId }}
-            </td>
-            <td data-key="交接进度">
-              {{ phases[task.status] }} · {{ task.completedCount }} /
-              {{ task.targetCount }}
-            </td>
-            <td data-key="创建时间">
-              <time :datetime="task.createdAt">{{
-                new Date(task.createdAt).toLocaleString("zh-CN")
-              }}</time>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+        <RecordRow
+          v-for="task in tasks.result.value.items"
+          :key="task.taskId"
+        >
+          <template #identity>
+            <button
+              class="text-action"
+              @click="open(task.taskId)"
+            >
+              {{ task.templateName }} · v{{ task.templateVersion }}
+            </button><small>{{ task.taskId }}</small>
+          </template>
+          <template #account>
+            {{ task.accountId }}
+          </template>
+          <template #progress>
+            <StatusText
+              :label="phases[task.status]"
+              :tone="phaseTones[task.status]"
+            /> · {{ task.completedCount }} /
+            {{ task.targetCount }}
+          </template>
+          <template #date>
+            <time :datetime="task.createdAt">{{
+              new Date(task.createdAt).toLocaleString("zh-CN")
+            }}</time>
+          </template>
+        </RecordRow>
+      </RecordTable>
       <p v-else>
         还没有任务，可从正式模板创建。
       </p>
@@ -245,40 +251,32 @@ onMounted(() => void load());
           {{ detail.result.value.completedCount }} /
           {{ detail.result.value.targetCount }}
         </p>
-        <table
-          class="work-table"
+        <RecordTable
+          :columns="{ identity: '目标', handover: '交接状态', sent: '发送状态' }"
+          stacked
           aria-label="逐位客户结果"
         >
-          <thead>
-            <tr>
-              <th scope="col">
-                目标
-              </th>
-              <th scope="col">
-                交接状态
-              </th>
-              <th scope="col">
-                发送状态
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="item in detail.result.value.items"
-              :key="item.targetId"
-            >
-              <td data-key="目标">
-                {{ item.name }}<small>{{ item.targetId }}</small>
-              </td>
-              <td data-key="交接状态">
-                {{ phases[item.status] }}
-              </td>
-              <td data-key="发送状态">
-                {{ sent[item.sendStatus] }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+          <RecordRow
+            v-for="item in detail.result.value.items"
+            :key="item.targetId"
+          >
+            <template #identity>
+              {{ item.name }}<small>{{ item.targetId }}</small>
+            </template>
+            <template #handover>
+              <StatusText
+                :label="phases[item.status]"
+                :tone="phaseTones[item.status]"
+              />
+            </template>
+            <template #sent>
+              <StatusText
+                :label="sent[item.sendStatus]"
+                :tone="sentTones[item.sendStatus]"
+              />
+            </template>
+          </RecordRow>
+        </RecordTable>
         <small>已交接表示正文已填入聊天输入框。是否发出以发送状态为准。</small>
       </template>
       <button

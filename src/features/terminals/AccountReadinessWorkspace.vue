@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import Button from "primevue/button";
 import { computed, onMounted } from "vue";
 import type { GetAccountReadinessResponse } from "maia-mud-client";
@@ -147,12 +149,14 @@ onMounted(() => void load());
             <h3 id="account-next-step-title">
               下一步
             </h3>
-            <p
-              v-for="step in nextSteps"
-              :key="step"
-            >
-              {{ step }}
-            </p>
+            <RecordList compact>
+              <RecordItem
+                v-for="step in nextSteps"
+                :key="step"
+              >
+                {{ step }}
+              </RecordItem>
+            </RecordList>
           </section>
         </div>
         <dl class="terminal-facts">

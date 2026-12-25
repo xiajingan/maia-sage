@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import {
   ref,
   shallowRef,
@@ -230,23 +232,30 @@ onMounted(() => {
         class="asset-panel"
       >
         <legend>执行账号</legend>
-        <label
-          v-for="item in accountList"
-          :key="item.accountId"
-        ><input
-           v-model="accountId"
-           type="radio"
-           name="account"
-           :value="item.accountId"
-         >
-          <WecomName
-            :active="!!names.config.value"
-            :corp-id="names.config.value?.corpId"
-            :reference="names.reference(item.accountId)"
-            :fallback="item.label"
-          />
-          · {{ item.accountId }}
-        </label>
+        <RecordList
+          v-if="accountList.length"
+          aria-label="执行账号列表"
+        >
+          <RecordItem
+            v-for="item in accountList"
+            :key="item.accountId"
+          >
+            <label><input
+                     v-model="accountId"
+                     type="radio"
+                     name="account"
+                     :value="item.accountId"
+                   >
+              <WecomName
+                :active="!!names.config.value"
+                :corp-id="names.config.value?.corpId"
+                :reference="names.reference(item.accountId)"
+                :fallback="item.label"
+              />
+              · {{ item.accountId }}
+            </label>
+          </RecordItem>
+        </RecordList>
         <p
           v-if="accounts.busy.value"
           role="status"
@@ -369,14 +378,17 @@ onMounted(() => {
           {{ template.mainAction?.id }} v{{ template.mainAction?.version }}
         </p>
         <p>共 {{ preview.targetIds.length }} 位目标，按选择顺序逐位执行。</p>
-        <ol>
-          <li
+        <RecordList
+          ordered
+          compact
+        >
+          <RecordItem
             v-for="item in recipients"
             :key="item.targetId"
           >
             {{ item.label }} {{ item.remark }} · {{ item.targetId }}
-          </li>
-        </ol>
+          </RecordItem>
+        </RecordList>
         <section
           class="panel asset-panel"
           aria-label="首位目标 H5 预览"

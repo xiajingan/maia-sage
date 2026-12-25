@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ResourceColumns from "../../ui/ResourceColumns.vue";
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import {
   computed,
   nextTick,
@@ -668,20 +671,15 @@ onBeforeUnmount(() => {
     </p>
 
     <template v-if="visibleRecords.length">
-      <div
-        class="terminal-record-header"
-        aria-hidden="true"
-      >
-        <span>名称</span>
-        <span>连接</span>
-        <span>运行检查</span>
-        <span>操作</span>
-      </div>
-      <ul
+      <ResourceColumns
+        identity="名称"
+        status="连接"
+        metadata="运行检查"
+      />
+      <RecordList
         class="terminal-records"
-        role="list"
       >
-        <li
+        <RecordItem
           v-for="{ terminal, status, notice, bindingNotice, actions, standaloneExit, showBinding } in visibleRecords"
           :key="terminal.terminalId"
         >
@@ -847,8 +845,8 @@ onBeforeUnmount(() => {
               />
             </div>
           </article>
-        </li>
-      </ul>
+        </RecordItem>
+      </RecordList>
     </template>
     <p
       v-else-if="result && (needsAttention || !listError)"

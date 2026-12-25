@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import { computed } from "vue";
 import type { GetTerminalResponse } from "maia-mud-client";
 import type { AccountResourceApi } from "../../api/mud";
@@ -133,14 +135,17 @@ const capabilityLabels: Record<string, string> = {
     <div>
       <dt>本机能力</dt>
       <dd v-if="terminal.capabilities.length">
-        <ul class="terminal-capabilities">
-          <li
+        <RecordList
+          inline
+          class="terminal-capabilities"
+        >
+          <RecordItem
             v-for="capability in terminal.capabilities"
             :key="capability"
           >
             {{ capabilityLabels[capability] ?? capability }}
-          </li>
-        </ul>
+          </RecordItem>
+        </RecordList>
       </dd>
       <dd v-else>
         {{ terminal.connection === "unknown" ? "待确认" : "暂无已上报能力" }}

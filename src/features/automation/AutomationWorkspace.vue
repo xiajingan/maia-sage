@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordTable from "../../ui/RecordTable.vue";
+import RecordRow from "../../ui/RecordRow.vue";
 import Dialog from "primevue/dialog";
 import { computed, onMounted, ref, useTemplateRef } from "vue";
 import type { createSessionController } from "../../auth/session";
@@ -19,7 +21,6 @@ import {
 } from "../../ui/pagination-focus";
 import AssetEditor from "./AssetEditor.vue";
 import { presetPurpose, versionLabel } from "./definition";
-import "../../ui/work-table.css";
 import "./automation.css";
 
 const props = defineProps<{
@@ -216,70 +217,58 @@ onMounted(() =>
           </button>
         </template>
       </Dialog>
-      <table
+      <RecordTable
         v-if="items.length"
-        class="work-table"
+        :columns="{ identity: '名称', type: kind === 'template' ? '企业微信 · 主动作' : '类型', version: '正式版本', sharing: '使用范围' }"
+        stacked
         :aria-label="title + '列表'"
       >
-        <thead>
-          <tr>
-            <th scope="col">
-              名称
-            </th>
-            <th scope="col">
-              {{ kind === "template" ? "企业微信 · 主动作" : "类型" }}
-            </th>
-            <th scope="col">
-              正式版本
-            </th>
-            <th scope="col">
-              使用范围
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="item in items"
-            :key="item.id"
-          >
-            <td data-key="名称">
-              <a
-                :href="listPath + '/' + item.id"
-                :data-list-action="item.id"
-                @click.left.exact.prevent="open(item.id)"
-              >{{ item.name }}</a><small v-if="item.hasDraft">我的草稿</small>
-              <small v-if="presetPurpose(item)">{{ presetPurpose(item) }}</small>
-            </td>
-            <td data-key="类型">
-              {{ describe(item) }}
-            </td>
-            <td data-key="正式版本">
-              {{ versionLabel(item) }}
-              <StatusText
-                v-if="item.delivery === 'failed'"
-                tone="danger"
-                label="交付失败"
-              />
-              <StatusText
-                v-else-if="item.delivery === 'ready'"
-                tone="success"
-                label="可用"
-              />
-            </td>
-            <td data-key="使用范围">
-              {{
-                item.system
-                  ? item.preset ? "预置 · 本人可调试" : "系统提供"
-                  : !item.canManage
-                    ? "共享给我"
-                    : item.sharedUserIds.length
-                      ? "已共享给 " + item.sharedUserIds.length + " 人"
-                      : "仅自己"
-              }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+        <RecordRow
+          v-for="item in items"
+          :key="item.id"
+        >
+          <template #identity>
+            <a
+              :href="listPath + '/' + item.id"
+              :data-list-action="item.id"
+              @click.left.exact.prevent="open(item.id)"
+            >{{ item.name }}</a>
+            <StatusText
+              v-if="item.hasDraft"
+              tone="info"
+              label="我的草稿"
+            />
+            <small v-if="presetPurpose(item)">{{ presetPurpose(item) }}</small>
+          </template>
+          <template #type>
+            {{ describe(item) }}
+          </template>
+          <template #version>
+            {{ versionLabel(item) }}
+            <StatusText
+              v-if="item.delivery === 'failed'"
+              tone="danger"
+              label="交付失败"
+            />
+            <StatusText
+              v-else-if="item.delivery === 'ready'"
+              tone="success"
+              label="可用"
+            />
+          </template>
+          <template #sharing>
+            {{
+              item.system
+                ? item.preset ? "预置 · 本人可调试" : "系统提供"
+                : !item.canManage
+                  ? "共享给我"
+                  : item.sharedUserIds.length
+                    ? "已共享给 " + item.sharedUserIds.length + " 人"
+                    : "仅自己"
+            }}
+          </template>
+        </RecordRow>
+      </RecordTable>
       <p v-else>
         {{
           search

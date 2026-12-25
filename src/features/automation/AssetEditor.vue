@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import {
   computed,
   ref,
@@ -743,14 +745,14 @@ function restore() {
             <p>{{ preset.restoring ? "恢复系统默认" : "发布个人草稿" }}「{{ draft.name }}」。仅影响本人后续操作，已提交任务继续使用原版本。</p>
             <template v-if="preset.impacts.length">
               <strong>同时更新以下本人预置流程</strong>
-              <ul>
-                <li
+              <RecordList compact>
+                <RecordItem
                   v-for="impact in preset.impacts"
                   :key="impact.id"
                 >
                   {{ assetNames[impact.kind] }} · {{ impact.name }} · 引用版本 v{{ impact.version }}
-                </li>
-              </ul>
+                </RecordItem>
+              </RecordList>
             </template>
           </template>
           <p v-else>
@@ -783,18 +785,22 @@ function restore() {
               record?.version
             }}。对方可使用并复制完整内容，已复制的副本不会随撤回消失。取消勾选即可撤回。
           </p>
-          <label
-            v-for="user in people.result.value?.items.filter(
-              (u) => u.userId !== record?.ownerUserId,
-            )"
-            :key="user.userId"
-          ><input
-             v-model="shared"
-             :disabled="busy"
-             type="checkbox"
-             :value="user.userId"
-           >
-            {{ user.loginName }} · {{ user.userId }}</label>
+          <RecordList aria-label="可共享成员">
+            <RecordItem
+              v-for="user in people.result.value?.items.filter(
+                (u) => u.userId !== record?.ownerUserId,
+              )"
+              :key="user.userId"
+            >
+              <label><input
+                       v-model="shared"
+                       :disabled="busy"
+                       type="checkbox"
+                       :value="user.userId"
+                     >
+                {{ user.loginName }} · {{ user.userId }}</label>
+            </RecordItem>
+          </RecordList>
           <p
             v-if="people.busy.value"
             role="status"
@@ -841,8 +847,11 @@ function restore() {
                 single
               }}保存为私有草稿，依赖成为独立的个人版本。
             </p>
-            <ol>
-              <li
+            <RecordList
+              ordered
+              compact
+            >
+              <RecordItem
                 v-for="item in preview.items"
                 :key="item.id + ':' + item.version"
               >
@@ -850,8 +859,8 @@ function restore() {
                   item.version
                 }}
                 → {{ item.newName }}
-              </li>
-            </ol>
+              </RecordItem>
+            </RecordList>
             <small>清单摘要 {{ preview.digest }}</small>
           </template>
         </template>

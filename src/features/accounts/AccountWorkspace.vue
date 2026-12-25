@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ResourceColumns from "../../ui/ResourceColumns.vue";
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import ListToolbar from "../../ui/ListToolbar.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
 import { withPaginationFocus, type ListPosition } from "../../ui/pagination-focus";
@@ -135,11 +138,16 @@ onMounted(() => props.returnPosition
           {{ names.reloadRequired.value ? "刷新页面" : "重试姓名" }}
         </button>
       </p>
-      <ul
+      <ResourceColumns
+        v-if="visibleIds.size"
+        identity="账号"
+        status="绑定状态"
+        metadata="关联终端"
+      />
+      <RecordList
         class="account-list"
-        role="list"
       >
-        <li
+        <RecordItem
           v-for="account in result.items"
           v-show="visibleIds.has(account.accountId)"
           :key="account.accountId"
@@ -181,8 +189,8 @@ onMounted(() => props.returnPosition
               />
             </template>
           </ResourceRow>
-        </li>
-      </ul>
+        </RecordItem>
+      </RecordList>
       <p
         v-if="!visibleIds.size"
         class="notice"

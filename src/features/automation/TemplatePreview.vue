@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import { computed, ref } from "vue";
 import TemplateDevice from "./TemplateDevice.vue";
 import TemplateSample from "./TemplateSample.vue";
@@ -95,12 +97,18 @@ function advance() {
           </button>
         </template>
       </section>
-      <p
-        v-for="(result, i) in results"
-        :key="i"
+      <RecordList
+        v-if="results.length"
+        compact
+        aria-label="模拟结果"
       >
-        模拟目标 {{ i ? "B" : "A" }} · 已交接 · 发送{{ result }}
-      </p>
+        <RecordItem
+          v-for="(result, i) in results"
+          :key="i"
+        >
+          模拟目标 {{ i ? "B" : "A" }} · 已交接 · 发送{{ result }}
+        </RecordItem>
+      </RecordList>
     </div>
   </Dialog>
 </template>

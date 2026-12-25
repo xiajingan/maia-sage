@@ -84,17 +84,10 @@
 }
 .flow-grid > section.flow-column {
   overflow: clip;
-  --node-width: 13.75rem;
+  --node-width: var(--flow-node-width);
   --lane-width: calc(var(--node-width) + var(--space-3));
   grid-column: 1;
   grid-template-columns: minmax(0, 1fr);
-  background:
-    radial-gradient(
-        var(--color-line) var(--line-thin),
-        transparent var(--line-thin)
-      )
-      0 0 / var(--space-4) var(--space-4),
-    var(--color-surface);
 }
 .flow-grid:has(.flow-drawer:not([hidden])) {
   grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
@@ -149,32 +142,51 @@
   position: relative;
   min-block-size: calc(var(--touch-target) + var(--space-2));
 }
-.flow-edge:not(.disconnected)::before {
+.flow-edge::before {
   content: "";
   position: absolute;
-  height: 100%;
-  border-inline-start: var(--line-thin) solid var(--color-active-line);
+  block-size: 100%;
+  border-inline-start: var(--flow-border) solid var(--flow-connector);
+}
+.flow-edge::after {
+  content: "";
+  position: absolute;
+  inset-block-end: 0;
+  border-inline: var(--space-1) solid transparent;
+  border-block-start: var(--space-2) solid var(--flow-connector);
+  pointer-events: none;
+}
+.flow-edge:not(:has(button)) {
+  min-block-size: var(--space-6);
 }
 .flow-edge button.insert-node {
   position: relative;
   display: grid;
   place-items: center;
-  border: var(--line-thin) solid var(--color-active-line);
+  border: 0;
   border-radius: var(--radius-pill);
   min-inline-size: var(--touch-target);
   padding: 0;
-  color: var(--color-action);
-  font-size: var(--text-section);
-  background: var(--color-surface);
+  color: var(--color-focus);
+  background: transparent;
+}
+.flow-edge button.insert-node:not(.p-button):hover:not(:disabled) {
+  background: transparent;
 }
 .flow-edge button.insert-node span {
   inline-size: var(--space-5);
   block-size: var(--space-5);
   background:
-    linear-gradient(currentColor, currentColor) center/var(--focus-width) 85%
-      no-repeat,
-    linear-gradient(currentColor, currentColor) center/85% var(--focus-width)
-      no-repeat;
+    linear-gradient(currentColor, currentColor) center/var(--flow-border) 55% no-repeat,
+    linear-gradient(currentColor, currentColor) center/55% var(--flow-border) no-repeat,
+    var(--flow-surface);
+  border: var(--line-thin) solid var(--flow-line);
+  border-radius: inherit;
+}
+.flow-edge button.insert-node:not(.upper):is(:hover, :focus-visible) span {
+  color: var(--flow-surface);
+  background-color: var(--flow-reference);
+  border-color: var(--flow-reference);
 }
 .flow-edge:has(.upper) {
   min-block-size: calc(var(--touch-target) + 2 * var(--space-3));
@@ -182,20 +194,21 @@
 .flow-edge button.insert-node.upper {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  min-block-size: var(--touch-target);
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border: var(--line-thin) solid var(--flow-line);
+  background: var(--flow-surface);
 }
 .flow-edge button.insert-node.upper small {
   color: inherit;
 }
 .flow-edge button.insert-node.upper span {
-  inline-size: var(--space-4);
-  block-size: var(--space-4);
+  border: 0;
+  background-color: transparent;
 }
-.flow-edge button.insert-node:not(.p-button):hover:not(:disabled) {
-  color: var(--color-surface);
-  background: var(--color-action);
+.flow-edge button.insert-node.upper:not(.p-button):hover:not(:disabled) {
+  color: var(--flow-surface);
+  background-color: var(--flow-reference);
 }
 .flow-fork {
   overflow: clip;
@@ -209,7 +222,7 @@
   position: absolute;
   inset-inline-start: 50%;
   height: var(--space-4);
-  border-inline-start: var(--line-thin) solid var(--color-active-line);
+  border-inline-start: var(--flow-border) solid var(--flow-connector);
 }
 .flow-lane {
   display: flex;
@@ -222,38 +235,48 @@
 .flow-lane::before,
 .flow-lane.returning::after {
   content: "";
+  box-sizing: border-box;
   align-self: flex-end;
   inline-size: 50%;
   block-size: var(--space-4);
-  border-inline-start: var(--line-thin) solid var(--color-active-line);
-  border-block-start: var(--line-thin) solid var(--color-active-line);
-  border-start-start-radius: var(--radius-control);
 }
-.flow-lane.returning::after {
-  flex-grow: 1;
-  transform: scaleY(-1);
+.flow-lane::before {
+  border-inline-start: var(--flow-border) solid var(--flow-connector);
+  border-block-start: var(--flow-border) solid var(--flow-connector);
+  border-start-start-radius: var(--radius-control);
 }
 .flow-lane:nth-child(2)::before {
   align-self: flex-start;
   transform: scaleX(-1);
 }
+/* Grow down to the common baseline. Each side runs half the opposite
+   column width from its center to the trunk, including asymmetric forks. */
 .flow-lane.returning::after {
-  /* From this lane's center to the trunk, even for asymmetric forks. */
-  align-self: center;
+  position: relative;
+  flex-grow: 1;
+  align-self: flex-start;
+  inset-inline-start: 50%;
   inline-size: calc(var(--lane-width) * var(--opposite) / 2);
-  translate: 50%;
+  border-block-end: var(--flow-border) solid var(--flow-connector);
+  border-inline-start: var(--flow-border) solid var(--flow-connector);
+  border-end-start-radius: var(--radius-control);
 }
 .flow-lane.returning:nth-child(2)::after {
-  translate: -50%;
-  transform: scale(-1);
+  align-self: flex-end;
+  inset-inline-start: -50%;
+  border-inline-start: 0;
+  border-inline-end: var(--flow-border) solid var(--flow-connector);
+  border-end-start-radius: 0;
+  border-end-end-radius: var(--radius-control);
 }
-.flow-lane > strong,
-.flow-lane > span {
+.flow-lane > strong {
   max-inline-size: 100%;
   padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-control);
-  background: var(--color-soft);
-  color: var(--color-action);
+  border-radius: var(--radius-pill);
+  border: var(--line-thin) solid var(--flow-line);
+  background: var(--flow-surface);
+  color: var(--color-focus);
+  line-height: var(--line-heading);
 }
 .flow-closed {
   inline-size: var(--node-width);
@@ -265,21 +288,25 @@
     var(--node-width),
     calc(var(--columns) * var(--lane-width) - var(--space-3))
   );
-  border-width: var(--line-thin);
+  border: var(--line-thin) solid var(--flow-line);
+  border-radius: var(--radius-pill);
+  color: var(--color-focus);
   overflow-wrap: anywhere;
   white-space: normal;
 }
 .flow-path button.flow-stop.stop_failure {
   color: var(--color-danger);
-  border-color: currentColor;
+  border: var(--flow-border) dashed currentColor;
+  background: var(--color-danger-bg);
 }
 .flow-path button.flow-stop.stop_success {
-  border-radius: var(--radius-pill);
+  border: var(--flow-border) solid currentColor;
   color: var(--color-success);
   background: var(--color-success-bg);
 }
 .flow-path button.flow-stop.jump {
-  color: var(--color-action);
+  color: var(--flow-reference);
+  border-style: dashed;
 }
 .flow-path button.flow-node {
   inline-size: var(--node-width);
@@ -289,8 +316,10 @@
   text-align: start;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
-  background: var(--color-surface);
-  border-color: var(--color-line);
+  background: var(--flow-surface);
+  border: var(--line-thin) solid var(--flow-line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--flow-shadow);
   color: var(--color-ink);
   overflow-wrap: anywhere;
   font-size: var(--text-body);
@@ -300,7 +329,7 @@
   grid-area: 1 / 2;
 }
 .flow-number {
-  color: var(--color-action);
+  color: var(--color-focus);
   font-size: var(--text-small);
   font-weight: var(--weight-strong);
   font-variant-numeric: tabular-nums;
@@ -315,8 +344,9 @@
   overflow: hidden;
 }
 .flow-path button.definition-node {
-  border-color: var(--color-active-line);
-  background: var(--color-soft);
+  border-color: var(--flow-connector);
+  border-radius: var(--radius-pill);
+  padding-inline: var(--space-5);
 }
 .flow-path button.success-end {
   border-color: var(--color-success);
@@ -330,15 +360,33 @@
   border-style: dashed;
 }
 .flow-path button.decision-node {
-  border-inline-start: var(--line-accent) solid var(--color-action);
+  border: var(--flow-border) solid var(--flow-choice);
+  background: var(--flow-choice-bg);
+}
+.decision-node .flow-number,
+.decision-node > strong {
+  color: var(--color-warning);
+}
+.flow-path button.subaction-node {
+  border-color: var(--flow-reference);
+  background: var(--flow-reference-bg);
+}
+.subaction-node .flow-number,
+.subaction-node > strong {
+  color: var(--flow-reference);
 }
 .flow-path button.flow-node[aria-pressed="true"] {
-  border-color: var(--color-action);
-  outline: var(--line-thin) solid var(--color-action);
-  background: var(--color-soft);
+  outline: var(--flow-border) solid var(--flow-reference);
+  outline-offset: var(--focus-offset);
 }
-.flow-node:hover {
-  outline: var(--line-thin) solid var(--color-active-line);
+.flow-path button:is(.flow-node,.flow-stop):not(.p-button):hover:not(:disabled) {
+  outline: var(--flow-border) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
+}
+.flow-path button.flow-node:focus-visible,
+.flow-path button.flow-node[aria-pressed="true"]:focus-visible {
+  outline: var(--focus-width) solid var(--color-action);
+  outline-offset: var(--focus-offset);
 }
 @media (max-width: 68rem) {
   .flow-grid:has(.flow-drawer:not([hidden])) {
@@ -456,9 +504,6 @@ fieldset.flow-column {
   min-width: 0;
 }
 
-.flow-path .branch-node {
-  border-inline-start-color: var(--color-active-line);
-}
 .work-dialog fieldset.work-stack {
   min-inline-size: 0;
   margin: 0;

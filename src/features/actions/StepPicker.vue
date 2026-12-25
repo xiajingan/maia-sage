@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import { computed, ref } from "vue";
 import { continues, type Branch } from "./flow-branches";
 import Dialog from "primevue/dialog";
@@ -157,29 +159,33 @@ function choose(type: string) {
           <p v-if="impact.invalid.length">
             以下引用将失效，请在发布前重新设置。
           </p>
-          <ul v-if="impact.invalid.length">
-            <li
+          <RecordList
+            v-if="impact.invalid.length"
+            compact
+          >
+            <RecordItem
               v-for="item in impact.invalid"
               :key="item.id + ':' + item.field"
             >
               {{ caption(item.id) }} · {{ fieldName(item.field) }}
-            </li>
-          </ul>
+            </RecordItem>
+          </RecordList>
         </template>
         <p v-else>
           保留步骤标识、名称、分组和说明。原步骤的参数、分支与重试配置将清除，请重新核对下游引用。
         </p>
-        <ul
+        <RecordList
           v-if="changes.length"
+          compact
           aria-label="版本差异"
         >
-          <li
+          <RecordItem
             v-for="change in changes"
             :key="change"
           >
             {{ change }}
-          </li>
-        </ul>
+          </RecordItem>
+        </RecordList>
         <p v-if="!impact && affected?.length">
           受影响的引用 · {{ affected.join("、") }}
         </p>
@@ -288,23 +294,31 @@ function choose(type: string) {
           >
             暂无匹配的片段。请先发布一个仅作为子动作的定义。
           </p>
-          <button
-            v-for="a in pieces"
-            :key="a.id + ':' + a.version"
-            type="button"
-            :disabled="
-              replacing?.kind === 'action_ref' &&
-                replacing.action_ref.action_id === a.id &&
-                replacing.action_ref.version === a.version
-            "
-            @click="choose(a.id + ':' + a.version)"
+          <RecordList
+            v-if="pieces.length"
+            aria-label="子动作"
           >
-            {{ a.definition.name }} · v{{ a.version }}
-            <small>{{ a.definition.description }}</small>
-            <small>输入 ·
-              {{ Object.keys(a.definition.inputs).join("、") || "无" }} 输出 ·
-              {{ Object.keys(a.definition.outputs).join("、") || "无" }}</small>
-          </button>
+            <RecordItem
+              v-for="a in pieces"
+              :key="a.id + ':' + a.version"
+            >
+              <button
+                type="button"
+                :disabled="
+                  replacing?.kind === 'action_ref' &&
+                    replacing.action_ref.action_id === a.id &&
+                    replacing.action_ref.version === a.version
+                "
+                @click="choose(a.id + ':' + a.version)"
+              >
+                {{ a.definition.name }} · v{{ a.version }}
+                <small>{{ a.definition.description }}</small>
+                <small>输入 ·
+                  {{ Object.keys(a.definition.inputs).join("、") || "无" }} 输出 ·
+                  {{ Object.keys(a.definition.outputs).join("、") || "无" }}</small>
+              </button>
+            </RecordItem>
+          </RecordList>
         </section>
         <template v-else>
           <input
@@ -325,19 +339,24 @@ function choose(type: string) {
             class="picker-group"
           >
             <h3>{{ group.label }}</h3>
-            <button
-              v-for="item in group.items"
-              :key="item.id"
-              type="button"
-              :aria-label="item.name"
-              :disabled="
-                replacing?.kind === 'operation' && replacing.type === item.id
-              "
-              @click="choose(item.id)"
-            >
-              {{ item.name }}
-              <small v-if="item.description">{{ item.description }}</small>
-            </button>
+            <RecordList :aria-label="group.label">
+              <RecordItem
+                v-for="item in group.items"
+                :key="item.id"
+              >
+                <button
+                  type="button"
+                  :aria-label="item.name"
+                  :disabled="
+                    replacing?.kind === 'operation' && replacing.type === item.id
+                  "
+                  @click="choose(item.id)"
+                >
+                  {{ item.name }}
+                  <small v-if="item.description">{{ item.description }}</small>
+                </button>
+              </RecordItem>
+            </RecordList>
           </section>
         </template>
       </template>

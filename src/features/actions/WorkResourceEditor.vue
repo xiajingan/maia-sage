@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import { computed, ref, useTemplateRef } from "vue";
 import { wecomRegions } from "maia-mud-client";
 import type { Resource } from "./action-flow";
@@ -353,12 +355,18 @@ function apply() {
           </svg>
           <div>
             {{ regionSummary(box) }}
-            <p
-              v-for="example in examples"
-              :key="example"
+            <RecordList
+              v-if="examples.length"
+              compact
+              aria-label="区域示例"
             >
-              {{ example }}
-            </p>
+              <RecordItem
+                v-for="example in examples"
+                :key="example"
+              >
+                {{ example }}
+              </RecordItem>
+            </RecordList>
           </div>
         </div>
       </template>
@@ -386,31 +394,39 @@ function apply() {
     </div>
     <template v-if="resource.content.type === 'image'">
       <h3>图片模板 · {{ variants.length }} / 4</h3>
-      <div
-        v-for="(png, i) in variants"
-        :key="i"
-        class="flow-route"
+      <RecordList
+        spaced
+        aria-label="图片模板"
       >
-        <img
-          class="template-preview"
-          :src="prefix + png"
-          :alt="i ? '变体 ' + i : '主图'"
+        <RecordItem
+          v-for="(png, i) in variants"
+          :key="i"
         >
-        <div class="actions">
-          <button
-            type="button"
-            :aria-pressed="position === i"
-            @click="position = i"
+          <div
+            class="flow-route"
           >
-            替换{{ i ? "变体 " + i : "主图" }}
-          </button><button
-            type="button"
-            @click="update(variants.filter((_, n) => n !== i))"
-          >
-            移除
-          </button>
-        </div>
-      </div>
+            <img
+              class="template-preview"
+              :src="prefix + png"
+              :alt="i ? '变体 ' + i : '主图'"
+            >
+            <div class="actions">
+              <button
+                type="button"
+                :aria-pressed="position === i"
+                @click="position = i"
+              >
+                替换{{ i ? "变体 " + i : "主图" }}
+              </button><button
+                type="button"
+                @click="update(variants.filter((_, n) => n !== i))"
+              >
+                移除
+              </button>
+            </div>
+          </div>
+        </RecordItem>
+      </RecordList>
       <button
         v-if="variants.length < 4"
         type="button"

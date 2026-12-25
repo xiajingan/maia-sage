@@ -21,6 +21,19 @@
   --color-warning-bg: #f7ead5;
   --color-danger: #963736;
   --color-danger-bg: #f8e9e6;
+  /* Flow roles must remain distinguishable from workspace selection. */
+  --flow-paper: #eef5fc;
+  --flow-paper-point: #dae6f3;
+  --flow-connector: #7288a2;
+  --flow-line: #b4c4d6;
+  --flow-choice: #be8127;
+  --flow-choice-bg: #fff6df;
+  --flow-reference: #285d9d;
+  --flow-reference-bg: #e0edff;
+  --flow-surface: #ffffff;
+  --flow-node-width: 13.75rem;
+  --flow-border: 2px;
+  --flow-shadow: 0 2px 4px #3453760c;
   --font-body: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-heading: var(--font-body);
   --text-small: 0.8125rem;

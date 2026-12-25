@@ -21,6 +21,19 @@
   --color-warning-bg: #f7ead5;
   --color-danger: #963736;
   --color-danger-bg: #f8e9e6;
+  /* Flow roles must remain distinguishable from workspace selection. */
+  --flow-paper: #eef5fc;
+  --flow-paper-point: #dae6f3;
+  --flow-connector: #7288a2;
+  --flow-line: #b4c4d6;
+  --flow-choice: #be8127;
+  --flow-choice-bg: #fff6df;
+  --flow-reference: #285d9d;
+  --flow-reference-bg: #e0edff;
+  --flow-surface: #ffffff;
+  --flow-node-width: 13.75rem;
+  --flow-border: 2px;
+  --flow-shadow: 0 2px 4px #3453760c;
   --font-body: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-heading: var(--font-body);
   --text-small: 0.8125rem;
@@ -282,15 +295,6 @@ td {
 tbody tr:last-child td {
   border-bottom: none;
 }
-.members-panel table { table-layout: fixed; }
-.members-panel tr { height: var(--resource-row-min); }
-.members-panel thead tr { height: auto; }
-.members-panel th[scope="row"] {
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-size: var(--text-body);
-}
-.members-panel tr:last-child th[scope="row"] { border-bottom: 0; }
 .member-name {
   font-weight: var(--weight-strong);
 }
@@ -591,15 +595,86 @@ tbody tr:last-child td {
 .status-text[data-tone="warning"] { background: var(--color-warning-bg); color: var(--color-warning); }
 .status-text[data-tone="danger"] { background: var(--color-danger-bg); color: var(--color-danger); }
 .status-text[data-tone="info"] { background: var(--color-soft); color: var(--color-action); }
+.record-list {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+}
+ul.record-list { list-style: none; }
+ol.record-list { padding-inline-start: var(--space-5); }
+.record-item {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.record-item::marker {
+  color: var(--color-action);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+.record-list:not(.inline-records,.spaced-records) > .record-item + .record-item {
+  border-block-start: var(--line-thin) solid var(--color-line);
+}
+.record-list.compact-records > .record-item {
+  padding-block: var(--space-2);
+}
+.record-list.spaced-records {
+  display: grid;
+  gap: var(--space-3);
+}
+.record-list.inline-records {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.inline-records .record-item > button {
+  max-inline-size: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.record-item > label:has(input:is([type="checkbox"], [type="radio"])) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  min-block-size: var(--touch-target);
+  cursor: pointer;
+}
+.record-item > label:has(:checked), .record-item[data-selected] {
+  background: var(--color-soft);
+  box-shadow: inset var(--focus-width) 0 var(--color-action);
+}
+.record-item > label:has(input:is([type="checkbox"], [type="radio"])):hover {
+  background: var(--color-surface-muted);
+}
+.resource-identity h2,
+.resource-metadata p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.resource-identity h2 {
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+.resource-columns,
 .resource-row {
   display: grid;
-  grid-template-columns: var(--resource-columns, minmax(0, 1.2fr) minmax(0, .85fr) minmax(0, 1fr) minmax(0, auto));
+  grid-template-columns: var(--resource-columns, minmax(0, 1.2fr) minmax(0, .85fr) minmax(0, 1fr) minmax(0, 9rem));
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  min-block-size: var(--resource-row-min);
   padding: var(--space-2) var(--space-4);
   border-inline-start: var(--focus-width) solid transparent;
 }
+.resource-columns {
+  background: var(--color-surface-muted);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  letter-spacing: .03em;
+  border-block-end: var(--line-thin) solid var(--color-line);
+}
+.resource-columns > :last-child { text-align: end; }
+.resource-row { min-block-size: var(--resource-row-min); }
 .resource-row > * { min-inline-size: 0; overflow-wrap: anywhere; }
 .resource-row[data-selected] {
   border-inline-start-color: var(--color-action);
@@ -614,6 +689,7 @@ tbody tr:last-child td {
 }
 .resource-actions button { max-inline-size: 100%; }
 @container (width < 42rem) {
+  .resource-columns { display: none; }
   .resource-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); padding-block: var(--space-3); }
   .resource-identity, .resource-actions { grid-column: 1 / -1; }
   .resource-status, .resource-metadata { align-self: start; }
@@ -741,9 +817,11 @@ tbody tr:last-child td {
   color: var(--color-muted);
   font-size: var(--text-small);
 }
-.terminal-capabilities {
-  margin: var(--space-0);
-  padding-left: var(--space-4);
+.terminal-capabilities .record-item {
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-control);
+  font-size: var(--text-small);
 }
 .terminal-eligibility {
   display: block;
@@ -828,7 +906,7 @@ tbody tr:last-child td {
   border-color: var(--color-warning);
   background: var(--color-warning-bg);
 }
-table thead th, .terminal-record-header { background: var(--color-surface-muted); }
+table thead th { background: var(--color-surface-muted); }
 tbody tr:hover, .resource-row:not([data-selected]):hover { background: var(--color-surface-muted); }
 tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 .result-summary {
@@ -850,9 +928,10 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   .task-table td:not([data-column="状态"])::before { content: attr(data-column) " · "; color: var(--color-muted); }
 }
 
-.instance-list { container-type: inline-size; }
-.instance-list ul { list-style: none; margin: 0; padding: 0; }
-.instance-list li + li { border-block-start: var(--line-thin) solid var(--color-line); }
+.instance-list {
+  container-type: inline-size;
+  --resource-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 9rem);
+}
 
 .compact-header:not(:has(.page-actions, .page-breadcrumb)) { margin: 0; }
 .workspace-layout main > .panel:not(.landing, .feature-section), .workspace-layout .accounts-panel {
@@ -863,6 +942,104 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 .workspace-layout .list-toolbar { padding-inline: var(--space-1); margin-block-end: var(--space-2); }
 
 .task-kind { display: block; font-weight: var(--weight-normal); }
+.record-table {
+  table-layout: fixed;
+}
+.record-table th[data-column="avatar"] {
+  inline-size: var(--space-8);
+}
+.record-table thead th {
+  padding-block: var(--space-2);
+  font-size: var(--text-small);
+  letter-spacing: .03em;
+  color: var(--color-muted);
+}
+.record-row {
+  height: var(--resource-row-min);
+}
+.record-row > :is(th, td) {
+  vertical-align: middle;
+  padding: var(--space-2) var(--space-4);
+  overflow-wrap: anywhere;
+}
+.record-row th[scope="row"] {
+  background: transparent;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+.record-row:last-child > th {
+  border-block-end: none;
+}
+.record-row:focus-within {
+  background: var(--color-surface-muted);
+}
+.record-row small {
+  display: block;
+  margin-block-start: var(--space-1);
+  font-size: var(--text-small);
+  font-weight: var(--weight-normal);
+  color: var(--color-muted);
+}
+.record-table th[scope="rowgroup"] {
+  background: var(--color-soft);
+  color: var(--color-action);
+}
+.record-row a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--touch-target);
+  max-inline-size: 100%;
+  color: var(--color-action);
+}
+.record-row th a + .status-text {
+  margin-inline-start: var(--space-2);
+}
+.record-row th button:not(.p-button) {
+  text-align: start;
+  overflow-wrap: anywhere;
+  max-inline-size: 100%;
+  font-weight: var(--weight-strong);
+}
+@media (max-width: 68rem) {
+  .work-table,
+  .work-table :is(tbody, tr, th) {
+    display: block;
+  }
+  .work-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    inline-size: var(--line-thin);
+    block-size: var(--line-thin);
+    overflow: hidden;
+  }
+  .work-table .record-row {
+    height: auto;
+    padding: var(--space-2) var(--space-3);
+    border-block-end: var(--line-thin) solid var(--color-line);
+  }
+  .work-table .record-row > :is(th, td) {
+    padding: var(--space-1) 0;
+    border: none;
+  }
+  .work-table td {
+    display: grid;
+    grid-template-columns: min(32%, var(--resource-row-min)) minmax(0, 1fr);
+    column-gap: var(--space-2);
+    align-items: center;
+    justify-items: start;
+  }
+  .work-table td:before {
+    content: attr(data-key);
+    font-size: var(--text-small);
+    color: var(--color-muted);
+  }
+  .work-table td > * {
+    min-width: 0;
+    max-width: 100%;
+    grid-column: 2;
+  }
+}
 </style></head><body><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span></div></header><div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="tasks.html" aria-current="page">任务</a><a href="action-editor.html">执行动作</a></nav></aside><main><header class="page-header"><h1>任务</h1></header>
 <section class="panel"><button class="primary" id="create">创建任务</button>
 <form id="form" hidden>

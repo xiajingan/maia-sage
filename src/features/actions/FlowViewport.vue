@@ -125,6 +125,11 @@ onBeforeUnmount(() => observer?.disconnect());
 <style scoped>
 .flow-viewport {
   min-inline-size: 0;
+  border-radius: var(--radius-panel);
+  background:
+    radial-gradient(var(--flow-paper-point) var(--line-thin), transparent var(--line-thin))
+      0 0 / var(--space-4) var(--space-4),
+    var(--flow-paper);
   overflow-x: auto;
   overscroll-behavior-inline: contain;
 }
@@ -141,7 +146,7 @@ onBeforeUnmount(() => observer?.disconnect());
 .flow-sheet {
   inline-size: max-content;
   min-inline-size: 100%;
-  padding: var(--space-2);
+  padding: var(--space-5) var(--space-2);
 }
 .pan-bar {
   display: flex;

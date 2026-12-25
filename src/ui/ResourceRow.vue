@@ -13,7 +13,10 @@ defineProps<{ selected?: boolean }>();
     <div class="resource-status">
       <slot name="status" />
     </div>
-    <div class="resource-metadata">
+    <div
+      v-if="$slots.metadata"
+      class="resource-metadata"
+    >
       <slot name="metadata" />
     </div>
     <div class="resource-actions">

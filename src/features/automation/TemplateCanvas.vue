@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import { computed, ref, onScopeDispose } from "vue";
 import Dialog from "primevue/dialog";
 import type { Template } from "../../api/automation";
@@ -121,45 +123,64 @@ defineExpose({
     <aside class="panel asset-panel">
       <h2>组件库</h2>
       <small>{{ readOnly ? "当前为只读模式" : "点击添加或定位组件" }}</small>
-      <div class="component-list">
-        <button
+      <RecordList
+        spaced
+        class="component-list"
+      >
+        <RecordItem
           v-for="(item, type) in types"
           :key="type"
-          class="component-choice"
-          :aria-label="item.title + (added(type) ? ' ✓ ' : ' ＋ ') + item.host"
-          :aria-pressed="active?.type === type"
-          :disabled="readOnly && !added(type)"
-          @click="select(type)"
         >
-          <span
-            class="component-icon"
-            :class="type"
-          ><TemplateIcon :name="type" /></span>
-          <span><strong>{{ item.title }}</strong><small>{{ item.host }}</small></span>
-          <TemplateIcon :name="added(type) ? 'check' : 'plus'" />
-          <span class="example">{{ type === "contact" ? "林晓" : "祝你今天工作顺利！"
-          }}<span v-if="type === 'contact'">打开会话 ›</span></span>
-        </button>
-      </div>
+          <button
+            class="component-choice"
+            :aria-label="item.title + (added(type) ? ' ✓ ' : ' ＋ ') + item.host"
+            :aria-pressed="active?.type === type"
+            :disabled="readOnly && !added(type)"
+            @click="select(type)"
+          >
+            <span
+              class="component-icon"
+              :class="type"
+            ><TemplateIcon :name="type" /></span>
+            <span><strong>{{ item.title }}</strong><small>{{ item.host }}</small></span>
+            <TemplateIcon :name="added(type) ? 'check' : 'plus'" />
+            <span class="example">{{ type === "contact" ? "林晓" : "祝你今天工作顺利！"
+            }}<span v-if="type === 'contact'">打开会话 ›</span></span>
+          </button>
+        </RecordItem>
+      </RecordList>
       <div class="order asset-panel">
         <h2>页面顺序</h2>
         <small>{{ readOnly ? "只读" : "拖动画布卡片或在右侧调整" }}</small>
-        <button
-          v-for="(item, index) in model.components"
-          :key="item.id"
-          class="order-button"
-          :aria-pressed="active?.id === item.id"
-          @click="select(item.type)"
+        <RecordList
+          spaced
+          class="component-list"
+          aria-label="组件顺序"
         >
-          <small>{{ index + 1 }}</small><TemplateIcon :name="item.type" />{{ types[item.type].title }}
-        </button>
+          <RecordItem
+            v-for="(item, index) in model.components"
+            :key="item.id"
+          >
+            <button
+              class="order-button"
+              :aria-pressed="active?.id === item.id"
+              @click="select(item.type)"
+            >
+              <small>{{ index + 1 }}</small><TemplateIcon :name="item.type" />{{ types[item.type].title }}
+            </button>
+          </RecordItem>
+        </RecordList>
         <h2 class="divider">
           模板输入
         </h2>
-        <small
-          v-for="item in types"
-          :key="item.hook"
-        >{{ item.input }}</small>
+        <RecordList compact>
+          <RecordItem
+            v-for="item in types"
+            :key="item.hook"
+          >
+            {{ item.input }}
+          </RecordItem>
+        </RecordList>
       </div>
     </aside>
     <section
@@ -353,6 +374,10 @@ defineExpose({
   display: grid;
   gap: var(--space-3);
   min-inline-size: 0;
+}
+button.component-choice,
+button.order-button {
+  inline-size: 100%;
 }
 button.component-choice {
   grid-template-columns: auto minmax(0, 1fr) auto;

@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import RecordTable from "../../ui/RecordTable.vue";
+import RecordRow from "../../ui/RecordRow.vue";
 import { computed, ref, watch } from "vue";
 import StatusText from "../../ui/StatusText.vue";
 import ListToolbar from "../../ui/ListToolbar.vue";
 import { fieldName, publicOperations, outputLabel, terminalRequirement } from "./work-labels";
 import type { Operation } from "./action-flow";
 import WorkOperationDetail from "./WorkOperationDetail.vue";
-import "../../ui/work-table.css";
 import "./work-operations.css";
 
 const props = defineProps<{ items: Operation[] }>();
@@ -76,106 +77,88 @@ const groups = computed(() => {
   <p v-if="items.length && !items.some(item => item.environment === 'wecom')">
     查看企微操作需要接入企业微信，并具备对应的使用权限。
   </p>
-  <table
+  <RecordTable
     v-if="groups.length"
-    class="work-table operation-index"
+    :columns="{ identity: '操作名称', description: '使用说明', inputs: '输入参数', outputs: '输出结果', status: '状态', detail: '详情' }"
+    stacked
+    class="operation-index"
     aria-label="可用操作"
   >
-    <thead>
-      <tr>
-        <th scope="col">
-          操作名称
-        </th>
-        <th scope="col">
-          使用说明
-        </th>
-        <th scope="col">
-          输入参数
-        </th>
-        <th scope="col">
-          输出结果
-        </th>
-        <th scope="col">
-          状态
-        </th>
-        <th scope="col">
-          详情
-        </th>
-      </tr>
-    </thead>
-    <tbody
-      v-for="[name, ops] in groups"
-      :key="name"
-    >
-      <tr class="operation-band">
-        <th
-          scope="rowgroup"
-          colspan="6"
-        >
-          <div>
-            <strong>{{ name }}</strong><span>{{ ops.length }} 项</span>
-            <small>{{
-              name === "通用"
-                ? "可以在不同工作环境的动作中使用"
-                : name === "Windows 桌面"
-                  ? "仅适用于已授权的 Windows 应用窗口"
-                  : "仅在已接入且有查看权限的工作环境中提供"
-            }}</small>
-          </div>
-        </th>
-      </tr>
-      <tr
-        v-for="op in ops"
-        :key="key(op)"
+    <template #groups>
+      <tbody
+        v-for="[name, ops] in groups"
+        :key="name"
       >
-        <td data-key="操作名称">
-          <button
-            class="text-action"
-            type="button"
-            aria-haspopup="dialog"
-            @click="selected = key(op)"
+        <tr class="operation-band">
+          <th
+            scope="rowgroup"
+            colspan="6"
           >
-            {{ op.name }} · v{{ op.version }}
-          </button>
-          <small>{{ op.category ?? op.id }}</small>
-        </td>
-        <td data-key="使用说明">
-          {{ help(op) }}
-          <small v-if="op.available && terminalRequirement(op.id)">{{ terminalRequirement(op.id) }}</small>
-        </td>
-        <td data-key="输入参数">
-          {{ fields(op, "inputs").join("、") || "无需填写" }}
-        </td>
-        <td data-key="输出结果">
-          {{ fields(op, "outputs").join("、") || "执行状态" }}
-        </td>
-        <td data-key="状态">
-          <div>
-            <StatusText
-              :label="op.available ? '可选' : '暂不可用'"
-              :tone="op.available ? 'success' : 'warning'"
-            />
-            <small v-if="!op.available">{{
-              op.reason === "MODEL_UNAVAILABLE"
-                ? "未配置可用的识别模型"
-                : "当前环境未开放"
-            }}</small>
-          </div>
-        </td>
-        <td data-key="详情">
-          <button
-            class="text-action"
-            type="button"
-            aria-haspopup="dialog"
-            :aria-label="'查看' + op.name + '详情'"
-            @click="selected = key(op)"
-          >
-            详情 →
-          </button>
-        </td>
-      </tr>
-    </tbody>
-  </table>
+            <div>
+              <strong>{{ name }}</strong><span>{{ ops.length }} 项</span>
+              <small>{{
+                name === "通用"
+                  ? "可以在不同工作环境的动作中使用"
+                  : name === "Windows 桌面"
+                    ? "仅适用于已授权的 Windows 应用窗口"
+                    : "仅在已接入且有查看权限的工作环境中提供"
+              }}</small>
+            </div>
+          </th>
+        </tr>
+        <RecordRow
+          v-for="op in ops"
+          :key="key(op)"
+        >
+          <template #identity>
+            <button
+              class="text-action"
+              type="button"
+              aria-haspopup="dialog"
+              @click="selected = key(op)"
+            >
+              {{ op.name }} · v{{ op.version }}
+            </button>
+            <small>{{ op.category ?? op.id }}</small>
+          </template>
+          <template #description>
+            {{ help(op) }}
+            <small v-if="op.available && terminalRequirement(op.id)">{{ terminalRequirement(op.id) }}</small>
+          </template>
+          <template #inputs>
+            {{ fields(op, "inputs").join("、") || "无需填写" }}
+          </template>
+          <template #outputs>
+            {{ fields(op, "outputs").join("、") || "执行状态" }}
+          </template>
+          <template #status>
+            <div>
+              <StatusText
+                :label="op.available ? '可用' : '暂不可用'"
+                :tone="op.available ? 'success' : 'warning'"
+              />
+              <small v-if="!op.available">{{
+                op.reason === "MODEL_UNAVAILABLE"
+                  ? "未配置可用的识别模型"
+                  : "当前环境未开放"
+              }}</small>
+            </div>
+          </template>
+          <template #detail>
+            <button
+              class="text-action"
+              type="button"
+              aria-haspopup="dialog"
+              :aria-label="'查看' + op.name + '详情'"
+              @click="selected = key(op)"
+            >
+              详情 →
+            </button>
+          </template>
+        </RecordRow>
+      </tbody>
+    </template>
+  </RecordTable>
   <p
     v-else
     role="status"

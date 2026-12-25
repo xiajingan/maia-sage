@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ResourceColumns from "../../ui/ResourceColumns.vue";
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import type { AutomationCatalogApi } from "../../api/automation-catalog";
 import Button from "primevue/button";
 import QRCode from "qrcode";
@@ -413,8 +416,13 @@ onBeforeUnmount(page.dispose);
           待核对或受限
         </button>
       </ListToolbar>
-      <ul role="list">
-        <li
+      <ResourceColumns
+        v-if="visibleInstances.length"
+        identity="企业实例"
+        status="接入状态"
+      />
+      <RecordList>
+        <RecordItem
           v-for="instance in visibleInstances"
           :key="instance.instanceId"
         >
@@ -435,8 +443,8 @@ onBeforeUnmount(page.dispose);
               />
             </template>
           </ResourceRow>
-        </li>
-      </ul>
+        </RecordItem>
+      </RecordList>
       <p
         v-if="!visibleInstances.length"
         class="notice"

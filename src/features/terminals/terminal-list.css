@@ -13,7 +13,6 @@
 }
 
 .terminal-toolbar,
-.terminal-record-header,
 .terminal-detail-panel,
 .terminal-list-footer {
   padding-inline: var(--space-4);
@@ -42,33 +41,8 @@
   font-weight: var(--weight-strong);
 }
 
-.terminal-records {
-  margin: var(--space-0);
-  padding: var(--space-0);
-  list-style: none;
-}
-
-.terminal-records > li + li,
 .terminal-list-footer {
   border-block-start: var(--line-thin) solid var(--color-line);
-}
-
-.terminal-record-header {
-  display: grid;
-  grid-template-columns: var(--resource-columns);
-  border-inline-start: var(--focus-width) solid transparent;
-  align-items: center;
-  column-gap: var(--space-3);
-  border-block-end: var(--line-thin) solid var(--color-line);
-  padding-block: var(--space-2);
-  background: var(--color-surface-muted);
-  color: var(--color-muted);
-  font-size: var(--text-small);
-  font-weight: var(--weight-medium);
-}
-
-.terminal-record-header > :last-child {
-  text-align: end;
 }
 
 .terminal-record-feedback,
@@ -176,10 +150,6 @@
 }
 
 @container terminal-list (width < 42rem) {
-  .terminal-record-header {
-    display: none;
-  }
-
   .terminal-mobile-label {
     position: static;
     display: block;

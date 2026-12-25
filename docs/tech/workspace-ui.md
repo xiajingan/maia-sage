@@ -33,9 +33,18 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 | PageNavigation | label、disabled，触发 back。 | 执行模板、动作、资源和应用可用操作页。 |
 | PageHeader、ResourceHeading | PageHeader 接收 title、description、focusTitle、titleId、compact 及 title、actions 插槽，breadcrumb 仅兼容历史页面；ResourceHeading 接收对象 title 和展示状态的默认插槽。 | 账号和企微实例详情的页面标题与对象状态。 |
 | StatusText、ResourceMenu | StatusText 接收 label、tone。ResourceMenu 接收 items 和可选 describedby，各菜单项包含 label、可选 disabled、danger，以及 select(trigger)。 | 终端行、账号行与详情。打开 Dialog 后用原触发点恢复焦点。 |
+| [RecordTable](../../src/ui/RecordTable.vue)、[RecordRow](../../src/ui/RecordRow.vue) | 表格接收有序 columns 字典，键对应行的具名插槽。identity 生成行头。stacked 在窄屏按条目展示，复用同一列名。groups 插槽允许多组 tbody。 | 空间成员、联系人、执行模板、执行动作、执行资源、操作目录、任务与逐位客户结果。 |
+| [RecordList](../../src/ui/RecordList.vue)、[RecordItem](../../src/ui/RecordItem.vue) | 以 ul/li 或 ordered 的 ol/li 展示集合。compact 用于短清单，spaced 用于独立卡片，inline 用于可换行的标签。selected 只展示选中标记。焦点、选中语义和提交事件仍由内部原生控件承担。 | 企业实例、账号、终端，以及终端能力与分享对象、客户和账号选择、资产分享、发布影响与另存确认、模板组件、步骤选择、图片模板和区域示例。 |
+| [ResourceColumns](../../src/ui/ResourceColumns.vue) | identity、status 和可选 metadata 与 ResourceRow 对齐。窄屏保留行内状态并隐藏重复表头。 | 账号、企业实例、终端。 |
 | ResourceRow | identity、status、metadata、actions 具名插槽；selected 表示当前行已选或展开。消费者在容器启用 inline-size 查询以适应窄屏。 | [终端列表](../../src/features/terminals/TerminalWorkspace.vue)和[账号列表](../../src/features/accounts/AccountWorkspace.vue)保留各自的对象标识、按权限显示的操作和姓名控件。 |
 | ListToolbar | searchLabel 与 v-model 提供原生搜索框，maxLength 控制输入上限，count 独立播报结果。默认插槽提供业务筛选与优先事项按钮，actions 容纳刷新或发布。 | 账号、终端、员工列表和有多个实例或游标的工作环境。 |
 | CursorPagination | hasFirst、hasNext 控制可用方向，busy 决定禁用态，firstLabel、nextLabel 可选；first 和 next 事件由页面处理。 | [账号列表](../../src/features/accounts/AccountWorkspace.vue)、[任务列表](../../src/features/tasks/ExecutionTasks.vue)、终端及联系人各自管理游标。[分页状态回归](../../tests/cursor-pagination.test.ts) |
+
+## 列表与编排画布
+
+表格和资源列表共用名称字重、次级信息颜色、行高与间距。名称列展示可辨认的对象，次行承载标识与补充说明。状态用 StatusText 保留文字，任务交接和消息发出分别显示。检索、空态、错误、重试、授权与翻页由页面提供。导航树、原生下拉选项、流程拓扑、设备预览和字段编辑器沿用各自语义。
+
+[画布](../../src/features/actions/FlowViewport.vue)使用浅蓝点阵底和固定宽度节点。普通操作白底，判断琥珀色，子动作蓝色，成功出口绿色，失败出口红色虚线。步骤编号、类型与出口标签同时可读。箭头表示方向，圆形加号保留完整触控区域。每个判断在独立的并排路径中展示是、否，只有继续执行的支路回到上层主线。左右支路不等宽时，从各自中心向主线延伸对侧宽度的一半。主线与分支共享横向滚动范围。选择不会覆盖节点类型，键盘焦点另有外框。
 
 ## 构建与验收
 

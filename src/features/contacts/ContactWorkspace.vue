@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordTable from "../../ui/RecordTable.vue";
+import RecordRow from "../../ui/RecordRow.vue";
 import { withPaginationFocus } from "../../ui/pagination-focus";
 import ListToolbar from "../../ui/ListToolbar.vue";
 import CursorPagination from "../../ui/CursorPagination.vue";
@@ -704,76 +706,59 @@ onBeforeUnmount(dispose);
           aria-label="联系人资料"
           tabindex="0"
         >
-          <table
+          <RecordTable
+            :columns="{ avatar: '头像', identity: '姓名', position: '职位' }"
             class="directory-table"
             aria-label="联系人资料"
           >
-            <thead>
-              <tr>
-                <th
-                  scope="col"
-                  class="avatar-column"
+            <RecordRow
+              v-for="contact in state.page.items"
+              v-show="matchingEmployees.has(contact.id)"
+              :key="contact.id"
+              :data-contact-id="contact.id"
+            >
+              <template #avatar>
+                <ContactAvatar
+                  :url="
+                    contact.avatarAvailability === 'available'
+                      ? contact.avatarUrl
+                      : null
+                  "
+                />
+              </template>
+              <template #identity>
+                <slot
+                  name="contact-name"
+                  :contact-id="contact.id"
+                  :instance-id="instanceId"
+                  :scope-version="state.page.scopeVersion"
+                  :cursor="state.cursor"
                 >
-                  头像
-                </th>
-                <th scope="col">
-                  姓名
-                </th>
-                <th scope="col">
-                  职位
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="contact in state.page.items"
-                v-show="matchingEmployees.has(contact.id)"
-                :key="contact.id"
-                :data-contact-id="contact.id"
-              >
-                <td>
-                  <ContactAvatar
-                    :url="
-                      contact.avatarAvailability === 'available'
-                        ? contact.avatarUrl
-                        : null
-                    "
+                  <WecomName
+                    :active="namesMounted"
+                    :reference="contactName(contact.id)"
+                    :fallback="contactNameFallback(contact.id)"
+                    :corp-id="names?.state.config?.corpId"
                   />
-                </td>
-                <th scope="row">
-                  <slot
-                    name="contact-name"
-                    :contact-id="contact.id"
-                    :instance-id="instanceId"
-                    :scope-version="state.page.scopeVersion"
-                    :cursor="state.cursor"
-                  >
-                    <WecomName
-                      :active="namesMounted"
-                      :reference="contactName(contact.id)"
-                      :fallback="contactNameFallback(contact.id)"
-                      :corp-id="names?.state.config?.corpId"
-                    />
-                  </slot>
-                </th>
-                <td>
-                  <template
-                    v-if="
-                      contact.positionAvailability === 'available' &&
-                        contact.position
-                    "
-                  >
-                    {{ contact.position }}
-                  </template>
-                  <span
-                    v-else
-                    class="muted"
-                    aria-label="暂无职位"
-                  >—</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                </slot>
+              </template>
+              <template #position>
+                <template
+                  v-if="
+                    contact.positionAvailability === 'available' &&
+                      contact.position
+                  "
+                >
+                  {{ contact.position }}
+                </template>
+                <span
+                  v-else
+                  class="muted"
+                  aria-label="暂无职位"
+                >—</span>
+              </template>
+            </RecordRow>
+          </RecordTable>
         </div>
         <CursorPagination
           v-if="state.page"
@@ -935,25 +920,6 @@ onBeforeUnmount(dispose);
 .name-notice > button { justify-self: start; }
 .directory-table tbody tr { height: var(--resource-row-min); }
 .contact-directory-results > .pagination { margin: 0; padding: var(--space-3) var(--space-4); }
-.directory-table {
-  table-layout: fixed;
-}
-
-.directory-table .avatar-column {
-  width: var(--space-8);
-}
-
-.directory-table th,
-.directory-table td {
-  vertical-align: middle;
-}
-.directory-table th[scope="row"] {
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-size: var(--text-body);
-  font-weight: var(--weight-strong);
-}
-
 .directory-maintenance > summary {
   min-block-size: var(--control-height);
   background: var(--color-surface-muted);

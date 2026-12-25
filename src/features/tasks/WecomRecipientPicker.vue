@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import Button from "primevue/button";
 import { ref, watch } from "vue";
 import type { ExecutionApi } from "../../api/execution-tasks";
@@ -78,20 +80,24 @@ function searchOnEnter(event: globalThis.KeyboardEvent) {
     <p role="status">
       已选择 {{ selected.length }} / 32 位客户
     </p>
-    <div
+    <RecordList
       v-if="selected.length"
-      class="actions"
+      inline
+      aria-label="已选客户"
     >
-      <button
+      <RecordItem
         v-for="item in selected"
         :key="item.targetId"
-        type="button"
-        :aria-label="'移除 ' + item.label + ' ' + item.targetId"
-        @click="toggle(item)"
       >
-        {{ item.label }} · {{ item.targetId }} ×
-      </button>
-    </div>
+        <button
+          type="button"
+          :aria-label="'移除 ' + item.label + ' ' + item.targetId"
+          @click="toggle(item)"
+        >
+          {{ item.label }} · {{ item.targetId }} ×
+        </button>
+      </RecordItem>
+    </RecordList>
     <div class="actions">
       <ListSearch
         v-model="query"
@@ -139,21 +145,29 @@ function searchOnEnter(event: globalThis.KeyboardEvent) {
             : "没有匹配的客户，请修改关键词或切换账号。"
         }}
       </p>
-      <label
-        v-for="item in result.items"
-        :key="item.targetId"
-        class="recipient"
+      <RecordList
+        v-if="result.items.length"
+        aria-label="客户搜索结果"
       >
-        <input
-          type="checkbox"
-          :checked="checked(item.targetId)"
-          :disabled="selected.length >= 32 && !checked(item.targetId)"
-          @change="toggle(item)"
+        <RecordItem
+          v-for="item in result.items"
+          :key="item.targetId"
         >
-        <span><bdi>{{ item.label }}</bdi><template v-if="item.remark">
-          · <bdi>{{ item.remark }}</bdi></template>
-          · {{ item.targetId }}</span>
-      </label>
+          <label
+            class="recipient"
+          >
+            <input
+              type="checkbox"
+              :checked="checked(item.targetId)"
+              :disabled="selected.length >= 32 && !checked(item.targetId)"
+              @change="toggle(item)"
+            >
+            <span><bdi>{{ item.label }}</bdi><template v-if="item.remark">
+              · <bdi>{{ item.remark }}</bdi></template>
+              · {{ item.targetId }}</span>
+          </label>
+        </RecordItem>
+      </RecordList>
       <CursorPagination
         :has-first="!!cursor"
         :has-next="!!result.nextCursor"
@@ -196,16 +210,5 @@ function searchOnEnter(event: globalThis.KeyboardEvent) {
   background: var(--color-surface);
   color: inherit;
   font: inherit;
-}
-.recipient {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  overflow-wrap: anywhere;
-  min-block-size: var(--control-height);
-}
-.recipient:has(:checked) {
-  background: var(--color-soft);
-  outline: var(--line-thin) solid var(--color-action);
 }
 </style>

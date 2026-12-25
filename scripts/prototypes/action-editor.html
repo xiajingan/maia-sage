@@ -1,5 +1,9 @@
 <style>
-#demo .flow-path {justify-items:center}
+#demo .flow-viewport {overflow:auto;border-radius:var(--radius-panel);background:var(--flow-paper)}
+#demo .flow-path {justify-items:center;inline-size:max-content;min-inline-size:100%;padding:var(--space-4)}
+#demo .flow-node>span:nth-child(2) {grid-column:1/-1}
+#demo .flow-node>span:nth-child(3) {grid-area:1/2;font-size:var(--text-small)}
+#demo .flow-lane {--columns:1;--opposite:1}
 #demo label {display:grid;gap:var(--space-1)}
 #demo .flow-node small {display:block}
 #demo .name {font-size:var(--text-section);font-weight:var(--weight-strong)}
@@ -33,32 +37,28 @@
 <div class="flow-grid">
 <section class="panel notice flow-column" aria-label="步骤流程">
 <div class="flow-bar"><h2>步骤流程</h2><button class="primary" id="add">＋ 添加步骤</button></div>
-<div class="flow-path">
-<button class="flow-node" data-tab="inputs"><span>入</span><span>动作输入<small id="in-summary">最低置信度 · 数值</small></span></button>
-<div class="flow-edge"><button aria-label="在第 1 步插入" class="insert-node">＋</button></div><button class="flow-node" data-tab="first"><span>01</span><span>检查工作环境<small id="op-summary">打开企业微信</small></span></button>
-<div class="flow-edge"><button aria-label="在第 2 步插入" class="insert-node">＋</button></div>
-<button class="flow-node" data-tab="gate"><span>02</span><span>检查环境是否就绪<small>检查工作环境 · 是否成功</small></span><span>判断</span></button>
-<div class="flow-fork"><div class="flow-lane returning"><strong>是</strong><div class="flow-edge"><button aria-label="在是分支插入" class="insert-node" id="branch-add">＋</button></div>
-<button hidden class="flow-node" data-tab="child"><span>是1</span><span>定位工作台<small id="summary"></small></span><span>子动作</span></button>
-<span>继续</span></div><div class="flow-lane"><strong>否</strong><div class="flow-edge"><button aria-label="在否分支插入" class="insert-node" id="negative-add">＋</button></div><span id="negative-end">结束失败</span></div></div><div class="flow-edge"><button aria-label="在第 3 步插入" class="insert-node">＋</button></div><button class="flow-node" data-tab="outputs"><span>出</span><span>动作输出<small id="out-summary">暂无输出</small></span></button>
-</div>
+<div class="flow-viewport"><div class="flow-path">
+<button class="flow-node definition-node" data-tab="inputs"><span>入</span><span>动作输入<small id="in-summary">最低置信度 · 数值</small></span></button>
+<div class="flow-edge"><button aria-label="在第 1 步插入" class="insert-node"><span aria-hidden="true"></span></button></div><button class="flow-node" data-tab="first"><span>01</span><span>查找企微窗口<small id="op-summary">查找窗口</small></span></button>
+<div class="flow-edge"><button aria-label="在第 2 步插入" class="insert-node"><span aria-hidden="true"></span></button></div>
+<button class="flow-node decision-node" data-tab="gate"><span>02</span><span>找到窗口了吗<small>查找企微窗口 · 是否成功</small></span><span>判断</span></button>
+<div class="flow-fork"><div class="flow-lane returning"><strong>是</strong><div class="flow-edge"><button aria-label="在是分支插入" class="insert-node" id="branch-add"><span aria-hidden="true"></span></button></div>
+<button hidden class="flow-node subaction-node" data-tab="child"><span>2.1</span><span>定位工作台<small id="summary"></small></span><span>子动作</span></button>
+<span>继续</span></div><div class="flow-lane"><strong>否</strong><div class="flow-edge"><button aria-label="在否分支插入" class="insert-node" id="negative-add"><span aria-hidden="true"></span></button></div><button class="flow-stop stop_failure" id="negative-end" type="button" onclick="choose('gate')">✕ 失败结束</button></div></div><div class="flow-edge"><button aria-label="在第 3 步插入" class="insert-node"><span aria-hidden="true"></span></button></div><button class="flow-node definition-node success-end" data-tab="outputs"><span>出</span><span>动作输出<small id="out-summary">暂无输出</small></span></button>
+</div></div>
 </section>
 <aside hidden class="flow-column panel notice flow-drawer" aria-label="节点配置">
 <button id="close-drawer">关闭配置</button>
-<div id="gate" class="work-stack"><h2>检查环境是否就绪</h2><h3>基础信息</h3><p>条件判断，第 2 步</p><h3>条件判断</h3><p>检查工作环境 · 是否成功为真</p><h3>输出说明</h3><p>是 → 执行分支后继续。否 → 结束失败。</p></div>
+<div id="gate" class="work-stack"><h2>找到窗口了吗</h2><h3>基础信息</h3><p>条件判断，第 2 步</p><h3>条件判断</h3><p>查找企微窗口 · 是否成功为真</p><h3>输出说明</h3><p>是 → 执行分支后继续。否 → 结束失败。</p></div>
 <div id="inputs" class="work-stack"><h2>动作输入</h2><fieldset><legend>threshold · 数值</legend><label>显示名称<input value="最低置信度"></label><label>字段说明<input value="当前待办的最低匹配分数"></label><label>默认值<input type="number" min="0.8" max="1" step="0.01" value="0.9"></label></fieldset></div>
-<div id="first" class="work-stack"><button id="rename">检查工作环境</button><input hidden aria-label="步骤名称" id="step-name"><h3>基础信息</h3><small id="op-scope">第 1 步 · 环境专属</small>
-<label>当前操作<select id="current-op" aria-label="当前操作">
-<optgroup label="通用操作"><option value="check_session_active">检查 Windows 会话 · check_session_active</option></optgroup>
-<optgroup label="环境专属操作"><option value="open_qiwei" selected>打开企业微信 · open_qiwei</option><option value="wecom_login_state">检查企微登录状态 · wecom_login_state</option></optgroup>
-</select></label>
-<small id="op-help" aria-live="polite"></small><h3>参数映射</h3>
-<p id="empty-fields">此操作无需填写参数。</p>
-<fieldset id="login-fields" hidden><legend>期望登录状态 · 文本</legend><label>期望登录状态来源<select id="login-source"><option>请选择</option><option>常量</option></select></label><label id="login-constant" hidden>常量值<select><option>仅读取</option><option>要求已登录</option><option>要求未登录</option></select></label></fieldset>
-
-<h3>输出说明</h3><p id="op-results"></p>
+<div id="first" class="work-stack"><button id="rename">查找企微窗口</button><input hidden aria-label="步骤名称" id="step-name"><h3>基础信息</h3><small id="op-scope">第 1 步 · Windows 桌面</small>
+<label>当前操作<select id="current-op"><option>查找窗口 · select_window</option></select></label>
+<small>在已授权的应用中查找窗口，不改变当前焦点。</small>
+<h3>参数映射</h3>
+<label>应用资源<select><option>企业微信</option></select></label>
+<h3>输出说明</h3><p>步骤是否成功 · 布尔值<br>窗口 · 窗口引用</p>
 </div>
-<div id="child" class="work-stack"><h2>定位工作台</h2><small>固定引用 · 子动作 · default · 企业微信</small>
+<div id="child" class="work-stack"><h2>定位工作台</h2><small>固定引用 · 子动作 · 企业微信</small>
 <h3>基础信息</h3><label>引用版本<select id="version"><option>v3</option><option>v2</option></select></label>
 <small>发布时固定所选版本。子动作后续发布不会改变这次引用。</small>
 <button id="visit">保存并打开子动作</button><h3>参数映射</h3><fieldset><legend>输入映射</legend><label>最低置信度<select id="mapping"><option>动作输入 · 最低置信度</option><option>固定值</option></select></label>
@@ -69,38 +69,21 @@
 <dialog id="picker" class="work-dialog"><form method="dialog" class="work-stack"><div class="flow-bar"><h2>添加步骤</h2><button>取消</button></div>
 <label>步骤类型<select id="step-kind"><option>引用子动作</option><option>操作</option><option>判断</option></select></label>
 <div id="operation-example" hidden><p>图像定位 · 只读操作</p><label>重试次数<input type="number" id="retries" min="0" max="10" value="2"></label><label>重试间隔（毫秒）<input type="number" value="500"></label><small id="attempts">最多执行 3 次</small></div>
-<div id="condition-example" hidden><h3>条件判断</h3><p>前序步骤是否成功 · 为真</p><h3>汇合输出</h3><p>ready · 布尔 · 必需</p><p>成立 → 引用检查入口，返回是否成功</p><p>不成立 → 继续，返回否</p></div>
+<div id="condition-example" hidden><h3>条件判断</h3><p>前序步骤是否成功 · 为真</p><h3>分支去向</h3><p>ready · 布尔 · 必需</p><p>成立 → 引用检查入口，返回是否成功</p><p>不成立 → 继续，返回否</p></div>
 <div id="fragment-example">
 <small>同一工作环境中可引用的已发布片段</small>
-<button value="child" class="choice">定位工作台<small>default · v3　输入 1 项　输出 2 项</small></button>
+<button value="child" class="choice">定位工作台<small>v3　输入 1 项　输出 2 项</small></button>
 <p class="muted">不列出当前动作、存在循环引用的动作和系统入口。</p></div></form></dialog>
 </div>
 <script>
 const byId=id=>document.getElementById(id)
-const operation=byId('current-op')
-function showOperation(){
- const login=operation.value==='wecom_login_state',desktop=operation.value==='check_session_active'
- if(!login&&byId('login-source').selectedIndex){
-   if(!confirm('更换操作将移除期望登录状态映射。确认更换？')){operation.value='wecom_login_state';return}
-   byId('login-source').selectedIndex=0
- }
- byId('op-summary').textContent=operation.selectedOptions[0].textContent.split(' · ')[0]
- byId('op-scope').textContent='第 1 步 · '+(desktop?'通用':'环境专属')
- byId('op-help').textContent=operation.value+' · '+(login?'读取企微登录状态，可要求已登录或未登录。':desktop?'Windows 会话仅反映桌面状态，不能证明企业微信已登录。':'激活企业微信窗口。')
- byId('empty-fields').hidden=login
- byId('login-fields').hidden=!login
- byId('login-constant').hidden=!byId('login-source').selectedIndex
- byId('op-results').textContent='是否成功 · 布尔'+(login?' / 状态 · 文本 / 登录状态是否明确 · 布尔 / 是否已登录 · 布尔':'')
-}
-operation.onchange=byId('login-source').onchange=showOperation
-showOperation()
 byId("step-kind").onchange=()=>["fragment-example","operation-example","condition-example"].forEach((id,i)=>byId(id).hidden=byId("step-kind").selectedIndex!==i)
 byId("retries").oninput=()=>byId("attempts").textContent="最多执行 "+(1+Number(byId("retries").value))+" 次"
 const child=document.querySelector('[data-tab="child"]')
 const drawer=document.querySelector('#demo aside')
 const rename=byId("rename"),input=byId("step-name")
 rename.onclick=()=>{input.value=rename.textContent;rename.hidden=true;input.hidden=false;input.focus()}
-input.onblur=()=>{rename.textContent=input.value.trim()||'检查工作环境';document.querySelector('[data-tab=first] span:nth-child(2)').firstChild.textContent=rename.textContent;input.hidden=true;rename.hidden=false}
+input.onblur=()=>{rename.textContent=input.value.trim()||'查找企微窗口';document.querySelector('[data-tab=first] span:nth-child(2)').firstChild.textContent=rename.textContent;input.hidden=true;rename.hidden=false}
 input.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();input.value=rename.textContent}if(['Escape','Enter'].includes(e.key))input.blur()}
 byId('visit').onclick=()=>{byId('save').click();if(byId('name').value.trim()){byId('editor').hidden=true;byId('sub').hidden=false}}
 byId('parent').onclick=()=>{byId('editor').hidden=false;byId('sub').hidden=true;choose('child')}
@@ -130,7 +113,7 @@ function update(){
 }
 document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>choose(button.dataset.tab))
 byId('add').onclick=()=>byId('branch-add').click()
-byId('picker').onclose=()=>{if(byId('picker').returnValue==='child'){byId('negative-end').textContent=insertion.id==='negative-add'?'汇合':'结束失败';insertion.parentElement.after(child);child.hidden=false;child.querySelector('span').textContent=insertion.id==='branch-add'?'是1':'插入';choose('child');update()}}
+byId('picker').onclose=()=>{if(byId('picker').returnValue==='child'){byId('negative-end').textContent=insertion.id==='negative-add'?'继续':'✕ 失败结束';insertion.parentElement.after(child);child.hidden=false;child.querySelector('span').textContent=insertion.id==='branch-add'?'2.1':'插入';choose('child');update()}}
 byId('remove').onclick=()=>{child.hidden=true;choose('first');update()}
 byId('editor').oninput=update
 byId('save').onclick=()=>{byId('state').textContent=byId('name').value.trim()?'已保存模拟草稿':'请填写动作名称'}

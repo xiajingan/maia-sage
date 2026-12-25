@@ -1,37 +1,61 @@
-.work-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: start;
+.record-table {
   table-layout: fixed;
+}
+.record-table th[data-column="avatar"] {
+  inline-size: var(--space-8);
+}
+.record-table thead th {
+  padding-block: var(--space-2);
+  font-size: var(--text-small);
+  letter-spacing: .03em;
+  color: var(--color-muted);
+}
+.record-row {
+  height: var(--resource-row-min);
+}
+.record-row > :is(th, td) {
+  vertical-align: middle;
+  padding: var(--space-2) var(--space-4);
   overflow-wrap: anywhere;
 }
-.work-table :is(th, td) {
-  text-align: start;
-  vertical-align: middle;
-  padding: var(--space-3);
-  border-bottom: var(--line-thin) solid var(--color-line);
+.record-row th[scope="row"] {
+  background: transparent;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
 }
-.work-table thead,
-.work-table small {
-  color: var(--color-muted);
-  font-size: var(--text-small);
+.record-row:last-child > th {
+  border-block-end: none;
 }
-.work-table small {
+.record-row:focus-within {
+  background: var(--color-surface-muted);
+}
+.record-row small {
   display: block;
   margin-block-start: var(--space-1);
+  font-size: var(--text-small);
+  font-weight: var(--weight-normal);
+  color: var(--color-muted);
 }
-.work-table tbody th {
+.record-table th[scope="rowgroup"] {
   background: var(--color-soft);
   color: var(--color-action);
 }
-.work-table tbody tr:hover {
-  background: var(--color-surface-muted);
-}
-.work-table a {
-  color: var(--color-action);
+.record-row a {
   display: inline-flex;
   align-items: center;
-  min-height: var(--touch-target);
+  min-block-size: var(--touch-target);
+  max-inline-size: 100%;
+  color: var(--color-action);
+}
+.record-row th a + .status-text {
+  margin-inline-start: var(--space-2);
+}
+.record-row th button:not(.p-button) {
+  text-align: start;
+  overflow-wrap: anywhere;
+  max-inline-size: 100%;
+  font-weight: var(--weight-strong);
 }
 @media (max-width: 68rem) {
   .work-table,
@@ -42,20 +66,24 @@
     position: absolute;
     clip-path: inset(50%);
     inline-size: var(--line-thin);
+    block-size: var(--line-thin);
     overflow: hidden;
   }
-  .work-table tr {
-    padding-block: var(--space-2);
+  .work-table .record-row {
+    height: auto;
+    padding: var(--space-2) var(--space-3);
     border-block-end: var(--line-thin) solid var(--color-line);
+  }
+  .work-table .record-row > :is(th, td) {
+    padding: var(--space-1) 0;
+    border: none;
   }
   .work-table td {
     display: grid;
-    grid-template-columns: var(--resource-row-min) minmax(0, 1fr);
-    gap: var(--space-2);
-    border: none;
+    grid-template-columns: min(32%, var(--resource-row-min)) minmax(0, 1fr);
+    column-gap: var(--space-2);
     align-items: center;
     justify-items: start;
-    padding: var(--space-1) 0;
   }
   .work-table td:before {
     content: attr(data-key);
@@ -65,5 +93,6 @@
   .work-table td > * {
     min-width: 0;
     max-width: 100%;
+    grid-column: 2;
   }
 }
