@@ -167,7 +167,7 @@
   border-radius: var(--radius-pill);
   min-inline-size: var(--touch-target);
   padding: 0;
-  color: var(--color-focus);
+  color: var(--color-action);
   background: transparent;
 }
 .flow-edge button.insert-node:not(.p-button):hover:not(:disabled) {
@@ -275,7 +275,7 @@
   border-radius: var(--radius-pill);
   border: var(--line-thin) solid var(--flow-line);
   background: var(--flow-surface);
-  color: var(--color-focus);
+  color: var(--color-action);
   line-height: var(--line-heading);
 }
 .flow-closed {
@@ -290,7 +290,7 @@
   );
   border: var(--line-thin) solid var(--flow-line);
   border-radius: var(--radius-pill);
-  color: var(--color-focus);
+  color: var(--color-action);
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -329,7 +329,7 @@
   grid-area: 1 / 2;
 }
 .flow-number {
-  color: var(--color-focus);
+  color: var(--color-action);
   font-size: var(--text-small);
   font-weight: var(--weight-strong);
   font-variant-numeric: tabular-nums;

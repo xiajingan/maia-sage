@@ -163,7 +163,7 @@ try {
       failures: ["无法核实窗口"],
       optionalOutputs: [],
       defaults: {},
-      minimumClient: "0.3.73",
+      minimumClient: "0.3.74",
       retryable: false,
     },
   };
@@ -653,6 +653,15 @@ try {
     edges.length > 0 && edges.every((edge) => globalThis.getComputedStyle(edge, "::after").content !== "none")));
   await capture("action");
   await button("关闭配置").click();
+  const paperMatchesWorkspace = await page.locator(".flow-viewport").evaluate((el) => {
+    const swatch = el.ownerDocument.createElement("span");
+    swatch.style.backgroundColor = "var(--color-surface)";
+    el.append(swatch);
+    const same = globalThis.getComputedStyle(swatch).backgroundColor === globalThis.getComputedStyle(el).backgroundColor;
+    swatch.remove();
+    return same;
+  });
+  assert.ok(paperMatchesWorkspace, "画布沿用工作空间底色");
   await capture("flow-wide");
   await page.setViewportSize({ width: 320, height: 800 });
   const viewport = page.getByRole("region", { name: "流程画布" });

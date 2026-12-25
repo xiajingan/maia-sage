@@ -53,7 +53,7 @@ const evidence: Record<string, string> = {
         <p>{{ op.description ?? op.name }}</p>
         <div class="operation-facts">
           <StatusText
-            :label="op.available ? '可选' : '暂不可用'"
+            :label="op.available ? '可用' : '暂不可用'"
             :tone="op.available ? 'success' : 'warning'"
           />
           <span>{{
@@ -74,6 +74,7 @@ const evidence: Record<string, string> = {
       </section>
       <OperationContract
         v-if="op.contract"
+        :operation-id="op.id"
         :contract="op.contract"
       />
       <section aria-label="输入参数">

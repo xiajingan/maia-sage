@@ -1,3 +1,4 @@
+import { operationGroups } from "../src/features/actions/work-labels";
 import { expect, test } from "vitest";
 import { ref, h } from "vue";
 import { renderToString } from "vue/server-renderer";
@@ -30,7 +31,7 @@ const locate: Operation = {
     failures: ["截图失败"],
     optionalOutputs: ["target", "score"],
     defaults: {},
-    minimumClient: "0.3.73",
+    minimumClient: "0.3.74",
     example: "图像定位",
     counterexample: "不能执行点击",
     lifetime: "3 秒",
@@ -402,4 +403,20 @@ test("运算符区分数值、布尔、文本、集合与临时目标，比较�
   delete clause.expected;
   expect(editor.issues.value).toEqual([]);
   expect(editor.operation("key_input")?.inputs.key?.enum).toEqual(["left"]);
+});
+
+test("打开应用只在准备登录中提供，扫码不进入动作编辑器", async () => {
+  const { flow, render } = draft([find("open_app")]);
+  const opener = { ...locate, id: "launch_app" };
+  const ids = () => operationGroups([locate, opener], flow.value).flatMap(g => g.items.map(o => o.id));
+  flow.value.builtin = "bind_login";
+  expect(ids()).toEqual(["launch_app"]);
+  const markup = await render("open_app");
+  expect(markup).not.toContain("登录触发事件");
+  expect(markup).not.toContain("添加步骤");
+  flow.value.builtin = "bind";
+  expect(ids()).toEqual(["cv_locate"]);
+  delete flow.value.builtin;
+  flow.value.kind = "sub_action";
+  expect(ids()).toEqual(["cv_locate"]);
 });

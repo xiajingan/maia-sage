@@ -218,8 +218,7 @@ export function useActionFlow(
   function destinations(id: string) {
     const current = row(id);
     return flow.value.steps
-      .slice(0, current?.rootIndex ?? 0)
-      .filter((s) => !(s.kind === "operation" && s.event));
+      .slice(0, current?.rootIndex ?? 0);
   }
   function move(id: string, offset: number) {
     const steps = siblings(id),
@@ -284,6 +283,7 @@ export function useActionFlow(
     steps: Step[] = flow.value.steps,
   ) {
     if (
+      flow.value.builtin === "bind_login" ||
       (!replacing && !continues(steps.slice(0, index))) ||
       (!replacing && rows.value.length >= 64) ||
       index < 0 ||
@@ -305,7 +305,7 @@ export function useActionFlow(
       kind !== "condition" &&
       kind !== "action_ref" &&
       (!action?.available ||
-        !matchesEntry(action.contract, flow.value) ||
+        !matchesEntry(action.contract, flow.value, type) ||
         (action.scope === "environment" &&
           action.environment !== flow.value.environment))
     )
@@ -373,8 +373,6 @@ export function useActionFlow(
       }
     }
     if (step.kind === "operation" && action) {
-      const events = eventOptions(step, flow.value);
-      if (events.length === 1) step.event = events[0];
       for (const [key, input] of Object.entries(action.inputs)) {
         const options = input.enum;
         if (!options || step.input_mapping[key]) continue;
@@ -563,7 +561,6 @@ export function useActionFlow(
       return !readOnlyStep(s);
     }
     for (const step of path) {
-      if (step.kind === "operation" && step.event) continue;
       if (mutates(step))
         for (let i = all.length - 1; i >= 0; i--)
           if (["match", "frame", "control", "window"].includes(all[i]!.type))
@@ -768,6 +765,12 @@ export function useActionFlow(
         field: "查找结果",
         message: "只读定位子动作须声明整数 count",
       });
+    if (flow.value.builtin === "bind_login") {
+      const [open] = flow.value.steps;
+      if (flow.value.steps.length !== 1 || open?.kind !== "operation" || open.id !== "open_app" ||
+          open.type !== "launch_app" || open.fail_fast === false || Object.keys(flow.value.inputs).length)
+        list.push({ id: "inputs", field: "步骤", message: "准备登录只执行一次打开应用，不接受动作输入。" });
+    }
     if (!flow.value.steps.length)
       list.push({
         id: "inputs",
@@ -896,19 +899,6 @@ export function useActionFlow(
         });
         continue;
       }
-      if (s.kind === "operation") {
-        const choices = eventOptions(s, flow.value);
-        if (
-          (choices.length || s.event) &&
-          !choices.some((item) => item === s.event)
-        )
-          list.push({
-            id: s.id,
-            field: "event",
-            message: "请选择当前窗口操作允许的登录触发事件",
-            incomplete: true,
-          });
-      }
       const op = target(s);
       if (!op?.available) {
         list.push({
@@ -921,7 +911,7 @@ export function useActionFlow(
       for (const field of Object.keys(s.input_mapping))
         if (!Object.hasOwn(op.inputs, field))
           list.push({ id: s.id, field, message: "当前操作不允许此参数" });
-      if (!matchesEntry(op.contract, flow.value))
+      if (s.kind === "operation" && !matchesEntry(op.contract, flow.value, s.type))
         list.push({
           id: s.id,
           field: "操作",
@@ -1047,22 +1037,4 @@ export function operators(type?: string, nullable = false) {
   if (type && numeric(type))
     return ["is_zero", ...equal, "gt", "gte", "lt", "lte"];
   return empty;
-}
-
-export function eventOptions(
-  s: Step,
-  flow: Flow,
-): NonNullable<Extract<Step, { kind: "operation" }>["event"]>[] {
-  if (s.kind !== "operation" || flow.builtin !== "bind_login") return [];
-  switch (s.type) {
-    case "launch_app":
-      return ["absent", "expired"];
-    case "activate_window":
-      return ["background", "scan", "existing"];
-    case "close_window":
-    case "read_window":
-      return ["expired"];
-    default:
-      return [];
-  }
 }

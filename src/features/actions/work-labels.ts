@@ -148,16 +148,6 @@ export function optionLabel(key: string, value: unknown) {
     },
   };
   if (choices[key]?.[raw]) return choices[key][raw];
-  if (key === "event")
-    return (
-      new Map([
-        ["absent", "应用未运行"],
-        ["background", "登录窗口在后台"],
-        ["scan", "扫码后"],
-        ["existing", "复核已有会话"],
-        ["expired", "服务端确认二维码过期"],
-      ]).get(raw) ?? raw
-    );
   if (key === "anchor" && raw === "open_chat")
     return "打开任务会话（工作台或单聊侧边栏）";
   if (key === "anchor" && raw === "sidebar_draft")
@@ -190,12 +180,15 @@ export const typeName = (key: string) => types[key] ?? key;
 export function matchesEntry(
   contract: Operation["contract"] | undefined,
   flow: Flow,
+  type: string,
 ) {
+  if (flow.builtin === "bind_login" || type === "launch_app")
+    return flow.builtin === "bind_login" && type === "launch_app";
   if (!contract) return true;
   return flow.kind === "sub_action"
     ? contract.entryPoints.length > 0
     : contract.entryPoints.includes(
-        flow.builtin === "bind_login" ? "bind" : (flow.builtin ?? "ordinary"),
+        flow.builtin ?? "ordinary",
       );
 }
 export function retryable(operation: Operation | undefined) {
@@ -212,7 +205,7 @@ export function operationGroups(items: Operation[], flow: Flow, search = "") {
     (op) =>
       op.available &&
       listedOperation(op) &&
-      matchesEntry(op.contract, flow) &&
+      matchesEntry(op.contract, flow, op.id) &&
       (op.scope === "common" || op.environment === flow.environment) &&
       [op.name, op.description, op.id].join(" ").toLowerCase().includes(query),
   );

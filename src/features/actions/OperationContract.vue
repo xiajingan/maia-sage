@@ -2,7 +2,7 @@
 import "./work-operations.css";
 import type { Operation } from "./action-flow";
 
-defineProps<{ contract: Operation["contract"] }>();
+defineProps<{ operationId?: string; contract: Operation["contract"] }>();
 const entries = {
   ordinary: "普通动作",
   bind: "绑定企微账号",
@@ -23,9 +23,9 @@ const sections = [
     class="work-stack"
   >
     <div class="operation-facts">
-      <span>适用入口 ·
+      <span>适用场景 ·
         {{
-          contract.entryPoints.map((id) => entries[id]).join("、") || "暂无"
+          operationId === "launch_app" ? "准备登录时打开已授权的应用" : contract.entryPoints.map((id) => entries[id]).join("、") || "暂无"
         }}</span>
       <span>最低版本 · Celt {{ contract.minimumClient }}</span>
     </div>

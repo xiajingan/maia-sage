@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import ActionTextValue from "../../ui/ActionTextValue.vue";
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { composite, initial, shapeMatches } from "../../ui/action-values";
@@ -263,16 +265,19 @@ function choose(name: string, event: globalThis.Event) {
         open
       >
         <summary>Payload 结构</summary>
-        <ul v-if="param.fields">
-          <li
+        <RecordList
+          v-if="param.fields"
+          compact
+        >
+          <RecordItem
             v-for="(field, key) in param.fields"
             :key="key"
           >
             <code>{{ key }}</code> · {{ typeName(field.type) }} ·
             {{ field.required ? "必填" : "可选" }}
             <small v-if="field.description">{{ field.description }}</small>
-          </li>
-        </ul>
+          </RecordItem>
+        </RecordList>
         <small v-else-if="param.items">每一项 · {{ typeName(param.items.type) }}</small>
       </details>
       <small v-if="param.minimum !== undefined && param.maximum !== undefined">范围 {{ param.minimum }} 至 {{ param.maximum }}</small>

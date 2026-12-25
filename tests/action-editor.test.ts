@@ -25,7 +25,7 @@ const base = {
     failures: ["窗口不可用"],
     optionalOutputs: [],
     defaults: {},
-    minimumClient: "0.3.73",
+    minimumClient: "0.3.74",
     retryable: true,
   },
 } satisfies Pick<

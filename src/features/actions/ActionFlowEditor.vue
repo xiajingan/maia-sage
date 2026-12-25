@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordList from "../../ui/RecordList.vue";
+import RecordItem from "../../ui/RecordItem.vue";
 import {
   computed,
   nextTick,
@@ -40,7 +42,6 @@ import { timingSummary } from "./step-settings";
 import FlowMappings from "./FlowMappings.vue";
 import StatusText from "../../ui/StatusText.vue";
 import {
-  eventOptions,
   useActionFlow,
   type Flow,
   type Condition,
@@ -64,6 +65,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ fragment: [id: string] }>();
 const flow = defineModel<Flow>({ required: true });
+const opening = computed(() => flow.value.builtin === "bind_login");
 const catalog = computed(() => publicOperations(props.operations));
 const narrowScreen = globalThis.matchMedia?.("(max-width: 68rem)");
 const narrow = ref(!!narrowScreen?.matches);
@@ -253,7 +255,6 @@ const nodes = computed(() => [
     name: s.group ? s.group + " / " + title(s) : title(s),
     timing: [
       s.fail_fast === false ? "可选" : "",
-      s.kind === "operation" && s.event ? optionLabel("event", s.event) : "",
       timingSummary(s),
     ]
       .filter(Boolean)
@@ -518,14 +519,14 @@ defineExpose({ focusIssue, select });
       @update:visible="pendingChange = undefined"
     >
       <p>以下引用将失效，发布前需要重新设置。</p>
-      <ul>
-        <li
+      <RecordList compact>
+        <RecordItem
           v-for="item in pendingChange.affected"
           :key="item"
         >
           {{ item }}
-        </li>
-      </ul>
+        </RecordItem>
+      </RecordList>
       <template #footer>
         <button
           type="button"
@@ -617,10 +618,11 @@ defineExpose({ focusIssue, select });
       <div class="flow-bar">
         <div>
           <h2>步骤流程</h2>
-          <small v-if="!readOnly && rows.length < 64">点击连线上的加号，在当前位置插入步骤。</small>
+          <small v-if="opening">打开应用后本动作即结束。扫码、过期刷新和登录确认由绑定会话异步处理。</small>
+          <small v-else-if="!readOnly && rows.length < 64">点击连线上的加号，在当前位置插入步骤。</small>
         </div>
         <button
-          v-if="!readOnly"
+          v-if="!readOnly && !opening"
           type="button"
           :disabled="rows.length >= 64 || !continues(flow.steps)"
           class="primary"
@@ -636,7 +638,7 @@ defineExpose({ focusIssue, select });
           :nodes="nodeMap"
           :steps="flow.steps"
           :caption="caption"
-          :can-insert="!readOnly && rows.length < 64"
+          :can-insert="!readOnly && !opening && rows.length < 64"
           @insert="add"
           @select="selectExit"
         >
@@ -650,6 +652,7 @@ defineExpose({ focusIssue, select });
               'definition-node': node.id === 'outputs' || node.id === 'inputs',
               'success-end': node.id === 'outputs' && continues(flow.steps),
               'shared-end': node.id === 'outputs' && !continues(flow.steps),
+              'subaction-node': node.tag === '子动作',
               'decision-node': node.tag === '判断',
             }"
             :title="[node.name, node.summary, node.timing].filter(Boolean).join('\n')"
@@ -733,7 +736,7 @@ defineExpose({ focusIssue, select });
         >
           <h2>{{ nodeMap.get(selected)?.name }}</h2>
           <button
-            v-if="!readOnly"
+            v-if="!readOnly && !(opening && selected === 'inputs')"
             type="button"
             :disabled="Object.keys(declarations).length >= 32"
             @click="parameter = selected === 'inputs' ? 'inputs' : 'outputs'"
@@ -879,7 +882,7 @@ defineExpose({ focusIssue, select });
         </template>
         <template v-else-if="step">
           <div
-            v-if="!readOnly"
+            v-if="!readOnly && !opening"
             class="actions"
           >
             <button
@@ -930,6 +933,7 @@ defineExpose({ focusIssue, select });
             :key="'settings:' + step.id"
             :model-value="step"
             :can-retry="canRetry(step)"
+            :required-step="!!flow.builtin"
             :last="!current?.parent && index === flow.steps.length - 1"
             :operation-name="operationName(step)"
             :read-only="readOnly"
@@ -943,7 +947,7 @@ defineExpose({ focusIssue, select });
                 <select
                   aria-label="当前操作"
                   :value="currentOperation.value"
-                  :disabled="readOnly || !groups.length"
+                  :disabled="readOnly || opening || !groups.length"
                   @change="changeOperation"
                 >
                   <option
@@ -972,45 +976,29 @@ defineExpose({ focusIssue, select });
                 · {{ currentOperation.description }}</template></small>
               <details v-if="currentOperation.contract">
                 <summary>适用入口与操作影响</summary>
-                <OperationContract :contract="currentOperation.contract" />
+                <OperationContract
+                  :operation-id="currentOperation.value"
+                  :contract="currentOperation.contract"
+                />
               </details>
               <small v-if="currentOperation.windows">Windows 会话仅反映桌面状态，不能证明企业微信已登录。</small>
             </div>
             <details v-if="step.kind === 'action_ref' && fragment(step)">
               <summary>查看固定版本 · {{ operationName(step) }}</summary>
-              <ol>
-                <li
+              <RecordList
+                ordered
+                compact
+              >
+                <RecordItem
                   v-for="s in fragment(step)!.definition.steps"
                   :key="s.id"
                 >
                   {{ title(s) }}
-                </li>
-              </ol>
+                </RecordItem>
+              </RecordList>
               <small>仅接收下方映射的输入。更换版本前，请核对声明差异。</small>
             </details>
           </StepSettings>
-          <label
-            v-if="step.kind === 'operation' && eventOptions(step, flow).length"
-            data-field="event"
-          >
-            登录触发事件
-            <select
-              v-model="step.event"
-              required
-            >
-              <option
-                disabled
-                :value="undefined"
-              >请选择</option>
-              <option
-                v-for="event in eventOptions(step, flow)"
-                :key="event"
-                :value="event"
-              >
-                {{ optionLabel("event", event) }}
-              </option>
-            </select>
-          </label>
           <h3>{{ step.kind === "condition" ? "条件判断" : "参数映射" }}</h3>
           <FlowCondition
             v-if="step.kind === 'condition'"
