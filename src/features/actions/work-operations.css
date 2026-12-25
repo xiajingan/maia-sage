@@ -33,7 +33,8 @@
   font-weight: var(--weight-strong);
 }
 .operation-index [scope="row"] small {
-  margin: 0;
+  display: block;
+  margin-block-start: var(--space-1);
 }
 @media (min-width: 68.01rem) {
   .operation-index thead th:first-child {
@@ -54,8 +55,8 @@
     border: none;
   }
   .operation-index [scope="row"] {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    justify-items: start;
   }
   .operation-index [scope="row"]:before {
     display: none;

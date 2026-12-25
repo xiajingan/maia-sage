@@ -20,7 +20,6 @@ const props = defineProps<{
   affected?: string[];
   operations: Operation[];
   replacing?: Step;
-  initialOperation?: string;
   initialPosition?: number;
   branch?: Branch;
   canJump?: boolean;
@@ -44,7 +43,7 @@ const search = ref("");
 const groups = computed(() =>
   operationGroups(props.operations, props.flow, search.value),
 );
-const chosen = ref(props.initialOperation ?? "");
+const chosen = ref("");
 const impact = computed(() =>
   chosen.value &&
   props.replacing?.kind === "operation" &&
@@ -125,7 +124,7 @@ function choose(type: string) {
     modal
     :draggable="false"
     :header="
-      initialOperation && chosen
+      chosen
         ? '确认更换操作'
         : replacing
           ? '更换步骤类型或操作'
@@ -338,7 +337,7 @@ function choose(type: string) {
               group.items.map((item) => ({
                 id: item.id,
                 title: item.name,
-                description: item.description || item.contract.scenario,
+                description: item.contract.scenario || item.description,
                 disabled:
                   replacing?.kind === 'operation' && replacing.type === item.id,
               }))

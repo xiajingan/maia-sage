@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useId } from "vue";
 import RecordItem from "./RecordItem.vue";
 import RecordList from "./RecordList.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
+const prefix = useId();
 defineProps<{
   title: string;
   items: {
@@ -22,17 +24,18 @@ defineEmits<{ select: [id: string] }>();
     </h3>
     <RecordList :aria-label="title">
       <RecordItem
-        v-for="item in items"
+        v-for="(item, index) in items"
         :key="item.id"
       >
         <button
           type="button"
           :aria-label="item.title"
+          :aria-describedby="item.description || item.detail ? prefix + index : undefined"
           :disabled="item.disabled"
           @click="$emit('select', item.id)"
         >
           <span class="symbol"><WorkspaceIcon :name="icon" /></span>
-          <span><strong>{{ item.title }}</strong><small v-if="item.description">{{ item.description }}</small><small v-if="item.detail">{{ item.detail }}</small></span>
+          <span><strong>{{ item.title }}</strong><span :id="prefix + index"><small v-if="item.description">{{ item.description }}</small><small v-if="item.detail">{{ item.detail }}</small></span></span>
           <WorkspaceIcon name="chevron" />
         </button>
       </RecordItem>

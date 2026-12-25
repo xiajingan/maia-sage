@@ -34,7 +34,7 @@ function groupName(op: Operation) {
     : (op.environment ?? "工作环境") + "专属";
 }
 function help(op: Operation) {
-  return op.description || op.category || "查看操作详情了解参数与执行要求。";
+  return op.contract.scenario || op.description || op.category || "查看操作详情了解参数与执行要求。";
 }
 function fields(op: Operation, side: "inputs" | "outputs") {
   return Object.keys(op[side]).map((k) =>
@@ -55,6 +55,7 @@ const groups = computed(() => {
       op.id,
       name,
       op.category,
+      op.description,
       help(op),
       ...Object.keys(op.inputs),
       ...Object.keys(op.outputs),

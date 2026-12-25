@@ -1139,6 +1139,17 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
   border: 0;
   padding: 0;
 }
+.operation-summary {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.operation-summary :is(span, code) {
+  font-size: var(--text-small);
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
 .step-tools {
   display: flex;
   align-items: center;

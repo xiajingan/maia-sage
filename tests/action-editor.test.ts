@@ -138,7 +138,7 @@ test("动作编辑器显示输入到输出的双向引用，重排保留映射�
   expect(flow.value).toEqual(sample());
   expect(editor.issues.value).toEqual([]);
 });
-test("命名步骤直接展示当前操作与分组选项，再按操作展示输入及可用输出", async () => {
+test("命名步骤只保留统一的操作选择入口，再按操作展示输入及可用输出", async () => {
   const flow = sample();
   flow.kind = "action";
   flow.builtin = "send";
@@ -176,8 +176,9 @@ test("命名步骤直接展示当前操作与分组选项，再按操作展示�
     }),
   );
   expect(html).toMatch(
-    /当前操作[\s\S]*<select[^>]+aria-label="当前操作"[\s\S]*通用操作[\s\S]*value="session_info"[\s\S]*环境专属操作[\s\S]*核对当前桌面是否活动。[\s\S]*参数映射/,
+    /当前操作[\s\S]*session_info[\s\S]*核对当前桌面是否活动。[\s\S]*参数映射/,
   );
+  expect(html).not.toContain('aria-label="当前操作"');
   expect(html).toContain("Windows 会话");
   expect(html).toContain("检查会话 · 无需填写参数");
   expect(html).toContain("此操作无需填写参数。");

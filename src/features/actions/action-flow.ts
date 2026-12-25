@@ -104,8 +104,10 @@ export function useActionFlow(
         },
       };
     }
-    if (type === "select_window" && flow.value.environment !== "windows")
-      return select("app_ref", (v) => v !== "editor");
+    if (type === "select_window")
+      return select("app_ref", (v) => (v === "editor") === (flow.value.environment === "windows"));
+    if (type === "uia_locate" && kind === "sub_action")
+      return select("control", (v) => (v === "editor") === (flow.value.environment === "windows"));
     if (kind === "sub_action") return op;
     if (type === "uia_locate")
       return select("control", (v) =>

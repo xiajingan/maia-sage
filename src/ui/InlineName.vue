@@ -16,6 +16,12 @@ async function start() {
   await nextTick();
   field.value?.select();
 }
+function keydown(event: globalThis.KeyboardEvent) {
+  if (event.isComposing || !["Enter", "Escape"].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  finish(event.key === "Enter", true);
+}
 function finish(commit: boolean, focus = false) {
   if (editing.value === undefined) return;
   if (commit && !props.readOnly) value.value = editing.value.trim();
@@ -36,8 +42,7 @@ function finish(commit: boolean, focus = false) {
       :placeholder="fallback"
       :aria-label="label"
       @blur="finish(true)"
-      @keydown.enter.prevent="!$event.isComposing && finish(true, true)"
-      @keydown.esc.stop.prevent="!$event.isComposing && finish(false, true)"
+      @keydown="keydown"
     >
     <button
       v-else
@@ -45,6 +50,7 @@ function finish(commit: boolean, focus = false) {
       type="button"
       class="text-action"
       :aria-label="'修改' + label"
+      :aria-description="value || fallback"
       :title="'修改' + label"
       @click="start"
     >

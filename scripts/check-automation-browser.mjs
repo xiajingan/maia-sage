@@ -55,7 +55,7 @@ try {
     if (process.env.SAGE_SCREENSHOTS)
       await page.screenshot({
         path: join(process.env.SAGE_SCREENSHOTS, name + ".png"),
-        fullPage: true,
+        fullPage: !name.startsWith("op-"),
         animations: "disabled",
       });
   };
@@ -119,7 +119,7 @@ try {
     },
     definition: {
       ...send.definition, builtin: undefined, name: "打开工作台应用", kind:"sub_action",
-      steps:[{kind:"operation",id:"click_result",name:"打开匹配的应用",type:"activate_window",input_mapping:{}}],
+      steps:[{kind:"operation",id:"click_result",name:"打开匹配的应用",type:"activate_window",input_mapping:{app_ref:{kind:"literal",value:"wecom.desktop.v1"}}}],
     }
   };
   const presetTemplate = {
@@ -143,18 +143,22 @@ try {
   let stalePublish = false;
   let slowSave;
   const writes = [];
+  const directory = process.env.SAGE_OPERATION_REGISTRY
+    ? JSON.parse(await readFile(process.env.SAGE_OPERATION_REGISTRY, "utf8"))
+    : null;
   const operation = {
     id: "activate_window",
     version: 2,
     scope: "common",
-    environment: "wecom",
-    name: "打开企微",
+    name: "激活窗口",
     available: true,
     risk: "focus",
     evidence: "foreground",
     retry: "never",
-    inputs: {},
-    outputs: {},
+    inputs: { app_ref: {type: "string", required: true, enum: ["wecom.desktop.v1"]} },
+    outputs: { performed: "boolean" },
+    inputDescriptions: {app_ref: "终端登记的应用。"},
+    outputDescriptions: {performed: "已切换到前台。"},
     environments:["wecom"],
     contract: {
       revision: 2, scenario:"定位并操作已授权的应用", example:"激活授权窗口", counterexample:"无法启动应用", lifetime:"当前执行",
@@ -208,7 +212,7 @@ try {
         nextCursor: null,
       });
     if (path.endsWith("/automation-assets/operations"))
-      return reply({
+      return reply(directory ?? {
         items: [
           operation,
           {
@@ -608,7 +612,10 @@ try {
   await button("企业微信").click();
   await expect(page.locator(".asset-heading")).toContainText("工作环境 · 企业微信");
   await button("修改动作名称").click();
-  await page.getByLabel("动作名称",{exact:true}).fill("放弃编辑");
+  const titleInput = page.getByLabel("动作名称", {exact:true});
+  await titleInput.fill("放弃编辑");
+  await titleInput.dispatchEvent("keydown",{key:"Enter",isComposing:true});
+  await expect(titleInput).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(button("修改动作名称")).toBeFocused();
   await expect(button("修改动作名称")).toContainText("未命名动作");
@@ -626,10 +633,16 @@ try {
   await expect(page.getByRole("list",{name:"子动作"})).toBeVisible();
   await capture("picker-action");
   await button("操作").click();
-  await button("打开企微").click();
+  await button("激活窗口").click();
   await capture("drawer");
+  await button("更换操作").click();
+  await page.getByLabel("搜索步骤操作").fill("图像定位");
+  await button("图像定位").click();
+  await expect(button("确认更换")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", {name: "取消",exact:true}).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await button("在第 2 步插入").click();
-  await button("打开企微").click();
+  await button("激活窗口").click();
   await button("在第 2 步插入").click();
   await expect(page.getByLabel("插入位置")).toHaveValue("1");
   await button("判断").click();
@@ -646,16 +659,16 @@ try {
   await page.keyboard.press("Escape");
   await expect(no).toContainText("失败结束");
   await button("第 2 步 · 是分支 · 在本分支末尾插入").click();
-  await button("打开企微").click();
+  await button("激活窗口").click();
   await button("第 2 步 · 是分支 · 在本分支末尾插入").click();
-  await button("打开企微").click();
+  await button("激活窗口").click();
   await button("第 2 步 · 是分支 · 在 第 2.2 步 之前插入").click();
   await expect(page.getByLabel("插入位置")).toHaveValue("1");
   await button("图像定位").click();
   await expect(branch.locator("[data-node] strong")).toHaveText([
-    "打开企微",
+    "激活窗口",
     "图像定位",
-    "打开企微",
+    "激活窗口",
   ]);
   await expect(no).toContainText("失败结束");
   await button("第 2 步 · 是分支 · 在本分支末尾插入").click();
@@ -754,9 +767,19 @@ try {
   await expect(
     page.getByRole("searchbox", { name: "搜索操作名称" }),
   ).toBeVisible();
-  await button("查看打开企微详情").click();
-  const opDetail=page.getByRole("dialog",{name:"打开企微"});
-  await expect(opDetail).toContainText("定位并操作已授权的应用");
+  if (directory) {
+    await expect(page.locator(".operation-band")).toHaveCount(2);
+    await expect(page.locator(".operation-band").first()).toContainText("23 项");
+    await expect(page.locator(".operation-band").last()).toContainText("2 项");
+  }
+  const detailName = directory ? "读取业务状态" : "激活窗口";
+  await button("查看" + detailName + "详情").click();
+  const opDetail = page.getByRole("dialog", { name: detailName });
+  await expect(opDetail).toContainText("执行上下文");
+  await expect(opDetail).toContainText("执行场景");
+  await expect(opDetail).toContainText(directory ? "endpoint" : "app_ref");
+  await expect(opDetail).toContainText(directory ? "confirmed" : "performed");
+  await expect(opDetail).not.toContainText(/反例|结果有效期|成功后|失败情况/);
   await capture("op-detail");
   await page.setViewportSize({width:360,height:800});
   assert(await opDetail.evaluate(element => element.scrollWidth<=element.clientWidth));

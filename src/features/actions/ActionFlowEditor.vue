@@ -338,7 +338,6 @@ const displayed = computed(() => [
   ...reported.value,
 ]);
 const picking = ref<"add" | "replace">();
-const proposed = ref<string>();
 const groups = computed(() => operationGroups(catalog.value, flow.value));
 const currentOperation = computed(() => {
   const s = step.value;
@@ -359,22 +358,6 @@ const currentOperation = computed(() => {
     ].includes(s.type),
   };
 });
-function changeOperation(event: globalThis.Event) {
-  const select = event.target as globalThis.HTMLSelectElement;
-  const type = select.value;
-  select.value = currentOperation.value?.value ?? "";
-  if (props.readOnly || !current.value || !type) return;
-  const impact = previewOperation(selected.value, type);
-  if (!impact) return;
-  if (impact.removed.length || impact.clearsRetry || impact.invalid.length) {
-    proposed.value = type;
-    picking.value = "replace";
-    return;
-  }
-  const { index, siblings } = current.value;
-  if (insert(index, "operation", type, selected.value, siblings))
-    touched.value = true;
-}
 const parameter = ref<"inputs" | "outputs">();
 const declarations = computed(() =>
   selected.value === "inputs" ? flow.value.inputs : flow.value.outputs,
@@ -382,7 +365,6 @@ const declarations = computed(() =>
 const publication = ref(false);
 async function select(id: string) {
   picking.value = undefined;
-  proposed.value = undefined;
   insertion.value = undefined;
   parameter.value = undefined;
   selected.value = id;
@@ -561,13 +543,11 @@ defineExpose({ focusIssue, select });
       :affected="affected"
       :preview-operation="previewOperation"
       :caption="caption"
-      :initial-operation="proposed"
       :title="title"
       :replacing="picking === 'replace' ? step : undefined"
       @exit="exit"
       @close="
         picking = undefined;
-        proposed = undefined;
         insertion = undefined;
       "
       @choose="chooseStep"
@@ -962,35 +942,12 @@ defineExpose({ focusIssue, select });
               class="work-stack"
               data-field="操作"
             >
-              <label>当前操作
-                <select
-                  aria-label="当前操作"
-                  :value="currentOperation.value"
-                  :disabled="readOnly || !groups.length"
-                  @change="changeOperation"
-                >
-                  <option
-                    v-if="!currentOperation.value"
-                    value=""
-                    disabled
-                  >
-                    {{ currentOperation.name }} · 不可用
-                  </option>
-                  <optgroup
-                    v-for="group in groups"
-                    :key="group.label"
-                    :label="group.label"
-                  >
-                    <option
-                      v-for="item in group.items"
-                      :key="item.id"
-                      :value="item.id"
-                    >
-                      {{ item.name }} · {{ item.id }}
-                    </option>
-                  </optgroup>
-                </select>
-              </label>
+              <div class="operation-summary">
+                <span>当前操作</span>
+                <strong>{{ currentOperation.name }}</strong>
+                <code v-if="currentOperation.value">{{ currentOperation.value }}</code>
+                <span v-else>不可用</span>
+              </div>
               <small
                 v-if="currentOperation.description"
                 aria-live="polite"

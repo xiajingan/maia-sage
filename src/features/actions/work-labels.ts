@@ -4,6 +4,12 @@ const labels: Record<string, string> = {
   template: "图片模板",
   frame: "截图",
   score: "匹配分数",
+  active: "会话活动",
+  locked: "屏幕已锁定",
+  session_usable: "会话可用",
+  state_code: "连接状态码",
+  session_id: "会话编号",
+  is_rdp: "远程桌面",
   window: "授权窗口",
   property: "控件属性",
   focused: "焦点在此控件",
@@ -197,7 +203,7 @@ export function operationGroups(items: Operation[], flow: Flow, search = "") {
       op.available &&
       listedOperation(op) &&
       matchesEntry(op, flow) &&
-      [op.name, op.description, op.id].join(" ").toLowerCase().includes(query),
+      [op.name, op.description, op.contract.scenario, op.id].join(" ").toLowerCase().includes(query),
   );
   return [
     { label: "通用操作", items: rows.filter((op) => op.scope === "common") },
