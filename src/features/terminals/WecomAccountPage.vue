@@ -46,30 +46,58 @@ const reloginReturn = ref(false);
 const bindingMismatch = ref(false);
 const reloginNotice = ref("");
 const noRequest = "当前没有待核验的请求，请在 Sage 查看进度。";
+const roundEnded = "本轮核验已结束，结果请在 Sage 查看。";
 const lastSubmission = "上次提交已通过核验，当前账号状态请在 Sage 查看。";
 let noticeTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
 function clearNotice() {
   globalThis.clearTimeout(noticeTimer);
   reloginNotice.value = "";
 }
+function showNotice(notice: string) {
+  clearNotice();
+  reloginNotice.value = notice;
+  if (notice) noticeTimer = globalThis.setTimeout(clearNotice, 30000);
+}
 const reloginTrigger = useTemplateRef("reloginTrigger");
 const lifetime = new globalThis.AbortController();
 const connectionLabel = { online: "在线", offline: "离线", unknown: "状态未知" };
 const bindingLabels = { bound: "已绑定", unbound: "未绑定", identity_conflict: "身份错误" };
 const bindingState = computed(() => bindingMismatch.value ? "identity_conflict" : profile.value?.bindingState);
-const canVerifyRelogin = computed(() => bindingState.value === "bound" && profile.value?.reloginPending === true);
-const currentRelogin = () => canVerifyRelogin.value && !profileFailed.value
-  ? profile.value : undefined;
+// Stay subscribed while a binding template is visible. Account metadata
+// cannot start, replace, or finish the current execution.
+const executionAccount = computed(() => account.value?.state === "bound" &&
+  bindingState.value !== "identity_conflict" && !pending.value ? account.value : undefined);
+const execution = useWecomExecution(
+  props.api, () => executionAccount.value,
+  () => context, loseAccountSession,
+);
+const { task, page, phase } = execution;
+const verification = computed(() => page.value?.binding.value);
+const canVerifyRelogin = computed(() => !!verification.value);
+const currentRelogin = () => verification.value;
 const entryMarker = useWorkbenchMarker(currentRelogin, "entry");
 const formMarker = useWorkbenchMarker(currentRelogin, "form");
-const formReady = computed(() => !!profile.value?.bindingTemplate && !!formMarker.value);
-const verificationActive = computed(() => canVerifyRelogin.value && !profileFailed.value &&
+const formReady = computed(() => verification.value?.authorization === "form" && !!formMarker.value);
+const verificationActive = computed(() => canVerifyRelogin.value &&
   !pending.value && !bindingMismatch.value);
-const showCodeForm = computed(() => !profileFailed.value && !pending.value && !reauthorizing.value && !bindingMismatch.value &&
-  ((relogin.value && formReady.value) || (!reloginReturn.value && profile.value?.bindingState === "unbound")));
+const showCodeForm = computed(() => !pending.value && !reauthorizing.value && !bindingMismatch.value &&
+  ((relogin.value && formReady.value) || (!profileFailed.value && !reloginReturn.value && !verificationActive.value && profile.value?.bindingState === "unbound")));
 type PublishedForm = NonNullable<NonNullable<typeof profile.value>["bindingTemplate"]>;
 const personalForm = shallowRef<PublishedForm>();
-const bindingForm = computed(() => personalForm.value ?? profile.value?.bindingTemplate);
+const bindingForm = computed(() => verification.value?.template ?? personalForm.value ?? profile.value?.bindingTemplate);
+const progress = computed(() => {
+  switch (verification.value?.stage) {
+    case "queued": return "正在等待终端执行";
+    case "login_completed": return "已登录，正在核验账号";
+    case "ready_for_member": return "等待提交核验码";
+    default: return "";
+  }
+});
+watch(() => verification.value?.operationId, (id, previous) => {
+  if (previous && id !== previous) bindingCode.value = "";
+  if (id) clearNotice();
+  else if (previous && phase.value === "idle" && !busy.value && !reloginNotice.value) showNotice(roundEnded);
+});
 let templateLoad: Promise<void> | undefined;
 // Only a valid first-binding code identifies the owner's published template.
 // This optional read must never replace the bind command's identity checks.
@@ -97,8 +125,8 @@ const bindingMarker = computed(() => {
 });
 // A new form proof lets the current document show the template directly.
 // Refreshing the proof must not re-open a dismissed form or replace typed values.
-watch(formReady, ready => {
-  if (ready && !busy.value && !relogin.value) showRelogin();
+watch([formReady, busy], ([ready, working], [wasReady, wasWorking]) => {
+  if (ready && !working && !relogin.value && (!wasReady || (wasWorking && !reloginNotice.value))) showRelogin();
 });
 watch([formReady, busy], ([ready, working]) => {
   if (!ready && relogin.value && !working) {
@@ -107,16 +135,8 @@ watch([formReady, busy], ([ready, working]) => {
     if (!bindingMismatch.value) message.value = "";
   }
 });
-const executionAccount = computed(() => account.value?.state === "bound" &&
-  (bindingState.value === "bound" || (!profile.value && profileFailed.value)) &&
-  !canVerifyRelogin.value && !relogin.value && !pending.value && !reauthorizing.value ? account.value : undefined);
-const execution = useWecomExecution(
-  props.api, () => executionAccount.value,
-  () => context, loseAccountSession,
-);
-const { task, page, phase } = execution;
 const checking = computed(() =>
-  (account.value && !profile.value && !profileFailed.value) ||
+  (account.value && !verificationActive.value && !profile.value && !profileFailed.value) ||
   (executionAccount.value && (!phase.value || phase.value === "loading" || (phase.value === "active" && !task.value))));
 const taskMarker = useWorkbenchMarker(() => phase.value === "active" && task.value?.stage === "preparing" &&
   !page.value?.busy.value && !profileFailed.value &&
@@ -132,8 +152,7 @@ watch(profile, (value) => {
       !busy.value && !pending.value) void readStatus();
 });
 watch([profile, profileFailed], () => {
-  if (profileFailed.value || bindingState.value !== "bound" ||
-    (canVerifyRelogin.value && [lastSubmission, noRequest].includes(reloginNotice.value))) clearNotice();
+  if (profileFailed.value || bindingState.value !== "bound") clearNotice();
 });
 const terminal = computed(() => bindingState.value === "bound" ? profile.value?.terminal : undefined);
 const invalidBinding = "未能完成绑定，请核对绑定码和 Sage 中的本轮状态。";
@@ -223,6 +242,13 @@ async function enter() {
   return completeAuthorization();
 }
 
+// Account metadata and the first Stem poll complete independently on OAuth return.
+watch([reloginReturn, phase, bindingState, busy], ([returned, state, identity, working]) => {
+  if (!returned || working || identity !== "bound" || !state || state === "loading" || state === "unavailable") return;
+  reloginReturn.value = false;
+  if (state === "idle") showNotice(noRequest);
+});
+
 async function completeAuthorization() {
   if (!props.api || props.entry.kind !== "return" || !props.entry.authorization) {
     message.value = "未能核验当前企微身份，请重新认证。";
@@ -241,10 +267,7 @@ async function completeAuthorization() {
     if (lifetime.signal.aborted || !context) return;
 
     relogin.value = formReady.value;
-    if (reloginReturn.value && !canVerifyRelogin.value && !profileFailed.value) {
-      if (bindingState.value === "bound") reloginNotice.value = noRequest;
-      else bindingMismatch.value = true;
-    }
+    if (reloginReturn.value && !profileFailed.value && bindingState.value !== "bound") bindingMismatch.value = true;
   } catch (error) {
     if (lifetime.signal.aborted) return;
     if (error instanceof ApiFailure && error.status === 403) {
@@ -365,13 +388,10 @@ function closeRelogin(notice = "") {
   relogin.value = false;
   bindingCode.value = "";
   message.value = "";
-  clearNotice();
-  if (globalThis.document.visibilityState === "visible") {
-    reloginNotice.value = notice;
-    if (notice === lastSubmission) noticeTimer = globalThis.setTimeout(clearNotice, 6000);
-  }
+  showNotice(notice);
 
   if (context) void refreshProfile(context, false);
+  if (notice) void page.value?.refresh();
   void nextTick(() => reloginTrigger.value?.focus());
 }
 
@@ -398,7 +418,6 @@ function refreshBindingOverview() {
     void refreshProfile(context, false);
 }
 function resumeOverview() {
-  clearNotice();
   refreshBindingOverview();
   if (globalThis.document.hidden) execution.suspend();
   else execution.resume();
@@ -407,8 +426,7 @@ let bindingTimer: ReturnType<typeof globalThis.setInterval> | undefined;
 onMounted(() => {
   globalThis.document.addEventListener("visibilitychange", resumeOverview, { signal: lifetime.signal });
   globalThis.window.addEventListener("focus", resumeOverview, { signal: lifetime.signal });
-  globalThis.window.addEventListener("blur", clearNotice, { signal: lifetime.signal });
-  bindingTimer = globalThis.setInterval(refreshBindingOverview, 2000);
+  bindingTimer = globalThis.setInterval(refreshBindingOverview, 10000);
   globalThis.window.addEventListener("pagehide", dispose, { once: true });
   void enter();
 });
@@ -514,6 +532,15 @@ onBeforeUnmount(() => {
             重新认证
           </button>
         </div>
+        <div
+          v-if="verificationActive"
+          class="verification-progress"
+          role="status"
+          aria-live="polite"
+        >
+          <strong>执行中</strong>
+          <span>{{ progress }}</span>
+        </div>
         <template v-if="pending">
           <p role="status">
             正在核对本轮绑定结果。也可回到 Sage 查看进度。
@@ -558,7 +585,7 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template v-else-if="showCodeForm">
-          <h2>账号绑定</h2>
+          <h2>{{ relogin ? "账号核验" : "账号绑定" }}</h2>
           <p v-if="account?.corporationName">
             当前企微企业「{{ account.corporationName }}」
           </p>
@@ -688,6 +715,19 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.verification-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-inline-start: 3px solid currentColor;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.verification-progress span {
+  font-size: .875rem;
+}
 .verification-entry {
   display: grid;
   gap: var(--space-3);

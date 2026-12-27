@@ -256,9 +256,16 @@ try {
     corporationName: "青禾科技", connection: "online",
   };
   const unboundAccount = { state: "unbound", corporationName: "江苏微盛武汉分公司" };
-  await page.route("**/api/stem/v2/h5/execution", route => route.fulfill({
-    json: { account: currentAccount, currentTask: null },
-  }));
+  await page.route("**/api/stem/v2/h5/execution", route => {
+    const authorization = freshRelogin ? "form" : "entry";
+    const validUntil = Date.now()+30000;
+    return route.fulfill({
+      headers: reloginPending ? { "X-Maia-Workbench-Context": authorization+"."+validUntil+"."+"d".repeat(64) } : {},
+      json: { account: currentAccount, currentTask: null, ...(reloginPending && {
+        currentBinding:{operationId:"800",stage:"login_completed",authorization,validUntil,template:bindingTemplate}
+      }) },
+    });
+  });
   let accountAuthorizations = 0;
   let accountCompletions = 0;
   let accountBinds = 0;
@@ -564,6 +571,7 @@ try {
   await expect(button("重新认证")).toBeVisible();
 
   // TC-SAGE-002: workbench identity verification and name rendering fail independently.
+  reloginPending = false;
   accountCompletionError = undefined;
   await page.goto(`${origin}/account`);
   await expect(page.getByText("未取得姓名展示授权", { exact: true })).toBeVisible();

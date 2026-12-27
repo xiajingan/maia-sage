@@ -48,6 +48,8 @@ try {
   let bindingState = "bound";
   let reloginPending = false;
   let fresh = false;
+  let verificationStage = "queued";
+  let verificationReads = 0;
   const submissions = [];
   let bundleRequests = 0;
   const bindingTemplate = {templateId:"33", templateVersion:2, components:[
@@ -127,7 +129,7 @@ try {
           if (body.includeBindingTemplate) assert.deepEqual(body, { context, includeRelogin: true, includeBindingTemplate: true });
           else if (body.includeRelogin === true) assert.deepEqual(body, { context, includeRelogin: true });
           else assert.deepEqual(body, { context, includeName: true, includeTerminalMetrics: false });
-          return route.fulfill({ headers: reloginPending ? { "X-Maia-Workbench-Context": (fresh ? "form." : "entry.") + (Date.now()+30000) + "." + "a".repeat(64) } : {}, json: { bindingState, reloginPending, ...(body.includeBindingTemplate && reloginPending && {bindingTemplate}), corporationName: "春禾科技",
+          return route.fulfill({ json: { bindingState, reloginPending: false, corporationName: "春禾科技",
             name: reported && body.includeName ? { ...hostConfig, userId: "synthetic-member", type: "userName" } : null,
             terminal: bindingState === "bound" ? {
               name: "运营工作站", connection: "online", celtVersion: reported ? "0.3.7" : null,
@@ -142,6 +144,13 @@ try {
           assert.notEqual(body.includeHostConfig, true, "ordinary reads do not pre-sign the host");
           executionPages.push(route.request().headers()["x-maia-wecom-page"]);
           reads++;
+          if (reloginPending) {
+            verificationReads++;
+            const authorization = fresh ? "form" : "entry";
+            const validUntil = Date.now()+30000;
+            return route.fulfill({headers:{"X-Maia-Workbench-Context":authorization+"."+validUntil+"."+"a".repeat(64)},
+              json:{account,currentTask:null,currentBinding:{operationId:"900",stage:verificationStage,template:bindingTemplate,authorization,validUntil}}});
+          }
           assert.match(route.request().headers()["x-maia-workbench-view"], /^[0-9a-f]{16}$/);
           if (task?.executionId === "702" && task.stage === "running" && !body.sidebarRecipient) {
             return route.fulfill({ status, json: { account, hostConfig,
@@ -507,6 +516,7 @@ try {
   const scriptCount = bundleRequests;
   for (const doc of docs) {
     fresh = false;
+    verificationStage = "queued";
     reloginPending = true;
     for (const view of docs) {
       await expect(view.getByRole("heading",{name:"账号核验"})).toBeVisible({timeout:6500});
@@ -514,11 +524,19 @@ try {
       await expect(idle(view)).toHaveCount(0);
       await expect(code(view)).toHaveCount(0);
     }
+    const readsBefore = verificationReads;
+    verificationStage = "login_completed";
     fresh = true;
     for (const view of docs) await expect(code(view)).toBeVisible({timeout:6500});
+    assert(verificationReads >= readsBefore + 2);
+    verificationStage = "ready_for_member";
+    for (const view of docs) await expect(view.getByText("等待提交核验码")).toBeVisible();
     await code(doc).fill("1".repeat(32));
     await doc.getByRole("button", {name:"提交",exact:true}).click();
-    for (const view of docs) await expect(idle(view)).toBeVisible({timeout:6500});
+    for (const view of docs) {
+      await expect(idle(view)).toBeVisible({timeout:6500});
+      await expect(view.getByText(view === doc ? /上次提交已通过核验/ : /本轮核验已结束/)).toBeVisible();
+    }
   }
   assert.deepEqual(submissions,paths);
   assert.equal(bundleRequests,scriptCount);

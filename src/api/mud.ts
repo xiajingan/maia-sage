@@ -1059,7 +1059,7 @@ export function createMudApi(
         client, body, ...wecomPageHeader(true), credentials: "include", cache: "no-store", signal: requestSignal(signal),
       });
       const value = read<GetWecomTaskExecutionResponse>(result, WecomTaskExecutionViewSchema);
-      trackWorkbenchContext(value.currentTask, result.response);
+      trackWorkbenchContext(value.currentBinding ?? value.currentTask, result.response);
       return value;
     },
     async getWecomAccountProfile(body, signal) {

@@ -31,8 +31,9 @@ export function createTaskExecutionPage(
 ) {
   const account = shallowRef<View["account"]>(identity);
   const task = shallowRef<Task>();
+  const binding = shallowRef<View["currentBinding"]>();
   const phase = ref<
-    "loading" | "idle" | "active" | "unavailable" | "unauthorized" | "unbound"
+    "loading" | "idle" | "binding" | "active" | "unavailable" | "unauthorized" | "unbound"
   >("loading");
   const ready = ref(false);
   const message = ref("");
@@ -77,7 +78,7 @@ export function createTaskExecutionPage(
     if (foreground && !stopped && phase.value !== "unauthorized")
       timer = setTimeout(
         () => void refresh(false),
-        task.value?.step === "none" && !busy.value ? 1000 : 4000,
+        binding.value || (task.value?.step === "none" && !busy.value) ? 1000 : task.value ? 4000 : 2000,
       );
   }
   function clearWork() {
@@ -92,6 +93,7 @@ export function createTaskExecutionPage(
   function deny() {
     clearWork();
     task.value = undefined;
+    binding.value = undefined;
     phase.value = "unauthorized";
   }
   async function refresh(force = true, initial?: View) {
@@ -181,6 +183,9 @@ export function createTaskExecutionPage(
           };
         }
       }
+      if (view.currentBinding && (view.currentTask || view.account.state !== "bound"))
+        throw new Error("Contradictory current execution");
+      binding.value = view.currentBinding;
       const current = view.account.state === "bound" ? view.currentTask : null;
       const previous = task.value;
       const sameAttempt = previous && current && sameView(previous, current);
@@ -197,7 +202,7 @@ export function createTaskExecutionPage(
       account.value = view.account;
       task.value = current ?? undefined;
       if (!current) {
-        phase.value = view.account.state === "bound" ? "idle" : "unbound";
+        phase.value = binding.value ? "binding" : view.account.state === "bound" ? "idle" : "unbound";
         return;
       }
       phase.value = "active";
@@ -208,6 +213,7 @@ export function createTaskExecutionPage(
         return deny();
       clearWork();
       task.value = undefined;
+      binding.value = undefined;
       phase.value = "unavailable";
     } finally {
       if (read === request) {
@@ -317,9 +323,11 @@ export function createTaskExecutionPage(
     suspend();
     clearWork();
     task.value = undefined;
+    binding.value = undefined;
   }
   return {
     account,
+    binding,
     task,
     phase,
     action,
