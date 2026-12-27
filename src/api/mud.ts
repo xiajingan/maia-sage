@@ -185,6 +185,25 @@ function wecomPageHeader(correlate = false) {
     ? { headers: { "X-Maia-Wecom-Page": page, ...(correlate && { "X-Maia-Workbench-View": workbenchViewId() }) } } : {};
 }
 
+// The TEST host opts in on the preceding response. Sample only mounted,
+// visible controls before the next poll. No extra requests or persistent state.
+let observeUntil = 0;
+function renderedH5() {
+  if (globalThis.document.hidden) return "hidden";
+  const visible = (selector: string) => {
+    const node = globalThis.document.querySelector<HTMLElement>(selector);
+    return node && node.getClientRects().length && globalThis.getComputedStyle(node).visibility === "visible" ? node : undefined;
+  };
+  const stage = visible(".verification-progress")?.dataset.stage;
+  if (stage && ["queued","login_completed","ready_for_member"].includes(stage)) {
+    if (visible("#binding-code")) return "form." + stage;
+    if (visible(".verification-entry button")) return "entry." + stage;
+  }
+  if (visible("#mobile-terminal-title")) return "account";
+  if (visible(".mobile-task-head")) return "task";
+  return "other";
+}
+
 function requestSignal(signal: AbortSignal) {
   return AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
 }
@@ -1056,8 +1075,12 @@ export function createMudApi(
     },
     async getWecomTaskExecution(body, signal) {
       const result = await getWecomTaskExecution({
-        client, body, ...wecomPageHeader(true), credentials: "include", cache: "no-store", signal: requestSignal(signal),
+        client, body, headers: {
+          ...wecomPageHeader(true).headers,
+          ...(Date.now() < observeUntil ? { "X-Maia-H5-Rendered": renderedH5() } : {}),
+        }, credentials: "include", cache: "no-store", signal: requestSignal(signal),
       });
+      observeUntil = result.response?.headers.get("X-Maia-H5-Observe") === "1" ? Date.now() + 30000 : 0;
       const value = read<GetWecomTaskExecutionResponse>(result, WecomTaskExecutionViewSchema);
       trackWorkbenchContext(value.currentBinding ?? value.currentTask, result.response);
       return value;

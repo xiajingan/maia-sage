@@ -535,6 +535,7 @@ onBeforeUnmount(() => {
         <div
           v-if="verificationActive"
           class="verification-progress"
+          :data-stage="verification?.stage"
           role="status"
           aria-live="polite"
         >

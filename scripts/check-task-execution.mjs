@@ -45,6 +45,8 @@ try {
   });
   let reads = 0;
   const executionPages = [];
+  const rendered = new Set();
+  let observe = false;
   let bindingState = "bound";
   let reloginPending = false;
   let fresh = false;
@@ -136,19 +138,24 @@ try {
               windowsVersion: reported ? "Windows 11 24H2" : null, resolution: reported ? { width: 1920, height: 1080, observedAt: "2026-12-10T08:00:00.000Z" } : null
             } : null } });
         case "complete": return route.fulfill({ headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "c".repeat(64) }, json: { context, account } });
-        case "execution":
+        case "execution": {
           assert.equal(body.context, context);
           assert.equal(body.includeInternal,true);
           assert.equal(body.includeLaunch, undefined);
           assert.equal(url.pathname,"/api/stem/v2/h5/execution");
           assert.notEqual(body.includeHostConfig, true, "ordinary reads do not pre-sign the host");
           executionPages.push(route.request().headers()["x-maia-wecom-page"]);
+          const sample = route.request().headers()["x-maia-h5-rendered"];
+          if (sample) {
+            assert(observe);
+            rendered.add(executionPages.at(-1) + ":" + sample);
+          }
           reads++;
           if (reloginPending) {
             verificationReads++;
             const authorization = fresh ? "form" : "entry";
             const validUntil = Date.now()+30000;
-            return route.fulfill({headers:{"X-Maia-Workbench-Context":authorization+"."+validUntil+"."+"a".repeat(64)},
+            return route.fulfill({headers:{...(observe && {"X-Maia-H5-Observe":"1"}),"X-Maia-Workbench-Context":authorization+"."+validUntil+"."+"a".repeat(64)},
               json:{account,currentTask:null,currentBinding:{operationId:"900",stage:verificationStage,template:bindingTemplate,authorization,validUntil}}});
           }
           assert.match(route.request().headers()["x-maia-workbench-view"], /^[0-9a-f]{16}$/);
@@ -158,6 +165,7 @@ try {
           }
           if (body.sidebarRecipient) assert.equal(body.sidebarRecipient, task.recipientRef);
           return route.fulfill({ status, headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "b".repeat(64) }, json: { account, currentTask: task } });
+        }
         case "execution/step":
           assert.equal(body.viewRevision, task.viewRevision);
           assert.equal(body.recipientRef, task.recipientRef);
@@ -514,7 +522,9 @@ try {
     await expect(idle(doc)).toBeVisible();
   }
   const scriptCount = bundleRequests;
+  observe = true;
   for (const doc of docs) {
+    rendered.clear();
     fresh = false;
     verificationStage = "queued";
     reloginPending = true;
@@ -524,6 +534,7 @@ try {
       await expect(idle(view)).toHaveCount(0);
       await expect(code(view)).toHaveCount(0);
     }
+    for (const path of paths) await expect.poll(() => rendered.has(path + ":entry.queued")).toBe(true);
     const readsBefore = verificationReads;
     verificationStage = "login_completed";
     fresh = true;
@@ -531,6 +542,7 @@ try {
     assert(verificationReads >= readsBefore + 2);
     verificationStage = "ready_for_member";
     for (const view of docs) await expect(view.getByText("等待提交核验码")).toBeVisible();
+    for (const path of paths) await expect.poll(() => rendered.has(path + ":form.ready_for_member")).toBe(true);
     await code(doc).fill("1".repeat(32));
     await doc.getByRole("button", {name:"提交",exact:true}).click();
     for (const view of docs) {
