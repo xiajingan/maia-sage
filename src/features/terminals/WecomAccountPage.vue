@@ -28,7 +28,7 @@ const emit = defineEmits<{ authenticated: [session: Session]; sessionLost: []; t
 type AccountStatus = Awaited<ReturnType<WecomAccountApi["getWecomAccountStatus"]>>;
 type Account = AccountStatus["account"];
 const account = shallowRef<Account>();
-const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession);
+const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession, true);
 const busy = ref(false);
 const reauthorizing = ref(false);
 const pending = ref(false);
@@ -50,6 +50,29 @@ const reloginTrigger = useTemplateRef("reloginTrigger");
 const lifetime = new globalThis.AbortController();
 const showCodeForm = computed(() => !profileFailed.value && !pending.value && !reauthorizing.value && !bindingMismatch.value &&
   (relogin.value || (!reloginReturn.value && profile.value?.bindingState === "unbound")));
+type PublishedForm = NonNullable<NonNullable<typeof profile.value>["bindingTemplate"]>;
+const personalForm = shallowRef<PublishedForm>();
+const bindingForm = computed(() => personalForm.value ?? profile.value?.bindingTemplate);
+let templateLoad: Promise<void> | undefined;
+// Only a valid first-binding code identifies the owner's published template.
+// This optional read must never replace the bind command's identity checks.
+watch([bindingCode, showCodeForm], ([value, visible], _, onCleanup) => {
+  personalForm.value = undefined;
+  templateLoad = undefined;
+  const code = value.trim();
+  if (!visible || relogin.value || !props.api || !context ||
+      !Check(WecomAccountBindInputSchema, { context, bindingCode: code })) return;
+  const controller = new globalThis.AbortController();
+  onCleanup(() => controller.abort());
+  const signal = globalThis.AbortSignal.any([controller.signal, lifetime.signal]);
+  templateLoad = props.api.getWecomAccountProfile(
+    { context, includeBindingTemplate: true, bindingCode: code }, signal,
+  ).then(result => {
+    if (!signal.aborted) personalForm.value = result.bindingTemplate;
+  }).catch(() => {
+    // Preserve the authorized system form and let bind report the business result.
+  });
+}, { flush: "sync" });
 const title = computed(() => showCodeForm.value ? "账号绑定" : "企微账号");
 watchEffect(() => { globalThis.document.title = title.value; });
 const connectionLabel = { online: "在线", offline: "离线", unknown: "状态未知" };
@@ -58,7 +81,7 @@ const bindingState = computed(() => bindingMismatch.value ? "identity_conflict" 
 const canVerifyRelogin = computed(() => bindingState.value === "bound" && profile.value?.reloginPending === true);
 const bindingMarker = useWorkbenchMarker(() => canVerifyRelogin.value && !profileFailed.value && account.value &&
   !busy.value && !pending.value && !accessDenied.value && !message.value &&
-  (!relogin.value || (showCodeForm.value && !bindingCode.value)) ? profile.value : undefined, "account", () => relogin.value);
+  (!relogin.value || (showCodeForm.value && bindingForm.value && !bindingCode.value)) ? profile.value : undefined, "account", () => relogin.value);
 const taskMarker = useWorkbenchMarker(() => bindingState.value === "bound" && !relogin.value && !pending.value &&
   !canVerifyRelogin.value && !profileFailed.value && !busy.value && !message.value ? account.value : undefined, "task");
 const marker = computed(() => bindingMarker.value ?? taskMarker.value);
@@ -193,7 +216,7 @@ async function readStatus(remaining = 0) {
 }
 
 async function submit() {
-  if (!props.api || !context || busy.value || !showCodeForm.value) return;
+  if (!props.api || !context || busy.value || !showCodeForm.value || !bindingForm.value) return;
   const verifyingRelogin = relogin.value;
   const invalidCode = verifyingRelogin ? invalidRelogin : invalidBinding;
   const input = { context, bindingCode: bindingCode.value.trim() };
@@ -204,6 +227,9 @@ async function submit() {
   busy.value = true;
   message.value = "";
   try {
+    await templateLoad;
+    if (lifetime.signal.aborted || input.context !== context || !showCodeForm.value ||
+        input.bindingCode !== bindingCode.value.trim()) return;
     const result = await props.api.bindWecomAccount(input.context, input.bindingCode, lifetime.signal);
     if (lifetime.signal.aborted) return;
     bindingCode.value = "";
@@ -395,7 +421,10 @@ onBeforeUnmount(() => {
           </p>
           <p>{{ relogin ? "Celt 将填写本轮重新登录的绑定码。" : "请在终端管理发起绑定，并提交绑定码。" }}</p>
           <BindingCodeForm
+            v-if="bindingForm"
             v-model="bindingCode"
+            :components="bindingForm.components"
+            :relogin="relogin"
             :busy="busy"
             @submit="submit"
           >
@@ -409,6 +438,18 @@ onBeforeUnmount(() => {
               </button>
             </template>
           </BindingCodeForm>
+          <div v-else>
+            <p role="alert">
+              暂时无法读取绑定页面，请重新认证。
+            </p>
+            <button
+              type="button"
+              :disabled="busy"
+              @click="authorize(true, relogin ? 'relogin' : 'rebind')"
+            >
+              重新认证
+            </button>
+          </div>
           <p
             v-if="busy"
             role="status"

@@ -137,8 +137,15 @@ try {
       steps: [{ id:"workbench", name:"打开工作台", kind:"action_ref", action_ref:{action_id:"19",version:3}, input_mapping:{} }],
     },
   };
-  const defaults = new Map([preset, presetTemplate, verify].map(item => [item.id, item.definition]));
-  const assets = [send, protectedAction, preset, presetTemplate, verify];
+  const bindingTemplate = {
+    ...presetTemplate, id: "33", name: "绑定企微账号", preset: {...presetTemplate.preset},
+    definition: {name:"绑定企微账号", environment:"wecom",mainAction:{id:"2",version:verify.version},components:[
+      {id:"code",type:"input",label:"绑定码",reloginLabel:"重新核验绑定码",required:true,placeholder:"请输入本轮绑定码",version:1},
+      {id:"submit",type:"button",label:"提交",action:"bind",version:1},
+    ]},
+  };
+  const defaults = new Map([preset, presetTemplate, verify, bindingTemplate].map(item => [item.id, item.definition]));
+  const assets = [send, protectedAction, preset, presetTemplate, verify, bindingTemplate];
   assets.push({...base,id:"46",kind:"resource",name:"登录标记",delivery:"none",definition:{name:"登录标记",content:{type:"image",png:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhakAAAAASUVORK5CYII="}}});
   let stalePublish = false;
   let slowSave;
@@ -341,7 +348,7 @@ try {
       };
       const copy = {
         ...base,
-        id: "33",
+        id: "34",
         kind: "template",
         name: data.name,
         version: null,
@@ -423,11 +430,32 @@ try {
   await expect(layout).toContainText("填入祝福");
   await expect(layout).not.toContainText("打开会话");
   await button("完整页面").click();
+  await button("输入框 ＋ 本页").click();
+  await page.getByLabel("组件标题").fill("本页备注");
+  await page.getByLabel("必填", { exact: true }).check();
+  await button("复选框 ＋ 本页").click();
+  await page.getByLabel("必填", { exact: true }).check();
+  await button("按钮 ＋ 本页").click();
+  await button("按钮 ＋ 本页").click();
+  await page.getByLabel("按钮操作").selectOption("reset");
+  await page.getByLabel("按钮名称").fill("清空填写");
+  await capture("template-fields");
+  await checkPhone(page, layout);
   await button("预览").click();
   await page.getByRole("dialog").waitFor();
 
   await button("Celt").click();
   await capture("preview");
+  const previewDialog = page.getByRole("dialog");
+  await previewDialog.getByRole("button",{name:"检查填写"}).click();
+  await expect(previewDialog).toContainText("请补全标记的必填项");
+  await previewDialog.getByPlaceholder("请输入备注").fill("仅本次使用");
+  await previewDialog.getByRole("checkbox").check();
+  await previewDialog.getByRole("button",{name:"检查填写"}).click();
+  await expect(previewDialog).toContainText("本页填写已通过检查");
+  await previewDialog.getByRole("button",{name:"清空填写"}).click();
+  await expect(previewDialog.getByPlaceholder("请输入备注")).toHaveValue("");
+  await expect(previewDialog.getByRole("checkbox")).not.toBeChecked();
   await button("打开会话").click();
   await button("填入祝福").click();
   await button("无发送回报").click();
@@ -458,6 +486,7 @@ try {
   await expect(page.locator("main")).not.toContainText(
     /模板任务|历史记录|Windows|桌面动作|执行方式/,
   );
+  await expect(page.locator("main")).not.toContainText("绑定企微账号");
   await page.getByLabel("测试号 · 125").check();
   await button("搜索客户").click();
 
@@ -545,6 +574,34 @@ try {
   await expect(button("发布个人版本")).toBeDisabled();
   await expect(label).toHaveValue("换一个名称");
   stalePublish = false;
+  await page.goto(initial + "/33");
+  await expect(page.getByLabel("主动作")).toBeDisabled();
+  await expect(button("创建任务")).toHaveCount(0);
+  await expect(button("另存为我的模板")).toHaveCount(0);
+  await expect(button("移除组件")).toHaveCount(0);
+  await page.getByLabel("重新核验时的标题").fill("本轮重新登录绑定码");
+  await page.getByLabel("输入提示").fill("请输入有效绑定码");
+  await button("重新核验").click();
+  await expect(layout).toContainText("本轮重新登录绑定码");
+  await button("复选框 ＋ 本页").click();
+  await expect(page.getByLabel("必填", {exact:true})).toBeDisabled();
+  await expect(button("上移")).toBeDisabled();
+  await expect(button("下移")).toBeDisabled();
+  await capture("template-binding");
+  await checkPhone(page, layout);
+  await button("预览").click();
+  await expect(previewDialog).toContainText("绑定码");
+  await previewDialog.getByRole("button", {name:"重新核验"}).click();
+  await expect(previewDialog).toContainText("本轮重新登录绑定码");
+  await previewDialog.getByPlaceholder("请输入有效绑定码").fill("模拟");
+  await capture("preview-binding");
+  await previewDialog.getByRole("button", {name:"提交",exact:true}).click();
+  await expect(previewDialog).toContainText("模拟提交完成");
+  await page.keyboard.press("Escape");
+  await button("发布个人版本").click();
+  await button("确认发布").click();
+  await expect(page.locator(".asset-heading")).toContainText("个人版 v1");
+  assert.deepEqual(bindingTemplate.definition.components.map(c => c.id), ["code","checkbox","submit"]);
   shared = true;
   await page.goto(initial + "/21");
   await button("另存为我的模板").click();
@@ -555,7 +612,7 @@ try {
   await button("预览复制范围").click();
   await expect(page.getByRole("dialog")).toContainText("企微单聊副本");
   await button("确认完整复制").click();
-  await expect(page).toHaveURL(initial + "/33");
+  await expect(page).toHaveURL(initial + "/34");
   await expect(page.getByLabel("模板名称")).toHaveValue("我的问候");
   await expect(
     page.getByLabel("主动作").locator("option:checked"),

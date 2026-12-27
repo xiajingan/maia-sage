@@ -6,7 +6,7 @@ import { ApiFailure } from "../../auth/session";
 const renewalLeadMs = 10_000;
 const retryNameAfterMs = 30_000;
 
-export function useAccountProfile(api: Pick<WecomAccountApi, "getWecomAccountProfile"> | undefined, onDenied: () => void) {
+export function useAccountProfile(api: Pick<WecomAccountApi, "getWecomAccountProfile"> | undefined, onDenied: () => void, includeBindingTemplate = false) {
   const profile = shallowRef<GetWecomAccountProfileResponse>();
   const name = shallowRef<GetWecomAccountProfileResponse["name"]>();
   const failed = ref(false);
@@ -56,7 +56,7 @@ export function useAccountProfile(api: Pick<WecomAccountApi, "getWecomAccountPro
     request = next;
     void refreshName(context);
     try {
-      const result = await api.getWecomAccountProfile({ context, includeRelogin: true }, next.signal);
+      const result = await api.getWecomAccountProfile({ context, includeRelogin: true, ...(includeBindingTemplate && { includeBindingTemplate: true }) }, next.signal);
       if (!next.signal.aborted) {
         profile.value = result;
         failed.value = false;

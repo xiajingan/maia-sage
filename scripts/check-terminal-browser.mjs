@@ -285,9 +285,27 @@ try {
     } });
   });
   let reloginPending = false;
-  await page.route(`${accountApi}/profile`, route => route.fulfill({
+  const bindingTemplate = {
+    templateId: "33", templateVersion: 1, components: [
+      { id: "code", type: "input", version: 1, required: true, label: "绑定码", reloginLabel: "重新核验绑定码", placeholder: "请输入本轮绑定码" },
+      { id: "submit", type: "button", version: 1, action: "bind", label: "提交" },
+    ],
+  };
+  await page.route(`${accountApi}/profile`, route =>
+    route.request().postDataJSON().bindingCode === "7".repeat(32)
+    ? route.fulfill({ status: 403 })
+    : route.fulfill({
     headers: reloginPending ? { "X-Maia-Workbench-Context": "form." + (Date.now()+30000) + "." + "d".repeat(64) } : {},
     json: {
+    ...(route.request().postDataJSON().includeBindingTemplate && {
+      bindingTemplate: route.request().postDataJSON().bindingCode === "1".repeat(32)
+        ? { ...bindingTemplate, templateVersion: 2, components: [
+          { ...bindingTemplate.components[0], label: "我的绑定码" },
+          { id: "notice", type: "input", version: 1, label: "备注" },
+          { id: "local", type: "button", version: 1, label: "提交", action:"reset" },
+          { ...bindingTemplate.components[1], label: "提交绑定" },
+        ] } : bindingTemplate,
+    }),
     bindingState: boundAccount ? "bound" : "unbound", reloginPending: boundAccount && reloginPending, name: null,
     terminal: boundAccount
       ? { name: "测试工作站", connection: "offline", celtVersion: null, windowsVersion: null, resolution: null }
@@ -386,7 +404,16 @@ try {
   await expect(bindingCode).toBeEnabled();
   assert.equal(accountBinds, 4);
   await bindingCode.fill("1".repeat(32));
-  await button("提交").click();
+  await expect(page.getByText("我的绑定码", {exact:true})).toBeVisible();
+  await expect(button("提交")).toHaveText("提交绑定");
+  const remark = page.getByRole("textbox", {name:"备注"});
+  await remark.fill("不随绑定提交");
+  await remark.press("Enter");
+  await button("本地操作 · 提交").click();
+  await expect(remark).toHaveValue("");
+  await expect(bindingCode).toHaveValue("1".repeat(32));
+  assert.equal(accountBinds, 4);
+  await bindingCode.press("Enter");
   await expect(page.getByRole("heading", { name: "已绑定", exact: true })).toBeVisible();
   await expect(page.getByText("synthetic-member", { exact: true })).toHaveCount(0);
   await expect(bindingCode).toHaveCount(0);
@@ -411,6 +438,7 @@ try {
   await expect(bindingCode).toBeFocused();
   const formMarker = page.getByRole("group", { name: /^本轮页面 form\.[0-9]{13}\.d{64}$/ });
   await expect(formMarker).toBeVisible();
+  await expect(page.getByText("重新核验绑定码", {exact:true})).toBeVisible();
   await bindingCode.fill("6".repeat(32));
   await expect(formMarker).toHaveCount(0);
   let releaseReloginStart;
@@ -553,7 +581,10 @@ try {
   await page.goto(`${origin}/account`);
   await expect(page.getByText("林禾", { exact: true })).toBeVisible();
   await page.unroute(`${accountApi}/profile`);
-  await page.route(`${accountApi}/profile`, route => route.fulfill({ json: {
+  await page.route(`${accountApi}/profile`, route =>
+    route.request().postDataJSON().bindingCode === "7".repeat(32)
+    ? route.fulfill({ status: 403 })
+    : route.fulfill({ json: {
     bindingState: "bound", corporationName: "测试企业", terminal: null, name: null,
   } }));
   await page.unroute("https://res.wx.qq.com/open/js/jweixin-1.2.0.js");

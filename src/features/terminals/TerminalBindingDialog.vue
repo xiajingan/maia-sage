@@ -19,7 +19,7 @@ import type { BindingDialogRecovery } from "./binding-dialog-recovery";
 import type { ReloginRecovery } from "./relogin-recovery";
 import WorkAccountName from "../contacts/WorkAccountName.vue";
 import TerminalBoundName from "./TerminalBoundName.vue";
-import { bindingActions } from "../automation/definition";
+import { bindingActions, bindingTemplateId } from "../automation/definition";
 import { assetPath } from "../automation/route";
 
 const props = defineProps<{
@@ -156,7 +156,7 @@ const preparationText = {
   exiting_wecom: "正在退出已确认的企业微信会话…",
   preparing_qr: "正在准备登录二维码…请保持终端上的企业微信登录窗口在前台且无遮挡。当前仅支持 Windows 显示缩放 100%。",
   refreshing_qr: "正在刷新登录二维码…",
-  scan_confirmed: props.relogin ? "已收到扫码登录，正在核验原绑定账号…" : "本轮扫码登录已核验，正在自动继续绑定…",
+  scan_confirmed: props.relogin ? "已收到扫码登录，正在核验原绑定账号…" : "本轮扫码登录已完成，正在提交绑定核验…",
   opening_workbench: "正在打开企业微信工作台…",
   opening_app: "正在打开智能待办应用…",
   opening_configuration: "正在定位并核对绑定码输入框，请勿操作终端…",
@@ -243,7 +243,8 @@ onBeforeUnmount(() => {
       >
         <summary>核验使用的预置动作</summary>
         <p>
-          绑定与再次核验使用
+          登录后使用
+          <a :href="assetPath(workspace, 'template', bindingTemplateId)">绑定企微账号</a>模板，绑定与再次核验使用
           <a :href="assetPath(workspace, 'action', bindingActions.verify.id)">{{ bindingActions.verify.name }}</a>。
         </p>
         <p>
@@ -366,7 +367,7 @@ onBeforeUnmount(() => {
         <p role="status">
           {{
             qr
-              ? (relogin ? "等待扫码并核验原绑定账号。" : "等待本轮成员核验。绑定结果会自动更新。")
+              ? (relogin ? "等待扫码登录，登录后将单独核验原绑定账号。" : "等待扫码登录，登录后将自动提交绑定码。")
               : operation.preparation
                 ? preparationText[operation.preparation.stage]
                 : operation.verifyExisting

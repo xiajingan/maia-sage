@@ -45,3 +45,72 @@ test("可用操作按空间直达，不依赖应用实例", () => {
     automationRoute("/workspaces/1/automation/operations/2"),
   ).toBeUndefined();
 });
+
+test("绑定模板保留首尾锚点和两种标题，只能附加本地选填组件", () => {
+  const template: Template = {
+    name: "绑定企微账号",
+    environment: "wecom",
+    mainAction: { id: "2", version: 1 },
+    components: [
+      {
+        id: "code",
+        type: "input",
+        label: "绑定码",
+        reloginLabel: "重新核验绑定码",
+        required: true,
+        version: 1,
+      },
+      { id: "extra", type: "checkbox", label: "已核对", version: 1 },
+      {
+        id: "submit",
+        type: "button",
+        label: "提交",
+        action: "bind",
+        version: 1,
+      },
+    ],
+  };
+  expect(templateIssue(template, false)).toBe("");
+  template.components[1]!.required = true;
+  expect(templateIssue(template, false)).toContain("选填");
+  delete template.components[1]!.required;
+  template.components.reverse();
+  expect(templateIssue(template, false)).toContain("首位");
+  template.components.reverse();
+  template.components[0]!.reloginLabel = " ";
+  expect(templateIssue(template, false)).toContain("重新核验");
+});
+
+test("普通模板允许多个独立本地按钮，拒绝绑定操作、重复标识和超过 12 项", () => {
+  const template: Template = {
+    name: "问候",
+    environment: "wecom",
+    mainAction: { id: "4", version: 1 },
+    components: [
+      { id: "contact", type: "contact", label: "打开", version: 1 },
+      { id: "text", type: "text", label: "填入", version: 1 },
+      {
+        id: "button",
+        type: "button",
+        label: "检查",
+        action: "validate",
+        version: 1,
+      },
+      {
+        id: "button2",
+        type: "button",
+        label: "重置",
+        action: "reset",
+        version: 1,
+      },
+    ],
+  };
+  expect(templateIssue(template, true)).toBe("");
+  template.components[3]!.action = "bind";
+  expect(templateIssue(template, true)).toContain("本地按钮");
+  template.components[3]!.id = "button";
+  expect(templateIssue(template, true)).toContain("重复");
+  while (template.components.length < 13)
+    template.components.push(template.components[3]!);
+  expect(templateIssue(template, true)).toContain("12");
+});

@@ -1,0 +1,141 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import type { Template } from "../../api/automation";
+const props = defineProps<{
+  items: Readonly<Template["components"]>;
+  disabled?: boolean;
+  binding?: boolean;
+}>();
+const values = ref(new Map<string, string | boolean>());
+const feedback = ref("");
+const missing = ref<string[]>([]);
+function change(id: string, value: string | boolean) {
+  feedback.value = "";
+  missing.value = missing.value.filter((key) => key !== id);
+  values.value.set(id, value);
+}
+function validate() {
+  missing.value = props.items
+    .filter((item) => {
+      if (!item.required) return false;
+      const value = values.value.get(item.id);
+      return item.type === "input"
+        ? typeof value !== "string" || !value.trim()
+        : item.type === "checkbox" && value !== true;
+    })
+    .map((item) => item.id);
+  feedback.value = missing.value.length
+    ? "请补全标记的必填项。"
+    : "本页填写已通过检查。";
+}
+function reset() {
+  values.value.clear();
+  missing.value = [];
+  feedback.value = "已清空本页附加字段。";
+}
+</script>
+<template>
+  <template
+    v-for="item in items"
+    :key="item.id"
+  >
+    <slot
+      v-if="item.type === 'contact'"
+      name="contact"
+    />
+    <slot
+      v-else-if="item.type === 'text'"
+      name="text"
+    />
+    <label
+      v-else-if="item.type === 'input' || item.type === 'checkbox'"
+      class="local-field"
+      :class="{ check: item.type === 'checkbox' }"
+    >
+      <input
+        v-if="item.type === 'checkbox'"
+        type="checkbox"
+        :disabled="disabled"
+        :required="item.required"
+        :checked="values.get(item.id) === true"
+        :aria-invalid="missing.includes(item.id)"
+        @change="change(item.id, ($event.target as HTMLInputElement).checked)"
+      >
+      <span>{{ item.label }}<small v-if="item.required">（必填）</small></span>
+      <input
+        v-if="item.type === 'input'"
+        type="text"
+        :aria-label="binding ? '附加输入 · ' + item.label : undefined"
+        :placeholder="item.placeholder"
+        autocomplete="off"
+        :disabled="disabled"
+        :required="item.required"
+        :value="values.get(item.id) ?? ''"
+        :aria-invalid="missing.includes(item.id)"
+        @input="change(item.id, ($event.target as HTMLInputElement).value)"
+        @keydown.enter.prevent
+      >
+      <small
+        v-if="missing.includes(item.id)"
+        class="invalid"
+      >{{
+        item.type === "input" ? "请填写" : "请勾选"
+      }}</small>
+    </label>
+    <button
+      v-else-if="
+        item.type === 'button' &&
+          (item.action === 'validate' || item.action === 'reset')
+      "
+      type="button"
+      :aria-label="binding ? '本地操作 · ' + item.label : undefined"
+      class="local-action"
+      :disabled="disabled"
+      @click="item.action === 'validate' ? validate() : reset()"
+    >
+      {{ item.label }}
+    </button>
+  </template>
+  <small
+    v-if="feedback"
+    role="status"
+    :class="{ invalid: missing.length }"
+  >{{
+    feedback
+  }}</small>
+</template>
+<style scoped>
+.local-field,
+button.local-action {
+  display: grid;
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: var(--touch-target);
+  align-items: center;
+  gap: var(--space-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin-block: var(--space-2);
+}
+.local-field.check {
+  display: flex;
+}
+.local-field input[type="text"] {
+  font: inherit;
+  color: var(--color-ink);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--touch-target);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+}
+.local-field input[type="checkbox"] {
+  accent-color: var(--color-action);
+  flex: none;
+}
+.invalid {
+  color: var(--color-danger);
+}
+</style>

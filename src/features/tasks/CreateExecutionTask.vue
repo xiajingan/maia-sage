@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TemplateFields from "../automation/TemplateFields.vue";
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
 import {
@@ -16,7 +17,7 @@ import type { ExecutionApi, TaskSubmission } from "../../api/execution-tasks";
 import type { AccountResourceApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
-import { published } from "../automation/definition";
+import { bindingTemplateId, isBindingTemplate, published } from "../automation/definition";
 import { useWorkAccountNames } from "../contacts/work-account-names";
 import WecomName from "../contacts/WecomName.vue";
 import WecomRecipientPicker from "./WecomRecipientPicker.vue";
@@ -55,7 +56,7 @@ const key = (asset: Asset) => asset.id + ":" + asset.version;
 const options = computed(() =>
   (choices.result.value?.items ?? []).filter((item) => {
     const def = published(item);
-    return def && "components" in def;
+    return item.id !== bindingTemplateId && def && "components" in def && !isBindingTemplate(def);
   }),
 );
 const asset = computed(() =>
@@ -394,19 +395,20 @@ onMounted(() => {
           aria-label="首位目标 H5 预览"
         >
           <small>首位目标 H5 预览</small>
-          <div
-            v-for="component in template.components"
-            :key="component.id"
-          >
-            <p class="message">
-              {{
-                component.type === "contact"
-                  ? recipients[0]?.label
-                  : preview.text
-              }}
-            </p>
-            <small>{{ component.label }}</small>
-          </div>
+          <TemplateFields :items="template.components">
+            <template #contact>
+              <p class="message">
+                {{ recipients[0]?.label }}
+              </p>
+              <small>{{ template.components.find(item => item.type === "contact")?.label }}</small>
+            </template>
+            <template #text>
+              <p class="message">
+                {{ preview.text }}
+              </p>
+              <small>{{ template.components.find(item => item.type === "text")?.label }}</small>
+            </template>
+          </TemplateFields>
         </section>
         <p>确认后任务将进入执行队列，可能向上述客户发送消息。</p>
       </template>

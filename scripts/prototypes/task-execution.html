@@ -4,6 +4,19 @@
     <section class="mobile-card"><div class="mobile-between"><h2>绑定终端</h2><span class="mobile-connection"><i class="mobile-dot"></i>在线</span></div><p class="mobile-device">运营工作站</p><dl class="mobile-facts"><dt>Celt 版本</dt><dd>0.3.7</dd><dt>Windows 版本</dt><dd>Windows 11 24H2</dd><dt>屏幕分辨率</dt><dd>1920 × 1080</dd></dl></section>
     <section class="mobile-card mobile-management"><h2>账号管理</h2><details><summary>会话</summary><p>会话列表尚未接入</p></details><details><summary>消息</summary><p>消息列表尚未接入</p></details><details><summary>联系人</summary><details><summary>外部联系人</summary><p>外部联系人列表尚未接入</p></details><details><summary>群</summary><p>群列表尚未接入</p></details></details></section>
   </main>
+  <main id="binding" class="wecom-mobile-main" hidden>
+    <section class="mobile-card mobile-binding">
+      <h2>账号绑定</h2>
+      <p>当前企微企业「春禾科技」</p>
+      <form id="sample-form">
+        <label id="code-title" for="code">绑定码</label>
+        <input id="code" required autocomplete="off" placeholder="请输入本轮绑定码">
+        <p><label><input type="checkbox"> 我已核对当前企业</label></p>
+        <button type="reset">清空</button> <button type="submit" class="primary">提交</button>
+        <p id="outcome" role="status"></p>
+      </form>
+    </section>
+  </main>
   <main id="active" class="wecom-mobile-main" hidden>
     <header class="mobile-between mobile-task-head"><h1>当前任务</h1><button id="refresh" class="text-action">刷新当前任务</button></header>
     <article class="mobile-card mobile-task"><div class="mobile-between"><h2>发送客户消息</h2><span id="stage" class="mobile-stage">准备执行</span></div><p class="mobile-label">执行账号 · 林禾</p>
@@ -15,15 +28,22 @@
   <main id="idle" class="wecom-mobile-main" hidden><header class="mobile-task-head"><h1>当前任务</h1></header><article class="mobile-card mobile-idle"><i class="mobile-idle-mark">✓</i><h2>当前没有正在执行的任务</h2><p class="mobile-label">执行账号 · 林禾</p></article></main>
   <footer id="account-footer" class="mobile-footer"><a class="mobile-primary" href="#active">查看当前任务</a></footer>
 </div>
-<nav aria-label="原型场景"><a href="#account">账号页</a> · <a href="#active">有任务</a> · <a href="#idle">无任务</a></nav>
+<nav aria-label="原型场景"><a href="#account">账号页</a> · <a href="#binding">首次绑定</a> · <a href="#relogin">重新核验</a> · <a href="#active">有任务</a> · <a href="#idle">无任务</a></nav>
 <script>
 const byId = id => document.getElementById(id);
 function navigate() {
-  const view = ['#active', '#idle'].includes(location.hash) ? location.hash.slice(1) : 'account';
-  for (const id of ['account', 'active', 'idle']) byId(id).hidden = view !== id;
+  byId('sample-form').reset();
+  byId('code-title').textContent = location.hash === '#relogin' ? '重新核验绑定码' : '绑定码';
+  const view = location.hash === '#relogin' ? 'binding' : ['#binding', '#active', '#idle'].includes(location.hash) ? location.hash.slice(1) : 'account';
+  for (const id of ['account', 'binding', 'active', 'idle']) byId(id).hidden = view !== id;
   byId('account-footer').hidden = view !== 'account';
   window.scrollTo(0,0);
 }
+byId('sample-form').onsubmit = event => {
+  event.preventDefault();
+  byId('outcome').textContent = '模拟提交完成，未发起真实绑定。';
+};
+byId('sample-form').onreset = () => { byId('outcome').textContent = ''; };
 addEventListener('hashchange', navigate);
 byId('refresh').onclick = () => { byId('guide').textContent = '已刷新当前任务。'; };
 byId('open').onclick = () => {

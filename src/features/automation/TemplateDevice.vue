@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import "../../styles/wecom-mobile.css";
-defineProps<{ name: string; host: string }>();
+import { computed } from "vue";
+const props = defineProps<{ name: string; host: string }>();
+const binding = computed(
+  () => props.host === "首次绑定" || props.host === "重新核验",
+);
 </script>
 <template>
   <div class="phone">
@@ -42,18 +46,23 @@ defineProps<{ name: string; host: string }>();
       <span aria-hidden="true">‹</span><strong>{{ host === "完整页面" ? "当前执行" : host }}</strong><span aria-hidden="true">•••</span>
     </div>
     <div class="screen">
-      <div class="mobile-card mobile-task">
+      <div
+        class="mobile-card"
+        :class="binding ? 'mobile-binding' : 'mobile-task'"
+      >
         <div class="mobile-between">
           <strong>{{ name || "未命名模板" }}</strong><span class="mobile-stage">{{
-            host === "工作台"
-              ? "准备执行"
-              : host === "聊天侧栏"
-                ? "执行中"
-                : "布局预览"
+            binding
+              ? host
+              : host === "工作台"
+                ? "准备执行"
+                : host === "聊天侧栏"
+                  ? "执行中"
+                  : "布局预览"
           }}</span>
         </div>
         <p class="mobile-label">
-          执行账号 · 陈晨
+          {{ binding ? "当前企微企业「春禾科技」" : "执行账号 · 陈晨" }}
         </p>
         <slot />
       </div>

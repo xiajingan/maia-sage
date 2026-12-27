@@ -8,7 +8,18 @@ export const bindingActions = {
   workbench: { id: "19", name: "打开工作台应用" },
 };
 
+export const bindingTemplateId = "33";
+export function isBindingTemplate(template: Template) {
+  return template.mainAction?.id === bindingActions.verify.id;
+}
+
 export function presetPurpose(asset: Asset) {
+  if (
+    asset.system &&
+    asset.kind === "template" &&
+    asset.id === bindingTemplateId
+  )
+    return "首次绑定与重新核验共用的企微页面";
   if (!asset.system || !("steps" in asset.definition)) return "";
   switch (asset.definition.builtin) {
     case "bind":
@@ -35,6 +46,43 @@ export function versionLabel(asset: Asset) {
 export function templateIssue(template: Template, compatible: boolean) {
   if (!template.name.trim()) return "请填写模板名称。";
   if (!template.mainAction) return "请选择已发布的主动作。";
+  if (template.components.length > 12) return "每页最多添加 12 个组件。";
+  if (
+    new Set(template.components.map((c) => c.id)).size !==
+    template.components.length
+  )
+    return "组件标识不能重复。";
+  const binding = isBindingTemplate(template);
+  for (const item of template.components) {
+    if (item.type === "contact" || item.type === "text") {
+      if (binding) return "绑定页面不能使用任务组件。";
+      continue;
+    }
+    if (!item.label.trim()) return "请填写组件标题。";
+    if (binding && (item.id === "code" || item.id === "submit")) continue;
+    if (binding && item.required)
+      return "附加字段必须为选填，避免阻塞终端核验。";
+    if (
+      item.type === "button" &&
+      item.action !== "validate" &&
+      item.action !== "reset"
+    )
+      return "请选择本地按钮操作。";
+  }
+  if (binding) {
+    const first = template.components[0],
+      last = template.components.at(-1);
+    if (
+      first?.id !== "code" ||
+      first.type !== "input" ||
+      !first.required ||
+      last?.id !== "submit" ||
+      last.type !== "button" ||
+      last.action !== "bind"
+    )
+      return "请保留首位绑定码和末位提交按钮。";
+    return first.reloginLabel?.trim() ? "" : "请填写重新核验时的标题。";
+  }
   if (!compatible)
     return "当前主动作缺少所需锚点，请选择支持打开会话和填入正文的企微动作。";
   for (const [kind, label] of [

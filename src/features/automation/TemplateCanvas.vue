@@ -9,7 +9,7 @@ import TemplateDevice from "./TemplateDevice.vue";
 import TemplateSample from "./TemplateSample.vue";
 import TemplateIcon from "./TemplateIcon.vue";
 import TemplatePreview from "./TemplatePreview.vue";
-import { templateIssue } from "./definition";
+import { isBindingTemplate, templateIssue } from "./definition";
 
 const model = defineModel<Template>({ required: true });
 const selection = defineModel<string>("selection", { required: true });
@@ -37,16 +37,66 @@ const types = {
     host: "聊天侧栏",
     result: "确认交接后完成当前执行项，发送结果另计",
   },
+  input: {
+    title: "输入框",
+    label: "备注",
+    input: "仅保留在本页",
+    host: "本页",
+    hook: "",
+    result: "填写内容不会随任务或绑定提交",
+  },
+  checkbox: {
+    title: "复选框",
+    label: "我已核对以上信息",
+    input: "仅保留在本页",
+    host: "本页",
+    hook: "",
+    result: "选中状态不会随任务或绑定提交",
+  },
+  button: {
+    title: "按钮",
+    label: "检查填写",
+    input: "本页附加字段",
+    host: "本页",
+    hook: "",
+    result: "仅检查或清空附加字段",
+  },
 };
+type Item = Template["components"][number];
+const binding = computed(() => isBindingTemplate(model.value));
+const library = computed(() =>
+  (Object.keys(types) as Kind[]).filter(
+    (kind) => !binding.value || !types[kind].hook,
+  ),
+);
+const atLimit = computed(() => model.value.components.length >= 12);
 const added = (type: Kind) =>
-  model.value.components.some((c) => c.type === type);
-const host = ref<"完整页面" | "工作台" | "聊天侧栏">("完整页面");
+  !!types[type].hook && model.value.components.some((c) => c.type === type);
+const tabs = computed(() =>
+  binding.value ? ["首次绑定", "重新核验"] : ["完整页面", "工作台", "聊天侧栏"],
+);
+const host = ref(tabs.value[0]!);
 const active = computed(() =>
   model.value.components.find((c) => c.id === selection.value),
 );
+const activeIndex = computed(() =>
+  model.value.components.findIndex((c) => c.id === selection.value),
+);
+const fixed = (item: Item) =>
+  binding.value && (item.id === "code" || item.id === "submit");
 const visible = computed(() =>
   model.value.components.filter(
-    (c) => host.value === "完整页面" || types[c.type].host === host.value,
+    (c) =>
+      !types[c.type].hook ||
+      host.value === "完整页面" ||
+      types[c.type].host === host.value,
+  ),
+);
+const missing = computed(() =>
+  (["contact", "text"] as const).find(
+    (kind) =>
+      !added(kind) &&
+      (host.value === "完整页面" || host.value === types[kind].host),
   ),
 );
 const candidates = computed(() =>
@@ -54,7 +104,9 @@ const candidates = computed(() =>
     (a) =>
       a.definition.environment === "wecom" &&
       a.definition.kind === "action" &&
-      (!a.definition.builtin || a.definition.builtin === "send"),
+      (binding.value
+        ? a.definition.builtin === "bind"
+        : !a.definition.builtin || a.definition.builtin === "send"),
   ),
 );
 const main = computed(() =>
@@ -82,29 +134,44 @@ function resize() {
 }
 screen?.addEventListener("change", resize);
 onScopeDispose(() => screen?.removeEventListener("change", resize));
-function select(type: Kind) {
-  let item = model.value.components.find((c) => c.type === type);
-  if (!item) {
-    if (props.readOnly) return;
-    item = { id: type, type, label: types[type].label, version: 1 };
-    model.value.components.push(item);
-  }
+function choose(type: Kind) {
+  const current = model.value.components.find((c) => c.type === type);
+  if (current && (types[type].hook || props.readOnly)) return select(current);
+  if (props.readOnly || atLimit.value) return;
+  let id: string = type;
+  for (let i = 2; model.value.components.some((c) => c.id === id); i++)
+    id = type + i;
+  const item: Item = { id, type, label: types[type].label, version: 1 };
+  if (type === "button") item.action = "validate";
+  if (type === "input") item.placeholder = "请输入备注";
+  const items = model.value.components;
+  items.splice(items.length - (binding.value ? 1 : 0), 0, item);
+  select(item);
+}
+function select(item: Item) {
   selection.value = item.id;
-  if (host.value !== "完整页面")
-    host.value = types[type].host as "工作台" | "聊天侧栏";
+  if (host.value !== "完整页面" && types[item.type].hook)
+    host.value = types[item.type].host;
   if (narrow.value) drawer.value = true;
 }
-function move(id: string) {
-  if (
-    props.readOnly ||
-    model.value.components.length !== 2 ||
-    !model.value.components.some((c) => c.id === id)
-  )
-    return;
-  model.value.components.reverse();
+function movable(index: number) {
+  const item = model.value.components[index];
+  return !props.readOnly && !!item && !fixed(item);
+}
+function move(id: string, to: number) {
+  const items = model.value.components;
+  const from = items.findIndex((c) => c.id === id);
+  if (!movable(from) || !movable(to) || from === to) return;
+  items.splice(to, 0, items.splice(from, 1)[0]!);
   selection.value = id;
 }
+function setPlaceholder(value: string) {
+  if (!active.value) return;
+  if (value) active.value.placeholder = value;
+  else delete active.value.placeholder;
+}
 function remove() {
+  if (!movable(activeIndex.value)) return;
   model.value.components = model.value.components.filter(
     (c) => c.id !== selection.value,
   );
@@ -123,28 +190,40 @@ defineExpose({
     <aside class="panel asset-panel">
       <h2>组件库</h2>
       <small>{{ readOnly ? "当前为只读模式" : "点击添加或定位组件" }}</small>
+      <small v-if="atLimit">已达到每页 12 个组件的上限。</small>
       <RecordList
         spaced
         class="component-list"
       >
         <RecordItem
-          v-for="(item, type) in types"
+          v-for="type in library"
           :key="type"
         >
           <button
             class="component-choice"
-            :aria-label="item.title + (added(type) ? ' ✓ ' : ' ＋ ') + item.host"
+            :aria-label="
+              types[type].title +
+                (added(type) ? ' ✓ ' : ' ＋ ') +
+                types[type].host
+            "
             :aria-pressed="active?.type === type"
-            :disabled="readOnly && !added(type)"
-            @click="select(type)"
+            :disabled="
+              readOnly
+                ? !model.components.some((c) => c.type === type)
+                : atLimit && !added(type)
+            "
+            @click="choose(type)"
           >
             <span
               class="component-icon"
               :class="type"
             ><TemplateIcon :name="type" /></span>
-            <span><strong>{{ item.title }}</strong><small>{{ item.host }}</small></span>
+            <span><strong>{{ types[type].title }}</strong><small>{{ types[type].host }}</small></span>
             <TemplateIcon :name="added(type) ? 'check' : 'plus'" />
-            <span class="example">{{ type === "contact" ? "林晓" : "祝你今天工作顺利！"
+            <span
+              v-if="types[type].hook"
+              class="example"
+            >{{ type === "contact" ? "林晓" : "祝你今天工作顺利！"
             }}<span v-if="type === 'contact'">打开会话 ›</span></span>
           </button>
         </RecordItem>
@@ -164,18 +243,24 @@ defineExpose({
             <button
               class="order-button"
               :aria-pressed="active?.id === item.id"
-              @click="select(item.type)"
+              @click="select(item)"
             >
-              <small>{{ index + 1 }}</small><TemplateIcon :name="item.type" />{{ types[item.type].title }}
+              <small>{{ index + 1 }}</small><TemplateIcon :name="item.type" />{{
+                types[item.type].hook ? types[item.type].title : item.label
+              }}
             </button>
           </RecordItem>
         </RecordList>
         <h2 class="divider">
           模板输入
         </h2>
-        <RecordList compact>
+        <small v-if="binding">本轮绑定码 · 企微授权会话</small>
+        <RecordList
+          v-else
+          compact
+        >
           <RecordItem
-            v-for="item in types"
+            v-for="item in [types.contact, types.text]"
             :key="item.hook"
           >
             {{ item.input }}
@@ -189,7 +274,7 @@ defineExpose({
     >
       <div class="actions segments">
         <button
-          v-for="tab in ['完整页面', '工作台', '聊天侧栏'] as const"
+          v-for="tab in tabs"
           :key="tab"
           :aria-pressed="host === tab"
           @click="host = tab"
@@ -205,35 +290,33 @@ defineExpose({
           v-for="c in visible"
           :key="c.id"
           :item="c"
+          :relogin="binding && host === '重新核验'"
           :active="active?.id === c.id"
-          :draggable="!readOnly"
-          @click="select(c.type)"
+          :draggable="!readOnly && !fixed(c)"
+          @click="select(c)"
           @dragstart="$event.dataTransfer?.setData('text/plain', c.id)"
           @dragover.prevent
           @drop.prevent="
             !readOnly &&
               $event.dataTransfer &&
               $event.dataTransfer.getData('text/plain') !== c.id &&
-              move($event.dataTransfer.getData('text/plain'))
+              move(
+                $event.dataTransfer.getData('text/plain'),
+                model.components.indexOf(c),
+              )
           "
         />
         <button
-          v-if="
-            !readOnly &&
-              (!visible.length || (host === '完整页面' && visible.length < 2))
-          "
+          v-if="!readOnly && missing && !atLimit"
           class="empty"
-          @click="
-            select(host === '聊天侧栏' || added('contact') ? 'text' : 'contact')
-          "
+          @click="choose(missing)"
         >
-          ＋ 添加{{
-            host === "聊天侧栏" || added("contact") ? "文本内容" : "联系人"
-          }}
+          ＋ 添加{{ types[missing].title }}
         </button>
         <small v-else-if="!visible.length">此处尚无组件。</small>
       </TemplateDevice>
-      <small>示例数据，仅预览布局。运行时先开聊，再填入正文。</small>
+      <small v-if="binding">首次绑定与重新核验共用此页。绑定码固定在首位，提交按钮固定在末位。</small>
+      <small v-else>示例数据，仅预览布局。运行时先开聊，再填入正文。</small>
     </section>
     <aside class="panel asset-panel">
       <h2 class="pair">
@@ -242,7 +325,7 @@ defineExpose({
       <select
         v-model="model.mainAction"
         aria-label="主动作"
-        :disabled="readOnly"
+        :disabled="readOnly || binding"
       >
         <option :value="null">
           选择已发布的主动作
@@ -261,7 +344,7 @@ defineExpose({
           {{ a.definition.name }} · v{{ a.version }}
         </option>
       </select>
-      <small v-if="!readOnly && !candidates.length">暂无可选择的正式动作，请先发布或取得使用权。</small>
+      <small v-if="!readOnly && !binding && !candidates.length">暂无可选择的正式动作，请先发布或取得使用权。</small>
       <p
         :class="problem ? 'warning' : 'match'"
         role="status"
@@ -311,27 +394,85 @@ defineExpose({
             />
           </h2>
           <div class="field">
-            数据来源<small>{{ types[active.type].input }}</small>
+            数据来源<small>{{
+              fixed(active) ? "本轮企微绑定" : types[active.type].input
+            }}</small>
           </div>
-          <label class="field">按钮名称<input
+          <label class="field">{{
+            active.type === "input" || active.type === "checkbox"
+              ? fixed(active)
+                ? "首次绑定时的标题"
+                : "组件标题"
+              : "按钮名称"
+          }}<input
             v-model="active.label"
             :readonly="readOnly"
             maxlength="128"
           ></label>
-          <div class="field">
-            锚点标识<code>{{ types[active.type].hook }}</code>
+          <label
+            v-if="fixed(active) && active.type === 'input'"
+            class="field"
+          >重新核验时的标题<input
+            v-model="active.reloginLabel"
+            maxlength="128"
+            :readonly="readOnly"
+          ></label>
+          <label
+            v-if="active.type === 'input'"
+            class="field"
+          >输入提示<input
+            :value="active.placeholder"
+            :readonly="readOnly"
+            maxlength="128"
+            @input="
+              setPlaceholder(($event.target as HTMLInputElement).value)
+            "
+          ></label>
+          <label v-if="active.type === 'input' || active.type === 'checkbox'">
+            <input
+              v-model="active.required"
+              type="checkbox"
+              :disabled="readOnly || binding"
+            >
+            必填
+          </label>
+          <label
+            v-if="active.type === 'button' && !fixed(active)"
+            class="field"
+          >按钮操作
+            <select
+              v-model="active.action"
+              :disabled="readOnly"
+            >
+              <option value="validate">检查必填项</option>
+              <option value="reset">清空附加字段</option>
+            </select>
+          </label>
+          <div
+            v-if="types[active.type].hook || fixed(active)"
+            class="field"
+          >
+            锚点标识<code>{{ types[active.type].hook || active.id }}</code>
           </div>
-          <small>{{ types[active.type].host }} ·
+          <small v-if="fixed(active)">由终端填写并提交，保留“绑定码”和“提交”识别标识。</small>
+          <small v-else-if="binding && active.type !== 'button'">附加字段只在本页使用，保持选填以便终端自动提交。</small>
+          <small v-else>{{ types[active.type].host }} ·
             {{ types[active.type].result }}</small>
           <div
-            v-if="!readOnly"
+            v-if="!readOnly && !fixed(active)"
             class="actions"
           >
             <button
-              :disabled="model.components.length !== 2"
-              @click="move(active.id)"
+              :disabled="!movable(activeIndex - 1)"
+              @click="move(active.id, activeIndex - 1)"
             >
-              {{ model.components[0] === active ? "下移" : "上移" }}
+              上移
+            </button>
+            <button
+              :disabled="!movable(activeIndex + 1)"
+              @click="move(active.id, activeIndex + 1)"
+            >
+              下移
             </button>
             <button
               class="text-action remove"
@@ -437,6 +578,8 @@ button.component-choice {
   gap: var(--space-2);
 }
 button.order-button {
+  white-space: normal;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   text-align: start;

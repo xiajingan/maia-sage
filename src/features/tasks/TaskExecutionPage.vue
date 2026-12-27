@@ -3,6 +3,7 @@ import { useWorkbenchMarker } from "../terminals/workbench-marker";
 import { computed, onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
 import type { TaskExecutionApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
+import TemplateFields from "../automation/TemplateFields.vue";
 import MemberProfileName from "../contacts/MemberProfileName.vue";
 import { useAccountProfile } from "../terminals/account-profile";
 import "../../styles/wecom-mobile.css";
@@ -13,6 +14,11 @@ import { taskAnchor } from "./task-anchors";
 import { applyTaskStep, inspectTaskHost } from "./task-host";
 import { createTaskExecutionPage } from "./task-execution-page";
 
+// Older executions have only the two original anchors.
+const legacyLayout = [
+  {id: "contact", type: "contact", version: 1, label: ""},
+  {id: "text", type: "text", version: 1, label: ""},
+] as const;
 type Session = Awaited<ReturnType<TaskExecutionApi["completeWecomAccountAuthorization"]>>;
 const props = defineProps<{
   api?: TaskExecutionApi;
@@ -159,47 +165,57 @@ onBeforeUnmount(() => {
         <p class="mobile-label">
           执行账号 · <MemberProfileName :grant="name" />
         </p>
-        <p class="mobile-label mobile-field-title">
-          目标联系人
-        </p>
-        <button
-          v-if="action === 'open_chat'"
-          :key="task.executionId + '/' + task.viewRevision"
-          type="button"
-          class="mobile-target"
-          :data-component-id="task.componentId"
-          :data-anchor="action"
-          :aria-label="anchor?.label(task)"
-          @click="page?.perform()"
+        <TemplateFields
+          :key="task.executionId + '/' + task.stage"
+          :items="task.components ?? legacyLayout"
+          :disabled="page?.busy.value"
         >
-          <strong>{{ task.recipient }}</strong><span>{{ task.buttonLabel }} ›</span>
-        </button>
-        <p
-          v-else
-          class="mobile-target"
-        >
-          <strong>{{ task.recipient }}</strong>
-        </p>
-        <template v-if="task.stage === 'running' && task.text">
-          <p class="mobile-label mobile-field-title">
-            待发送正文
-          </p>
-          <p class="mobile-message">
-            {{ task.text }}
-          </p>
-          <button
-            v-if="action === 'sidebar_draft'"
-            :key="task.executionId + '/' + task.viewRevision"
-            type="button"
-            class="mobile-primary primary"
-            :data-component-id="task.componentId"
-            :data-anchor="action === 'sidebar_draft' ? action : undefined"
-            :aria-label="action === 'sidebar_draft' ? anchor?.label(task) : undefined"
-            @click="page?.fillDraft()"
-          >
-            {{ task.buttonLabel }}
-          </button>
-        </template>
+          <template #contact>
+            <p class="mobile-label mobile-field-title">
+              目标联系人
+            </p>
+            <button
+              v-if="action === 'open_chat'"
+              :key="task.executionId + '/' + task.viewRevision"
+              type="button"
+              class="mobile-target"
+              :data-component-id="task.componentId"
+              :data-anchor="action"
+              :aria-label="anchor?.label(task)"
+              @click="page?.perform()"
+            >
+              <strong>{{ task.recipient }}</strong><span>{{ task.buttonLabel }} ›</span>
+            </button>
+            <p
+              v-else
+              class="mobile-target"
+            >
+              <strong>{{ task.recipient }}</strong>
+            </p>
+          </template>
+          <template #text>
+            <template v-if="task.stage === 'running' && task.text">
+              <p class="mobile-label mobile-field-title">
+                待发送正文
+              </p>
+              <p class="mobile-message">
+                {{ task.text }}
+              </p>
+              <button
+                v-if="action === 'sidebar_draft'"
+                :key="task.executionId + '/' + task.viewRevision"
+                type="button"
+                class="mobile-primary primary"
+                :data-component-id="task.componentId"
+                :data-anchor="action === 'sidebar_draft' ? action : undefined"
+                :aria-label="action === 'sidebar_draft' ? anchor?.label(task) : undefined"
+                @click="page?.fillDraft()"
+              >
+                {{ task.buttonLabel }}
+              </button>
+            </template>
+          </template>
+        </TemplateFields>
         <p
           v-if="guidance || page?.message.value || page?.busy.value"
           role="status"

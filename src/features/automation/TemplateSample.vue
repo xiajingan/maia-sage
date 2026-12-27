@@ -6,6 +6,7 @@ defineProps<{
   target?: string;
   active?: boolean;
   simulated?: boolean;
+  relogin?: boolean;
 }>();
 </script>
 <template>
@@ -15,11 +16,32 @@ defineProps<{
     :aria-pressed="active"
     :aria-label="simulated ? item.label : undefined"
   >
-    <span class="sample-label"><TemplateIcon :name="item.type" />{{
+    <span
+      v-if="item.type === 'contact' || item.type === 'text'"
+      class="sample-label"
+    ><TemplateIcon :name="item.type" />{{
       item.type === "contact" ? "目标联系人" : "待发送正文"
     }}</span>
+    <template v-if="item.type === 'input'">
+      <span>{{ relogin && item.reloginLabel ? item.reloginLabel : item.label
+      }}{{ item.required && !item.reloginLabel ? "（必填）" : "" }}</span>
+      <span class="field-preview">{{ item.placeholder }}</span>
+    </template>
     <span
-      v-if="item.type === 'contact'"
+      v-else-if="item.type === 'checkbox'"
+      class="checkbox-preview"
+    >
+      <i aria-hidden="true" />{{ item.label
+      }}{{ item.required ? "（必填）" : "" }}
+    </span>
+    <span
+      v-else-if="item.type === 'button'"
+      :class="
+        item.action === 'bind' ? 'mobile-primary binding-submit' : 'field-preview local-button'
+      "
+    >{{ item.label }}</span>
+    <span
+      v-else-if="item.type === 'contact'"
       class="mobile-target"
     >
       <strong>{{ target === "B" ? "周宁" : "林晓" }}</strong>
@@ -77,6 +99,36 @@ button.sample[draggable="true"] {
 .mobile-primary {
   text-align: center;
   white-space: pre-wrap;
+}
+.sample .binding-submit {
+  justify-self: start;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+.field-preview,
+.checkbox-preview i {
+  border: var(--line-thin) solid var(--color-active-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+.field-preview {
+  padding: var(--space-2);
+  min-block-size: var(--touch-target);
+  color: var(--color-muted);
+}
+.local-button {
+  color: var(--color-action);
+  text-align: center;
+}
+.checkbox-preview {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.checkbox-preview i {
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  flex: none;
 }
 .mobile-message {
   margin: 0;

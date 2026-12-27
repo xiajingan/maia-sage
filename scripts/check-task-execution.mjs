@@ -19,7 +19,12 @@ function grantIds(n) {
 }
 const provider = "https://open.weixin.qq.com/connect/oauth2/authorize?state=" + state;
 const account = { state: "bound", accountId: "125", memberId: "合成成员甲", connection: "online" };
-let task = { ...contact, viewRevision: 1, taskId: "501", executionId: "701", name: "发送客户消息", type: "send_message",
+let task = { ...contact, components: [
+  {id:"contact", type:"contact", label:contact.buttonLabel, version:1},
+  {id:"draft", type:"text", label:message.buttonLabel, version:1},
+  {id:"note", type:"input", required:true, label:"本地备注", placeholder:"填写备注", version:1},
+  {id:"check", type:"button", action:"validate", label:"检查填写", version:1},
+], viewRevision: 1, taskId: "501", executionId: "701", name: "发送客户消息", type: "send_message",
   actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat", recipient: "林晓",
   recipientKind: "external", recipientRef: "customer-a", text: "你好，祝你工作顺利。" };
 const hostConfig = { corpId: "corp", agentId: "agent", nonceStr: "nonce", timestamp: 1,
@@ -105,7 +110,8 @@ try {
           return route.fulfill({ json: { authorizationUrl: provider } });
         case "profile":
           if (!profileAvailable) return route.fulfill({ status: 503, json: {} });
-          if (body.includeRelogin === true) assert.deepEqual(body, { context, includeRelogin: true });
+          if (body.includeBindingTemplate) assert.deepEqual(body, { context, includeRelogin: true, includeBindingTemplate: true });
+          else if (body.includeRelogin === true) assert.deepEqual(body, { context, includeRelogin: true });
           else assert.deepEqual(body, { context, includeName: true, includeTerminalMetrics: false });
           return route.fulfill({ headers: reloginPending ? { "X-Maia-Workbench-Context": "entry." + (Date.now()+30000) + "." + "a".repeat(64) } : {}, json: { bindingState, reloginPending, corporationName: "春禾科技",
             name: reported && body.includeName ? { ...hostConfig, userId: "synthetic-member", type: "userName" } : null,
@@ -194,6 +200,12 @@ try {
   await expect(open).toBeInViewport();
   assert.equal(executionPages.at(-1), "/account/exec/");
   await expect(page.getByText("林禾", { exact: true })).toBeVisible();
+  await button("检查填写").click();
+  await expect(page.getByText("请补全标记的必填项。")).toBeVisible();
+  await page.getByPlaceholder("填写备注").fill("不进入任务");
+  await button("检查填写").click();
+  await expect(page.getByText("本页填写已通过检查。")).toBeVisible();
+  assert.equal(launches.length, 0);
   const home = page.getByRole("link", { name: "返回首页", exact: true });
   await expect(home).toHaveAttribute("href", "/account");
   await expect(home).toBeInViewport();

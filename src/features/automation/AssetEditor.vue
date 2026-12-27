@@ -30,6 +30,7 @@ import {
   copyIssue,
   newDefinition,
   presetPurpose,
+  isBindingTemplate,
   published,
   references,
   versionLabel,
@@ -112,7 +113,7 @@ const searchClick = computed(
     outline(flow.value).some(({ step }) => step.id === "click_result"),
 );
 const systemOnly = computed(
-  () => !!flow.value?.builtin && flow.value.builtin !== "send",
+  () => template.value ? isBindingTemplate(template.value) : !!flow.value?.builtin && flow.value.builtin !== "send",
 );
 const editable = computed(
   () =>
@@ -340,8 +341,12 @@ async function save(automatic = false) {
     note.value = "请先填写名称。";
     return false;
   }
+  if (template.value && isBindingTemplate(template.value) && canvas.value?.problem) {
+    note.value = canvas.value.problem;
+    return false;
+  }
   if (template.value?.components.some((c) => !c.label.trim())) {
-    note.value = "请填写组件按钮名称。";
+    note.value = "请填写组件标题或按钮名称。";
     return false;
   }
   if (
@@ -691,7 +696,7 @@ function restore() {
               </button>
             </template>
             <button
-              v-if="template && record?.version"
+              v-if="template && record?.version && !systemOnly"
               class="primary"
               :disabled="locked || busy || dirty || record.delivery !== 'ready'"
               @click="emit('task', record.id, record.version)"
@@ -722,7 +727,7 @@ function restore() {
       <p v-if="preset && record">
         <strong v-if="presetPurpose(record)">{{ presetPurpose(record) }}。</strong>
         更改自动保存到我的草稿，发布后仅对本人后续操作生效。
-        <span v-if="systemOnly">此动作仅供系统调用，不能共享、复制或用作任务入口。</span>
+        <span v-if="systemOnly">此{{ single }}仅供系统调用，不能共享、复制或用作任务入口。</span>
         <button
           v-if="searchClick"
           type="button"
@@ -733,7 +738,7 @@ function restore() {
         </button>
       </p>
       <p v-else-if="systemOnly">
-        此动作仅供绑定或退出企微时使用，不能由其他动作调用。
+        此{{ single }}仅供绑定或退出企微时使用，不能由其他动作调用。
       </p>
       <p v-else-if="!editable">
         修改前请改名另存。复制的依赖归你所有，原件升级或撤回共享不影响副本。
@@ -865,7 +870,7 @@ function restore() {
             主动作 {{ template.mainAction.id }} · v{{
               template.mainAction.version
             }}，{{ template.components.length }}
-            个组件。确认正文交接后完成当前项。
+            个组件。{{ systemOnly ? "首次绑定与重新核验使用同一页面。" : "确认正文交接后完成当前项。" }}
           </p>
           <p v-if="actionDependencies.length">
             引用 {{ actionDependencies.join("、") }}
