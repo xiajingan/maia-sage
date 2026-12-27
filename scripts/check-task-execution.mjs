@@ -47,6 +47,13 @@ try {
   const executionPages = [];
   let bindingState = "bound";
   let reloginPending = false;
+  let fresh = false;
+  const submissions = [];
+  let bundleRequests = 0;
+  const bindingTemplate = {templateId:"33", templateVersion:2, components:[
+    {id:"code",type:"input",version:1,label:"绑定码",reloginLabel:"核验当前账号",required:true},
+    {id:"submit",type:"button",version:1,label:"确认核验",action:"bind"}
+  ]};
   let profileAvailable = true;
   let reported = true;
   let returnTo = "/account";
@@ -109,12 +116,18 @@ try {
           assert(["/account", "/account/exec/", "/task-execution"].includes(returnTo));
           authorizations.push(returnTo);
           return route.fulfill({ json: { authorizationUrl: provider } });
+        case "bind":
+          assert(fresh && reloginPending);
+          assert.deepEqual(body,{context,bindingCode:"1".repeat(32)});
+          submissions.push(route.request().headers()["x-maia-wecom-page"]);
+          reloginPending = false;
+          return route.fulfill({json:{phase:"completed"}});
         case "profile":
           if (!profileAvailable) return route.fulfill({ status: 503, json: {} });
           if (body.includeBindingTemplate) assert.deepEqual(body, { context, includeRelogin: true, includeBindingTemplate: true });
           else if (body.includeRelogin === true) assert.deepEqual(body, { context, includeRelogin: true });
           else assert.deepEqual(body, { context, includeName: true, includeTerminalMetrics: false });
-          return route.fulfill({ headers: reloginPending ? { "X-Maia-Workbench-Context": "entry." + (Date.now()+30000) + "." + "a".repeat(64) } : {}, json: { bindingState, reloginPending, corporationName: "春禾科技",
+          return route.fulfill({ headers: reloginPending ? { "X-Maia-Workbench-Context": (fresh ? "form." : "entry.") + (Date.now()+30000) + "." + "a".repeat(64) } : {}, json: { bindingState, reloginPending, ...(body.includeBindingTemplate && reloginPending && {bindingTemplate}), corporationName: "春禾科技",
             name: reported && body.includeName ? { ...hostConfig, userId: "synthetic-member", type: "userName" } : null,
             terminal: bindingState === "bound" ? {
               name: "运营工作站", connection: "online", celtVersion: reported ? "0.3.7" : null,
@@ -151,7 +164,7 @@ try {
     }
     const asset = assets.get(["/account", "/task-execution", "/account/exec/"].includes(url.pathname) ? "/index.html" : url.pathname);
     if (!asset) return route.fulfill({ status: 404 });
-    if (asset.type === "chunk") requestedScripts.add(asset);
+    if (asset.type === "chunk") { bundleRequests++; requestedScripts.add(asset); }
     return asset.type === "chunk"
       ? route.fulfill({ contentType: "application/javascript", body: asset.code })
       : route.fulfill({ contentType: asset.fileName.endsWith(".css") ? "text/css" : "text/html", body: asset.source });
@@ -170,8 +183,9 @@ try {
   await expect(page.getByText("运营工作站", { exact: true })).toBeVisible();
   await expect(page.getByText("1920 × 1080")).toBeVisible();
   const initialScripts = [...requestedScripts];
-  assert(initialScripts.some(asset => /\/WecomAccountPage\.vue$/.test(asset.facadeModuleId ?? "")));
-  assert(!initialScripts.some(asset => /\/(?:App\.vue|theme\.ts|oidc\.ts|TaskExecutionPage\.vue)$/.test(asset.facadeModuleId ?? "")));
+  assert.equal(initialScripts.length,1);
+  assert.equal(result.output.filter(asset => asset.type === "chunk").length,1);
+  assert.doesNotMatch(initialScripts[0].code, /\bimport\s*\(/);
   const bytes = initialScripts.reduce((sum, asset) => sum + Buffer.byteLength(asset.code), 0);
   const gzip = initialScripts.reduce((sum, asset) => sum + gzipSync(asset.code).length, 0);
   console.log(`/account first render: ${initialScripts.length} local JS files, ${bytes} bytes, ${gzip} gzip bytes`);
@@ -472,10 +486,48 @@ try {
   await expect(page.getByText("运营工作站", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "绑定码" })).toHaveCount(0);
   const beforeReauthentication = authorizations.length;
+  const completedAgain = page.waitForResponse(response => response.url().endsWith("/complete"));
   await button("重新认证").click();
+  await completedAgain;
   await expect.poll(() => authorizations.length).toBe(beforeReauthentication + 1);
   await expect(button("重新认证")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "绑定码" })).toHaveCount(0);
+  // Reproduce a cached workbench and sidebar receiving a verification round.
+  bindingState = "bound";
+  task = null;
+  const peer = await browserContext.newPage();
+  const paths = ["/account", "/account/exec/"];
+  const docs = [page, peer];
+  const idle = p => p.getByRole("heading", {name:"账号管理"});
+  const code = p => p.getByRole("textbox", {name:"绑定码",exact:true});
+  for (const [i, doc] of docs.entries()) {
+    await doc.goto(origin + paths[i] + "?code=synthetic&state=" + state);
+    await expect(idle(doc)).toBeVisible();
+  }
+  const scriptCount = bundleRequests;
+  for (const doc of docs) {
+    fresh = false;
+    reloginPending = true;
+    for (const view of docs) {
+      await expect(view.getByRole("heading",{name:"账号核验"})).toBeVisible({timeout:6500});
+      await expect(view.getByText("核验当前账号", {exact:true})).toBeVisible();
+      await expect(idle(view)).toHaveCount(0);
+      await expect(code(view)).toHaveCount(0);
+    }
+    fresh = true;
+    for (const view of docs) await expect(code(view)).toBeVisible({timeout:6500});
+    await code(doc).fill("1".repeat(32));
+    await doc.getByRole("button", {name:"提交",exact:true}).click();
+    for (const view of docs) await expect(idle(view)).toBeVisible({timeout:6500});
+  }
+  assert.deepEqual(submissions,paths);
+  assert.equal(bundleRequests,scriptCount);
+  fresh = false;
+  reloginPending = true;
+  await peer.getByRole("button",{name:"重新登录验证"}).click({timeout:6500});
+  await expect.poll(()=>authorizations.at(-1)).toBe("/account/exec/");
+  await expect(peer).toHaveURL(origin + "/account/exec/");
+  await peer.close();
   assert(reads >= 7);
   assert.deepEqual(errors, []);
   console.log("TC-SAGE-010 生产入口、企微授权、恢复强刷、可见锚点与隔离模拟宿主通过");

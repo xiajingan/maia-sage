@@ -121,5 +121,5 @@ export default defineConfig({
       ),
     },
   },
-  build: { target: "es2023" },
+  build: { target: "es2023", rolldownOptions: { output: { codeSplitting: false } } },
 });

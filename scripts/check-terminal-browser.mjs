@@ -404,7 +404,7 @@ try {
   await bindingCode.fill("8".repeat(32));
   await button("提交").click();
   await expect(page.getByRole("status")).toContainText("正在核对本轮绑定结果");
-  await page.getByRole("link", { name: "重新认证" }).click();
+  await button("重新认证").click();
   await expect(bindingCode).toBeEnabled();
   assert.equal(accountBinds, 4);
   await bindingCode.fill("1".repeat(32));

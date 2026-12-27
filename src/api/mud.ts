@@ -1103,7 +1103,7 @@ export function createMudApi(
     },
     async bindWecomAccount(context, bindingCode, signal) {
       return read<BindWecomAccountResponse>(await bindWecomAccount({
-        client, body: { context, bindingCode }, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+        client, body: { context, bindingCode }, ...wecomPageHeader(), credentials: "include", cache: "no-store", signal: requestSignal(signal),
       }), WecomAccountBindViewSchema);
     },
     async logout(input, signal) {

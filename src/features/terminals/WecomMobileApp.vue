@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { workbenchViewId } from "../../api/workbench-view";
-import { defineAsyncComponent, onBeforeUnmount, onMounted, shallowRef, ref } from "vue";
+import { onBeforeUnmount, onMounted, shallowRef, ref } from "vue";
 import type { TaskExecutionApi, WecomAccountApi } from "../../api/mud";
 import { taskExecutionPath, legacyTaskExecutionPath, wecomAccountPath, readWecomAccountEntry } from "./wecom-binding-route";
 
 type Session = Awaited<ReturnType<WecomAccountApi["completeWecomAccountAuthorization"]>>;
-const WecomAccountPage = defineAsyncComponent(() => import("./WecomAccountPage.vue"));
+import WecomAccountPage from "./WecomAccountPage.vue";
 type Page = typeof wecomAccountPath | typeof taskExecutionPath | typeof legacyTaskExecutionPath;
 defineProps<{ api?: WecomAccountApi & TaskExecutionApi }>();
 // An opaque document instance distinguishes a reload from the same cached view.

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useWorkbenchMarker } from "./workbench-marker";
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, watchEffect } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, watchEffect } from "vue";
 import { Check } from "typebox/value";
 import { WecomAccountBindInputSchema } from "maia-mud-client/schemas";
 import type { TaskExecutionApi, WecomAccountApi } from "../../api/mud";
@@ -21,7 +21,7 @@ import {
   wecomAuthorizationDestination,
 } from "./wecom-binding-route";
 
-const TaskExecutionPage = defineAsyncComponent(() => import("../tasks/TaskExecutionPage.vue"));
+import TaskExecutionPage from "../tasks/TaskExecutionPage.vue";
 type Session = Awaited<ReturnType<WecomAccountApi["completeWecomAccountAuthorization"]>>;
 const props = defineProps<{
   api?: WecomAccountApi & TaskExecutionApi;
@@ -34,7 +34,7 @@ type AccountStatus = Awaited<ReturnType<WecomAccountApi["getWecomAccountStatus"]
 type Account = AccountStatus["account"];
 const account = shallowRef<Account>();
 const accountEntry = props.path === wecomAccountPath;
-const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession, accountEntry);
+const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession, true);
 const busy = ref(false);
 const reauthorizing = ref(false);
 const pending = ref(false);
@@ -58,12 +58,14 @@ const connectionLabel = { online: "在线", offline: "离线", unknown: "状态�
 const bindingLabels = { bound: "已绑定", unbound: "未绑定", identity_conflict: "身份错误" };
 const bindingState = computed(() => bindingMismatch.value ? "identity_conflict" : profile.value?.bindingState);
 const canVerifyRelogin = computed(() => bindingState.value === "bound" && profile.value?.reloginPending === true);
-const currentRelogin = () => accountEntry && canVerifyRelogin.value && !profileFailed.value
+const currentRelogin = () => canVerifyRelogin.value && !profileFailed.value
   ? profile.value : undefined;
 const entryMarker = useWorkbenchMarker(currentRelogin, "entry");
 const formMarker = useWorkbenchMarker(currentRelogin, "form");
 const formReady = computed(() => !!profile.value?.bindingTemplate && !!formMarker.value);
-const showCodeForm = computed(() => accountEntry && !profileFailed.value && !pending.value && !reauthorizing.value && !bindingMismatch.value &&
+const verificationActive = computed(() => canVerifyRelogin.value && !profileFailed.value &&
+  !pending.value && !bindingMismatch.value);
+const showCodeForm = computed(() => !profileFailed.value && !pending.value && !reauthorizing.value && !bindingMismatch.value &&
   ((relogin.value && formReady.value) || (!reloginReturn.value && profile.value?.bindingState === "unbound")));
 type PublishedForm = NonNullable<NonNullable<typeof profile.value>["bindingTemplate"]>;
 const personalForm = shallowRef<PublishedForm>();
@@ -162,7 +164,7 @@ function loseAccountSession() {
 async function authorize(forRelogin = false, intent: "relogin" | "rebind" = "relogin") {
   if (busy.value || lifetime.signal.aborted) return;
   if (!props.api) {
-    globalThis.location.reload();
+    message.value = "暂时无法连接企微服务，请稍后重新打开应用。";
     return;
   }
   busy.value = true;
@@ -173,7 +175,7 @@ async function authorize(forRelogin = false, intent: "relogin" | "rebind" = "rel
   }
   try {
     const { authorizationUrl } = await props.api.startWecomAccountAuthorization(
-      lifetime.signal, !forRelogin && props.path !== wecomAccountPath ? { returnTo: props.path } : {},
+      lifetime.signal, props.path !== wecomAccountPath ? { returnTo: props.path } : {},
     );
     if (lifetime.signal.aborted) return;
     const destination = wecomAuthorizationDestination(authorizationUrl);
@@ -228,7 +230,7 @@ async function completeAuthorization() {
   }
   busy.value = true;
   const authorization = props.entry.authorization;
-  const intent = accountEntry ? consumeAccountAuthorizationIntent(authorization.state) : undefined;
+  const intent = consumeAccountAuthorizationIntent(authorization.state);
   reloginReturn.value = intent === "relogin";
   try {
     const result = await props.api.completeWecomAccountAuthorization(authorization, lifetime.signal);
@@ -406,7 +408,7 @@ onMounted(() => {
   globalThis.document.addEventListener("visibilitychange", resumeOverview, { signal: lifetime.signal });
   globalThis.window.addEventListener("focus", resumeOverview, { signal: lifetime.signal });
   globalThis.window.addEventListener("blur", clearNotice, { signal: lifetime.signal });
-  bindingTimer = globalThis.setInterval(refreshBindingOverview, 4000);
+  bindingTimer = globalThis.setInterval(refreshBindingOverview, 2000);
   globalThis.window.addEventListener("pagehide", dispose, { once: true });
   void enter();
 });
@@ -523,14 +525,44 @@ onBeforeUnmount(() => {
           >
             检查绑定结果
           </button>
-          <a :href="wecomAccountPath">重新认证</a>
+          <button
+            type="button"
+            :disabled="busy"
+            @click="authorize()"
+          >
+            重新认证
+          </button>
+        </template>
+        <template v-else-if="verificationActive && !showCodeForm">
+          <h2>账号核验</h2>
+          <p role="status">
+            {{ reauthorizing ? "正在确认当前企微身份…" : "已收到本轮核验请求，请确认当前企微身份后填写。" }}
+          </p>
+          <p
+            v-if="reloginNotice && reloginNotice !== lastSubmission"
+            role="status"
+          >
+            {{ reloginNotice }}
+          </p>
+          <div class="verification-entry">
+            <strong>{{ bindingForm?.components[0]?.reloginLabel || "重新核验绑定码" }}</strong>
+            <button
+              ref="reloginTrigger"
+              type="button"
+              class="primary"
+              :disabled="busy || reauthorizing"
+              @click="openRelogin"
+            >
+              重新登录验证
+            </button>
+          </div>
         </template>
         <template v-else-if="showCodeForm">
           <h2>账号绑定</h2>
           <p v-if="account?.corporationName">
             当前企微企业「{{ account.corporationName }}」
           </p>
-          <p>{{ relogin ? "Celt 将填写本轮重新登录的绑定码。" : "请在终端管理发起绑定，并提交绑定码。" }}</p>
+          <p>{{ relogin ? "请填写本轮核验码，也可由 Celt 自动填写。" : "请在终端管理发起绑定，并提交绑定码。" }}</p>
           <BindingCodeForm
             v-if="bindingForm"
             v-model="bindingCode"
@@ -585,7 +617,7 @@ onBeforeUnmount(() => {
           重新认证
         </button>
       </section>
-      <template v-if="!checking && phase !== 'unavailable' && account && !relogin && !pending">
+      <template v-if="!checking && phase !== 'unavailable' && account && !verificationActive && !showCodeForm && !relogin && !pending">
         <section
           class="mobile-card"
           aria-labelledby="mobile-terminal-title"
@@ -628,16 +660,6 @@ onBeforeUnmount(() => {
           >
             刷新状态
           </button>
-          <button
-            v-if="canVerifyRelogin && !profileFailed"
-            ref="reloginTrigger"
-            type="button"
-            class="text-action mobile-relogin"
-            :disabled="busy"
-            @click="openRelogin"
-          >
-            重新登录验证
-          </button>
           <p
             v-if="reloginNotice && (reloginNotice !== lastSubmission || !canVerifyRelogin)"
             role="status"
@@ -664,3 +686,14 @@ onBeforeUnmount(() => {
     </main>
   </div>
 </template>
+
+<style scoped>
+.verification-entry {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+</style>
