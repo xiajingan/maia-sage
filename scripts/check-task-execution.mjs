@@ -31,9 +31,10 @@ const hostConfig = { corpId: "corp", agentId: "agent", nonceStr: "nonce", timest
   corpSignature: "corp-signature", agentSignature: "agent-signature", expiresAt: Date.now() + 600000 };
 const browser = await chromium.launch({ executablePath: process.env.SAGE_CHROME || undefined });
 try {
-  const page = await browser.newPage({ viewport: { width: 360, height: 640 },
+  const browserContext = await browser.newContext({ viewport: { width: 360, height: 640 },
     userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) wxwork/4.1.36" });
-  await page.addInitScript(() => {
+  const page = await browserContext.newPage();
+  await browserContext.addInitScript(() => {
     globalThis.sdkWrites = [];
     globalThis.sdkReads = [];
     globalThis.customer = "customer-a";
@@ -64,7 +65,7 @@ try {
   const confirmations = [];
   const requestedScripts = new Set();
   page.on("pageerror", error => errors.push(error.message));
-  await page.route("**/*", async route => {
+  await browserContext.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.href === provider) return route.fulfill({ contentType: "text/html", body:
       `<script>location.replace(${JSON.stringify(`${origin}${returnTo}?code=synthetic&state=${state}`)})</script>` });
@@ -157,6 +158,8 @@ try {
   });
   const button = name => page.getByRole("button", { name, exact: true });
   const refresh = button("刷新当前任务");
+  const originalTask = task;
+  task = null;
   await page.goto(`${origin}/account?code=synthetic&state=${state}`);
   await expect(page.getByRole("banner")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "企微账号" })).toHaveCount(0);
@@ -173,23 +176,31 @@ try {
   const gzip = initialScripts.reduce((sum, asset) => sum + gzipSync(asset.code).length, 0);
   console.log(`/account first render: ${initialScripts.length} local JS files, ${bytes} bytes, ${gzip} gzip bytes`);
   const link = page.getByRole("link", { name: "查看当前任务" });
-  await expect(link).toHaveAttribute("href", "/account/exec/");
-  await expect(link).toBeInViewport();
-  await expect(page.getByRole("group", { name: /^本轮页面 task\.[0-9]{13}\.c{64}$/ })).toBeVisible();
+  await expect.poll(() => reads).toBe(1);
+  await expect(link).toHaveCount(0);
+  await expect(page.getByRole("group", { name: /^本轮页面 task/ })).toHaveCount(0);
   await capture("bound");
   await page.getByText("联系人", { exact: true }).click();
   await page.getByText("外部联系人", { exact: true }).click();
   await expect(page.getByText("外部联系人列表尚未接入")).toBeVisible();
-  await expect(link).toBeInViewport();
-  assert.equal(reads, 0);
   await page.evaluate(() => { globalThis.accountDocument = true; });
-  await link.click();
-  await expect(page).toHaveURL(origin+"/account/exec/");
+  const open = button("打开任务会话：林晓（执行 701）");
+  const sidebar = await browserContext.newPage();
+  await sidebar.goto(`${origin}/account/exec/?code=synthetic&state=${state}`);
+  await expect(sidebar.getByRole("heading", { name: "账号管理" })).toBeVisible();
+  assert.deepEqual(executionPages, ["/account", "/account/exec/"]);
+  task = originalTask;
+  await expect(open).toBeVisible({ timeout: 9000 });
+  await expect(sidebar.getByPlaceholder("填写备注")).toBeVisible({ timeout: 9000 });
+  await expect(sidebar).toHaveTitle("任务执行");
+  await expect(sidebar).toHaveURL(origin + "/account/exec/");
+  await expect(sidebar.getByRole("heading", { name: "账号管理" })).toHaveCount(0);
+  assert.equal(launches.length, 0);
+  await expect(page).toHaveURL(origin+"/account");
+  await expect(page.getByRole("heading", { name: "账号管理" })).toHaveCount(0);
   assert.equal(await page.evaluate(() => globalThis.accountDocument), true);
   assert.deepEqual(authorizations, []);
   await expect(page).toHaveTitle("任务执行");
-  const open = button("打开任务会话：林晓（执行 701）");
-  await expect(open).toBeVisible();
   const taskMarker = page.getByRole("group", { name: /^本轮页面 task\.[0-9]{13}\.[0-9a-f]{64}$/ });
   await expect(taskMarker).toBeVisible();
   await expect(page.getByRole("group", { name: /^本轮页面 task\.[0-9]{13}\.c{64}$/ })).toHaveCount(0);
@@ -198,7 +209,14 @@ try {
   await expect(open).toHaveAttribute("data-component-id", contact.componentId);
   assert.equal(await page.evaluate(() => typeof globalThis.wx), "undefined", "open button precedes JSSDK");
   await expect(open).toBeInViewport();
-  assert.equal(executionPages.at(-1), "/account/exec/");
+  assert.deepEqual(executionPages.slice(2).sort(), ["/account", "/account/exec/"]);
+  task = null;
+  await sidebar.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+  await expect(sidebar.getByRole("heading", { name: "账号管理" })).toBeVisible();
+  await expect(sidebar.getByPlaceholder("填写备注")).toHaveCount(0);
+  await expect(sidebar).toHaveTitle("企微账号");
+  await sidebar.close();
+  task = originalTask;
   await expect(page.getByText("林禾", { exact: true })).toBeVisible();
   await button("检查填写").click();
   await expect(page.getByText("请补全标记的必填项。")).toBeVisible();
@@ -206,23 +224,35 @@ try {
   await button("检查填写").click();
   await expect(page.getByText("本页填写已通过检查。")).toBeVisible();
   assert.equal(launches.length, 0);
-  const home = page.getByRole("link", { name: "返回首页", exact: true });
-  await expect(home).toHaveAttribute("href", "/account");
-  await expect(home).toBeInViewport();
+  const focus = () => page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+  const previousReads = reads;
+  task = { ...task, stage: "running", step: "none", text: "", viewRevision: 2 };
+  await page.evaluate(() => {
+    globalThis.document.dispatchEvent(new globalThis.Event("visibilitychange"));
+    globalThis.dispatchEvent(new globalThis.Event("focus"));
+  });
+  await expect(page.getByText("执行中", { exact: true })).toBeVisible();
+  assert.equal(reads, previousReads + 1);
+  await expect(page.getByPlaceholder("填写备注")).toHaveValue("不进入任务");
+  task = { ...originalTask, executionId: "799" };
+  await focus();
+  await expect(button("打开任务会话：林晓（执行 799）")).toBeVisible();
+  await expect(page.getByPlaceholder("填写备注")).toHaveValue("");
+  task = null;
   reloginPending = true;
-  await home.click();
+  await focus();
   await expect(page).toHaveURL(origin + "/account");
   await expect(page).toHaveTitle("企微账号");
-  await expect(home).toHaveCount(0);
   await expect(button("重新登录验证")).toBeVisible();
   const marker = page.getByRole("group", { name: /^本轮页面 entry\.[0-9]{13}\.[0-9a-f]{64}$/ });
   await expect(marker).toBeVisible();
   await expect(taskMarker).toHaveCount(0);
   reloginPending = false;
+  task = originalTask;
+  await focus();
+  await expect(open).toBeVisible();
   assert.deepEqual(authorizations, []);
   assert.equal(launches.length, 0);
-  await link.click();
-  await expect(open).toBeVisible();
   await expect(marker).toHaveCount(0);
   // A nonempty text in a preparing snapshot must never expose the sidebar draft.
   await expect(page.locator(".mobile-message")).toHaveCount(0);
@@ -289,6 +319,11 @@ try {
   await expect(page.getByText("执行中", { exact: true })).toBeVisible();
   await expect(page.getByText(task.text, { exact: true })).toBeVisible();
   await expect(fill).toBeVisible();
+  await page.getByPlaceholder("填写备注").fill("保留本地填写");
+  const retryProfile = page.waitForResponse(response => response.url().endsWith("/profile"));
+  await focus();
+  await retryProfile;
+  await expect(page.getByPlaceholder("填写备注")).toHaveValue("保留本地填写");
   profileAvailable = true;
   await page.goto(origin+"/task-execution");
   await expect(fill).toBeVisible();
@@ -334,15 +369,18 @@ try {
   status = 503;
   await refresh.click();
   await expect(page.getByRole("alert")).toHaveText("暂时无法核实当前任务。");
-  await expect(home).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "账号管理" })).toHaveCount(0);
+  await expect(page.locator(".mobile-task")).toHaveCount(0);
   status = 200;
   task = null;
   await refresh.click();
-  await expect(page.getByText("当前没有正在执行的任务")).toBeVisible();
-  await expect(page.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "账号管理" })).toBeVisible();
+  await expect(page.locator(".mobile-task")).toHaveCount(0);
+  await page.goto(origin + "/account/exec/");
+  await expect(page.getByRole("heading", { name: "绑定终端" })).toBeVisible();
+  assert.equal(authorizations.at(-1), "/account/exec/");
   await expect(page.getByText("林禾", { exact: true })).toBeVisible();
   await capture("idle");
-  await expect(home).toBeInViewport();
   task = { ...contact, viewRevision: 4, taskId: "502", executionId: "702", name: "新任务", type: "send_message",
     actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat",
     recipient: "周宁", recipientKind: "external", recipientRef: "customer-a", text: "新任务正文" };
@@ -414,15 +452,16 @@ try {
   assert.deepEqual(launches.filter(l=>l.recipientKind==="internal").map(l=>l.step), ["open_chat"]);
   status = 403;
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
-  await expect(page.getByRole("alert")).toContainText("企微授权已失效");
-  await expect(home).toBeInViewport();
+  await expect(page.getByRole("alert")).toContainText("企微认证已失效");
   await expect(refresh).toHaveCount(0);
   assert.equal(await page.evaluate(key => sessionStorage.getItem(key), sessionKey), null);
   reported = false;
   const expiredCount = authorizations.length;
-  await home.click();
+  status = 200;
+  task = null;
+  await button("重新认证").click();
   await expect.poll(() => authorizations.length).toBe(expiredCount + 1);
-  await expect(page).toHaveURL(origin + "/account");
+  await expect(page).toHaveURL(origin + "/task-execution");
   await expect(page.getByText("未上报", { exact: true })).toHaveCount(3);
   await expect(page.getByText("未取得姓名展示授权")).toBeVisible();
   await expect(page.getByText("合成成员甲", { exact: true })).toHaveCount(0);

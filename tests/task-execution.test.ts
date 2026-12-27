@@ -798,3 +798,33 @@ test("宿主指向其他客户时即使收到有正文的快照也撤下填入�
   expect(launch).not.toHaveBeenCalled();
   page.dispose();
 });
+
+test("同一执行切到填入阶段，核对宿主期间保留模板且撤下正文和许可", async () => {
+  let release!: (value: "different_chat") => void;
+  const inspect = vi.fn(
+    () => new Promise<"different_chat">((resolve) => { release = resolve; }),
+  );
+  const read = vi.fn().mockResolvedValue({ ...fixture, currentTask: draftTask });
+  const page = createTaskExecutionPage(
+    {
+      getWecomTaskExecution: read,
+      launchWecomTaskStep: vi.fn(),
+      confirmWecomTaskStep: vi.fn(),
+    },
+    "context",
+    account,
+    { apply: vi.fn(), inspect },
+  );
+  await page.refresh(true, fixture);
+  const transition = page.resume();
+  await vi.waitFor(() => expect(inspect).toHaveBeenCalledOnce());
+  await page.resume();
+  expect(read).toHaveBeenCalledOnce();
+  expect(page.task.value?.executionId).toBe(task.executionId);
+  expect(page.task.value?.text).toBe("");
+  expect(page.action.value).toBeUndefined();
+  release("different_chat");
+  await transition;
+  expect(page.task.value?.waitingReason).toBe("wrong_host");
+  page.dispose();
+});

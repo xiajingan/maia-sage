@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { useWorkbenchMarker } from "./workbench-marker";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, watchEffect } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, watchEffect } from "vue";
 import { Check } from "typebox/value";
 import { WecomAccountBindInputSchema } from "maia-mud-client/schemas";
-import type { WecomAccountApi } from "../../api/mud";
+import type { TaskExecutionApi, WecomAccountApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
 import MemberProfileName from "../contacts/MemberProfileName.vue";
+import { useWecomExecution } from "../tasks/use-wecom-execution";
+import { forgetTaskDocument, rememberTaskDocument, resumeTaskDocument } from "../tasks/task-session";
 import { useAccountProfile } from "./account-profile";
 import "../../styles/wecom-mobile.css";
 import BindingCodeForm from "./BindingCodeForm.vue";
@@ -14,21 +16,25 @@ import {
   readWecomAccountEntry,
   rememberReloginAuthorization,
   taskExecutionPath,
+  legacyTaskExecutionPath,
   wecomAccountPath,
   wecomAuthorizationDestination,
 } from "./wecom-binding-route";
 
+const TaskExecutionPage = defineAsyncComponent(() => import("../tasks/TaskExecutionPage.vue"));
 type Session = Awaited<ReturnType<WecomAccountApi["completeWecomAccountAuthorization"]>>;
 const props = defineProps<{
-  api?: WecomAccountApi;
+  api?: WecomAccountApi & TaskExecutionApi;
+  path: typeof wecomAccountPath | typeof taskExecutionPath | typeof legacyTaskExecutionPath;
   entry: ReturnType<typeof readWecomAccountEntry>;
   session?: Session;
 }>();
-const emit = defineEmits<{ authenticated: [session: Session]; sessionLost: []; task: [] }>();
+const emit = defineEmits<{ authenticated: [session: Session]; sessionLost: [] }>();
 type AccountStatus = Awaited<ReturnType<WecomAccountApi["getWecomAccountStatus"]>>;
 type Account = AccountStatus["account"];
 const account = shallowRef<Account>();
-const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession, true);
+const accountEntry = props.path === wecomAccountPath;
+const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession, accountEntry);
 const busy = ref(false);
 const reauthorizing = ref(false);
 const pending = ref(false);
@@ -48,8 +54,17 @@ function clearNotice() {
 }
 const reloginTrigger = useTemplateRef("reloginTrigger");
 const lifetime = new globalThis.AbortController();
-const showCodeForm = computed(() => !profileFailed.value && !pending.value && !reauthorizing.value && !bindingMismatch.value &&
-  (relogin.value || (!reloginReturn.value && profile.value?.bindingState === "unbound")));
+const connectionLabel = { online: "在线", offline: "离线", unknown: "状态未知" };
+const bindingLabels = { bound: "已绑定", unbound: "未绑定", identity_conflict: "身份错误" };
+const bindingState = computed(() => bindingMismatch.value ? "identity_conflict" : profile.value?.bindingState);
+const canVerifyRelogin = computed(() => bindingState.value === "bound" && profile.value?.reloginPending === true);
+const currentRelogin = () => accountEntry && canVerifyRelogin.value && !profileFailed.value
+  ? profile.value : undefined;
+const entryMarker = useWorkbenchMarker(currentRelogin, "entry");
+const formMarker = useWorkbenchMarker(currentRelogin, "form");
+const formReady = computed(() => !!profile.value?.bindingTemplate && !!formMarker.value);
+const showCodeForm = computed(() => accountEntry && !profileFailed.value && !pending.value && !reauthorizing.value && !bindingMismatch.value &&
+  ((relogin.value && formReady.value) || (!reloginReturn.value && profile.value?.bindingState === "unbound")));
 type PublishedForm = NonNullable<NonNullable<typeof profile.value>["bindingTemplate"]>;
 const personalForm = shallowRef<PublishedForm>();
 const bindingForm = computed(() => personalForm.value ?? profile.value?.bindingTemplate);
@@ -73,18 +88,47 @@ watch([bindingCode, showCodeForm], ([value, visible], _, onCleanup) => {
     // Preserve the authorized system form and let bind report the business result.
   });
 }, { flush: "sync" });
-const title = computed(() => showCodeForm.value ? "账号绑定" : "企微账号");
-watchEffect(() => { globalThis.document.title = title.value; });
-const connectionLabel = { online: "在线", offline: "离线", unknown: "状态未知" };
-const bindingLabels = { bound: "已绑定", unbound: "未绑定", identity_conflict: "身份错误" };
-const bindingState = computed(() => bindingMismatch.value ? "identity_conflict" : profile.value?.bindingState);
-const canVerifyRelogin = computed(() => bindingState.value === "bound" && profile.value?.reloginPending === true);
-const bindingMarker = useWorkbenchMarker(() => canVerifyRelogin.value && !profileFailed.value && account.value &&
-  !busy.value && !pending.value && !accessDenied.value && !message.value &&
-  (!relogin.value || (showCodeForm.value && bindingForm.value && !bindingCode.value)) ? profile.value : undefined, "account", () => relogin.value);
-const taskMarker = useWorkbenchMarker(() => bindingState.value === "bound" && !relogin.value && !pending.value &&
-  !canVerifyRelogin.value && !profileFailed.value && !busy.value && !message.value ? account.value : undefined, "task");
-const marker = computed(() => bindingMarker.value ?? taskMarker.value);
+const bindingMarker = computed(() => {
+  if (!account.value || busy.value || pending.value || accessDenied.value || message.value) return;
+  if (relogin.value) return showCodeForm.value && formReady.value && !bindingCode.value ? formMarker.value : undefined;
+  return entryMarker.value;
+});
+// A new form proof lets the current document show the template directly.
+// Refreshing the proof must not re-open a dismissed form or replace typed values.
+watch(formReady, ready => {
+  if (ready && !busy.value && !relogin.value) showRelogin();
+});
+watch([formReady, busy], ([ready, working]) => {
+  if (!ready && relogin.value && !working) {
+    relogin.value = false;
+    bindingCode.value = "";
+    if (!bindingMismatch.value) message.value = "";
+  }
+});
+const executionAccount = computed(() => account.value?.state === "bound" &&
+  (bindingState.value === "bound" || (!profile.value && profileFailed.value)) &&
+  !canVerifyRelogin.value && !relogin.value && !pending.value && !reauthorizing.value ? account.value : undefined);
+const execution = useWecomExecution(
+  props.api, () => executionAccount.value,
+  () => context, loseAccountSession,
+);
+const { task, page, phase } = execution;
+const checking = computed(() =>
+  (account.value && !profile.value && !profileFailed.value) ||
+  (executionAccount.value && (!phase.value || phase.value === "loading" || (phase.value === "active" && !task.value))));
+const taskMarker = useWorkbenchMarker(() => phase.value === "active" && task.value?.stage === "preparing" &&
+  !page.value?.busy.value && !profileFailed.value &&
+  (page.value?.action.value === "open_chat" || task.value.step === "none") ? task.value : undefined, "task");
+watchEffect(() => {
+  globalThis.document.title = task.value ? "任务执行" : showCodeForm.value ? "账号绑定" : "企微账号";
+});
+watch(profile, (value) => {
+  if (value && value.bindingState !== "bound") forgetTaskDocument();
+  // Another document may have finished the binding while this one was open.
+  // A profile alone cannot establish the new execution identity.
+  if (value?.bindingState === "bound" && account.value?.state === "unbound" &&
+      !busy.value && !pending.value) void readStatus();
+});
 watch([profile, profileFailed], () => {
   if (profileFailed.value || bindingState.value !== "bound" ||
     (canVerifyRelogin.value && [lastSubmission, noRequest].includes(reloginNotice.value))) clearNotice();
@@ -101,6 +145,7 @@ const namedEnterpriseMismatch = /^本轮需绑定「[^\r\n]+」，请在 Sage �
 let context: string | undefined;
 let statusTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
 function loseAccountSession() {
+  forgetTaskDocument();
   emit("sessionLost");
   clearProfile();
   account.value = undefined;
@@ -127,7 +172,9 @@ async function authorize(forRelogin = false, intent: "relogin" | "rebind" = "rel
     bindingCode.value = "";
   }
   try {
-    const { authorizationUrl } = await props.api.startWecomAccountAuthorization(lifetime.signal);
+    const { authorizationUrl } = await props.api.startWecomAccountAuthorization(
+      lifetime.signal, !forRelogin && props.path !== wecomAccountPath ? { returnTo: props.path } : {},
+    );
     if (lifetime.signal.aborted) return;
     const destination = wecomAuthorizationDestination(authorizationUrl);
     if (forRelogin) rememberReloginAuthorization(destination, intent);
@@ -140,6 +187,40 @@ async function authorize(forRelogin = false, intent: "relogin" | "rebind" = "rel
   }
 }
 
+function beginSession(result: Session) {
+  emit("authenticated", result);
+  context = result.context;
+  account.value = result.account;
+  return refreshProfile(result.context);
+}
+
+async function enter() {
+  const { api, session, entry, path } = props;
+  if (!api) {
+    message.value = "暂时无法打开企微账号页面。";
+    return;
+  }
+  if (session) return beginSession(session);
+  if (!accountEntry && entry.kind === "entry") {
+    try {
+      const resumed = await resumeTaskDocument(api, path, lifetime.signal);
+      if (lifetime.signal.aborted) return;
+      if (resumed) {
+        execution.seed(resumed.view);
+        await beginSession(resumed.session);
+        execution.seed(undefined);
+        return;
+      }
+    } catch {
+      if (!lifetime.signal.aborted) message.value = "暂时无法核实当前任务。";
+      return;
+    }
+  }
+  forgetTaskDocument();
+  if (entry.kind === "entry") return authorize();
+  return completeAuthorization();
+}
+
 async function completeAuthorization() {
   if (!props.api || props.entry.kind !== "return" || !props.entry.authorization) {
     message.value = "未能核验当前企微身份，请重新认证。";
@@ -147,19 +228,18 @@ async function completeAuthorization() {
   }
   busy.value = true;
   const authorization = props.entry.authorization;
-  const intent = consumeAccountAuthorizationIntent(authorization.state);
+  const intent = accountEntry ? consumeAccountAuthorizationIntent(authorization.state) : undefined;
   reloginReturn.value = intent === "relogin";
   try {
     const result = await props.api.completeWecomAccountAuthorization(authorization, lifetime.signal);
     if (lifetime.signal.aborted) return;
-    emit("authenticated", result);
-    context = result.context;
-    account.value = result.account;
-    await refreshProfile(result.context);
+    if (!accountEntry) await rememberTaskDocument(props.path, result, lifetime.signal);
+    if (lifetime.signal.aborted) return;
+    await beginSession(result);
     if (lifetime.signal.aborted || !context) return;
 
-    relogin.value = reloginReturn.value && canVerifyRelogin.value;
-    if (reloginReturn.value && !relogin.value && !profileFailed.value) {
+    relogin.value = formReady.value;
+    if (reloginReturn.value && !canVerifyRelogin.value && !profileFailed.value) {
       if (bindingState.value === "bound") reloginNotice.value = noRequest;
       else bindingMismatch.value = true;
     }
@@ -180,7 +260,7 @@ async function completeAuthorization() {
     if (!lifetime.signal.aborted) {
       busy.value = false;
 
-      if (intent) {
+      if (intent || relogin.value) {
         await nextTick();
         globalThis.document.getElementById("binding-code")?.focus();
       }
@@ -197,7 +277,7 @@ async function readStatus(remaining = 0) {
     if (lifetime.signal.aborted || !context) return;
     account.value = result.account;
     emit("authenticated", { context, account: result.account });
-    void refreshProfile(context);
+    if (result.account.state === "bound" || pending.value) void refreshProfile(context);
 
     if (result.account.state === "bound") {
       pending.value = false;
@@ -231,7 +311,7 @@ async function submit() {
     if (lifetime.signal.aborted || input.context !== context || !showCodeForm.value ||
         input.bindingCode !== bindingCode.value.trim()) return;
     const result = await props.api.bindWecomAccount(input.context, input.bindingCode, lifetime.signal);
-    if (lifetime.signal.aborted) return;
+    if (lifetime.signal.aborted || input.context !== context) return;
     bindingCode.value = "";
     if (verifyingRelogin) {
       closeRelogin(result.phase === "completed" ? lastSubmission : "已提交核验，请在 Sage 查看本轮重新登录结果。");
@@ -240,7 +320,7 @@ async function submit() {
     pending.value = true;
     await readStatus(5);
   } catch (error) {
-    if (lifetime.signal.aborted) return;
+    if (lifetime.signal.aborted || input.context !== context) return;
     if (error instanceof ApiFailure && [400, 403, 404, 409, 410].includes(error.status)) {
       const recovery = error.recovery;
       if (error.status === 409 && error.code === "CONFLICT" &&
@@ -251,10 +331,7 @@ async function submit() {
           (recovery === reloginMismatch || recovery === existingLoginMismatch ||
             recovery === unnamedEnterpriseMismatch || namedEnterpriseMismatch.test(recovery))) {
         bindingCode.value = "";
-        if (recovery === reloginMismatch || recovery === existingLoginMismatch) {
-          bindingMismatch.value = true;
-
-        }
+        if (recovery === reloginMismatch || recovery === existingLoginMismatch) bindingMismatch.value = true;
         message.value = recovery;
       } else message.value = invalidCode;
     } else if (verifyingRelogin) {
@@ -269,8 +346,15 @@ async function submit() {
   }
 }
 
+function showRelogin() {
+  clearNotice();
+  relogin.value = true;
+  void nextTick(() => globalThis.document.getElementById("binding-code")?.focus());
+}
+
 function openRelogin() {
   if (busy.value || !canVerifyRelogin.value) return;
+  if (formReady.value) return showRelogin();
   clearNotice();
   void authorize(true);
 }
@@ -298,6 +382,7 @@ function checkStatus() {
 function dispose() {
   lifetime.abort();
   clearNotice();
+  page.value?.dispose();
   clearProfile();
   globalThis.clearTimeout(statusTimer);
   globalThis.clearInterval(bindingTimer);
@@ -307,12 +392,14 @@ function dispose() {
   bindingCode.value = "";
 }
 function refreshBindingOverview() {
-  if (context && !busy.value && !pending.value && !relogin.value && globalThis.document.visibilityState === "visible")
-    void refreshProfile(context, !profile.value);
+  if (context && !busy.value && !pending.value && globalThis.document.visibilityState === "visible")
+    void refreshProfile(context, false);
 }
 function resumeOverview() {
   clearNotice();
   refreshBindingOverview();
+  if (globalThis.document.hidden) execution.suspend();
+  else execution.resume();
 }
 let bindingTimer: ReturnType<typeof globalThis.setInterval> | undefined;
 onMounted(() => {
@@ -321,13 +408,7 @@ onMounted(() => {
   globalThis.window.addEventListener("blur", clearNotice, { signal: lifetime.signal });
   bindingTimer = globalThis.setInterval(refreshBindingOverview, 4000);
   globalThis.window.addEventListener("pagehide", dispose, { once: true });
-  if (!props.api) message.value = "暂时无法打开企微账号页面。";
-  else if (props.session) {
-    context = props.session.context;
-    account.value = props.session.account;
-    void refreshProfile(context);
-  } else if (props.entry.kind === "entry") void authorize();
-  else void completeAuthorization();
+  void enter();
 });
 onBeforeUnmount(() => {
   globalThis.window.removeEventListener("pagehide", dispose);
@@ -336,10 +417,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <TaskExecutionPage
+    v-if="page && task"
+    :page="page"
+    :name="name"
+    :marker="taskMarker"
+  />
   <div
+    v-else
     class="wecom-mobile"
-    :role="marker ? 'group' : undefined"
-    :aria-label="marker"
+    :role="bindingMarker ? 'group' : undefined"
+    :aria-label="bindingMarker"
   >
     <main
       id="main"
@@ -349,6 +437,29 @@ onBeforeUnmount(() => {
       aria-label="企微账号"
     >
       <section
+        v-if="checking || phase === 'unavailable'"
+        class="mobile-card"
+      >
+        <p
+          v-if="checking"
+          role="status"
+        >
+          正在核对…
+        </p>
+        <template v-else>
+          <p role="alert">
+            暂时无法核实当前任务。
+          </p>
+          <button
+            type="button"
+            @click="page?.refresh()"
+          >
+            刷新当前任务
+          </button>
+        </template>
+      </section>
+      <section
+        v-else
         class="mobile-card mobile-binding"
         aria-label="企微绑定状态"
       >
@@ -474,7 +585,7 @@ onBeforeUnmount(() => {
           重新认证
         </button>
       </section>
-      <template v-if="account && !relogin && !pending">
+      <template v-if="!checking && phase !== 'unavailable' && account && !relogin && !pending">
         <section
           class="mobile-card"
           aria-labelledby="mobile-terminal-title"
@@ -551,15 +662,5 @@ onBeforeUnmount(() => {
         </section>
       </template>
     </main>
-    <footer
-      v-if="account && !profileFailed && bindingState === 'bound' && !relogin && !pending"
-      class="mobile-footer"
-    >
-      <a
-        class="mobile-primary"
-        :href="taskExecutionPath"
-        @click.prevent="emit('task')"
-      >查看当前任务</a>
-    </footer>
   </div>
 </template>

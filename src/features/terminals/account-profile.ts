@@ -50,7 +50,7 @@ export function useAccountProfile(api: Pick<WecomAccountApi, "getWecomAccountPro
   }
 
   async function refresh(context: string, initial = true) {
-    if (!api || (!initial && (request || !profile.value))) return;
+    if (!api || (!initial && request)) return;
     if (initial) clear();
     const next = new AbortController();
     request = next;

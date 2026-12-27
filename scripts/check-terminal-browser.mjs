@@ -256,6 +256,9 @@ try {
     corporationName: "青禾科技", connection: "online",
   };
   const unboundAccount = { state: "unbound", corporationName: "江苏微盛武汉分公司" };
+  await page.route("**/api/stem/v2/h5/execution", route => route.fulfill({
+    json: { account: currentAccount, currentTask: null },
+  }));
   let accountAuthorizations = 0;
   let accountCompletions = 0;
   let accountBinds = 0;
@@ -285,6 +288,7 @@ try {
     } });
   });
   let reloginPending = false;
+  let freshRelogin = false;
   const bindingTemplate = {
     templateId: "33", templateVersion: 1, components: [
       { id: "code", type: "input", version: 1, required: true, label: "绑定码", reloginLabel: "重新核验绑定码", placeholder: "请输入本轮绑定码" },
@@ -295,7 +299,7 @@ try {
     route.request().postDataJSON().bindingCode === "7".repeat(32)
     ? route.fulfill({ status: 403 })
     : route.fulfill({
-    headers: reloginPending ? { "X-Maia-Workbench-Context": "form." + (Date.now()+30000) + "." + "d".repeat(64) } : {},
+    headers: reloginPending ? { "X-Maia-Workbench-Context": (freshRelogin ? "form." : "entry.") + (Date.now()+30000) + "." + "d".repeat(64) } : {},
     json: {
     ...(route.request().postDataJSON().includeBindingTemplate && {
       bindingTemplate: route.request().postDataJSON().bindingCode === "1".repeat(32)
@@ -419,7 +423,7 @@ try {
   await expect(bindingCode).toHaveCount(0);
   assert.equal(accountBinds, 5);
 
-  await expect(page.getByRole("link", { name: "查看当前任务" })).toHaveAttribute("href", "/account/exec/");
+  await expect(page.getByRole("heading", { name: "账号管理" })).toBeVisible();
   await page.goto(`${origin}/account`);
   await expect.poll(() => accountAuthorizations).toBe(4);
   await expect(page.getByRole("heading", { name: "已绑定", exact: true })).toBeVisible();
@@ -433,6 +437,7 @@ try {
   await button("重新登录验证").click();
   await expect.poll(() => accountCompletions).toBe(5);
   await expect(bindingCode).toHaveCount(0);
+  freshRelogin = true;
   releaseRelogin();
   await expect(page).toHaveTitle("账号绑定");
   await expect(bindingCode).toBeFocused();
@@ -465,6 +470,7 @@ try {
   await expect(bindingCode).toHaveValue("");
 
   reloginOutcome = 503;
+  freshRelogin = false;
   await bindingCode.fill("6".repeat(32));
   await button("提交").click();
   await expect(page.getByText("本轮重新登录结果待核实，请在 Sage 查看进度。", { exact: true })).toBeVisible();
@@ -472,6 +478,7 @@ try {
   await expect(button("重新登录验证")).toBeFocused();
 
   reloginOutcome = 200;
+  freshRelogin = true;
   await button("重新登录验证").click();
   await bindingCode.fill("6".repeat(32));
   await button("提交").click();
@@ -480,11 +487,26 @@ try {
   await expect(lastSubmission).toBeVisible();
   await expect(button("重新登录验证")).toHaveCount(0);
   reloginPending = true;
+  freshRelogin = false;
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
   await expect(lastSubmission).toHaveCount(0, { timeout: 1000 });
   await expect(button("重新登录验证")).toBeVisible({ timeout: 1500 });
+  freshRelogin = true;
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+  await expect(formMarker).toBeVisible();
+  await expect(bindingCode).toHaveValue("");
+  await expect(page).toHaveTitle("账号绑定");
+  const beforeRefresh = accountBinds;
+  await bindingCode.fill("6".repeat(32));
+  const updated = page.waitForResponse(response => response.url().endsWith("/profile"));
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+  await updated;
+  await expect(bindingCode).toHaveValue("6".repeat(32));
+  freshRelogin = false;
   reloginPending = false;
   await page.evaluate(() => globalThis.document.dispatchEvent(new globalThis.Event("visibilitychange")));
+  await expect(page).toHaveTitle("企微账号");
+  assert.equal(accountBinds, beforeRefresh);
   await expect(button("重新登录验证")).toHaveCount(0, { timeout: 1500 });
   await expect(bindingCode).toHaveCount(0);
 
@@ -573,7 +595,7 @@ try {
   });
   await page.goto(`${origin}/account`);
   await expect(page.getByRole("heading", { name: "已绑定", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "查看当前任务" })).toBeEnabled();
+  await expect(page.getByRole("heading", { name: "账号管理" })).toBeVisible();
   await expect(page.getByText("正在核对姓名…", { exact: true })).toBeVisible();
   releaseName();
   await expect(page.getByText("企微 JSSDK 应用配置核验失败", { exact: true })).toBeVisible();
@@ -596,7 +618,7 @@ try {
   await page.route(`${accountApi}/complete`, (route) =>
     route.fulfill({ json: { context: authorizedContext, account: taskAccount } }));
   await page.goto(`${origin}/account`);
-  await expect(page.getByRole("link", { name: "查看当前任务" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "账号管理" })).toBeVisible();
   await expect(page.getByRole("region", { name: "当前任务" })).toHaveCount(0);
   await expect(page.getByText("企鹅", { exact: true })).toHaveCount(0);
 

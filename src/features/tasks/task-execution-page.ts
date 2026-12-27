@@ -124,7 +124,13 @@ export function createTaskExecutionPage(
       const first = view.currentTask;
       if (task.value && (!first || !sameView(task.value, first))) {
         clearWork();
-        task.value = undefined;
+        // Preserve the local template fields across a stage change while
+        // checking the sidebar. No text or action is trusted during the check.
+        task.value = first && view.account.state === "bound" &&
+          first.taskId === task.value.taskId && first.executionId === task.value.executionId &&
+          first.recipientRef === task.value.recipientRef && first.recipientKind === task.value.recipientKind
+          ? { ...first, step: "none", text: "" }
+          : undefined;
       }
       if (
         view.account.state === "bound" &&
@@ -293,6 +299,11 @@ export function createTaskExecutionPage(
       }
     }
   }
+  function resume() {
+    // A foreground transition can emit visibilitychange and focus together.
+    if (read && !read.signal.aborted) return;
+    return refresh();
+  }
   function suspend() {
     foreground = false;
     read?.abort();
@@ -319,6 +330,7 @@ export function createTaskExecutionPage(
     perform: () => perform(),
     fillDraft: () => perform(true),
     suspend,
+    resume,
     dispose,
   };
 }
