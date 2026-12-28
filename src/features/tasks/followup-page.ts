@@ -38,13 +38,14 @@ function collect(form: Form, buttonId: string, fields: Fields) {
     const entry = fields.get(id);
     const item = form.components.find((c) => c.id === id);
     if (source.slice(dot) === ".value" && item?.type === "input") {
+      const value = entry ?? "";
       if (
-        typeof entry !== "string" ||
-        !entry.trim() ||
-        entry.trim().length > 2000
+        typeof value !== "string" ||
+        (button.completes && !value.trim()) ||
+        Array.from(value).length > 2000
       )
         return;
-      values[id] = { value: entry };
+      values[id] = { value };
     } else if (source.slice(dot) === ".checked" && item?.type === "checkbox") {
       values[id] = { checked: entry === true };
     } else return;
@@ -82,6 +83,13 @@ export function followupPage(
   let signature: View["hostConfig"];
   let write: AbortController | undefined;
   let dirty = false;
+  // The proof is scoped to the original view revision. Never replay another
+  // revision's CSRF header when the server asks us to reconcile the same call.
+  let pendingToken: string | undefined;
+  function forgetRequest() {
+    pending.value = undefined;
+    pendingToken = undefined;
+  }
 
   function clear() {
     write?.abort();
@@ -93,12 +101,23 @@ export function followupPage(
     conflict.value = false;
     done.value = false;
     busy.value = false;
-    pending.value = undefined;
+    forgetRequest();
     message.value = "";
   }
   function receive(next: Form, hostConfig?: View["hostConfig"]) {
     paused.value = false;
     const previous = form.value;
+    if (
+      previous?.enabled &&
+      sameForm(previous, next) &&
+      !next.enabled &&
+      ["pending", "review", "occupied"].includes(next.waitingReason ?? "")
+    ) {
+      // A locked item returns no record and revision zero. Hide the editor
+      // without discarding a local edit or an invocation awaiting its receipt.
+      paused.value = true;
+      return;
+    }
     if (
       !previous ||
       !sameForm(previous, next) ||
@@ -112,7 +131,7 @@ export function followupPage(
     } else if (previous.recordRevision !== next.recordRevision) {
       if (dirty || pending.value) {
         conflict.value = true;
-        pending.value = undefined;
+        forgetRequest();
         message.value = "记录已有新版本，请核对后继续。";
       } else fields.value = restore(next);
     }
@@ -144,7 +163,8 @@ export function followupPage(
       recover !== !!pending.value
     )
       return;
-    const values = collect(current, buttonId, fields.value);
+    const values =
+      pending.value?.values ?? collect(current, buttonId, fields.value);
     if (!values) {
       message.value = "请填写 1 至 2000 字的跟进内容。";
       return;
@@ -182,10 +202,14 @@ export function followupPage(
       )
         return;
       sent = true;
-      const result = await invoke(body, current.csrfToken, signal);
+      const result = await invoke(
+        body,
+        pendingToken ?? current.csrfToken,
+        signal,
+      );
       if (signal.aborted || !form.value || !sameForm(current, form.value))
         return;
-      pending.value = undefined;
+      forgetRequest();
       if (form.value.recordRevision > result.recordRevision) return;
       dirty = false;
       conflict.value = false;
@@ -210,13 +234,14 @@ export function followupPage(
         return;
       }
       if (status === 409) {
-        pending.value = undefined;
+        forgetRequest();
         conflict.value = true;
         message.value = "当前记录或任务已变化，请核对最新版本。";
       } else if (status === 400 || status === 422) {
-        pending.value = undefined;
+        forgetRequest();
         message.value = "跟进内容未通过检查，请核对后再试。";
       } else {
+        pendingToken ??= current.csrfToken;
         pending.value = body;
         message.value = "本次结果尚未确认，请核对原请求。";
       }

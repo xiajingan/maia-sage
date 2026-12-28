@@ -34,20 +34,20 @@ function resetFollowup(value: string) {
 function simulate(button: string, values: Map<string, string | boolean>) {
   const binding = props.template.bindings?.find((b) => b.button === button);
   if (!binding) return;
-  const value = values.get(binding.inputs.notes.split(".")[0]!);
+  const value = values.get(binding.inputs.notes.split(".")[0]!) ?? "";
+  const done = props.template.completion?.button === button;
   const checked =
     values.get(binding.inputs.needsFollowUp.split(".")[0]!) === true;
-  if (typeof value !== "string" || !value.trim()) {
+  if (typeof value !== "string" || (done && !value.trim())) {
     output.value = "请填写跟进内容。";
     return;
   }
-  const done = props.template.completion?.button === button;
   output.value =
     (done
       ? "模拟提交成功 · followup.submitted"
       : "模拟保存成功 · followup.saved") +
     " · " +
-    value.trim() +
+    (done ? value.trim() : value || "空白草稿") +
     " · 需要后续跟进 " +
     checked;
   if (done) index.value++;

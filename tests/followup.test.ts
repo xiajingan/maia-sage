@@ -211,6 +211,52 @@ test("同项轮询保留本地内容，仅提交声明的值，重复点击互�
   expect(state.fields.value.size).toBe(0);
   page.dispose();
 });
+test("允许空白草稿并保留 false，正式提交仍需填写", async () => {
+  const { page, state, invoke } = setup();
+  await page.refresh();
+  invoke.mockResolvedValueOnce({
+    receipt: "followup.saved",
+    recordRevision: 1,
+  });
+  await state.submit("save");
+  expect(invoke.mock.calls[0]?.[0].values).toEqual({
+    notes: { value: "" },
+    follow: { checked: false },
+  });
+  await state.submit("submit");
+  expect(invoke).toHaveBeenCalledTimes(1);
+  page.dispose();
+});
+test("同项核对中暂时隐藏表单，恢复后以原视图和防伪头核对", async () => {
+  const { page, state, read, invoke } = setup();
+  await page.refresh();
+  state.fields.value.set("notes", "明天回访");
+  state.edit();
+  read.mockResolvedValue({
+    account,
+    currentTask: null,
+    currentForm: { ...form, enabled: false, waitingReason: "pending" },
+  });
+  invoke.mockRejectedValueOnce(new ApiFailure(503));
+  await state.submit("save");
+  expect(state.paused.value).toBe(true);
+  expect(state.pending.value).toBeDefined();
+  read.mockResolvedValue({
+    account,
+    currentTask: null,
+    currentForm: { ...form, viewRevision: 4, csrfToken: "b".repeat(64) },
+  });
+  await page.refresh();
+  expect(state.fields.value.get("notes")).toBe("明天回访");
+  invoke.mockResolvedValueOnce({
+    receipt: "followup.saved",
+    recordRevision: 1,
+  });
+  await state.submit("save", true);
+  expect(invoke.mock.calls[1]![0]).toEqual(invoke.mock.calls[0]![0]);
+  expect(invoke.mock.calls[1]![1]).toEqual(invoke.mock.calls[0]![1]);
+  page.dispose();
+});
 test("另一端先保存，冲突先核对，失权立即清除", async () => {
   const { page, state, read, invoke } = setup();
   await page.refresh();

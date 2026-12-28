@@ -24,6 +24,12 @@ function change(id: string, value: string | boolean) {
   emit("edit");
 }
 function validate(button?: string) {
+  if (props.manual && button && button !== props.completion) {
+    missing.value = [];
+    feedback.value = "";
+    emit("invoke", button, values.value);
+    return;
+  }
   missing.value = props.items
     .filter((item) => {
       if (!item.required) return false;

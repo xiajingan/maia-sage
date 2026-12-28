@@ -4,8 +4,9 @@ const lock = readFileSync(
   new URL("../pnpm-lock.yaml", import.meta.url),
   "utf8",
 );
-const current = "0.81.0";
+const current = "0.82.0";
 for (const [version, sha256, sha512] of [
+  ["0.82.0","84298aee43124e95b76165419e122bc633522bc84cc0e9713dbbc6ad2fe0836f","92daf66c0a7252689485f03661ab8bc9b4125769a80384ff42cbe136ae9bd0989f7b9f59b3f8d66a2bda43946a64ac5bde2f69777cc0842812b2eeb951d7c315"],
   ["0.81.0","04b9447b41ff048a87ba94ddf5965180eeb555fd5c4c46ef4ec8e49ca296cb15","d5555faa152b18d0fda06a30b3c5081fc7acdd5747e3295019615362f560edac6b9abf6ea6da88cc46089b43231235f69676db8bf7704edca5b9f81d78572515"],
   ["0.80.0","fd8f8997e3695f5385324d45e39e9dac5572079dd2eda6a9891ef9b1b6d8f7bf","8b14e6aff3e277709604f28452b028ec9194b4b6db0058b4dba0423fab53a5e7070ef83bf5cc3a4ad299b4e9c29dcc957b65ab5b0ffa5df7787d251c19eb0f3d"],
   ["0.79.0","1db066d3c0b18e331b8123345dfa5235bff7ba29648638448238a74175f72e1b","83445024f4e31842e5834cba92458344d709e09345ba9a797fa8524df3272da0a3f56aa6b99e355287efef5a8e508212471b58fe8abc098726c48d873f5e9152"],
@@ -116,6 +117,7 @@ for (const key of [
   "createClient",
   "getSession",
   "listWorkOperations", "getTerminalSharing", "setTerminalSharing",
+  "listExecutionTemplates", "listActions", "listActionResources",
   "listTemplateOperations", "invokeTemplateOperation",
   "listAutomationAssets", "saveAutomationDraft", "publishAutomationAsset",
   "shareAutomationAsset","previewAutomationFork","forkAutomationAsset",

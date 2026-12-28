@@ -886,6 +886,10 @@ try {
   await button("定位跟进内容来源组件").click();
   await expect(layout.getByRole("button",{name:/跟进内容/})).toBeFocused();
   await button("预览").click();
+  await previewDialog.getByRole("button",{name:"保存草稿"}).click();
+  await expect(previewDialog).toContainText("空白草稿");
+  await previewDialog.getByRole("button",{name:"提交并完成"}).click();
+  await expect(previewDialog).toContainText("请补全标记的必填项");
   await previewDialog.getByRole("textbox").fill("演示用回访");
   await previewDialog.getByRole("button",{name:"保存草稿"}).click();
   await expect(previewDialog).toContainText("followup.saved");
