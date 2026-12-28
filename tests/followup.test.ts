@@ -1,0 +1,367 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { ApiFailure } from "../src/auth/session";
+import type { TaskExecutionApi } from "../src/api/mud";
+import type { Operation } from "../src/api/automation";
+import {
+  taskAvailable,
+  templateIssue,
+} from "../src/features/automation/definition";
+import {
+  followupTemplate,
+  removeReferences,
+  sources,
+  referencesTo,
+} from "../src/features/automation/followup";
+import { createTaskExecutionPage } from "../src/features/tasks/task-execution-page";
+import { createExecutionApi } from "../src/api/execution-tasks";
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+const operations: Operation[] = ["save", "submit"].map((op) => ({
+  id: op === "save" ? "mint.followup.save" : "mint.followup.submit",
+  version: 1,
+  name: op,
+  effect: op,
+  modes: ["manual"],
+  purpose: "customer_followup",
+  inputs: [
+    { key: "notes", type: "string", name: "跟进内容", required: true },
+    {
+      key: "needsFollowUp",
+      type: "boolean",
+      name: "是否后续跟进",
+      required: true,
+    },
+  ],
+  receipt: op === "save" ? "followup.saved" : "followup.submitted",
+  eligibleForCompletion: op === "submit",
+}));
+test("已发布的本人填写模板无需签名，草稿与未签名的单聊不可执行", () => {
+  const template = followupTemplate("客户跟进记录");
+  const asset = {
+    id: "34",
+    kind: "template",
+    version: 1,
+    name: template.name,
+    definition: template,
+    delivery: "none",
+    canManage: false,
+    system: true,
+    ownerUserId: null,
+    hasDraft: false,
+    editRevision: 1,
+    sharedUserIds: [],
+    modifiedAt: "2026-12-28T08:00:00.000Z",
+  } as const;
+  expect(taskAvailable({ ...asset, sharedUserIds: [] })).toBe(true);
+  expect(
+    taskAvailable({
+      ...asset,
+      sharedUserIds: [],
+      hasDraft: true,
+      version: null,
+    }),
+  ).toBe(false);
+  expect(
+    taskAvailable({
+      ...asset,
+      sharedUserIds: [],
+      definition: {
+        name: "单聊",
+        environment: "wecom",
+        mainAction: { id: "12", version: 1 },
+        components: [],
+      },
+    }),
+  ).toBe(false);
+});
+test("仅使用已授权的精确接口版本，保存与提交共享同一来源和一个完成按钮", () => {
+  const template = followupTemplate("客户回访");
+  const check = () => templateIssue(template, false, operations);
+  template.components.reverse();
+  expect(check()).toBe("");
+  expect(templateIssue(template, false, operations.slice(1))).toContain(
+    "不可用",
+  );
+  expect(sources(template, "boolean").map((s) => s.path)).toEqual([
+    "follow.checked",
+  ]);
+  template.completion!.button = "save";
+  expect(check()).toContain("完成条件");
+  template.completion!.button = "submit";
+  template.bindings![1]!.inputs.notes = "follow.checked";
+  expect(check()).toContain("notes.value");
+  template.bindings![1]!.inputs.notes = "notes.value";
+  template.bindings![0]!.operation.id = "mint.followup.submit";
+  expect(check()).toContain("一个提交");
+  expect(referencesTo(template, "notes")).toEqual(["保存草稿", "提交并完成"]);
+  removeReferences(template, "notes");
+  expect(template.bindings?.map((b) => b.inputs.notes)).toEqual(["", ""]);
+  expect(check()).toContain("输入框");
+  removeReferences(template, "submit");
+  expect(template.completion).toBeUndefined();
+});
+type Read = TaskExecutionApi["getWecomTaskExecution"];
+type View = Awaited<ReturnType<Read>>;
+type Form = NonNullable<View["currentForm"]>;
+const account = {
+  state: "bound",
+  accountId: "12",
+  memberId: "member",
+  connection: "offline",
+} as const;
+const config = {
+  expiresAt: Date.now() + 600000,
+  corpId: "test",
+  agentId: "1",
+  nonceStr: "nonce",
+  timestamp: 1,
+  corpSignature: "corp",
+  agentSignature: "agent",
+};
+const form: Form = {
+  taskId: "100",
+  executionId: "101",
+  viewRevision: 1,
+  recipient: "客户A",
+  recipientRef: "a",
+  name: "回访",
+  components: followupTemplate("").components,
+  recordRevision: 0,
+  values: {},
+  enabled: true,
+  csrfToken: "a".repeat(64),
+  buttons: ["save", "submit"].map((button) => ({
+    button,
+    sources: ["notes.value", "follow.checked"],
+    completes: button === "submit",
+  })),
+};
+function setup(sidebar = false) {
+  vi.useFakeTimers();
+  const read = vi
+    .fn<Read>()
+    .mockResolvedValue({ account, currentTask: null, currentForm: form });
+  const invoke = vi.fn<TaskExecutionApi["invokeTemplateOperation"]>();
+  const inspect = vi.fn().mockResolvedValue("sidebar");
+  const page = createTaskExecutionPage(
+    {
+      getWecomTaskExecution: read,
+      launchWecomTaskStep: vi.fn(),
+      confirmWecomTaskStep: vi.fn(),
+      invokeTemplateOperation: invoke,
+    },
+    "context",
+    account,
+    { apply: vi.fn(), inspect, sidebar },
+  );
+  return { page, read, invoke, inspect, state: page.followup };
+}
+test("同项轮询保留本地内容，仅提交声明的值，重复点击互斥，提交后清除页面", async () => {
+  const { page, state, read, invoke } = setup();
+  await page.refresh();
+  state.fields.value.set("notes", "  ");
+  await state.submit("submit");
+  expect(invoke).not.toHaveBeenCalled();
+  state.fields.value.set("notes", "明天回访");
+  state.fields.value.set("local", "本机");
+  state.edit();
+  await page.refresh();
+  expect(state.fields.value.get("notes")).toBe("明天回访");
+  const values = { notes: { value: "明天回访" }, follow: { checked: false } };
+  read.mockResolvedValue({
+    account,
+    currentTask: null,
+    currentForm: { ...form, recordRevision: 1, values },
+  });
+  invoke.mockResolvedValueOnce({
+    recordRevision: 1,
+    receipt: "followup.saved",
+  });
+  await Promise.all([state.submit("save"), state.submit("submit")]);
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(invoke.mock.calls[0]![0]).toEqual({
+    requestId: expect.any(String),
+    executionId: "101",
+    viewRevision: 1,
+    recordRevision: 0,
+    buttonId: "save",
+    context: "context",
+    values,
+  });
+  expect(invoke.mock.calls[0]![1]).toBe(form.csrfToken);
+  expect(state.form.value?.executionId).toBe("101");
+  read.mockResolvedValue({
+    account,
+    currentTask: null,
+    currentForm: {
+      ...form,
+      recipient: "客户B",
+      recipientRef: "b",
+      executionId: "102",
+    },
+  });
+  invoke.mockResolvedValueOnce({
+    recordRevision: 2,
+    receipt: "followup.submitted",
+  });
+  await state.submit("submit");
+  expect(state.form.value?.executionId).toBe("102");
+  expect(state.fields.value.size).toBe(0);
+  page.dispose();
+});
+test("另一端先保存，冲突先核对，失权立即清除", async () => {
+  const { page, state, read, invoke } = setup();
+  await page.refresh();
+  state.fields.value.set("notes", "本地");
+  state.edit();
+  read.mockResolvedValue({
+    account,
+    currentTask: null,
+    currentForm: {
+      ...form,
+      recordRevision: 1,
+      values: { notes: { value: "已保存" } },
+    },
+  });
+  invoke.mockRejectedValueOnce(new ApiFailure(409));
+  await state.submit("save");
+  expect(state.conflict.value).toBe(true);
+  expect(state.fields.value.get("notes")).toBe("本地");
+  await state.submit("submit");
+  expect(invoke).toHaveBeenCalledTimes(1);
+  state.resolve(false);
+  expect(state.fields.value.get("notes")).toBe("已保存");
+  invoke.mockRejectedValueOnce(new ApiFailure(403));
+  await state.submit("submit");
+  expect(page.phase.value).toBe("unauthorized");
+  expect(state.fields.value.size).toBe(0);
+  expect(state.form.value).toBeUndefined();
+});
+test("写入结果未知不自动重发，显式核对只能使用原请求", async () => {
+  const { page, state, invoke } = setup();
+  await page.refresh();
+  state.fields.value.set("notes", "明天回访");
+  invoke
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ receipt: "followup.saved", recordRevision: 1 });
+  await state.submit("save");
+  await page.refresh();
+  await state.submit("submit");
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(state.locked.value).toBe(true);
+  await state.submit("save", true);
+  expect(invoke.mock.calls[1]![0]).toEqual(invoke.mock.calls[0]![0]);
+  page.dispose();
+});
+test("侧栏只在核实同一客户后取值，点击前再核实一次", async () => {
+  const { page, state, inspect, read, invoke } = setup(true);
+  const view = {
+    account,
+    currentTask: null,
+    currentForm: { ...form, enabled: false },
+    hostConfig: config,
+  };
+  inspect.mockResolvedValueOnce("different_chat");
+  read.mockResolvedValue(view);
+  await page.refresh();
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(state.locked.value).toBe(true);
+  read.mockResolvedValueOnce(view).mockResolvedValueOnce({
+    ...view,
+    currentForm: { ...form, values: { notes: { value: "草稿" } } },
+  });
+  await page.refresh();
+  expect(read.mock.calls.at(-1)?.[0].sidebarRecipient).toBe("a");
+  expect(state.fields.value.get("notes")).toBe("草稿");
+  inspect.mockResolvedValue("different_chat");
+  await state.submit("save");
+  expect(invoke).not.toHaveBeenCalled();
+  expect(state.fields.value.size).toBe(0);
+  page.dispose();
+});
+test("取消或切换执行项后，迟到保存不能覆盖下一项", async () => {
+  const { page, state, invoke, read } = setup();
+  await page.refresh();
+  state.fields.value.set("notes", "旧值");
+  let resolve!: (
+    value: Awaited<ReturnType<TaskExecutionApi["invokeTemplateOperation"]>>,
+  ) => void;
+  const promise = new Promise<
+    Awaited<ReturnType<TaskExecutionApi["invokeTemplateOperation"]>>
+  >((r) => (resolve = r));
+  const reply = { promise, resolve };
+  invoke.mockReturnValue(reply.promise);
+  const delayed = state.submit("save");
+  read.mockResolvedValue({
+    account,
+    currentTask: null,
+    currentForm: { ...form, executionId: "222" },
+  });
+  await page.refresh();
+  state.fields.value.set("notes", "新值");
+  reply.resolve({ receipt: "followup.saved", recordRevision: 2 });
+  await delayed;
+  expect(state.fields.value.get("notes")).toBe("新值");
+  page.dispose();
+});
+test("创建跟进无正文，查询正式结果，取消携带预览人数及版本", async () => {
+  const api = createExecutionApi("https://localhost");
+  const signal = new AbortController().signal;
+  const expiresAt = Date.now() + 60_000;
+  const data = {
+    requestId: crypto.randomUUID(),
+    templateId: "34",
+    accountId: "12",
+    templateVersion: 1,
+    targetIds: ["101", "102"],
+    expiresAt,
+  };
+  const result = {
+    taskId: "200",
+    templateName: "客户回访",
+    templateId: "34",
+    templateVersion: 1,
+    accountId: "12",
+    purpose: "customer_followup",
+    status: "partial_success",
+    stopReason: "expired",
+    targetCount: 2,
+    completedCount: 1,
+    createdAt: new Date().toISOString(),
+    expiresAt,
+    items: [
+      {
+        targetId: "101",
+        name: "客户A",
+        status: "completed",
+        followup: {
+          notes: "已确认",
+          needsFollowUp: false,
+          submittedAt: Date.now(),
+        },
+      },
+      { targetId: "102", name: "客户B", status: "expired" },
+    ],
+  };
+  const preview = { draftCount: 1, revision: 2 };
+  const fetch = vi.fn(async (req: Request) => {
+    const path = new URL(req.url).pathname;
+    if (path.endsWith("/cancellation")) return Response.json(preview);
+    if (path.endsWith("/cancel")) {
+      expect(await req.json()).toEqual(preview);
+      return Response.json({ status: "cancelled" });
+    }
+    if (path.endsWith("/200")) return Response.json(result);
+    expect(await req.json()).toEqual(data);
+    return Response.json({ taskId: "200" });
+  });
+  vi.stubGlobal("fetch", fetch);
+  await api.publish("auth", data, signal);
+  expect(await api.detail("auth", "200", signal)).toEqual(result);
+  const impact = await api.previewCancellation("auth", "200", signal);
+  expect(await api.cancel("auth", "200", impact, signal)).toEqual({
+    status: "cancelled",
+  });
+});

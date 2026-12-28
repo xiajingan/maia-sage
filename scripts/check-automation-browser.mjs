@@ -181,6 +181,12 @@ try {
     },
   };
 
+  const catalog=["save","submit"].map(op=>({
+    id:"mint.followup."+op,version:1,name:op==="save"?"保存跟进记录":"提交跟进记录",effect:op==="save"?"保存草稿":"写入正式记录",
+    modes:["manual"],purpose:"customer_followup",eligibleForCompletion:op==="submit",receipt:op==="submit"?"followup.submitted":"followup.saved",
+    inputs:[{key:"notes",type:"string",required:true,name:"跟进内容"},{key:"needsFollowUp",type:"boolean",required:true,name:"需要后续跟进"}],
+  }));
+  let cancelled=false, draftCount=0;
   let shared = false;
   const submitted = [];
   const digest = "a".repeat(64);
@@ -235,6 +241,10 @@ try {
           },
         ],
       });
+    if (path.endsWith("/execution-templates/authoring-catalog")){
+      assert.equal(url.searchParams.get("workspaceId"),"1");
+      return reply({operations:catalog});
+    }
     if (path.endsWith("/automation-assets")) {
       if (url.searchParams.get("workspaceId") !== "1")
         errors.push("cross-workspace");
@@ -272,7 +282,7 @@ try {
         ...base,
         id:
           data.id ??
-          { template: "21", resource: "44", action: "45" }[data.kind],
+          { template: data.definition.purpose==="customer_followup"?"71":"21", resource: "44", action: "45" }[data.kind],
         version: null,
         delivery: "none",
         kind: data.kind,
@@ -301,7 +311,7 @@ try {
         editRevision: record.editRevision + 1,
         version: 1,
         delivery:
-          record.kind === "template"
+          record.kind === "template" && record.definition.purpose!=="customer_followup"
             ? record.hasDraft
               ? "failed"
               : "ready"
@@ -376,10 +386,24 @@ try {
       });
     if (path.endsWith("/execution-tasks") && request.method() === "POST") {
       submitted.push(data);
+      if(data.templateId==="71")return reply({taskId:"72"});
       return reply({ taskId: "41" });
     }
     if (path.endsWith("/execution-tasks"))
       return reply({ items: submitted.length ? [task] : [] });
+    if (path.endsWith("/execution-tasks/72/cancellation"))return reply({draftCount,revision:1+draftCount});
+    if (path.endsWith("/execution-tasks/72/cancel")){
+      assert.deepEqual(data,{draftCount,revision:1+draftCount});
+      if(!draftCount++){return route.fulfill({status:409,json:{}});}
+      cancelled=true;
+      return reply({status:"cancelled"});
+    }
+    if(path.endsWith("/execution-tasks/72"))return reply({
+      ...task,taskId:"72",templateId:"71",templateName:"我的回访",purpose:"customer_followup",
+      ...(cancelled&&{stopReason:"cancelled",status:"partial_success",stoppedAt:Date.now()}),
+      items:[{targetId:"126",name:"目标甲",status:"completed",followup:{notes:"下周三再联系",needsFollowUp:true,submittedAt:Date.now()}},
+        {targetId:"127",name:"目标乙",status:cancelled?"cancelled":"queued"}]
+    });
     if (path.endsWith("/execution-tasks/41"))
       return reply({
         ...task,
@@ -849,6 +873,46 @@ try {
   await page.goBack();
   await button("放弃并离开").click();
   await expect(page).toHaveURL(initial);
+  await button("新建模板").click();
+  await button("客户跟进记录").click();
+  await page.getByLabel("模板名称").fill("我的回访");
+  await expect(page.getByLabel("主动作")).toHaveCount(0);
+  await expect(page.getByLabel("跟进内容来源",{exact:true})).toHaveValue("notes.value");
+  await page.getByLabel("跟进内容来源",{exact:true}).selectOption("");
+  await expect(button("预览")).toBeDisabled();
+  await page.getByLabel("跟进内容来源",{exact:true}).selectOption("notes.value");
+  await capture("manual-template");
+  await checkPhone(page,layout);
+  await button("定位跟进内容来源组件").click();
+  await expect(layout.getByRole("button",{name:/跟进内容/})).toBeFocused();
+  await button("预览").click();
+  await previewDialog.getByRole("textbox").fill("演示用回访");
+  await previewDialog.getByRole("button",{name:"保存草稿"}).click();
+  await expect(previewDialog).toContainText("followup.saved");
+  await previewDialog.getByRole("button",{name:"提交并完成"}).click();
+  await expect(previewDialog).toContainText("周宁");
+  await expect(previewDialog.getByRole("textbox")).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await page.locator("header").getByRole("button",{name:"保存草稿",exact:true}).click();
+  await expect(page).toHaveURL(initial+"/71");
+  await button("发布模板").click();
+  await button("确认发布").click();
+  await button("创建任务").click();
+  await page.getByLabel("测试号 · 125").check();
+  await button("搜索客户").click();
+  await page.getByLabel("目标甲 · 126").check();
+  await page.getByLabel("目标乙 · 127").check();
+  await expect(page.getByLabel("消息正文")).toHaveCount(0);
+  await button("预览并核对").click();
+  await button("确认创建").click();
+  await expect(taskRows).toContainText("下周三再联系");
+  assert.equal(submitted.at(-1).text,undefined);
+  await button("取消任务").click();
+  await button("确认取消任务").click();
+  await expect(page.getByRole("dialog")).toContainText("删除 1 份");
+  await button("确认取消任务").click();
+  await expect(taskRows).toContainText("已取消");
+  await expect(taskRows).toContainText("下周三再联系");
   await page.goto(origin + "/workspaces/9/automation/templates");
   await expect(page.getByRole("alert")).toContainText("无权");
   await page.goto(origin + "/workspaces/1/plugins");

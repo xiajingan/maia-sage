@@ -4,8 +4,9 @@ const lock = readFileSync(
   new URL("../pnpm-lock.yaml", import.meta.url),
   "utf8",
 );
-const current = "0.80.0";
+const current = "0.81.0";
 for (const [version, sha256, sha512] of [
+  ["0.81.0","04b9447b41ff048a87ba94ddf5965180eeb555fd5c4c46ef4ec8e49ca296cb15","d5555faa152b18d0fda06a30b3c5081fc7acdd5747e3295019615362f560edac6b9abf6ea6da88cc46089b43231235f69676db8bf7704edca5b9f81d78572515"],
   ["0.80.0","fd8f8997e3695f5385324d45e39e9dac5572079dd2eda6a9891ef9b1b6d8f7bf","8b14e6aff3e277709604f28452b028ec9194b4b6db0058b4dba0423fab53a5e7070ef83bf5cc3a4ad299b4e9c29dcc957b65ab5b0ffa5df7787d251c19eb0f3d"],
   ["0.79.0","1db066d3c0b18e331b8123345dfa5235bff7ba29648638448238a74175f72e1b","83445024f4e31842e5834cba92458344d709e09345ba9a797fa8524df3272da0a3f56aa6b99e355287efef5a8e508212471b58fe8abc098726c48d873f5e9152"],
   ["0.78.0","8c56819e200b334dc332222a8824d960809695a40cedc5b137032c9669a3f3d9","3f8a7e3ac798b32378af8931dbc103360a4a6220fa3cc3cde9061acc3b39083cb0686da9d2505ae8f67524ffb1af4b922075a41efd05047bb561ced567be90d1"],
@@ -115,6 +116,7 @@ for (const key of [
   "createClient",
   "getSession",
   "listWorkOperations", "getTerminalSharing", "setTerminalSharing",
+  "listTemplateOperations", "invokeTemplateOperation",
   "listAutomationAssets", "saveAutomationDraft", "publishAutomationAsset",
   "shareAutomationAsset","previewAutomationFork","forkAutomationAsset",
   "createExecutionTask","listExecutionTasks","getExecutionTask","getExecutionTaskOptions",
@@ -173,6 +175,7 @@ for(const key of ["listPlugins","listWorkPlugins","publishFixedTask","getTermina
 const schemas = await import("maia-mud-client/schemas");
 for (const key of [
   "TerminalSharingSchema","WorkOperationsSchema","WorkErrorSchema",
+  "CatalogSchema","InvocationResultSchema",
   "AutomationAssetSchema","AutomationListSchema","AutomationForkPreviewSchema",
   "BoundNameComponentConfigSchema",
   "TerminalBindingNameConfigSchema",

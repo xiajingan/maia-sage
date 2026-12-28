@@ -2,6 +2,9 @@ import type * as Client from "maia-mud-client";
 export type Asset = Client.ListAutomationAssetsResponse["items"][number];
 export type Definition = Asset["definition"];
 export type Template = Extract<Definition, { components: unknown }>;
+export type Operation =
+  Client.ListTemplateOperationsResponse["operations"][number];
+export type Binding = NonNullable<Template["bindings"]>[number];
 export type ForkPreview = Client.PreviewAutomationForkResponse;
 type Command<T extends { body: unknown }, R = Asset> = (
   token: string,
@@ -14,6 +17,11 @@ export interface AutomationApi {
     workspaceId: string,
     signal: AbortSignal,
   ): Promise<Client.ListAutomationAssetsResponse>;
+  operations(
+    token: string,
+    workspaceId: string,
+    signal: AbortSignal,
+  ): Promise<Client.ListTemplateOperationsResponse>;
   save: Command<Client.SaveAutomationDraftData>;
   publish: Command<Client.PublishAutomationAssetData>;
   share: Command<Client.ShareAutomationAssetData>;

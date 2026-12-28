@@ -52,6 +52,8 @@ try {
   let fresh = false;
   let verificationStage = "queued";
   let verificationReads = 0;
+  const formCalls=[];
+  let currentForm=null;
   const submissions = [];
   let bundleRequests = 0;
   const bindingTemplate = {templateId:"33", templateVersion:2, components:[
@@ -151,6 +153,11 @@ try {
             rendered.add(executionPages.at(-1) + ":" + sample);
           }
           reads++;
+          if(currentForm){
+            const sidebar=executionPages.at(-1)==="/account/exec/";
+            const verified=!sidebar||body.sidebarRecipient===currentForm.recipientRef;
+            return route.fulfill({json:{account,currentTask:null,...(sidebar&&{hostConfig}),currentForm:verified?currentForm:{...currentForm,enabled:false,values:{},waitingReason:"wrong_host"}}});
+          }
           if (reloginPending) {
             verificationReads++;
             const authorization = fresh ? "form" : "entry";
@@ -165,6 +172,21 @@ try {
           }
           if (body.sidebarRecipient) assert.equal(body.sidebarRecipient, task.recipientRef);
           return route.fulfill({ status, headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "b".repeat(64) }, json: { account, currentTask: task } });
+        }
+        case "execution/invoke": {
+          const headers=route.request().headers();
+          assert.equal(headers["x-maia-csrf"],currentForm.csrfToken);
+          assert.equal(body.context,context);
+          assert.equal(body.executionId,currentForm.executionId);
+          assert.equal(body.recordRevision,currentForm.recordRevision);
+          assert.equal(body.sidebarRecipient,headers["x-maia-wecom-page"]==="/account/exec/"?currentForm.recipientRef:undefined);
+          assert.equal(body.operation,undefined);
+          assert.equal(body.values.follow.checked,false);
+          formCalls.push(body);
+          const recordRevision=++currentForm.recordRevision;
+          currentForm.values=body.values;
+          if(body.buttonId==="submit")currentForm=null;
+          return route.fulfill({json:{receipt:currentForm?"followup.saved":"followup.submitted",recordRevision}});
         }
         case "execution/step":
           assert.equal(body.viewRevision, task.viewRevision);
@@ -551,6 +573,39 @@ try {
     }
   }
   assert.deepEqual(submissions,paths);
+  assert.equal(bundleRequests,scriptCount);
+  await peer.evaluate(()=>{globalThis.entry="single_chat_tools";globalThis.customer="customer-other";});
+  entry="single_chat_tools";
+  currentForm={
+    taskId:"901",executionId:"902",viewRevision:1,recordRevision:0,recipient:"客户甲",recipientRef:"customer-a",
+    name:"填写回访",values:{},enabled:true,csrfToken:"a".repeat(64),
+    components:[
+      {id:"notes",type:"input",version:1,label:"跟进内容",required:true},
+      {id:"follow",type:"checkbox",version:1,label:"后续跟进"},
+      {id:"save",type:"button",version:1,label:"保存草稿",action:"invoke"},
+      {id:"submit",type:"button",version:1,label:"提交并完成",action:"invoke"}
+    ],buttons:["save","submit"].map(button=>({button,sources:["notes.value","follow.checked"],completes:button==="submit"}))
+  };
+  const notes=doc=>doc.getByRole("textbox",{name:/跟进内容/});
+  await notes(page).fill("下周回访");
+  await button("保存草稿").click();
+  await expect(page.getByRole("status")).toContainText("草稿已保存");
+  await expect(peer.getByText("请进入对应客户的聊天侧栏。")).toBeVisible();
+  await expect(notes(peer)).toHaveCount(0);
+  await peer.evaluate(()=>{globalThis.customer="customer-a";});
+  await peer.getByRole("button",{name:"刷新当前任务"}).click();
+  await expect(notes(peer)).toHaveValue("下周回访");
+  await notes(page).fill("尚未保存");
+  await notes(peer).fill("更新回访时间");
+  await peer.getByRole("button",{name:"保存草稿"}).click();
+  await expect(page.getByRole("button",{name:"使用最新草稿"})).toBeVisible({timeout:6500});
+  await expect(notes(page)).toHaveValue("尚未保存");
+  await button("使用最新草稿").click();
+  await expect(notes(page)).toHaveValue("更新回访时间");
+  await peer.getByRole("button",{name:"提交并完成"}).click();
+  for(const doc of docs)await expect(idle(doc)).toBeVisible({timeout:6500});
+  assert.deepEqual(formCalls.map(call=>call.buttonId),["save","save","submit"]);
+  assert.equal(new Set(formCalls.map(call=>call.requestId)).size,3);
   assert.equal(bundleRequests,scriptCount);
   fresh = false;
   reloginPending = true;

@@ -25,6 +25,7 @@ export function useWecomExecution(
     if (!api || !session || identity?.state !== "bound") return;
     const windows = /\bWindows NT\b/i.test(globalThis.navigator.userAgent);
     const controller = createTaskExecutionPage(api, session, identity, {
+      sidebar:globalThis.location?.pathname!=="/account",
       inspect: async (signature, signal, recipient) =>
         inspectTaskHost((await loadWecomSdk()).wx, signature, signal, recipient, windows),
       apply: async (launch, request, step, text, dispatch) =>

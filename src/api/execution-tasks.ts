@@ -17,7 +17,17 @@ const summary = Type.Object({
   accountId: id,
   targetCount: Type.Integer({ minimum: 1, maximum: 32 }),
   completedCount: Type.Integer({ minimum: 0, maximum: 32 }),
+  purpose: Type.Optional(Type.Literal("customer_followup")),
+  expiresAt: Type.Optional(Type.Integer()),
+  stoppedAt: Type.Optional(Type.Integer()),
+  pendingConfirmation: Type.Optional(Type.Boolean()),
+  stopReason: Type.Optional(
+    Type.Union([Type.Literal("cancelled"), Type.Literal("expired")]),
+  ),
   status: Type.Union([
+    Type.Literal("partial_success"),
+    Type.Literal("failed"),
+    Type.Literal("cancelled"),
     Type.Literal("queued"),
     Type.Literal("running"),
     Type.Literal("needs_attention"),
@@ -39,15 +49,40 @@ const detail = Type.Object({
         Type.Literal("queued"),
         Type.Literal("completed"),
         Type.Literal("failed"),
+        Type.Literal("cancelled"),
+        Type.Literal("expired"),
       ]),
-      sendStatus: Type.Union([
-        Type.Literal("unknown"),
-        Type.Literal("sent"),
-        Type.Literal("not_sent"),
-      ]),
+      followup: Type.Optional(
+        Type.Object({
+          notes: Type.String(),
+          needsFollowUp: Type.Boolean(),
+          submittedAt: Type.Integer(),
+        }),
+      ),
+      sendStatus: Type.Optional(
+        Type.Union([
+          Type.Literal("unknown"),
+          Type.Literal("sent"),
+          Type.Literal("not_sent"),
+        ]),
+      ),
     }),
     { maxItems: 32 },
   ),
+});
+const cancellation = Type.Object(
+  {
+    draftCount: Type.Integer({ minimum: 0, maximum: 32 }),
+    revision: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+const cancelled = Type.Object({
+  status: Type.Union([
+    Type.Literal("cancelled"),
+    Type.Literal("expired"),
+    Type.Literal("completed"),
+  ]),
 });
 const created = Type.Object({ taskId: id });
 const requestId = Type.String({ minLength: 1, maxLength: 100 });
@@ -58,7 +93,10 @@ const submit = Type.Object(
     templateId: id,
     templateVersion: version,
     targetIds: Type.Array(id, { minItems: 1, maxItems: 32, uniqueItems: true }),
-    text: Type.String({ minLength: 1, maxLength: 1000, pattern: "\\S" }),
+    text: Type.Optional(
+      Type.String({ minLength: 1, maxLength: 1000, pattern: "\\S" }),
+    ),
+    expiresAt: Type.Optional(Type.Integer({ minimum: 1 })),
   },
   { additionalProperties: false },
 );
@@ -74,7 +112,10 @@ export function createExecutionApi(baseUrl: string) {
     token: string,
     signal: AbortSignal,
     schema: T,
-    body?: TaskSubmission | SearchWecomRecipientsData["body"],
+    body?:
+      | TaskSubmission
+      | Static<typeof cancellation>
+      | SearchWecomRecipientsData["body"],
   ) {
     const response = await globalThis.fetch(
       new Request(new URL("/api/mint/v1/" + path, baseUrl), {
@@ -142,8 +183,35 @@ export function createExecutionApi(baseUrl: string) {
         throw new ApiFailure(0);
       return task;
     },
+    previewCancellation(token: string, taskId: string, signal: AbortSignal) {
+      return request(
+        "execution-tasks/" + encodeURIComponent(taskId) + "/cancellation",
+        token,
+        signal,
+        cancellation,
+      );
+    },
+    async cancel(
+      token: string,
+      taskId: string,
+      preview: Static<typeof cancellation>,
+      signal: AbortSignal,
+    ) {
+      if (!Check(cancellation, preview)) throw new ApiFailure(400);
+      return request(
+        "execution-tasks/" + encodeURIComponent(taskId) + "/cancel",
+        token,
+        signal,
+        cancelled,
+        preview,
+      );
+    },
     async publish(token: string, body: TaskSubmission, signal: AbortSignal) {
-      if (!Check(submit, body)) throw new ApiFailure(400);
+      if (
+        !Check(submit, body) ||
+        (body.text !== undefined && body.expiresAt !== undefined)
+      )
+        throw new ApiFailure(400);
       return request("execution-tasks", token, signal, created, body);
     },
   };

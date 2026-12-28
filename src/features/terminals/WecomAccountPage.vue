@@ -142,7 +142,7 @@ const taskMarker = useWorkbenchMarker(() => phase.value === "active" && task.val
   !page.value?.busy.value && !profileFailed.value &&
   (page.value?.action.value === "open_chat" || task.value.step === "none") ? task.value : undefined, "task");
 watchEffect(() => {
-  globalThis.document.title = task.value ? "任务执行" : showCodeForm.value ? "账号绑定" : "企微账号";
+  globalThis.document.title = task.value || phase.value==="form" ? "任务执行" : showCodeForm.value ? "账号绑定" : "企微账号";
 });
 watch(profile, (value) => {
   if (value && value.bindingState !== "bound") forgetTaskDocument();
@@ -438,7 +438,7 @@ onBeforeUnmount(() => {
 
 <template>
   <TaskExecutionPage
-    v-if="page && task"
+    v-if="page && (task||phase==='form')"
     :page="page"
     :name="name"
     :marker="taskMarker"

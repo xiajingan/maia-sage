@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef } from "vue";
 import type { TaskExecutionApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
+import { followupPage, sameForm } from "./followup-page";
 import { TaskSdkFailure } from "./task-host";
 import {
   executeTaskAnchor,
@@ -11,11 +12,13 @@ import {
 type Api = Pick<
   TaskExecutionApi,
   "getWecomTaskExecution" | "launchWecomTaskStep" | "confirmWecomTaskStep"
->;
+> &
+  Partial<Pick<TaskExecutionApi, "invokeTemplateOperation">>;
 type View = Awaited<ReturnType<Api["getWecomTaskExecution"]>>;
 type Task = NonNullable<View["currentTask"]>;
 type Host = {
   apply: ApplyAnchor;
+  sidebar?: boolean;
   inspect?: (
     config: NonNullable<View["hostConfig"]>,
     signal: AbortSignal,
@@ -33,8 +36,24 @@ export function createTaskExecutionPage(
   const task = shallowRef<Task>();
   const binding = shallowRef<View["currentBinding"]>();
   const phase = ref<
-    "loading" | "idle" | "binding" | "active" | "unavailable" | "unauthorized" | "unbound"
+    | "loading"
+    | "idle"
+    | "form"
+    | "binding"
+    | "active"
+    | "unavailable"
+    | "unauthorized"
+    | "unbound"
   >("loading");
+  const followup = followupPage(
+    context,
+    api.invokeTemplateOperation,
+    adapter.inspect,
+    () => {
+      if (foreground && !stopped) void refresh();
+    },
+    deny,
+  );
   const ready = ref(false);
   const message = ref("");
   const draftConfirmed = ref(false);
@@ -78,7 +97,11 @@ export function createTaskExecutionPage(
     if (foreground && !stopped && phase.value !== "unauthorized")
       timer = setTimeout(
         () => void refresh(false),
-        binding.value || (task.value?.step === "none" && !busy.value) ? 1000 : task.value ? 4000 : 2000,
+        binding.value || (task.value?.step === "none" && !busy.value)
+          ? 1000
+          : task.value
+            ? 4000
+            : 2000,
       );
   }
   function clearWork() {
@@ -91,6 +114,8 @@ export function createTaskExecutionPage(
     draftConfirmed.value = false;
   }
   function deny() {
+    read?.abort();
+    followup.clear();
     clearWork();
     task.value = undefined;
     binding.value = undefined;
@@ -123,16 +148,79 @@ export function createTaskExecutionPage(
           next.accountId === identity.accountId &&
           next.memberId === identity.memberId);
       if (!sameAccount(view.account)) return deny();
+      const currentForm = view.currentForm;
+      if (currentForm) {
+        if (
+          view.currentTask ||
+          view.currentBinding ||
+          view.account.state !== "bound"
+        )
+          return deny();
+        task.value = undefined;
+        binding.value = undefined;
+        clearWork();
+        account.value = view.account;
+        if (followup.form.value && !sameForm(followup.form.value, currentForm))
+          followup.clear();
+        if (adapter.sidebar) {
+          const config = view.hostConfig;
+          const host =
+            config &&
+            (await adapter.inspect?.(config, signal, currentForm.recipientRef));
+          if (signal.aborted) return;
+          if (!config || host !== "sidebar") {
+            followup.receive({
+              ...currentForm,
+              enabled: false,
+              values: {},
+              waitingReason: "wrong_host",
+            });
+          } else {
+            const checked = await api.getWecomTaskExecution(
+              {
+                context,
+                includeInternal: true,
+                sidebarRecipient: currentForm.recipientRef,
+              },
+              signal,
+            );
+            if (signal.aborted) return;
+            if (
+              !sameAccount(checked.account) ||
+              checked.account.state !== "bound"
+            )
+              return deny();
+            if (
+              checked.currentTask ||
+              checked.currentBinding ||
+              !checked.currentForm ||
+              !sameForm(currentForm, checked.currentForm)
+            ) {
+              followup.clear();
+              phase.value = "loading";
+              return;
+            }
+            followup.receive(checked.currentForm, config);
+          }
+        } else followup.receive(currentForm);
+        phase.value = "form";
+        return;
+      }
+      followup.clear();
       const first = view.currentTask;
       if (task.value && (!first || !sameView(task.value, first))) {
         clearWork();
         // Preserve the local template fields across a stage change while
         // checking the sidebar. No text or action is trusted during the check.
-        task.value = first && view.account.state === "bound" &&
-          first.taskId === task.value.taskId && first.executionId === task.value.executionId &&
-          first.recipientRef === task.value.recipientRef && first.recipientKind === task.value.recipientKind
-          ? { ...first, step: "none", text: "" }
-          : undefined;
+        task.value =
+          first &&
+          view.account.state === "bound" &&
+          first.taskId === task.value.taskId &&
+          first.executionId === task.value.executionId &&
+          first.recipientRef === task.value.recipientRef &&
+          first.recipientKind === task.value.recipientKind
+            ? { ...first, step: "none", text: "" }
+            : undefined;
       }
       if (
         view.account.state === "bound" &&
@@ -183,7 +271,10 @@ export function createTaskExecutionPage(
           };
         }
       }
-      if (view.currentBinding && (view.currentTask || view.account.state !== "bound"))
+      if (
+        view.currentBinding &&
+        (view.currentTask || view.account.state !== "bound")
+      )
         throw new Error("Contradictory current execution");
       binding.value = view.currentBinding;
       const current = view.account.state === "bound" ? view.currentTask : null;
@@ -202,7 +293,11 @@ export function createTaskExecutionPage(
       account.value = view.account;
       task.value = current ?? undefined;
       if (!current) {
-        phase.value = binding.value ? "binding" : view.account.state === "bound" ? "idle" : "unbound";
+        phase.value = binding.value
+          ? "binding"
+          : view.account.state === "bound"
+            ? "idle"
+            : "unbound";
         return;
       }
       phase.value = "active";
@@ -214,6 +309,8 @@ export function createTaskExecutionPage(
       clearWork();
       task.value = undefined;
       binding.value = undefined;
+      if (adapter.sidebar) followup.clear();
+      followup.paused.value = true;
       phase.value = "unavailable";
     } finally {
       if (read === request) {
@@ -312,6 +409,7 @@ export function createTaskExecutionPage(
   }
   function suspend() {
     foreground = false;
+    followup.paused.value = true;
     read?.abort();
     clearTimeout(timer);
     ready.value = false;
@@ -320,12 +418,14 @@ export function createTaskExecutionPage(
   }
   function dispose() {
     stopped = true;
+    followup.clear();
     suspend();
     clearWork();
     task.value = undefined;
     binding.value = undefined;
   }
   return {
+    followup,
     account,
     binding,
     task,

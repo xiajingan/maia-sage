@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
-import { computed, ref, onScopeDispose } from "vue";
+import { computed, ref, nextTick, useTemplateRef, onScopeDispose } from "vue";
 import Dialog from "primevue/dialog";
-import type { Template } from "../../api/automation";
+import ButtonBinding from "./ButtonBinding.vue";
+import {
+  followupTemplate,
+  referencesTo,
+  removeReferences,
+  resolveOperation,
+} from "./followup";
+import type { Template, Operation } from "../../api/automation";
 import type { Action } from "../actions/action-flow";
 import TemplateDevice from "./TemplateDevice.vue";
 import TemplateSample from "./TemplateSample.vue";
@@ -15,10 +22,14 @@ const model = defineModel<Template>({ required: true });
 const selection = defineModel<string>("selection", { required: true });
 const props = defineProps<{
   actions: Action[];
+  operations: Operation[];
+  loading: boolean;
+  failed: boolean;
+  canChoosePurpose: boolean;
   readOnly: boolean;
   canOpen: boolean;
 }>();
-const emit = defineEmits<{ open: [id: string] }>();
+const emit = defineEmits<{ reload: []; open: [id: string] }>();
 type Kind = Template["components"][number]["type"];
 const types = {
   contact: {
@@ -64,9 +75,48 @@ const types = {
 };
 type Item = Template["components"][number];
 const binding = computed(() => isBindingTemplate(model.value));
+const manual = computed(() => model.value.purpose === "customer_followup");
+const submitButtons = computed(() =>
+  model.value.components.filter((c) => {
+    const b = model.value.bindings?.find((b) => b.button === c.id);
+    return (
+      c.type === "button" &&
+      c.action === "invoke" &&
+      b &&
+      resolveOperation(b, props.operations)?.eligibleForCompletion
+    );
+  }),
+);
+function switchPurpose() {
+  if (!props.canChoosePurpose || props.readOnly || binding.value) return;
+  if (
+    (model.value.components.length || model.value.mainAction) &&
+    !globalThis.confirm(
+      "切换用途会替换当前页面组件和配置，保留模板名称。确定切换？",
+    )
+  )
+    return;
+  const next: Template = manual.value
+    ? {
+        name: model.value.name,
+        environment: "wecom",
+        mainAction: null,
+        components: [],
+      }
+    : followupTemplate(model.value.name);
+  model.value = next;
+  selection.value = next.completion?.button ?? "";
+  host.value = "完整页面";
+}
+function complete(id: string) {
+  if (props.readOnly) return;
+  if (id)
+    model.value.completion = { button: id, receipt: "followup.submitted" };
+  else delete model.value.completion;
+}
 const library = computed(() =>
   (Object.keys(types) as Kind[]).filter(
-    (kind) => !binding.value || !types[kind].hook,
+    (kind) => (!binding.value && !manual.value) || !types[kind].hook,
   ),
 );
 const atLimit = computed(() => model.value.components.length >= 12);
@@ -122,6 +172,7 @@ const problem = computed(() =>
     main.value
       ? main.value.definition.builtin === "send"
       : !!model.value.mainAction,
+    props.operations,
   ),
 );
 const preview = ref(false);
@@ -154,6 +205,17 @@ function select(item: Item) {
     host.value = types[item.type].host;
   if (narrow.value) drawer.value = true;
 }
+const stage = useTemplateRef("stage");
+async function locate(id: string) {
+  selection.value = id;
+  drawer.value = false;
+  await nextTick();
+  const target = stage.value?.querySelector<globalThis.HTMLButtonElement>(
+    ".sample[aria-pressed=true]",
+  );
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "nearest" });
+}
 function movable(index: number) {
   const item = model.value.components[index];
   return !props.readOnly && !!item && !fixed(item);
@@ -172,6 +234,19 @@ function setPlaceholder(value: string) {
 }
 function remove() {
   if (!movable(activeIndex.value)) return;
+  if (manual.value) {
+    const refs = referencesTo(model.value, selection.value);
+    if (
+      refs.length &&
+      !globalThis.confirm(
+        "移除后将解除「" +
+          refs.join("、") +
+          "」的相关映射或完成条件。确定移除？",
+      )
+    )
+      return;
+    removeReferences(model.value, selection.value);
+  }
   model.value.components = model.value.components.filter(
     (c) => c.id !== selection.value,
   );
@@ -188,6 +263,23 @@ defineExpose({
 <template>
   <div class="template-grid">
     <aside class="panel asset-panel">
+      <template v-if="canChoosePurpose && !binding && !readOnly">
+        <h2>模板用途</h2>
+        <div class="actions">
+          <button
+            :aria-pressed="!manual"
+            @click="manual && switchPurpose()"
+          >
+            企微单聊
+          </button>
+          <button
+            :aria-pressed="manual"
+            @click="!manual && switchPurpose()"
+          >
+            客户跟进记录
+          </button>
+        </div>
+      </template>
       <h2>组件库</h2>
       <small>{{ readOnly ? "当前为只读模式" : "点击添加或定位组件" }}</small>
       <small v-if="atLimit">已达到每页 12 个组件的上限。</small>
@@ -255,6 +347,7 @@ defineExpose({
           模板输入
         </h2>
         <small v-if="binding">本轮绑定码 · 企微授权会话</small>
+        <small v-else-if="manual">当前客户 · 本人填写 · 无需主动作</small>
         <RecordList
           v-else
           compact
@@ -269,6 +362,7 @@ defineExpose({
       </div>
     </aside>
     <section
+      ref="stage"
       class="stage panel asset-panel"
       aria-label="H5 页面布局"
     >
@@ -286,10 +380,15 @@ defineExpose({
         :name="model.name"
         :host="host"
       >
+        <p v-if="manual">
+          当前客户 · 林晓
+        </p>
         <TemplateSample
           v-for="c in visible"
           :key="c.id"
           :item="c"
+          :multiline="manual"
+          :primary="model.completion?.button === c.id"
           :relogin="binding && host === '重新核验'"
           :active="active?.id === c.id"
           :draggable="!readOnly && !fixed(c)"
@@ -307,7 +406,7 @@ defineExpose({
           "
         />
         <button
-          v-if="!readOnly && missing && !atLimit"
+          v-if="!manual && !readOnly && missing && !atLimit"
           class="empty"
           @click="choose(missing)"
         >
@@ -316,41 +415,84 @@ defineExpose({
         <small v-else-if="!visible.length">此处尚无组件。</small>
       </TemplateDevice>
       <small v-if="binding">首次绑定与重新核验共用此页。绑定码固定在首位，提交按钮固定在末位。</small>
+      <small v-else-if="manual">工作台和匹配客户的聊天侧栏都可填写。点击按钮配置接口。</small>
       <small v-else>示例数据，仅预览布局。运行时先开聊，再填入正文。</small>
     </section>
     <aside class="panel asset-panel">
-      <h2 class="pair">
-        主动作<TemplateIcon name="flow" />
-      </h2>
-      <select
-        v-model="model.mainAction"
-        aria-label="主动作"
-        :disabled="readOnly || binding"
-      >
-        <option :value="null">
-          选择已发布的主动作
-        </option>
-        <option
-          v-if="model.mainAction && !main"
-          :value="model.mainAction"
+      <template v-if="manual">
+        <h2>客户跟进 · 本人填写</h2>
+        <p
+          v-if="loading"
+          role="status"
         >
-          已固定主动作 · v{{ model.mainAction.version }}
-        </option>
-        <option
-          v-for="a in candidates"
-          :key="a.id"
-          :value="{ id: a.id, version: a.version }"
+          正在读取业务接口…
+        </p>
+        <p
+          v-else-if="failed"
+          role="alert"
         >
-          {{ a.definition.name }} · v{{ a.version }}
-        </option>
-      </select>
-      <small v-if="!readOnly && !binding && !candidates.length">暂无可选择的正式动作，请先发布或取得使用权。</small>
+          暂时无法读取业务接口。
+        </p>
+        <button
+          v-if="!loading"
+          class="text-action"
+          @click="emit('reload')"
+        >
+          刷新接口目录
+        </button>
+        <label>完成条件
+          <select
+            :value="model.completion?.button ?? ''"
+            :disabled="readOnly"
+            @change="complete(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">选择提交按钮</option>
+            <option
+              v-for="item in submitButtons"
+              :key="item.id"
+              :value="item.id"
+            >
+              {{ item.label }} · 提交成功
+            </option>
+          </select>
+        </label>
+        <small>收到正式提交回执后进入下一位。保存草稿保留当前客户。</small>
+      </template>
+      <template v-else>
+        <h2 class="pair">
+          主动作<TemplateIcon name="flow" />
+        </h2>
+        <select
+          v-model="model.mainAction"
+          aria-label="主动作"
+          :disabled="readOnly || binding"
+        >
+          <option :value="null">
+            选择已发布的主动作
+          </option>
+          <option
+            v-if="model.mainAction && !main"
+            :value="model.mainAction"
+          >
+            已固定主动作 · v{{ model.mainAction.version }}
+          </option>
+          <option
+            v-for="a in candidates"
+            :key="a.id"
+            :value="{ id: a.id, version: a.version }"
+          >
+            {{ a.definition.name }} · v{{ a.version }}
+          </option>
+        </select>
+        <small v-if="!readOnly && !binding && !candidates.length">暂无可选择的正式动作，请先发布或取得使用权。</small>
+      </template>
       <p
         :class="problem ? 'warning' : 'match'"
         role="status"
       >
         {{
           problem ||
+            (manual ? "已核对接口、取值来源和完成条件" : "") ||
             (main ? "2 个锚点均已匹配" : "已固定主动作版本，发布时复核锚点")
         }}
       </p>
@@ -393,7 +535,10 @@ defineExpose({
               :name="active.type"
             />
           </h2>
-          <div class="field">
+          <div
+            v-if="!manual"
+            class="field"
+          >
             数据来源<small>{{
               fixed(active) ? "本轮企微绑定" : types[active.type].input
             }}</small>
@@ -436,8 +581,17 @@ defineExpose({
             >
             必填
           </label>
+          <ButtonBinding
+            v-if="manual && active.type === 'button'"
+            :key="active.id"
+            :item="active"
+            :template="model"
+            :operations="operations"
+            :read-only="readOnly"
+            @locate="locate"
+          />
           <label
-            v-if="active.type === 'button' && !fixed(active)"
+            v-else-if="active.type === 'button' && !fixed(active)"
             class="field"
           >按钮操作
             <select
@@ -456,6 +610,12 @@ defineExpose({
           </div>
           <small v-if="fixed(active)">由终端填写并提交，保留“绑定码”和“提交”识别标识。</small>
           <small v-else-if="binding && active.type !== 'button'">附加字段只在本页使用，保持选填以便终端自动提交。</small>
+          <small v-else-if="manual">组件标识 · {{ active.id
+          }}<template v-if="active.type !== 'button'">
+            ·
+            {{
+              referencesTo(model, active.id).join("、") || "仅本页使用"
+            }}</template></small>
           <small v-else>{{ types[active.type].host }} ·
             {{ types[active.type].result }}</small>
           <div

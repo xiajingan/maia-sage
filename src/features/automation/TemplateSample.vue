@@ -7,6 +7,8 @@ defineProps<{
   active?: boolean;
   simulated?: boolean;
   relogin?: boolean;
+  multiline?: boolean;
+  primary?: boolean;
 }>();
 </script>
 <template>
@@ -25,7 +27,12 @@ defineProps<{
     <template v-if="item.type === 'input'">
       <span>{{ relogin && item.reloginLabel ? item.reloginLabel : item.label
       }}{{ item.required && !item.reloginLabel ? "（必填）" : "" }}</span>
-      <span class="field-preview">{{ item.placeholder }}</span>
+      <span
+        class="field-preview"
+        :class="{ multiline }"
+      >{{
+        item.placeholder
+      }}</span>
     </template>
     <span
       v-else-if="item.type === 'checkbox'"
@@ -37,7 +44,11 @@ defineProps<{
     <span
       v-else-if="item.type === 'button'"
       :class="
-        item.action === 'bind' ? 'mobile-primary binding-submit' : 'field-preview local-button'
+        primary
+          ? 'mobile-primary'
+          : item.action === 'bind'
+            ? 'mobile-primary binding-submit'
+            : 'field-preview local-button'
       "
     >{{ item.label }}</span>
     <span
@@ -115,6 +126,9 @@ button.sample[draggable="true"] {
   padding: var(--space-2);
   min-block-size: var(--touch-target);
   color: var(--color-muted);
+}
+.field-preview.multiline {
+  min-block-size: calc(3 * var(--touch-target));
 }
 .local-button {
   color: var(--color-action);

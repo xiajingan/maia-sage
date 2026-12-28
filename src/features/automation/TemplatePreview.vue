@@ -22,6 +22,36 @@ function changeMode(value: string) {
   code.value = "";
   confirmed.value = false;
 }
+const scenario = ref("工作台");
+const output = ref("");
+const index = ref(0);
+function resetFollowup(value: string) {
+  scenario.value = value;
+  index.value = 0;
+  output.value = "";
+  run.value++;
+}
+function simulate(button: string, values: Map<string, string | boolean>) {
+  const binding = props.template.bindings?.find((b) => b.button === button);
+  if (!binding) return;
+  const value = values.get(binding.inputs.notes.split(".")[0]!);
+  const checked =
+    values.get(binding.inputs.needsFollowUp.split(".")[0]!) === true;
+  if (typeof value !== "string" || !value.trim()) {
+    output.value = "请填写跟进内容。";
+    return;
+  }
+  const done = props.template.completion?.button === button;
+  output.value =
+    (done
+      ? "模拟提交成功 · followup.submitted"
+      : "模拟保存成功 · followup.saved") +
+    " · " +
+    value.trim() +
+    " · 需要后续跟进 " +
+    checked;
+  if (done) index.value++;
+}
 const actor = ref("本人");
 const phase = ref<"contact" | "text" | "report" | "timeout">("contact");
 const results = ref<string[]>([]);
@@ -95,6 +125,58 @@ function advance() {
         </TemplateDevice>
       </section>
     </div>
+    <section
+      v-else-if="template.purpose === 'customer_followup'"
+      class="asset-panel"
+    >
+      <small>仅使用示例客户。不会写入真实记录。</small>
+      <div class="actions">
+        <button
+          v-for="mode in ['工作台', '聊天侧栏', '客户不符', '失去权限', 'Celt']"
+          :key="mode"
+          :aria-pressed="scenario === mode"
+          @click="resetFollowup(mode)"
+        >
+          {{ mode }}
+        </button>
+        <button @click="resetFollowup(scenario)">
+          重新开始
+        </button>
+      </div>
+      <h2>{{ template.name }} · 已提交 {{ index }} / 2</h2>
+      <div class="asset-panel preview">
+        <TemplateDevice
+          :name="template.name"
+          :host="scenario"
+        >
+          <p v-if="scenario === '客户不符'">
+            请进入对应客户的聊天侧栏。
+          </p>
+          <p v-else-if="scenario === '失去权限'">
+            请重新验证账号权限。
+          </p>
+          <p v-else-if="scenario === 'Celt'">
+            仅允许本人填写，不能自动提交。
+          </p>
+          <p v-else-if="index === 2">
+            所有客户已提交。
+          </p>
+          <template v-else>
+            <strong>当前客户 · {{ index ? "周宁" : "林晓" }}</strong>
+            <TemplateFields
+              :key="run + '-' + index"
+              :items="template.components"
+              manual
+              :completion="template.completion?.button"
+              @invoke="simulate"
+            />
+          </template>
+        </TemplateDevice>
+      </div>
+      <p role="status">
+        {{ output }}
+      </p>
+    </section>
     <div
       v-else
       class="asset-panel"

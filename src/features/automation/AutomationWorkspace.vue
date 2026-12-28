@@ -20,7 +20,7 @@ import {
   type ListPosition,
 } from "../../ui/pagination-focus";
 import AssetEditor from "./AssetEditor.vue";
-import { presetPurpose, versionLabel } from "./definition";
+import { presetPurpose, versionLabel, taskAvailable } from "./definition";
 import "./automation.css";
 
 const props = defineProps<{
@@ -88,6 +88,7 @@ function open(target: string) {
 function describe(item: Asset) {
   const d = item.definition;
   if ("mainAction" in d) {
+    if(d.purpose==="customer_followup")return "客户跟进 · 本人填写";
     const ref = d.mainAction;
     if (!ref) return "尚未指定主动作";
     const action = directory.result.value?.items.find(
@@ -224,7 +225,7 @@ onMounted(() =>
         v-if="items.length"
         :columns="{
           identity: '名称',
-          type: kind === 'template' ? '企业微信 · 主动作' : '类型',
+          type: kind === 'template' ? '企业微信 · 执行方式' : '类型',
           version: '正式版本',
           sharing: '使用范围',
         }"
@@ -300,7 +301,7 @@ onMounted(() =>
               label="交付失败"
             />
             <StatusText
-              v-else-if="item.delivery === 'ready'"
+              v-else-if="item.delivery === 'ready' || taskAvailable(item)"
               tone="success"
               label="可用"
             />

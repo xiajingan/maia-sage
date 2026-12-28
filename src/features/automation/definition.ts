@@ -1,4 +1,10 @@
-import type { Asset, Definition, Template } from "../../api/automation";
+import { followupIssue } from "./followup";
+import type {
+  Asset,
+  Definition,
+  Template,
+  Operation,
+} from "../../api/automation";
 import type { Action, Resource } from "../actions/action-flow";
 import type { AssetKind } from "./route";
 
@@ -43,15 +49,22 @@ export function versionLabel(asset: Asset) {
   return asset.version ? "v" + asset.version : "未发布";
 }
 
-export function templateIssue(template: Template, compatible: boolean) {
+export function templateIssue(
+  template: Template,
+  compatible: boolean,
+  operations: Operation[] = [],
+) {
   if (!template.name.trim()) return "请填写模板名称。";
-  if (!template.mainAction) return "请选择已发布的主动作。";
+  if (!template.mainAction && template.purpose !== "customer_followup")
+    return "请选择已发布的主动作。";
   if (template.components.length > 12) return "每页最多添加 12 个组件。";
   if (
     new Set(template.components.map((c) => c.id)).size !==
     template.components.length
   )
     return "组件标识不能重复。";
+  if (template.purpose === "customer_followup")
+    return followupIssue(template, operations);
   const binding = isBindingTemplate(template);
   for (const item of template.components) {
     if (item.type === "contact" || item.type === "text") {
@@ -123,6 +136,21 @@ export function published(item: Asset) {
     ? (item.publishedDefinition ??
         (!item.hasDraft ? item.definition : undefined))
     : undefined;
+}
+export function taskAvailable(asset: Asset) {
+  const version = published(asset);
+  if (
+    !version ||
+    !("components" in version) ||
+    asset.id === bindingTemplateId ||
+    isBindingTemplate(version)
+  )
+    return false;
+  return version.purpose === "customer_followup"
+    ? version.mode === "manual" &&
+        version.mainAction === null &&
+        asset.delivery === "none"
+    : !!version.mainAction && asset.delivery === "ready";
 }
 export function references(items: Asset[]) {
   const actions: Action[] = [],

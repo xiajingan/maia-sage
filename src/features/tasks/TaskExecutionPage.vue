@@ -8,25 +8,38 @@ import type { createTaskExecutionPage } from "./task-execution-page";
 
 // Older executions have only the two original anchors.
 const legacyLayout = [
-  {id: "contact", type: "contact", version: 1, label: ""},
-  {id: "text", type: "text", version: 1, label: ""},
+  { id: "contact", type: "contact", version: 1, label: "" },
+  { id: "text", type: "text", version: 1, label: "" },
 ] as const;
 const props = defineProps<{
   page: ReturnType<typeof createTaskExecutionPage>;
   name?: GetWecomAccountProfileResponse["name"];
   marker?: string;
 }>();
+const followup = computed(() => props.page.followup);
+const form = computed(() => followup.value.form.value);
+function latest(id: string) {
+  const value = form.value?.values[id];
+  if (!value) return "";
+  return "value" in value ? value.value : value.checked ? "已勾选" : "未勾选";
+}
 const task = computed(() => props.page.task.value);
 const action = computed(() => props.page.action.value);
 const anchor = computed(() => taskAnchor(action.value));
 const guidance = computed(() => {
-  if (!task.value || props.page.busy.value || props.page.message.value) return "";
+  if (!task.value || props.page.busy.value || props.page.message.value)
+    return "";
   if (anchor.value) return anchor.value.guidance(task.value);
-  if (task.value.waitingReason === "occupied") return "正在完成上一位联系人的操作，请稍候。";
-  if (task.value.waitingReason === "review") return "上一次操作的结果待核实，请勿重复操作。";
-  if (task.value.waitingReason === "wrong_host") return "请进入对应客户的聊天侧栏。";
-  if (task.value.step === "none") return task.value.stage === "preparing"
-    ? "本轮打开会话入口暂不可用。请刷新当前任务，或查看任务执行结果。" : "等待本轮填入许可。";
+  if (task.value.waitingReason === "occupied")
+    return "正在完成上一位联系人的操作，请稍候。";
+  if (task.value.waitingReason === "review")
+    return "上一次操作的结果待核实，请勿重复操作。";
+  if (task.value.waitingReason === "wrong_host")
+    return "请进入对应客户的聊天侧栏。";
+  if (task.value.step === "none")
+    return task.value.stage === "preparing"
+      ? "本轮打开会话入口暂不可用。请刷新当前任务，或查看任务执行结果。"
+      : "等待本轮填入许可。";
   return task.value.recipientKind === "internal"
     ? "当前侧边栏不能核实内部成员身份，已停止自动填入和发送。"
     : "本轮操作暂不可用，请查看任务执行结果。";
@@ -55,13 +68,103 @@ const guidance = computed(() => {
         </button>
       </header>
       <article
-        v-if="task"
+        v-if="form"
+        class="mobile-card mobile-task"
+        aria-label="客户跟进记录"
+      >
+        <div class="mobile-between">
+          <h2>{{ form.name }}</h2>
+          <span class="mobile-stage">本人填写</span>
+        </div>
+        <p class="mobile-label">
+          执行账号 · <MemberProfileName :grant="name" />
+        </p>
+        <p
+          v-if="followup.paused.value"
+          role="status"
+        >
+          正在核对当前客户…
+        </p>
+        <p
+          v-else-if="!form.enabled"
+          role="status"
+        >
+          {{
+            form.waitingReason === "wrong_host"
+              ? "请进入对应客户的聊天侧栏。"
+              : "当前记录正在核对，请等待任务更新。"
+          }}
+        </p>
+        <template v-else>
+          <p class="mobile-target">
+            当前客户 · <strong>{{ form.recipient }}</strong>
+          </p>
+          <TemplateFields
+            :key="form.taskId + '/' + form.executionId"
+            v-model="followup.fields.value"
+            manual
+            :items="form.components"
+            :completion="followup.completion.value"
+            :disabled="followup.locked.value"
+            @edit="followup.edit"
+            @invoke="followup.submit($event)"
+          />
+          <p
+            role="status"
+            class="mobile-label mobile-hint"
+          >
+            {{
+              followup.busy.value ? "正在核对写入结果…" : followup.message.value
+            }}
+          </p>
+          <template v-if="followup.conflict.value">
+            <h3>最新草稿</h3>
+            <template
+              v-for="item in form.components"
+              :key="item.id"
+            >
+              <p
+                v-if="form.values[item.id]"
+                class="mobile-message"
+              >
+                {{ item.label }} · {{ latest(item.id) }}
+              </p>
+            </template>
+            <button
+              type="button"
+              :disabled="followup.busy.value"
+              @click="followup.resolve(false)"
+            >
+              使用最新草稿
+            </button>
+            <button
+              type="button"
+              :disabled="followup.busy.value"
+              @click="followup.resolve(true)"
+            >
+              保留本页编辑
+            </button>
+          </template>
+          <button
+            v-else-if="followup.pending.value"
+            type="button"
+            :disabled="followup.busy.value"
+            @click="followup.submit(followup.pending.value.buttonId, true)"
+          >
+            核对原请求
+          </button>
+        </template>
+      </article>
+      <article
+        v-else-if="task"
         class="mobile-card mobile-task"
         aria-label="当前执行"
       >
         <div class="mobile-between">
           <h2>{{ task.name }}</h2>
-          <span class="mobile-stage">{{ task.stage === "preparing" ? "准备执行" : "执行中" }}</span>
+          <span class="mobile-stage">{{
+            task.stage === "preparing" ? "准备执行" : "执行中"
+          }}</span>
         </div>
         <p class="mobile-label">
           执行账号 · <MemberProfileName :grant="name" />
@@ -109,7 +212,9 @@ const guidance = computed(() => {
                 class="mobile-primary primary"
                 :data-component-id="task.componentId"
                 :data-anchor="action === 'sidebar_draft' ? action : undefined"
-                :aria-label="action === 'sidebar_draft' ? anchor?.label(task) : undefined"
+                :aria-label="
+                  action === 'sidebar_draft' ? anchor?.label(task) : undefined
+                "
                 @click="page.fillDraft()"
               >
                 {{ task.buttonLabel }}
@@ -122,7 +227,13 @@ const guidance = computed(() => {
           role="status"
           class="mobile-label mobile-hint"
         >
-          {{ page.busy.value ? (task.stage === "preparing" ? "正在打开会话…" : "正在填入聊天输入框…") : page.message.value || guidance }}
+          {{
+            page.busy.value
+              ? task.stage === "preparing"
+                ? "正在打开会话…"
+                : "正在填入聊天输入框…"
+              : page.message.value || guidance
+          }}
         </p>
       </article>
     </main>

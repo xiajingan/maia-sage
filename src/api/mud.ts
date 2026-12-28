@@ -83,6 +83,10 @@ import {
   startWecomAccountAuthorization,
   completeWecomAccountAuthorization,
   getWecomAccountStatus,
+  invokeTemplateOperation,
+  listTemplateOperations,
+  type InvokeTemplateOperationData,
+  type InvokeTemplateOperationResponse,
   getWecomTaskExecution,
   getWecomAccountProfile,
   type GetWecomAccountProfileData,
@@ -147,6 +151,8 @@ import {
   WecomAccountAuthorizeViewSchema,
   WecomAccountCompleteViewSchema,
   WecomAccountStatusViewSchema,
+  CatalogSchema,
+  InvocationResultSchema,
   WecomTaskExecutionViewSchema,
   WecomAccountProfileViewSchema,
   WecomTaskStepViewSchema,
@@ -446,6 +452,7 @@ export interface AccountResourceApi {
   ): Promise<GetWorkAccountNameConfigResponses[200]>;
 }
 export interface TaskExecutionApi extends Pick<WecomAccountApi, "startWecomAccountAuthorization" | "completeWecomAccountAuthorization" | "getWecomAccountProfile"> {
+  invokeTemplateOperation(body:InvokeTemplateOperationData["body"],csrfToken:string,signal:AbortSignal):Promise<InvokeTemplateOperationResponse>;
   getWecomTaskExecution(body: GetWecomTaskExecutionData["body"], signal: AbortSignal): Promise<GetWecomTaskExecutionResponse>;
   launchWecomTaskStep(body: LaunchWecomTaskStepData["body"], signal: AbortSignal): Promise<LaunchWecomTaskStepResponse>;
   confirmWecomTaskStep(body: ConfirmWecomTaskStepData["body"], signal: AbortSignal): Promise<ConfirmWecomTaskStepResponse>;
@@ -583,6 +590,7 @@ export function createMudApi(
     },
   }
   const assets:AutomationApi={
+    operations(token,workspaceId,signal){return workRead(listTemplateOperations({...workOptions(token,signal),query:{workspaceId}}),CatalogSchema)},
     list(token,workspaceId,signal){return workRead(listAutomationAssets({...workOptions(token,signal),query:{workspaceId}}),AutomationListSchema)},
     save(token,body,signal){return workRead(saveAutomationDraft({...workOptions(token,signal),body}),AutomationAssetSchema)},
     publish(token,body,signal){return workRead(publishAutomationAsset({...workOptions(token,signal),body}),AutomationAssetSchema)},
@@ -1072,6 +1080,11 @@ export function createMudApi(
         }),
         BindingPageCompleteViewSchema,
       );
+    },
+    async invokeTemplateOperation(body,csrfToken,signal){
+      return read<InvokeTemplateOperationResponse>(await invokeTemplateOperation({
+        client,body,headers:{...wecomPageHeader().headers,"X-Maia-CSRF":csrfToken},credentials:"include",cache:"no-store",signal:requestSignal(signal),
+      }),InvocationResultSchema);
     },
     async getWecomTaskExecution(body, signal) {
       const result = await getWecomTaskExecution({

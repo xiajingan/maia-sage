@@ -30,6 +30,7 @@ import {
   copyIssue,
   newDefinition,
   presetPurpose,
+  taskAvailable,
   isBindingTemplate,
   published,
   references,
@@ -80,6 +81,14 @@ const baseline = ref(JSON.stringify(draft.value));
 const template = computed(() =>
   "components" in draft.value ? draft.value : undefined,
 );
+const catalog=useWorkspaceRead<Awaited<ReturnType<AutomationApi["operations"]>>>(session,workspaceId);
+function refreshCatalog(){
+  return catalog.read((token,signal)=>assets.operations(token,workspaceId,signal));
+}
+watch(()=>template.value?.purpose,(purpose)=>{
+  if(purpose==="customer_followup")void refreshCatalog();
+  else catalog.clear();
+},{immediate:true});
 const flow = computed({
   get: () => ("steps" in draft.value ? draft.value : undefined),
   set: (v) => {
@@ -698,7 +707,7 @@ function restore() {
             <button
               v-if="template && record?.version && !systemOnly"
               class="primary"
-              :disabled="locked || busy || dirty || record.delivery !== 'ready'"
+              :disabled="locked || busy || dirty || !taskAvailable(record)"
               @click="emit('task', record.id, record.version)"
             >
               创建任务
@@ -749,9 +758,15 @@ function restore() {
       ref="canvas"
       v-model:selection="selection"
       :model-value="template"
+      :can-choose-purpose="!record"
+      :operations="catalog.result.value?.operations??[]"
+      :loading="catalog.busy.value"
+      :failed="!!catalog.failure.value"
       :read-only="!editable || locked"
       :can-open="!!record && !locked"
       :actions="directory.actions"
+      @reload="refreshCatalog"
+      @update:model-value="draft=$event"
       @open="openAction"
     />
     <template v-if="flow">
@@ -866,6 +881,9 @@ function restore() {
               (record?.version ?? 0) + 1
             }}。已提交任务继续使用原版本。
           </p>
+          <p v-if="template?.purpose==='customer_followup'">
+            仅本人填写。保存保留当前客户，收到正式提交回执后进入下一位。
+          </p>
           <p v-if="template?.mainAction">
             主动作 {{ template.mainAction.id }} · v{{
               template.mainAction.version
@@ -882,7 +900,9 @@ function restore() {
                   record.sharedUserIds.length +
                   " 人可以使用并复制新版本。"
                 : "仅自己可用。"
-            }}系统将检查依赖，任务所需的签名交付由平台处理。
+            }}<template v-if="template?.purpose!=='customer_followup'">
+              系统将检查依赖，任务所需的签名交付由平台处理。
+            </template>
           </p>
         </template>
         <template v-else-if="dialog === 'share'">

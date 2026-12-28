@@ -4,7 +4,7 @@ import ListToolbar from "../../ui/ListToolbar.vue";
 import StatusText from "../../ui/StatusText.vue";
 import RecordTable from "../../ui/RecordTable.vue";
 import RecordRow from "../../ui/RecordRow.vue";
-import { ref, onMounted, onScopeDispose, watch } from "vue";
+import { computed, ref, onMounted, onScopeDispose, watch } from "vue";
 import Dialog from "primevue/dialog";
 import type { AutomationApi } from "../../api/automation";
 import type { ExecutionApi } from "../../api/execution-tasks";
@@ -12,6 +12,7 @@ import type { AccountResourceApi } from "../../api/mud";
 import type { createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import CursorPagination from "../../ui/CursorPagination.vue";
+import CancelFollowup from "./CancelFollowup.vue";
 import CreateExecutionTask from "./CreateExecutionTask.vue";
 import "../automation/automation.css";
 
@@ -34,21 +35,56 @@ const detail = useWorkspaceRead<Awaited<ReturnType<ExecutionApi["detail"]>>>(
 const creating = ref(!!props.templateChoice);
 const selected = ref("");
 const cursor = ref<string>();
+const manual = computed(
+  () => detail.result.value?.purpose === "customer_followup",
+);
+const active = (status: string) =>
+  ["queued", "running", "needs_attention"].includes(status);
+function refresh() {
+  void load(cursor.value, true);
+  if (selected.value) void open(selected.value, true);
+}
 const phases = {
+  cancelled: "已取消",
+  expired: "已到期",
+  partial_success: "部分完成",
   queued: "排队中",
   running: "执行中",
   completed: "已交接",
   failed: "交接失败",
   needs_attention: "需关注",
 };
+function phaseLabel(
+  status: keyof typeof phases,
+  followup: boolean,
+  stopReason?: "expired" | "cancelled",
+) {
+  if (!followup) return phases[status];
+  const label =
+    status === "completed"
+      ? "已提交"
+      : status === "failed"
+        ? "未完成"
+        : phases[status];
+  return stopReason && label !== phases[stopReason]
+    ? label + " · " + phases[stopReason]
+    : label;
+}
 const phaseTones = {
+  cancelled: "neutral",
+  expired: "neutral",
+  partial_success: "warning",
   queued: "neutral",
   running: "info",
   completed: "success",
   failed: "danger",
   needs_attention: "warning",
 } as const;
-const sentTones = { unknown: "neutral", sent: "success", not_sent: "warning" } as const;
+const sentTones = {
+  unknown: "neutral",
+  sent: "success",
+  not_sent: "warning",
+} as const;
 const sent = { unknown: "未知", sent: "已发出", not_sent: "未发出" };
 const createdId = ref("");
 function load(next?: string, retain = false) {
@@ -84,12 +120,16 @@ watch([tasks.busy, tasks.result, detail.busy, detail.result, selected], () => {
   const refreshDetails =
     selected.value &&
     !detail.failure.value &&
-    (current?.status !== "completed" ||
+    !!current &&
+    (active(current.status) ||
+      current.pendingConfirmation ||
       (remainingChecks > 0 &&
         current.items.some((item) => item.sendStatus === "unknown")));
   const refreshList =
     !tasks.failure.value &&
-    tasks.result.value?.items.some((t) => t.status !== "completed");
+    tasks.result.value?.items.some(
+      (t) => active(t.status) || t.pendingConfirmation,
+    );
   if (
     !tasks.busy.value &&
     !detail.busy.value &&
@@ -118,7 +158,11 @@ onMounted(() => void load());
     />
     <ListToolbar
       label="任务列表"
-      :count="tasks.result.value ? '本页 ' + tasks.result.value.items.length + ' 项' : undefined"
+      :count="
+        tasks.result.value
+          ? '本页 ' + tasks.result.value.items.length + ' 项'
+          : undefined
+      "
     >
       <template #actions>
         <button
@@ -170,7 +214,12 @@ onMounted(() => void load());
     <template v-if="tasks.result.value">
       <RecordTable
         v-if="tasks.result.value.items.length"
-        :columns="{ identity: '执行模板', account: '账号', progress: '交接进度', date: '创建时间' }"
+        :columns="{
+          identity: '执行模板',
+          account: '账号',
+          progress: '完成进度',
+          date: '创建时间',
+        }"
         stacked
         aria-label="任务清单"
       >
@@ -191,9 +240,16 @@ onMounted(() => void load());
           </template>
           <template #progress>
             <StatusText
-              :label="phases[task.status]"
+              :label="
+                phaseLabel(
+                  task.status,
+                  task.purpose === 'customer_followup',
+                  task.stopReason,
+                )
+              "
               :tone="phaseTones[task.status]"
-            /> · {{ task.completedCount }} /
+            />
+            · {{ task.completedCount }} /
             {{ task.targetCount }}
           </template>
           <template #date>
@@ -220,7 +276,7 @@ onMounted(() => void load());
     visible
     modal
     class="asset-dialog"
-    header="任务交接与发送状态"
+    :header="manual ? '客户跟进记录' : '任务交接与发送状态'"
     :draggable="false"
     @update:visible="
       selected = '';
@@ -247,12 +303,59 @@ onMounted(() => void load());
           }}
         </h2>
         <p>
-          账号 {{ detail.result.value.accountId }} · 已交接
+          账号 {{ detail.result.value.accountId }} ·
+          {{ manual ? "已提交" : "已交接" }}
           {{ detail.result.value.completedCount }} /
           {{ detail.result.value.targetCount }}
         </p>
+        <template v-if="manual">
+          <p>
+            <StatusText
+              :tone="phaseTones[detail.result.value.status]"
+              :label="
+                phaseLabel(
+                  detail.result.value.status,
+                  true,
+                  detail.result.value.stopReason,
+                )
+              "
+            />
+            <span v-if="detail.result.value.expiresAt">
+              · 截止到
+              {{
+                new Date(detail.result.value.expiresAt).toLocaleString("zh-CN")
+              }}</span>
+            <span v-if="detail.result.value.stoppedAt">
+              · 结束于
+              {{
+                new Date(detail.result.value.stoppedAt).toLocaleString("zh-CN")
+              }}</span>
+          </p>
+          <p
+            v-if="detail.result.value.pendingConfirmation"
+            role="status"
+          >
+            正在核对原提交结果。
+          </p>
+          <CancelFollowup
+            v-if="
+              active(detail.result.value.status) &&
+                !detail.result.value.stopReason
+            "
+            :key="selected"
+            :controller="controller"
+            :task-id="selected"
+            :execution="execution"
+            :workspace-id="workspaceId"
+            @refresh="refresh"
+          />
+        </template>
         <RecordTable
-          :columns="{ identity: '目标', handover: '交接状态', sent: '发送状态' }"
+          :columns="
+            manual
+              ? { identity: '目标', handover: '进度', sent: '跟进记录' }
+              : { identity: '目标', handover: '交接状态', sent: '发送状态' }
+          "
           stacked
           aria-label="逐位客户结果"
         >
@@ -265,19 +368,40 @@ onMounted(() => void load());
             </template>
             <template #handover>
               <StatusText
-                :label="phases[item.status]"
+                :label="phaseLabel(item.status, manual)"
                 :tone="phaseTones[item.status]"
               />
             </template>
             <template #sent>
+              <template v-if="manual">
+                <template v-if="item.followup">
+                  <p class="notes">
+                    {{ item.followup.notes }}
+                  </p>
+                  <small>{{
+                    item.followup.needsFollowUp
+                      ? "需要后续跟进"
+                      : "无需后续跟进"
+                  }}
+                    ·
+                    {{
+                      new Date(item.followup.submittedAt).toLocaleString(
+                        "zh-CN",
+                      )
+                    }}</small>
+                </template>
+                <span v-else>暂无可见记录</span>
+              </template>
               <StatusText
+                v-else-if="item.sendStatus"
                 :label="sent[item.sendStatus]"
                 :tone="sentTones[item.sendStatus]"
               />
             </template>
           </RecordRow>
         </RecordTable>
-        <small>已交接表示正文已填入聊天输入框。是否发出以发送状态为准。</small>
+        <small v-if="manual">仅展示已提交且有权查看的记录。草稿仅填写人可见。</small>
+        <small v-else>已交接表示正文已填入聊天输入框。是否发出以发送状态为准。</small>
       </template>
       <button
         :disabled="detail.busy.value"
@@ -288,3 +412,9 @@ onMounted(() => void load());
     </div>
   </Dialog>
 </template>
+<style scoped>
+.notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+</style>

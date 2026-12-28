@@ -17,7 +17,12 @@ import type { ExecutionApi, TaskSubmission } from "../../api/execution-tasks";
 import type { AccountResourceApi } from "../../api/mud";
 import { ApiFailure, type createSessionController } from "../../auth/session";
 import { useWorkspaceRead } from "../../auth/workspace-read";
-import { bindingTemplateId, isBindingTemplate, published } from "../automation/definition";
+import {
+  taskAvailable,
+  bindingTemplateId,
+  isBindingTemplate,
+  published,
+} from "../automation/definition";
 import { useWorkAccountNames } from "../contacts/work-account-names";
 import WecomName from "../contacts/WecomName.vue";
 import WecomRecipientPicker from "./WecomRecipientPicker.vue";
@@ -56,7 +61,12 @@ const key = (asset: Asset) => asset.id + ":" + asset.version;
 const options = computed(() =>
   (choices.result.value?.items ?? []).filter((item) => {
     const def = published(item);
-    return item.id !== bindingTemplateId && def && "components" in def && !isBindingTemplate(def);
+    return (
+      item.id !== bindingTemplateId &&
+      def &&
+      "components" in def &&
+      !isBindingTemplate(def)
+    );
   }),
 );
 const asset = computed(() =>
@@ -68,15 +78,18 @@ const template = computed(() =>
     ? definition.value
     : undefined,
 );
+const manual = computed(() => template.value?.purpose === "customer_followup");
+const deadline = ref("");
+const expiresAt = computed(() =>
+  deadline.value ? Date.parse(deadline.value) : undefined,
+);
 const accountList = computed(() => accounts.result.value?.accounts ?? []);
 const names = useWorkAccountNames(
   controller,
   () => props.getNameConfig,
   () => {
     const accountIds = accountList.value.map((a) => a.accountId);
-    return accountIds.length
-      ? { pageKey: "tasks", accountIds }
-      : undefined;
+    return accountIds.length ? { pageKey: "tasks", accountIds } : undefined;
   },
   () => [...(accountChoices.value?.querySelectorAll("ww-open-data") ?? [])],
 );
@@ -106,12 +119,14 @@ function markPending(id: string) {
   }
 }
 const ready = computed(() => {
-  if (!asset.value?.version || asset.value.delivery !== "ready" || locked.value)
+  if (!asset.value?.version || !taskAvailable(asset.value) || locked.value)
     return false;
   return (
-    !!template.value?.mainAction &&
-    !!text.value.trim() &&
-    text.value.length <= 1000 &&
+    (manual.value
+      ? !deadline.value || Number.isFinite(expiresAt.value)
+      : !!template.value?.mainAction &&
+        !!text.value.trim() &&
+        text.value.length <= 1000) &&
     accountList.value.some((a) => a.accountId === accountId.value) &&
     recipients.value.length > 0 &&
     recipients.value.length <= 32
@@ -146,6 +161,14 @@ watch(
 function review() {
   const item = asset.value;
   if (!ready.value || !item?.version || preview.value) return;
+  if (
+    manual.value &&
+    expiresAt.value !== undefined &&
+    expiresAt.value <= Date.now()
+  ) {
+    issue.value = "请选择晚于当前时间的截止时间。";
+    return;
+  }
   issue.value = "";
   const requestId = globalThis.crypto.randomUUID();
   preview.value = {
@@ -154,7 +177,11 @@ function review() {
     templateId: item.id,
     templateVersion: item.version,
     targetIds: recipients.value.map((r) => r.targetId),
-    text: text.value,
+    ...(manual.value
+      ? expiresAt.value === undefined
+        ? {}
+        : { expiresAt: expiresAt.value }
+      : { text: text.value }),
   };
 }
 async function submit() {
@@ -290,10 +317,10 @@ onMounted(() => {
             v-for="option in options"
             :key="key(option)"
             :value="key(option)"
-            :disabled="option.delivery !== 'ready'"
+            :disabled="!taskAvailable(option)"
           >
             {{ published(option)?.name }} · v{{ option.version
-            }}{{ option.delivery === "ready" ? "" : " · 尚不可交付" }}
+            }}{{ taskAvailable(option) ? "" : " · 尚不可交付" }}
           </option>
         </select>
       </label>
@@ -315,7 +342,7 @@ onMounted(() => {
         没有可选正式版本，请先发布或取得使用权。
       </p>
       <p
-        v-else-if="selectedKey && (!asset || asset.delivery !== 'ready')"
+        v-else-if="selectedKey && (!asset || !taskAvailable(asset))"
         role="alert"
       >
         原版本已不可用，请重新选择。
@@ -328,16 +355,25 @@ onMounted(() => {
         :search="execution.recipients"
         :disabled="locked"
       />
-      <label>消息正文<textarea
-        v-model="text"
-        rows="4"
-        maxlength="1000"
-        required
-      />
-      </label>
-      <small>正文将对
-        {{ recipients.length }}
-        位目标分别使用。终端未就绪时任务会排队。</small>
+      <template v-if="manual">
+        <label>截止时间（可选，本地时间）<input
+          v-model="deadline"
+          type="datetime-local"
+        ></label>
+        <small>执行账号本人在企微逐位填写，无需终端在线。到期后删除未提交的草稿，保留已提交记录。</small>
+      </template>
+      <template v-else>
+        <label>消息正文<textarea
+          v-model="text"
+          rows="4"
+          maxlength="1000"
+          required
+        />
+        </label>
+        <small>正文将对
+          {{ recipients.length }}
+          位目标分别使用。终端未就绪时任务会排队。</small>
+      </template>
     </fieldset>
     <p
       v-if="issue"
@@ -374,7 +410,15 @@ onMounted(() => {
     <div class="asset-panel">
       <h2>{{ definition?.name }} · v{{ asset?.version }}</h2>
       <template v-if="template">
-        <p>
+        <p v-if="manual">
+          执行账号 {{ preview.accountId }} · 本人填写 ·
+          {{
+            preview.expiresAt
+              ? "截止到 " + new Date(preview.expiresAt).toLocaleString("zh-CN")
+              : "未设截止时间"
+          }}
+        </p>
+        <p v-else>
           执行账号 {{ preview.accountId }} · 主动作
           {{ template.mainAction?.id }} v{{ template.mainAction?.version }}
         </p>
@@ -395,22 +439,40 @@ onMounted(() => {
           aria-label="首位目标 H5 预览"
         >
           <small>首位目标 H5 预览</small>
-          <TemplateFields :items="template.components">
+          <p v-if="manual">
+            当前客户 · {{ recipients[0]?.label }}
+          </p>
+          <TemplateFields
+            :items="template.components"
+            :manual="manual"
+            :completion="template.completion?.button"
+            :disabled="manual"
+          >
             <template #contact>
               <p class="message">
                 {{ recipients[0]?.label }}
               </p>
-              <small>{{ template.components.find(item => item.type === "contact")?.label }}</small>
+              <small>{{
+                template.components.find((item) => item.type === "contact")
+                  ?.label
+              }}</small>
             </template>
             <template #text>
               <p class="message">
                 {{ preview.text }}
               </p>
-              <small>{{ template.components.find(item => item.type === "text")?.label }}</small>
+              <small>{{
+                template.components.find((item) => item.type === "text")?.label
+              }}</small>
             </template>
           </TemplateFields>
         </section>
-        <p>确认后任务将进入执行队列，可能向上述客户发送消息。</p>
+        <p v-if="manual">
+          每位客户提交后进入下一位。仅展示本人有权查看的正式记录。
+        </p>
+        <p v-else>
+          确认后任务将进入执行队列，可能向上述客户发送消息。
+        </p>
       </template>
     </div>
     <template #footer>

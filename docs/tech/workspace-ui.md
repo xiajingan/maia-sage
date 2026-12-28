@@ -74,13 +74,19 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 
 [资产目录](../../src/features/automation/AutomationWorkspace.vue)与[编辑器](../../src/features/automation/AssetEditor.vue)共用 Mud 生成的资产接口、本人草稿修订和正式版本。主动作、子动作和资源均按正式版本引用。编辑器沿用多步动作与图片区域控件。个人草稿保存、发布确认、共享及另存均由 Mud 核权。共享选择成员即允许使用和完整复制，另存要求改名，先预览再按摘要确认。已撤回的共享不影响个人副本。
 
-[模板编排](../../src/features/automation/TemplateCanvas.vue)沿用[交互原型](../../../docs/iterations/2026-12-plugin-action/execution-template.html)。组件按受信目录固定映射到目标与正文，文案和顺序可以调整。完整页面、工作台和聊天侧栏使用同一个[手机画布](../../src/features/automation/TemplateDevice.vue)和[组件示例](../../src/features/automation/TemplateSample.vue)。拖动或在配置面板移动组件。窄屏用全屏配置，点击完成后回到画布。模拟运行可查看本人和 Celt 路径，不访问实际账号。正式任务的交接和发送结果分别展示。见 [TC-SAGE-017](../test-cases/TC-SAGE-017.md)。
+[模板编排](../../src/features/automation/TemplateCanvas.vue)沿用[交互原型](../../../docs/iterations/2026-12-plugin-action/execution-template.html)。单聊组件按受信目录固定映射到目标与正文，文案和顺序可以调整。完整页面、工作台和聊天侧栏使用同一个[手机画布](../../src/features/automation/TemplateDevice.vue)和[组件示例](../../src/features/automation/TemplateSample.vue)。拖动或在配置面板移动组件。窄屏用全屏配置，点击完成后回到画布。模拟运行可查看本人和 Celt 路径，不访问实际账号。正式任务的交接和发送结果分别展示。见 [TC-SAGE-017](../test-cases/TC-SAGE-017.md)。
 
-[创建任务](../../src/features/tasks/CreateExecutionTask.vue)从已签名的正式模板选择版本，在 Mint 的 `execution-tasks/options` 中按游标读取 `accounts`。模板入口预选之前指定的正式版本，若不再可用需重新选择。
+客户跟进采用本人填写模式。新建模板可一次加入跟进内容、复选框、保存和提交按钮。在[按钮配置](../../src/features/automation/ButtonBinding.vue)按当前工作空间的接口目录选用操作与兼容的组件输出。保存与提交共用同一组来源，唯一的完成条件是收到提交成功回执。重排按组件 ID 保留引用，删除前显示受影响的按钮。草稿可缺少映射，发布前需修复。模拟预览使用本地示例，不调用业务写入。
 
-[客户选择](../../src/features/tasks/WecomRecipientPicker.vue)按账号搜索外部客户，显示姓名、备注和稳定标识。同一账号在搜索和翻页时保留选择，切换账号即清空并丢弃旧请求。手动选择 1 至 32 个目标，核对正文、目标顺序、模板与主动作版本后确认一次。提交中锁住表单，结果未知时提示核对任务列表，禁止自动重发。会话存储仅按根空间和用户隔离保存请求号。见 [TC-SAGE-016](../test-cases/TC-SAGE-016.md)。
+[创建任务](../../src/features/tasks/CreateExecutionTask.vue)从可用的正式模板选择版本。单聊要求已签名交付，跟进使用无主动作的纯人工版本（含预置模板 34）。两者均在 Mint 的 `execution-tasks/options` 中按游标读取 `accounts`。模板入口预选之前指定的正式版本，若不再可用需重新选择。
 
-[任务页](../../src/features/tasks/ExecutionTasks.vue)位于 `/workspaces/:workspaceId/tasks`。GET 与 POST 均使用 `/api/mint/v1/execution-tasks`，提交账号、有序目标、模板 ID 与版本、正文、请求号，省去类型字段。详情弹窗按任务 ID 查询，展示逐位客户的交接进度与发送状态。已交接只表示正文进入聊天输入框。
+[客户选择](../../src/features/tasks/WecomRecipientPicker.vue)按账号搜索外部客户，显示姓名、备注和稳定标识。同一账号在搜索和翻页时保留选择，切换账号即清空并丢弃旧请求。手动选择 1 至 32 个目标，核对目标顺序、模板版本后确认一次。单聊额外核对正文和主动作版本，跟进可指定截止时间。提交中锁住表单，结果未知时提示核对任务列表，禁止自动重发。会话存储仅按根空间和用户隔离保存请求号。见 [TC-SAGE-016](../test-cases/TC-SAGE-016.md)。
+
+[任务页](../../src/features/tasks/ExecutionTasks.vue)位于 `/workspaces/:workspaceId/tasks`。GET 与 POST 均使用 `/api/mint/v1/execution-tasks`，提交账号、有序目标、模板 ID 与版本、请求号，省去类型字段。单聊提交正文，详情分别展示交接进度与发送状态。已交接只表示正文进入聊天输入框。
+
+跟进任务省略正文。详情显示已提交且授权可见的记录、固定分母、截止时间与停止原因。[取消确认](../../src/features/tasks/CancelFollowup.vue)展示服务端预览的草稿数，按预览版本确认，冲突重读后再次核对。取消或到期后保留已提交的记录。
+
+[跟进填写](../../src/features/tasks/followup-page.ts)从同一执行观察器的 `currentForm` 读取已保存值。工作台直接读取本人当前项，侧栏经宿主确认客户后再读取并在写入前复核。轮询同项保留本地编辑，版本冲突时并列显示最新草稿供本人选择。换项、客户不符、失权或结束后清除。写入只带冻结映射所需输出，未勾选传 `false`。防伪头来自当前视图。未知结果只允许显式核对原请求，草稿和防伪材料不写入浏览器存储。
 
 ## 列表查询范围
 

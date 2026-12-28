@@ -5,16 +5,25 @@ const props = defineProps<{
   items: Readonly<Template["components"]>;
   disabled?: boolean;
   binding?: boolean;
+  manual?: boolean;
+  completion?: string;
 }>();
-const values = ref(new Map<string, string | boolean>());
+const emit = defineEmits<{
+  invoke: [button: string, values: Map<string, string | boolean>];
+  edit: [];
+}>();
+const values = defineModel<Map<string, string | boolean>>({
+  default: () => new Map<string, string | boolean>(),
+});
 const feedback = ref("");
 const missing = ref<string[]>([]);
 function change(id: string, value: string | boolean) {
   feedback.value = "";
   missing.value = missing.value.filter((key) => key !== id);
   values.value.set(id, value);
+  emit("edit");
 }
-function validate() {
+function validate(button?: string) {
   missing.value = props.items
     .filter((item) => {
       if (!item.required) return false;
@@ -24,14 +33,22 @@ function validate() {
         : item.type === "checkbox" && value !== true;
     })
     .map((item) => item.id);
+  if (button && !missing.value.length) {
+    feedback.value = "";
+    emit("invoke", button, values.value);
+    return;
+  }
   feedback.value = missing.value.length
     ? "请补全标记的必填项。"
     : "本页填写已通过检查。";
 }
 function reset() {
   values.value.clear();
+  emit("edit");
   missing.value = [];
-  feedback.value = "已清空本页附加字段。";
+  feedback.value = props.manual
+    ? "已清空本页填写，未修改已保存的草稿。"
+    : "已清空本页附加字段。";
 }
 </script>
 <template>
@@ -62,8 +79,21 @@ function reset() {
         @change="change(item.id, ($event.target as HTMLInputElement).checked)"
       >
       <span>{{ item.label }}<small v-if="item.required">（必填）</small></span>
+      <textarea
+        v-if="manual && item.type === 'input'"
+        rows="5"
+        maxlength="2000"
+        :placeholder="item.placeholder"
+        autocomplete="off"
+        :disabled="disabled"
+        :required="item.required"
+        :value="String(values.get(item.id) ?? '')"
+        :aria-invalid="missing.includes(item.id)"
+        @input="change(item.id, ($event.target as HTMLTextAreaElement).value)"
+        @keydown.ctrl.enter.prevent="completion && validate(completion)"
+      />
       <input
-        v-if="item.type === 'input'"
+        v-else-if="item.type === 'input'"
         type="text"
         :aria-label="binding ? '附加输入 · ' + item.label : undefined"
         :placeholder="item.placeholder"
@@ -82,6 +112,16 @@ function reset() {
         item.type === "input" ? "请填写" : "请勾选"
       }}</small>
     </label>
+    <button
+      v-else-if="manual && item.type === 'button' && item.action === 'invoke'"
+      type="button"
+      class="local-action"
+      :class="{ 'primary mobile-primary': item.id === completion }"
+      :disabled="disabled"
+      @click="validate(item.id)"
+    >
+      {{ item.label }}
+    </button>
     <button
       v-else-if="
         item.type === 'button' &&
@@ -120,6 +160,7 @@ button.local-action {
 .local-field.check {
   display: flex;
 }
+.local-field textarea,
 .local-field input[type="text"] {
   font: inherit;
   color: var(--color-ink);

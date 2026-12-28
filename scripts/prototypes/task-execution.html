@@ -17,6 +17,15 @@
       </form>
     </section>
   </main>
+  <main id="followup" class="wecom-mobile-main" hidden>
+    <article class="mobile-card mobile-task">
+      <h2>客户跟进记录</h2><p id="recipient">当前客户 · 林晓</p>
+      <form id="feedback"><label>跟进内容（必填）<textarea rows="5" required maxlength="2000"></textarea></label>
+      <p><label><input type="checkbox"> 需要后续跟进</label></p>
+      <button type="button" id="save">保存草稿</button><button class="mobile-primary primary">提交并完成</button></form>
+      <p id="hint" role="status"></p>
+    </article>
+  </main>
   <main id="active" class="wecom-mobile-main" hidden>
     <header class="mobile-between mobile-task-head"><h1>当前任务</h1><button id="refresh" class="text-action">刷新当前任务</button></header>
     <article class="mobile-card mobile-task"><div class="mobile-between"><h2>发送客户消息</h2><span id="stage" class="mobile-stage">准备执行</span></div><p class="mobile-label">执行账号 · 林禾</p>
@@ -26,15 +35,18 @@
     </article>
   </main>
 </div>
-<nav aria-label="原型场景"><a href="#account">账号页</a> · <a href="#binding">首次绑定</a> · <a href="#relogin">重新核验</a> · <a href="#active">有任务</a> · <a href="#idle">无任务</a></nav>
+<nav aria-label="原型场景"><a href="#account">账号页</a> · <a href="#binding">首次绑定</a> · <a href="#relogin">重新核验</a> · <a href="#followup">客户跟进</a> · <a href="#active">有任务</a> · <a href="#idle">无任务</a></nav>
 <script>
 const byId = id => document.getElementById(id);
 function navigate() {
   byId('sample-form').reset();
+  byId('feedback').reset();
+  byId('recipient').textContent='当前客户 · 林晓';
+  byId('hint').textContent='';
   byId('code-title').textContent = location.hash === '#relogin' ? '重新核验绑定码' : '绑定码';
-  const view = location.hash === '#relogin' ? 'binding' : ['#binding', '#active'].includes(location.hash) ? location.hash.slice(1) : 'account';
+  const view = location.hash === '#relogin' ? 'binding' : ['#binding', '#active', '#followup'].includes(location.hash) ? location.hash.slice(1) : 'account';
   for (const id of ['account', 'binding', 'active']) byId(id).hidden = view !== id;
-  document.title = { binding: '账号绑定', active: '任务执行', account: '企微账号' }[view];
+  document.title = { followup:'客户跟进记录', binding: '账号绑定', active: '任务执行', account: '企微账号' }[view];
   byId('stage').textContent = '准备执行';
   byId('draft').hidden = true;
   byId('open').disabled = false;
@@ -46,6 +58,13 @@ byId('sample-form').onsubmit = event => {
   byId('outcome').textContent = '模拟提交完成，未发起真实绑定。';
 };
 byId('sample-form').onreset = () => { byId('outcome').textContent = ''; };
+byId('save').onclick=()=>{if(byId('feedback').reportValidity())byId('hint').textContent='草稿已保存，仍在当前客户。'};
+byId('feedback').onsubmit=event=>{
+  event.preventDefault();
+  byId('feedback').reset();
+  if(byId('recipient').textContent.includes('周宁'))location.hash='idle';
+  else {byId('recipient').textContent='当前客户 · 周宁';byId('hint').textContent='已提交上一位客户的记录。'}
+};
 addEventListener('hashchange', navigate);
 byId('refresh').onclick = () => { byId('guide').textContent = '已刷新当前任务。'; };
 byId('open').onclick = () => {
