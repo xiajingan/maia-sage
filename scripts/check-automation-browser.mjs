@@ -1038,7 +1038,7 @@ try {
   await expect(page.getByLabel("关联执行动作")).toContainText("本人填写时不运行");
   await page.getByRole("radio",{name:"自动填写"}).check();
   await expect(page.getByLabel("关联执行动作")).not.toContainText("本人填写时不运行");
-  await expect(page.getByText(/Celt 0.3.84 仅支持预置/)).toBeVisible();
+  await expect(page.getByText(/仅支持预置跟进模板/)).toHaveCount(0);
   await page.getByLabel("测试号 · 125").check();
   await button("搜索客户").click();
   await page.getByLabel("目标甲 · 126").check();
