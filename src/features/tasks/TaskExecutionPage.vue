@@ -236,7 +236,7 @@ const guidance = computed(() => {
             </p>
             <button
               v-if="action === 'open_chat'"
-              :key="task.executionId + '/' + task.viewRevision"
+              :key="task.componentId"
               type="button"
               class="mobile-target"
               :data-component-id="task.componentId"
@@ -269,7 +269,7 @@ const guidance = computed(() => {
               </p>
               <button
                 v-if="action === 'sidebar_draft'"
-                :key="task.executionId + '/' + task.viewRevision"
+                :key="task.componentId"
                 type="button"
                 class="mobile-primary primary"
                 :data-component-id="task.componentId"

@@ -101,6 +101,16 @@ export function followupPage(
     },
   });
   const signature = shallowRef<View["hostConfig"]>();
+  async function sameSidebar(signal: AbortSignal) {
+    const current = form.value;
+    const config = signature.value;
+    if (!current || !config || config.expiresAt <= Date.now() || !adapter.inspect) return false;
+    try {
+      return await adapter.inspect(config, signal, current.recipientRef) === "sidebar";
+    } catch {
+      return false;
+    }
+  }
   const chatBusy = ref(false);
   let write: AbortController | undefined;
   let dirty = false;
@@ -361,6 +371,7 @@ export function followupPage(
     }
   }
   return {
+    sameSidebar,
     form,
     fields,
     busy,

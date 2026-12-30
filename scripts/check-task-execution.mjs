@@ -57,6 +57,7 @@ try {
   const formCalls=[];
   let currentForm=null;
   let currentError;
+  let interruptWorkbench = false;
   const submissions = [];
   let bundleRequests = 0;
   const bindingTemplate = {templateId:"33", templateVersion:2, components:[
@@ -168,6 +169,10 @@ try {
             rendered.add(executionPages.at(-1) + ":" + sample);
           }
           reads++;
+          if (interruptWorkbench && executionPages.at(-1) === "/account") {
+            interruptWorkbench = false;
+            return route.fulfill({status:503,json:{code:"UNAVAILABLE",requestId:"request",message:"temporary",recovery:"internal"}});
+          }
           if (currentError) return route.fulfill({
             status:409, json:{code:currentError,requestId:"request",message:"technical detail",recovery:"internal"},
           });
@@ -707,9 +712,27 @@ try {
   await expect(automaticGroup.locator("button:enabled")).toHaveCount(0);
   await expect(peer.getByText("由 Celt 在工作台处理，请等待任务更新。")).toBeVisible();
   await expect(notes(peer)).toHaveCount(0);
+  const field = automaticGroup.getByRole("textbox",{name:"自动跟进内容",exact:true});
+  await field.fill("【自动测试】客户甲示例");
+  const node = await field.elementHandle();
+  const beforeCalls = formCalls.length;
+  const nextPoll = status => page.waitForResponse(r => r.url().endsWith("/h5/execution") && r.status() === status);
+  const failedPoll = nextPoll(503);
+  interruptWorkbench = true;
+  await failedPoll;
+  // Check the original node, not just another textbox with the same label.
+  const verifyFocus = async () => {
+    await page.evaluate(() => new Promise(resolve => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve))));
+    assert(await node.evaluate(n => n.isConnected && n === document.activeElement));
+    await expect(field).toHaveValue("【自动测试】客户甲示例");
+    assert.equal(formCalls.length, beforeCalls);
+    assert.equal(bundleRequests,scriptCount);
+  };
+  await verifyFocus();
+  await nextPoll(200);
+  await verifyFocus();
   await expect.poll(() => rendered.has("/account:followup.editable")).toBe(true);
   await expect.poll(() => rendered.has("/account/exec/:followup.waiting")).toBe(true);
-  await automaticGroup.getByRole("textbox",{name:"自动跟进内容",exact:true}).fill("【自动测试】客户甲示例");
   await automaticSubmit.click();
   for(const doc of docs) await expect(idle(doc)).toBeVisible({timeout:6500});
   assert.deepEqual(formCalls.at(-1).values,{notes:{value:"【自动测试】客户甲示例"},follow:{checked:false}});

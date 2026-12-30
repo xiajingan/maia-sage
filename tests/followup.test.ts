@@ -182,6 +182,85 @@ function setup(sidebar = false) {
   return { page, read, invoke, inspect, state: page.followup };
 }
 // TC-SAGE-010
+test.each(["manual", "automatic"] as const)("短暂 503 保留 %s 的输入与当前组件，恢复后只使用最新提交凭据", async mode => {
+  const { page, state, read, invoke } = setup();
+  const currentForm = { ...form, mode };
+  const view = { account, currentTask: null, currentForm };
+  read.mockResolvedValueOnce(view).mockRejectedValueOnce(new ApiFailure(503))
+    .mockResolvedValueOnce({ ...view, currentForm: {
+      ...currentForm, viewRevision: 2, csrfToken: "c".repeat(64),
+      components: currentForm.components.map(c => c.id === "notes" ? { ...c, label: "跟进摘要" } : c),
+    } });
+  await page.refresh();
+  const input = "【自动测试】保留未提交文字";
+  state.fields.value.set("notes", input);
+  state.edit();
+  await vi.advanceTimersToNextTimerAsync();
+  expect(page.phase.value).toBe("form");
+  expect(state.locked.value).toBe(false);
+  expect(state.fields.value.get("notes")).toBe(input);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(state.form.value?.components.find(c => c.id === "notes")?.label).toBe("跟进摘要");
+  expect(state.fields.value.get("notes")).toBe(input);
+  expect(invoke).not.toHaveBeenCalled();
+  invoke.mockResolvedValue({ receipt: "followup.submitted", recordRevision: 1 });
+  await state.submit("submit");
+  expect(invoke).toHaveBeenCalledWith(expect.objectContaining({ viewRevision: 2 }), "c".repeat(64), expect.any(AbortSignal));
+  page.dispose();
+});
+
+test("侧栏轮询暂时失败时只为匹配的会话保留输入", async () => {
+  const { page, read, state, inspect } = setup(true);
+  read.mockResolvedValue({ account, currentTask: null, currentForm: form, hostConfig: config });
+  await page.refresh();
+  state.fields.value.set("notes", "仅客户 A");
+  read.mockRejectedValueOnce(new ApiFailure(503));
+  await page.refresh();
+  expect(page.phase.value).toBe("form");
+  expect(state.fields.value.get("notes")).toBe("仅客户 A");
+  read.mockResolvedValueOnce({ account, currentTask: null, hostConfig: config,
+    currentForm: { ...form, enabled: false, waitingReason: "wrong_host", values: {} } })
+    .mockRejectedValueOnce(new ApiFailure(503));
+  await page.refresh();
+  expect(page.phase.value).toBe("form");
+  expect(state.fields.value.get("notes")).toBe("仅客户 A");
+  inspect.mockResolvedValue("different_chat");
+  read.mockRejectedValueOnce(new ApiFailure(503));
+  await page.refresh();
+  expect(state.form.value).toBeUndefined();
+  expect(state.fields.value.size).toBe(0);
+  page.dispose();
+});
+
+test("持续不可用时停用旧表单，重读挂起也不延长有效时间", async () => {
+  const { page, state, read, invoke } = setup();
+  read.mockResolvedValueOnce({ account, currentTask: null, currentForm: { ...form, mode: "automatic" } })
+    .mockRejectedValueOnce(new ApiFailure(503))
+    .mockImplementation(() => new Promise(() => {}));
+  await page.refresh();
+  await vi.advanceTimersByTimeAsync(11999);
+  expect(state.locked.value).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(page.phase.value).toBe("unavailable");
+  expect(state.locked.value).toBe(true);
+  expect(invoke).not.toHaveBeenCalled();
+  page.dispose();
+});
+
+test("暂时失败后收到失权，立即清除表单，不复用上次成功结果", async () => {
+  const { page, state, read } = setup();
+  await page.refresh();
+  state.fields.value.set("notes", "未提交");
+  read.mockRejectedValueOnce(new ApiFailure(503)).mockRejectedValueOnce(new ApiFailure(403));
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(page.phase.value).toBe("form");
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(page.phase.value).toBe("unauthorized");
+  expect(state.form.value).toBeUndefined();
+  expect(state.fields.value.size).toBe(0);
+  page.dispose();
+});
+
 test("工作台自动从空闲恢复到跟进模板，稳定填写时减频，切换执行项时清除旧输入", async () => {
   const { page, state, read, invoke } = setup();
   read.mockResolvedValueOnce({ account, currentTask: null })

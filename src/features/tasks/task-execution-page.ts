@@ -16,6 +16,8 @@ type Api = Pick<
   Partial<Pick<TaskExecutionApi, "invokeTemplateOperation">>;
 type View = Awaited<ReturnType<Api["getWecomTaskExecution"]>>;
 type Task = NonNullable<View["currentTask"]>;
+// Bounds visual continuity only. Mutations still require live server authorization.
+const maxSnapshotAgeMs = 12_000;
 type Host = {
   apply: ApplyAnchor;
   sidebar?: boolean;
@@ -101,6 +103,36 @@ export function createTaskExecutionPage(
   }
 
   let failures = 0;
+  let snapshotUntil = 0;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  function forgetSnapshot() {
+    clearTimeout(expiry);
+    snapshotUntil = 0;
+  }
+  function confirmSnapshot() {
+    forgetSnapshot();
+    snapshotUntil = Date.now() + maxSnapshotAgeMs;
+  }
+  function unavailable(notice = "") {
+    forgetSnapshot();
+    clearWork();
+    task.value = undefined;
+    binding.value = undefined;
+    message.value = notice;
+    if (adapter.sidebar || notice) followup.clear();
+    followup.paused.value = true;
+    phase.value = "unavailable";
+  }
+  function keepSnapshot() {
+    const remaining = snapshotUntil - Date.now();
+    if (!foreground || remaining <= 0 || !["form", "active", "binding"].includes(phase.value))
+      return false;
+    // Failed reads have no component changes. Never extend the deadline on
+    // another failure, even if the next request hangs.
+    clearTimeout(expiry);
+    expiry = setTimeout(() => unavailable(), remaining);
+    return true;
+  }
   function pollInterval() {
     if (failures) return 2000 * 2 ** (failures - 1);
     // Each manual refresh includes live customer authorization, twice on a
@@ -124,6 +156,7 @@ export function createTaskExecutionPage(
     draftConfirmed.value = false;
   }
   function deny() {
+    forgetSnapshot();
     read?.abort();
     followup.clear();
     clearWork();
@@ -140,6 +173,7 @@ export function createTaskExecutionPage(
     const { signal } = request;
     read = request;
     let transientFailure = false;
+    let canKeepView = true;
     if (force) {
       ready.value = false;
       if (!dispatched && !draftConfirmed.value) clearWork();
@@ -152,6 +186,7 @@ export function createTaskExecutionPage(
           signal,
         ));
       if (signal.aborted) return;
+      canKeepView = false;
       // The OAuth identity remains the boundary of this document, even after a binding change.
       const sameAccount = (next: View["account"]) =>
         next.state !== "bound" ||
@@ -189,6 +224,12 @@ export function createTaskExecutionPage(
               waitingReason: "wrong_host",
             });
           } else {
+            // A matching host has just been inspected, but its scoped record
+            // still needs a second request. Never bridge a changed revision.
+            const prior = followup.form.value;
+            canKeepView = !!prior?.enabled && sameForm(prior, currentForm) &&
+              prior.viewRevision === currentForm.viewRevision &&
+              currentForm.waitingReason === "wrong_host";
             const checked = await api.getWecomTaskExecution(
               {
                 context,
@@ -198,6 +239,7 @@ export function createTaskExecutionPage(
               signal,
             );
             if (signal.aborted) return;
+            canKeepView = false;
             if (
               !sameAccount(checked.account) ||
               checked.account.state !== "bound"
@@ -217,6 +259,7 @@ export function createTaskExecutionPage(
           }
         } else followup.receive(currentForm, view.hostConfig);
         phase.value = "form";
+        confirmSnapshot();
         return;
       }
       followup.clear();
@@ -311,22 +354,27 @@ export function createTaskExecutionPage(
           : view.account.state === "bound"
             ? "idle"
             : "unbound";
+        if (binding.value) confirmSnapshot();
+        else forgetSnapshot();
         return;
       }
       phase.value = "active";
       ready.value = true;
+      confirmSnapshot();
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof ApiFailure && [401, 403, 410].includes(error.status))
         return deny();
       transientFailure = !(error instanceof ApiFailure) || !error.status || error.status === 429 || error.status >= 500;
-      clearWork();
-      task.value = undefined;
-      binding.value = undefined;
-      message.value = incompatibleTemplateNotice(error);
-      if (adapter.sidebar || message.value) followup.clear();
-      followup.paused.value = true;
-      phase.value = "unavailable";
+      // A temporary transport failure conveys no change to the mounted view.
+      // Sidebar fields still depend on the current chat, even on a failed read.
+      if (canKeepView && transientFailure && keepSnapshot()) {
+        if (!adapter.sidebar || binding.value || (!followup.form.value?.enabled && !task.value?.text))
+          return;
+        const matched = await followup.sameSidebar(signal);
+        if (signal.aborted || matched) return;
+      }
+      unavailable(incompatibleTemplateNotice(error));
     } finally {
       if (read === request) {
         read = undefined;
@@ -362,6 +410,7 @@ export function createTaskExecutionPage(
       message.value = "尚未获得本轮填入许可，请等待任务更新。";
       return;
     }
+    forgetSnapshot();
     clearTimeout(timer);
     read?.abort();
     read = undefined;
@@ -424,6 +473,7 @@ export function createTaskExecutionPage(
     return refresh();
   }
   function suspend() {
+    forgetSnapshot();
     foreground = false;
     followup.paused.value = true;
     read?.abort();
