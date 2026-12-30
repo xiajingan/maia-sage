@@ -14,12 +14,14 @@ type HostCheck = (
 
 export function sameForm(a: Form, b: Form) {
   return (
+    a.mode === b.mode &&
     a.taskId === b.taskId &&
     a.executionId === b.executionId &&
     a.recipientRef === b.recipientRef
   );
 }
 function restore(form: Form): Fields {
+  if (form.mode === "automatic") return new Map();
   return new Map(
     Object.entries(form.values).map(([id, v]) => [
       id,
@@ -30,7 +32,8 @@ function restore(form: Form): Fields {
 // Only the frozen outputs go over the wire. An unchecked control still has a value.
 function collect(form: Form, buttonId: string, fields: Fields) {
   const button = form.buttons.find((b) => b.button === buttonId);
-  if (!button) return;
+  const automatic = form.mode === "automatic";
+  if (!button || (automatic && !button.completes)) return;
   const values: Command["values"] = Object.create(null);
   for (const source of button.sources) {
     const dot = source.lastIndexOf(".");
@@ -42,12 +45,13 @@ function collect(form: Form, buttonId: string, fields: Fields) {
       if (
         typeof value !== "string" ||
         (button.completes && !value.trim()) ||
+        (automatic && !value.startsWith("【自动测试】")) ||
         Array.from(value).length > 2000
       )
         return;
       values[id] = { value };
     } else if (source.slice(dot) === ".checked" && item?.type === "checkbox") {
-      values[id] = { checked: entry === true };
+      values[id] = { checked: !automatic && entry === true };
     } else return;
   }
   return values;
@@ -80,6 +84,18 @@ export function followupPage(
   const completion = computed(
     () => form.value?.buttons.find((b) => b.completes)?.button,
   );
+  const automaticInput = computed(() =>
+    form.value?.buttons.find((b) => b.completes)?.sources
+      .find((source) => source.endsWith(".value"))?.slice(0, -6),
+  );
+  const automaticNotes = computed({
+    get: () => String(fields.value.get(automaticInput.value ?? "") ?? ""),
+    set: (value: string) => {
+      if (!automaticInput.value || locked.value) return;
+      fields.value.set(automaticInput.value, value);
+      edit();
+    },
+  });
   let signature: View["hostConfig"];
   let write: AbortController | undefined;
   let dirty = false;
@@ -132,7 +148,7 @@ export function followupPage(
       if (dirty || pending.value) {
         conflict.value = true;
         forgetRequest();
-        message.value = "记录已有新版本，请核对后继续。";
+        message.value = "记录已更新，请核对后继续。";
       } else fields.value = restore(next);
     }
     signature = hostConfig;
@@ -236,7 +252,7 @@ export function followupPage(
       if (status === 409) {
         forgetRequest();
         conflict.value = true;
-        message.value = "当前记录或任务已变化，请核对最新版本。";
+        message.value = current.mode === "automatic" ? "自动提交已暂停，请核对任务结果。" : "当前记录或任务已变化，请核对最新内容。";
       } else if (status === 400 || status === 422) {
         forgetRequest();
         message.value = "跟进内容未通过检查，请核对后再试。";
@@ -263,6 +279,8 @@ export function followupPage(
     paused,
     locked,
     completion,
+    automaticNotes,
+    automaticInput,
     clear,
     receive,
     resolve,

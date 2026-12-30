@@ -5,6 +5,7 @@ import { computed, ref } from "vue";
 import TemplateDevice from "./TemplateDevice.vue";
 import { isBindingTemplate } from "./definition";
 import BindingCodeForm from "../terminals/BindingCodeForm.vue";
+import AutomaticFollowup from "./AutomaticFollowup.vue";
 import TemplateFields from "./TemplateFields.vue";
 import TemplateSample from "./TemplateSample.vue";
 import Dialog from "primevue/dialog";
@@ -155,6 +156,11 @@ function advance() {
           <p v-else-if="scenario === '失去权限'">
             请重新验证账号权限。
           </p>
+          <AutomaticFollowup
+            v-else-if="scenario === 'Celt' && template.mode === 'automatic'"
+            model-value="【自动测试】示例回访"
+            disabled
+          />
           <p v-else-if="scenario === 'Celt'">
             仅允许本人填写，不能自动提交。
           </p>

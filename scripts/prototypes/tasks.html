@@ -2,14 +2,17 @@
 <section class="panel"><button class="primary" id="create">创建任务</button>
 <form id="form" hidden>
 <fieldset><legend>执行账号</legend><label><input type="radio" checked>陈晨 · 销售号</label></fieldset>
-<label>执行模板 <select id="template"><option>节日问候 · v2</option><option>客户跟进记录 · v1</option></select></label>
+<label>执行模板 <select id="template"><option>节日问候</option><option>客户跟进记录</option></select></label>
 <fieldset><legend>外部客户</legend>
 <label><input type="checkbox" value="林晓" checked>林晓</label>
 <label><input type="checkbox" value="周宁">周宁</label></fieldset>
-<div id="manual" hidden><label>截止时间（可选）<input type="datetime-local" id="deadline"></label><p>由执行账号本人逐位填写。到期后删除未提交的草稿。</p></div>
+<div id="manual" hidden>
+<fieldset><legend>填写方式</legend><label><input type="radio" name="mode" checked>本人填写</label>
+<label><input type="radio" name="mode" id="auto">自动填写</label></fieldset>
+<label>截止时间（可选）<input type="datetime-local" id="deadline"></label><p id="guide">由执行账号本人逐位填写。到期后删除未提交的草稿。</p></div>
 <label id="chat">消息正文 <textarea required maxlength="1000">你好，祝你今天工作顺利！</textarea></label>
 <div class="actions"><button type="button" id="cancel">关闭</button><button class="primary">预览并核对</button></div></form>
-<p id="result" role="status">还没有任务，可从正式模板创建。</p>
+<p id="result" role="status">还没有任务，可从已发布模板创建。</p>
 <dialog><form method="dialog"><h2>确认创建任务</h2><p id="kind"></p><p id="message"></p><button>返回修改</button><button id="submit" class="primary">确认创建</button></form></dialog>
 <button hidden id="stop">取消任务</button><small>交互样稿，仅在本页模拟，不发送消息。</small></section>
 <style>#form{line-height:var(--line-body);max-width:var(--reading-width)}#form fieldset,#form label{margin-block:var(--space-3)}#form>label{display:grid;gap:var(--space-2)}#form :is(textarea,select){font:inherit;min-height:var(--control-height)}#message{white-space:pre-wrap;overflow-wrap:anywhere}dialog{max-width:min(100%,var(--reading-width));color:inherit;border:var(--line-thin) solid var(--color-line);border-radius:var(--radius-panel)}</style>
@@ -18,12 +21,13 @@ const get=id=>document.getElementById(id), form=get("form"), dialog=document.que
 get("create").onclick=()=>{form.hidden=false}
 get("cancel").onclick=()=>{form.hidden=true}
 const manual=()=>get("template").selectedIndex===1
-get("template").onchange=()=>{ get("manual").hidden=!manual();get("chat").hidden=form.querySelector("textarea").disabled=manual() }
-get("stop").onclick=()=>{if(confirm("取消后删除 1 份草稿，保留已提交记录。")){get("stop").hidden=true;get("result").textContent="客户跟进记录 · v1　已取消"}}
+get("manual").onchange=()=>{get("guide").textContent=get("auto").checked?"Celt 自动填写示例内容并提交，不读取聊天记录。":"由执行账号本人逐位填写。到期后删除未提交的草稿。"}
+get("template").onchange=()=>{form.querySelector("[name=mode]").checked=true;get("manual").onchange(); get("manual").hidden=!manual();get("chat").hidden=form.querySelector("textarea").disabled=manual() }
+get("stop").onclick=()=>{if(confirm("取消后删除 1 份草稿，保留已提交记录。")){get("stop").hidden=true;get("result").textContent="客户跟进记录　已取消"}}
 form.onsubmit=e=>{
  e.preventDefault()
  const names=[...form.querySelectorAll("input[type=checkbox]:checked")].map(n=>n.value)
- get("kind").textContent=manual()?"客户跟进记录 · v1　本人填写":"节日问候 · v2　主动作 · v3"
+ get("kind").textContent=manual()?"客户跟进记录　"+(get("auto").checked?"自动填写示例内容并提交，不读取聊天记录":"本人填写"):"节日问候　企微单聊"
  const message=manual()?"截止时间 · "+(get("deadline").value||"未设置"):form.querySelector("textarea").value
  if(!names.length||!message.trim()){get("result").textContent="请选择客户并填写正文。";return}
  get("message").textContent="执行账号 陈晨 · "+names.join("、")+"\n"+message

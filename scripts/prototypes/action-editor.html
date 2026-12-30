@@ -21,7 +21,7 @@
 </style>
 <div id="demo" class="work-stack">
 <div class="flow-bar"><small>交互样稿 · 仅在本页模拟，刷新后重置</small><small>子动作引用与条件 · US-044</small></div>
-<div id="sub" hidden><button id="parent">返回上级动作</button><h2>定位工作台</h2><small>我的草稿 · 固定引用仍为 v3</small><p>检查工作台图标 → 返回匹配位置</p></div><div id="directory" hidden>
+<div id="sub" hidden><button id="parent">返回上级动作</button><h2>定位工作台</h2><small>我的草稿 · 发布后用于后续执行</small><p>检查工作台图标 → 返回匹配位置</p></div><div id="directory" hidden>
 <div class="list-toolbar"><strong>执行动作</strong><button id="new">基于示例新建</button></div>
 <button id="open">检查工作台</button>
 </div>
@@ -58,9 +58,9 @@
 <label>应用资源<select><option>企业微信</option></select></label>
 <h3>输出说明</h3><p>步骤是否成功 · 布尔值<br>窗口 · 窗口引用</p>
 </div>
-<div id="child" class="work-stack"><h2>定位工作台</h2><small>固定引用 · 子动作 · 企业微信</small>
-<h3>基础信息</h3><label>引用版本<select id="version"><option>v3</option><option>v2</option></select></label>
-<small>发布时固定所选版本。子动作后续发布不会改变这次引用。</small>
+<div id="child" class="work-stack"><h2>定位工作台</h2><small>子动作 · 企业微信</small>
+<h3>基础信息</h3>
+<small>按子动作 ID 引用最新发布的内容。</small>
 <button id="visit">保存并打开子动作</button><h3>参数映射</h3><fieldset><legend>输入映射</legend><label>最低置信度<select id="mapping"><option>动作输入 · 最低置信度</option><option>固定值</option></select></label>
 <label id="constant" hidden>固定值<input type="number" step="0.01" min="0.8" max="1" value="0.92"></label></fieldset>
 <fieldset><legend>执行等待</legend><label>执行前等待（毫秒）<input type="number" value="200"></label><label>执行后等待（毫秒）<input type="number" value="100"></label><label><span><input type="checkbox" checked>失败即结束</span></label></fieldset><h3>输出说明</h3><p>是否找到 · 布尔值<br>匹配位置 · 匹配框</p><small>步骤状态取自子动作的执行结果。后续判断可以引用此状态。</small><button id="remove">删除步骤</button></div>
@@ -72,7 +72,7 @@
 <div id="condition-example" hidden><h3>条件判断</h3><p>前序步骤是否成功 · 为真</p><h3>分支去向</h3><p>ready · 布尔 · 必需</p><p>成立 → 引用检查入口，返回是否成功</p><p>不成立 → 继续，返回否</p></div>
 <div id="fragment-example">
 <small>同一工作环境中可引用的已发布片段</small>
-<button value="child" class="choice">定位工作台<small>v3　输入 1 项　输出 2 项</small></button>
+<button value="child" class="choice">定位工作台<small>输入 1 项　输出 2 项</small></button>
 <p class="muted">不列出当前动作、存在循环引用的动作和系统入口。</p></div></form></dialog>
 </div>
 <script>
@@ -104,7 +104,7 @@ function update(){
  byId('effect').textContent=byId('fragment').checked?'只能被其他动作引用，不可独立调度':'可作为模板的主动作'
  const constant=byId('mapping').selectedIndex===1
  byId('constant').hidden=!constant
- byId('summary').textContent=byId('version').value+' · '+(constant?'固定值 '+byId('constant').querySelector('input').value:'引用动作输入 · 最低置信度')
+ byId('summary').textContent=(constant?'固定值 '+byId('constant').querySelector('input').value:'引用动作输入 · 最低置信度')
  byId('result').options[1].disabled=child.hidden
  if(child.hidden)byId('result').selectedIndex=0
  byId('out-summary').textContent=byId('result').selectedIndex?'是否找到 · 布尔值':'暂无输出'

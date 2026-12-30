@@ -104,7 +104,7 @@ function backFromAsset(target: string) {
   if (assetSource.value) globalThis.history.back();
   else navigate(target);
 }
-const templateChoice=ref<{id:string;version:number}>();
+const templateChoice=ref<string>();
 watch(path,()=>{if(!tasksRoute.value)templateChoice.value=undefined});
 const editor=ref<{ guard:(resume:()=>void)=>boolean }>()
 function replaceWork(target:string){
@@ -438,7 +438,7 @@ watch(
           @open="(target, position) => navigate(target, rememberList(position))"
           @back="backFromAsset"
           @replace="replaceWork"
-          @task="(id,version)=>{templateChoice={id,version};navigate(tasksPath())}"
+          @task="(id)=>{templateChoice=id;navigate(tasksPath())}"
         />
         <TerminalWorkspace
           v-else-if="path === '/terminals' && controller.state.session"

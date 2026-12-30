@@ -150,34 +150,8 @@ function reset() {
     feedback
   }}</small>
 </template>
+<style scoped src="./template-fields.css"></style>
 <style scoped>
-.local-field,
-button.local-action {
-  display: grid;
-  min-inline-size: 0;
-  inline-size: 100%;
-  min-block-size: var(--touch-target);
-  align-items: center;
-  gap: var(--space-2);
-  white-space: normal;
-  overflow-wrap: anywhere;
-  margin-block: var(--space-2);
-}
-.local-field.check {
-  display: flex;
-}
-.local-field textarea,
-.local-field input[type="text"] {
-  font: inherit;
-  color: var(--color-ink);
-  inline-size: 100%;
-  min-inline-size: 0;
-  min-block-size: var(--touch-target);
-  border: var(--line-thin) solid var(--color-line);
-  border-radius: var(--radius-control);
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-surface);
-}
 .local-field input[type="checkbox"] {
   accent-color: var(--color-action);
   flex: none;

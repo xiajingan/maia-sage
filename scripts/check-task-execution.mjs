@@ -577,7 +577,7 @@ try {
   await peer.evaluate(()=>{globalThis.entry="single_chat_tools";globalThis.customer="customer-other";});
   entry="single_chat_tools";
   currentForm={
-    taskId:"901",executionId:"902",viewRevision:1,recordRevision:0,recipient:"客户甲",recipientRef:"customer-a",
+    mode:"manual",taskId:"901",executionId:"902",viewRevision:1,recordRevision:0,recipient:"客户甲",recipientRef:"customer-a",
     name:"填写回访",values:{},enabled:true,csrfToken:"a".repeat(64),
     components:[
       {id:"notes",type:"input",version:1,label:"跟进内容",required:true},
@@ -586,6 +586,7 @@ try {
       {id:"submit",type:"button",version:1,label:"提交并完成",action:"invoke"}
     ],buttons:["save","submit"].map(button=>({button,sources:["notes.value","follow.checked"],completes:button==="submit"}))
   };
+  const automaticForm = {...currentForm,mode:"automatic",executionId:"903"};
   const notes=doc=>doc.getByRole("textbox",{name:/跟进内容/});
   await notes(page).fill("下周回访");
   await button("保存草稿").click();
@@ -606,6 +607,20 @@ try {
   for(const doc of docs)await expect(idle(doc)).toBeVisible({timeout:6500});
   assert.deepEqual(formCalls.map(call=>call.buttonId),["save","save","submit"]);
   assert.equal(new Set(formCalls.map(call=>call.requestId)).size,3);
+  currentForm = automaticForm;
+  await button("刷新当前任务").click();
+  const automaticGroup = page.getByRole("group",{name:"自动跟进执行 903",exact:true});
+  const automaticSubmit = automaticGroup.getByRole("button",{name:"自动提交跟进记录",exact:true});
+  await expect(automaticSubmit).toBeDisabled();
+  await expect(button("保存草稿")).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await peer.getByRole("button",{name:"刷新当前任务"}).click();
+  await expect(peer.getByText("由 Celt 在工作台处理，请等待任务更新。")).toBeVisible();
+  await expect(notes(peer)).toHaveCount(0);
+  await automaticGroup.getByRole("textbox",{name:"自动跟进内容",exact:true}).fill("【自动测试】客户甲示例");
+  await automaticSubmit.click();
+  for(const doc of docs) await expect(idle(doc)).toBeVisible({timeout:6500});
+  assert.deepEqual(formCalls.at(-1).values,{notes:{value:"【自动测试】客户甲示例"},follow:{checked:false}});
   assert.equal(bundleRequests,scriptCount);
   fresh = false;
   reloginPending = true;

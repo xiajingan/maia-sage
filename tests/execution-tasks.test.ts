@@ -5,12 +5,11 @@ const api = createExecutionApi("https://localhost");
 afterEach(() => vi.unstubAllGlobals());
 
 // TC-SAGE-016
-test("多目标任务仅一次提交有序且不重复的目标和固定版本，保留正文换行", async () => {
+test("多目标任务仅一次提交有序且不重复的目标和模板 ID，保留正文换行", async () => {
   const request = {
     accountId: "10",
     targetIds: ["20", "21"],
     templateId: "31",
-    templateVersion: 2,
     text: " 你好\n 祝顺利 ",
     requestId: crypto.randomUUID(),
   };
@@ -24,6 +23,8 @@ test("多目标任务仅一次提交有序且不重复的目标和固定版本�
   await expect(api.publish("test", request, signal)).resolves.toEqual({
     taskId: "55",
   });
+  const pinned = { ...request, templateVersion: 2 };
+  await expect(api.publish("test", pinned, signal)).rejects.toThrow();
   for (const targetIds of [
     [],
     ["20", "20"],
@@ -36,12 +37,30 @@ test("多目标任务仅一次提交有序且不重复的目标和固定版本�
 });
 
 // TC-SAGE-016
+test("跟进任务按用户选择提交执行方式，自动填写不允许传入消息正文", async () => {
+  const request = {
+    accountId: "10",
+    targetIds: ["20"],
+    templateId: "34",
+    followupMode: "automatic" as const,
+    requestId: crypto.randomUUID(),
+  };
+  const fetch = vi.fn(async (req: Request) => {
+    expect(await req.json()).toEqual(request);
+    return Response.json({ taskId: "55" });
+  });
+  vi.stubGlobal("fetch", fetch);
+  await expect(api.publish("test", request, signal)).resolves.toEqual({ taskId: "55" });
+  await expect(api.publish("test", { ...request, text: "请发送" }, signal)).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+// TC-SAGE-016
 test("执行任务详情分开展示交接和发送，拒绝串任务及无效状态", async () => {
   const task = {
     taskId: "55",
     templateName: "问候",
     templateId: "8",
-    templateVersion: 2,
     accountId: "9",
     targetCount: 1,
     completedCount: 1,

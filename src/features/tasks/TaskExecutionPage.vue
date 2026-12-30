@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { GetWecomAccountProfileResponse } from "maia-mud-client";
+import AutomaticFollowup from "../automation/AutomaticFollowup.vue";
 import TemplateFields from "../automation/TemplateFields.vue";
 import MemberProfileName from "../contacts/MemberProfileName.vue";
 import { taskAnchor } from "./task-anchors";
@@ -18,6 +19,7 @@ const props = defineProps<{
 }>();
 const followup = computed(() => props.page.followup);
 const form = computed(() => followup.value.form.value);
+const automatic = computed(() => form.value?.mode === "automatic");
 function latest(id: string) {
   const value = form.value?.values[id];
   if (!value) return "";
@@ -74,7 +76,7 @@ const guidance = computed(() => {
       >
         <div class="mobile-between">
           <h2>{{ form.name }}</h2>
-          <span class="mobile-stage">本人填写</span>
+          <span class="mobile-stage">{{ automatic ? "自动填写" : "本人填写" }}</span>
         </div>
         <p class="mobile-label">
           执行账号 · <MemberProfileName :grant="name" />
@@ -90,7 +92,7 @@ const guidance = computed(() => {
           role="status"
         >
           {{
-            form.waitingReason === "wrong_host"
+            automatic ? "由 Celt 在工作台处理，请等待任务更新。" : form.waitingReason === "wrong_host"
               ? "请进入对应客户的聊天侧栏。"
               : "当前记录正在核对，请等待任务更新。"
           }}
@@ -99,7 +101,20 @@ const guidance = computed(() => {
           <p class="mobile-target">
             当前客户 · <strong>{{ form.recipient }}</strong>
           </p>
+          <div
+            v-if="automatic && followup.automaticInput.value && followup.completion.value"
+            :key="form.executionId"
+            role="group"
+            :aria-label="'自动跟进执行 ' + form.executionId"
+          >
+            <AutomaticFollowup
+              v-model="followup.automaticNotes.value"
+              :disabled="followup.locked.value"
+              @submit="followup.submit(followup.completion.value)"
+            />
+          </div>
           <TemplateFields
+            v-else-if="!automatic"
             :key="form.taskId + '/' + form.executionId"
             v-model="followup.fields.value"
             manual
@@ -117,7 +132,7 @@ const guidance = computed(() => {
               followup.busy.value ? "正在核对写入结果…" : followup.message.value
             }}
           </p>
-          <template v-if="followup.conflict.value">
+          <template v-if="!automatic && followup.conflict.value">
             <h3>最新草稿</h3>
             <template
               v-for="item in form.components"
@@ -146,7 +161,7 @@ const guidance = computed(() => {
             </button>
           </template>
           <button
-            v-else-if="followup.pending.value"
+            v-else-if="!automatic && followup.pending.value"
             type="button"
             :disabled="followup.busy.value"
             @click="followup.submit(followup.pending.value.buttonId, true)"

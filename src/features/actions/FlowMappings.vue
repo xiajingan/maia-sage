@@ -57,7 +57,7 @@ const fields = computed(() =>
     : Object.entries(props.op.inputs).map(([name, param]) => {
         const value = step.value.input_mapping[name];
         const available = props.resources.filter(
-          (r) => !!r.version && r.definition.content.type === param.type,
+          (r) => r.published && r.definition.content.type === param.type,
         );
         const options = props
           .sources(step.value.id, param.type, undefined, !param.required)
@@ -82,15 +82,11 @@ const fields = computed(() =>
               : undefined,
           resource:
             value?.kind === "resource"
-              ? available.find(
-                  (r) =>
-                    r.id === value.resourceId &&
-                    r.version === value.resourceVersion,
-                )
+              ? available.find((r) => r.id === value.resourceId)
               : undefined,
           selected:
             value?.kind === "resource"
-              ? value.resourceId + "/" + value.resourceVersion
+              ? value.resourceId
               : value?.kind === "literal"
                 ? "literal"
                 : (value?.value ?? ""),
@@ -100,7 +96,7 @@ const fields = computed(() =>
 function choose(name: string, event: globalThis.Event) {
   const key = (event.target as globalThis.HTMLSelectElement).value;
   const param = props.op.inputs[name]!;
-  const resource = props.resources.find((r) => r.id + "/" + r.version === key);
+  const resource = props.resources.find((r) => r.id === key);
   const map = step.value.input_mapping;
   if (key.startsWith("copy:")) {
     const entry = props
@@ -123,11 +119,10 @@ function choose(name: string, event: globalThis.Event) {
               ? ""
               : (param.minimum ?? 0))),
     };
-  else if (resource?.version)
+  else if (resource?.published)
     map[name] = {
       kind: "resource",
       resourceId: resource.id,
-      resourceVersion: resource.version,
     };
   else map[name] = { kind: "ref", value: key };
 }
@@ -327,10 +322,10 @@ function choose(name: string, event: globalThis.Event) {
           >
             <option
               v-for="r in available"
-              :key="r.id + '/' + r.version"
-              :value="r.id + '/' + r.version"
+              :key="r.id"
+              :value="r.id"
             >
-              {{ r.definition.name }} · v{{ r.version }}
+              {{ r.definition.name }}
             </option>
           </optgroup>
           <FlowSourceOptions
@@ -383,7 +378,7 @@ function choose(name: string, event: globalThis.Event) {
             :value="selected"
             disabled
           >
-            {{ value.resourceId }} · v{{ value.resourceVersion }}（不可用）
+            {{ value.resourceId }}（不可用）
           </option>
         </select>
       </label>

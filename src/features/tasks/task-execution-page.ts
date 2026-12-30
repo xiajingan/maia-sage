@@ -162,7 +162,9 @@ export function createTaskExecutionPage(
         account.value = view.account;
         if (followup.form.value && !sameForm(followup.form.value, currentForm))
           followup.clear();
-        if (adapter.sidebar) {
+        if (adapter.sidebar && currentForm.mode === "automatic") {
+          followup.receive({ ...currentForm, enabled: false, values: {}, waitingReason: "wrong_host" });
+        } else if (adapter.sidebar) {
           const config = view.hostConfig;
           const host =
             config &&

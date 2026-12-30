@@ -20,7 +20,6 @@ import ActionFlowEditor from "../src/features/actions/ActionFlowEditor.vue";
 
 const read: Operation = {
   id: "ocr_locate",
-  version: 2,
   name: "文字定位",
   scope: "common",
   available: true,
@@ -370,10 +369,10 @@ test("步骤说明不可越界，重试成对且只取决于操作本身的只�
   expect(editor.canRetry({ ...first, type: "open_workbench" })).toBe(false);
 });
 
-test("初始资源可按动作与步骤核对，可固定引用并用于兼容替换", async () => {
+test("初始资源可按动作与步骤核对，可按 ID 引用并用于兼容替换", async () => {
   const resource: Resource = {
     id: "12",
-    version: 1,
+    published: true,
     editRevision: 0,
     hasDraft: false,
     modifiedAt: "2026-12-13T00:00:00Z",
@@ -411,7 +410,7 @@ test("初始资源可按动作与步骤核对，可固定引用并用于兼容�
       {
         ...step,
         input_mapping: {
-          resource: { kind: "resource", resourceId: "13", resourceVersion: 1 },
+          resource: { kind: "resource", resourceId: "13" },
         },
       },
     ],

@@ -70,7 +70,7 @@ try {
   });
   // TC-SAGE-011 TC-SAGE-016 TC-SAGE-017
   const base = {
-    version: 1,
+    published: true,
     editRevision: 1,
     hasDraft: false,
     canManage: true,
@@ -108,13 +108,12 @@ try {
   const preset = {
     ...protectedAction,
     id: "19", name: "打开工作台应用",
-    version: 3,
     preset: {
-      userVersion: 0, restoring: false, impactDigest: "b".repeat(64),
+      customized: false, restoring: false, impactDigest: "b".repeat(64),
       impacts: [
-        {id:"2", kind:"action", name:"扫码后完成绑定", version:2},
-        {id:"26", kind:"action", name:"发送企微消息", version:3},
-        {id:"25", kind:"template", name:"客户单聊文本", version:4}
+        {id:"2", kind:"action", name:"扫码后完成绑定"},
+        {id:"26", kind:"action", name:"发送企微消息"},
+        {id:"25", kind:"template", name:"客户单聊文本"}
       ]
     },
     definition: {
@@ -125,27 +124,32 @@ try {
   const presetTemplate = {
     ...preset, id:"25", name:"客户单聊文本", kind:"template", delivery:"ready",
     preset:{ ...preset.preset, impacts:[] },
-    definition:{name:"客户单聊文本",environment:"wecom",mainAction:{id:"12",version:1},components:[
-      {id:"target",type:"contact",label:"打开会话",version:1},
-      {id:"body",type:"text",label:"填入草稿",version:1},
+    definition:{name:"客户单聊文本",environment:"wecom",mainAction:{id:"12"},components:[
+      {id:"target",type:"contact",label:"打开会话"},
+      {id:"body",type:"text",label:"填入草稿"},
     ]}
   };
   const verify = {
     ...preset, id:"2", name:"扫码后完成绑定",
     preset:{ ...preset.preset, impacts:[] },
     definition:{...send.definition, builtin:"bind", name:"扫码后完成绑定",
-      steps: [{ id:"workbench", name:"打开工作台", kind:"action_ref", action_ref:{action_id:"19",version:3}, input_mapping:{} }],
+      steps: [{ id:"workbench", name:"打开工作台", kind:"action_ref", action_ref:{action_id:"19"}, input_mapping:{} }],
     },
   };
   const bindingTemplate = {
     ...presetTemplate, id: "33", name: "绑定企微账号", preset: {...presetTemplate.preset},
-    definition: {name:"绑定企微账号", environment:"wecom",mainAction:{id:"2",version:verify.version},components:[
-      {id:"code",type:"input",label:"绑定码",reloginLabel:"重新核验绑定码",required:true,placeholder:"请输入本轮绑定码",version:1},
-      {id:"submit",type:"button",label:"提交",action:"bind",version:1},
+    definition: {name:"绑定企微账号", environment:"wecom",mainAction:{id:"2"},components:[
+      {id:"code",type:"input",label:"绑定码",reloginLabel:"重新核验绑定码",required:true,placeholder:"请输入本轮绑定码"},
+      {id:"submit",type:"button",label:"提交",action:"bind"},
     ]},
   };
   const defaults = new Map([preset, presetTemplate, verify, bindingTemplate].map(item => [item.id, item.definition]));
-  const assets = [send, protectedAction, preset, presetTemplate, verify, bindingTemplate];
+  const autoAction = {
+    ...send, id: "35", name: "自动填写跟进",
+    definition: { ...send.definition, builtin: undefined, name: "自动填写跟进",
+      inputs: { notes: { type: "string", required: true } } },
+  };
+  const assets = [autoAction, send, protectedAction, preset, presetTemplate, verify, bindingTemplate];
   assets.push({...base,id:"46",kind:"resource",name:"登录标记",delivery:"none",definition:{name:"登录标记",content:{type:"image",png:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhakAAAAASUVORK5CYII="}}});
   let stalePublish = false;
   let slowSave;
@@ -155,7 +159,6 @@ try {
     : null;
   const operation = {
     id: "activate_window",
-    version: 2,
     scope: "common",
     name: "激活窗口",
     available: true,
@@ -182,7 +185,7 @@ try {
   };
 
   const catalog=["save","submit"].map(op=>({
-    id:"mint.followup."+op,version:1,name:op==="save"?"保存跟进记录":"提交跟进记录",effect:op==="save"?"保存草稿":"写入正式记录",
+    id:"mint.followup."+op,name:op==="save"?"保存跟进记录":"提交跟进记录",effect:op==="save"?"保存草稿":"写入正式记录",
     modes:["manual"],purpose:"customer_followup",eligibleForCompletion:op==="submit",receipt:op==="submit"?"followup.submitted":"followup.saved",
     inputs:[{key:"notes",type:"string",required:true,name:"跟进内容"},{key:"needsFollowUp",type:"boolean",required:true,name:"需要后续跟进"}],
   }));
@@ -193,7 +196,6 @@ try {
   const task = {
     taskId: "41",
     templateId: "21",
-    templateVersion: 1,
     templateName: "节日问候",
     accountId: "125",
     targetCount: 2,
@@ -266,6 +268,7 @@ try {
       });
     }
     if (path.endsWith("/automation-assets/draft")) {
+      assert.doesNotMatch(JSON.stringify(data.definition), /"(version|resourceVersion)":/);
       if (defaults.has(data.id)) {
         const record = assets.find(item => item.id === data.id);
         assert.equal(data.editRevision, record.editRevision);
@@ -273,7 +276,7 @@ try {
         if (slowSave) await slowSave;
         record.editRevision++;
         record.publishedDefinition ??= record.definition;
-        record.hasDraft = !data.restoreDefault || !!record.preset.userVersion;
+        record.hasDraft = !data.restoreDefault || record.preset.customized;
         record.preset.restoring = !!data.restoreDefault && record.hasDraft;
         record.definition = data.restoreDefault ? defaults.get(data.id) : data.definition;
         return reply(record);
@@ -283,7 +286,7 @@ try {
         id:
           data.id ??
           { template: data.definition.purpose==="customer_followup"?"71":"21", resource: "44", action: "45" }[data.kind],
-        version: null,
+        published: false,
         delivery: "none",
         kind: data.kind,
         name: data.definition.name,
@@ -300,16 +303,15 @@ try {
         assert.equal(data.editRevision, record.editRevision);
         if (stalePublish) return route.fulfill({status:409, json:{code:"CONFLICT"}});
         record.editRevision++;
-        record.version++;
         record.publishedDefinition = record.definition;
         record.hasDraft = false;
-        record.preset.userVersion = record.preset.restoring ? 0 : record.preset.userVersion + 1;
+        record.preset.customized = !record.preset.restoring;
         record.preset.restoring = false;
         return reply(record);
       }
       Object.assign(record, {
         editRevision: record.editRevision + 1,
-        version: 1,
+        published: true,
         delivery:
           record.kind === "template" && record.definition.purpose!=="customer_followup"
             ? record.hasDraft
@@ -327,13 +329,13 @@ try {
       record.editRevision++;
       return reply(record);
     }
+    if (path.endsWith("/fork-preview") || path.endsWith("/fork")) assert(!("version" in data));
     if (path.endsWith("/fork-preview"))
       return reply({
         digest,
         items: [
           {
             id: "21",
-            version: 1,
             name: "节日问候",
             kind: "template",
             newName: data.name,
@@ -343,7 +345,6 @@ try {
             name: "企微单聊",
             kind: "action",
             newName: "企微单聊副本",
-            version: 1,
           },
         ],
       });
@@ -361,13 +362,13 @@ try {
         id: "34",
         kind: "template",
         name: data.name,
-        version: null,
+        published: false,
         delivery: "none",
         hasDraft: true,
         definition: {
           ...original.definition,
           name: data.name,
-          mainAction: { id: "32", version: 1 },
+          mainAction: { id: "32" },
         },
       };
       assets.push(action, copy);
@@ -386,6 +387,7 @@ try {
       });
     if (path.endsWith("/execution-tasks") && request.method() === "POST") {
       submitted.push(data);
+      if(data.templateId==="84")return reply({taskId:"85"});
       if(data.templateId==="71")return reply({taskId:"72"});
       return reply({ taskId: "41" });
     }
@@ -398,6 +400,12 @@ try {
       cancelled=true;
       return reply({status:"cancelled"});
     }
+    if(path.endsWith("/execution-tasks/85/cancellation")) return reply({draftCount:0,revision:1});
+    if(path.endsWith("/execution-tasks/85"))return reply({
+      ...task,taskId:"85",templateId:"84",templateName:"自动回访",purpose:"customer_followup",followupMode:"automatic",
+      items:[{targetId:"126",name:"目标甲",status:"completed",followup:{notes:"【自动测试】示例回访",needsFollowUp:false,submittedAt:Date.now()}},
+        {targetId:"127",name:"目标乙",status:"queued"}]
+    });
     if(path.endsWith("/execution-tasks/72"))return reply({
       ...task,taskId:"72",templateId:"71",templateName:"我的回访",purpose:"customer_followup",
       ...(cancelled&&{stopReason:"cancelled",status:"partial_success",stoppedAt:Date.now()}),
@@ -435,7 +443,7 @@ try {
 
   await page.getByLabel("模板名称").fill("节日问候");
   await expect(page.getByLabel("主动作")).not.toContainText("系统绑定");
-  await page.getByLabel("主动作").selectOption({ label: "企微单聊 · v1" });
+  await page.getByLabel("主动作").selectOption({ label: "企微单聊" });
   await button("联系人 ＋ 工作台").click();
   await button("文本内容 ＋ 聊天侧栏").click();
 
@@ -494,11 +502,12 @@ try {
   await button("重试签名").click();
   await button("确认重试").click();
   await expect(button("创建任务")).toBeEnabled();
+  await expect(page.locator("main")).not.toContainText(/版本|修订| · v\d/);
   await button("共享模板").click();
 
   await page.getByLabel("xiaoli · 3").check();
   await button("保存共享范围").click();
-  await expect(page.getByText("正式版本的共享范围已更新。")).toBeVisible();
+  await expect(page.getByText("共享范围已更新。")).toBeVisible();
   assert.deepEqual(assets.find((a) => a.id === "21").sharedUserIds, ["3"]);
   shared = true;
   await page.reload();
@@ -521,6 +530,7 @@ try {
   await button("预览并核对").click();
   await expect(page.getByRole("dialog")).toContainText("共 2 位目标");
 
+  await expect(page.getByRole("dialog")).not.toContainText(/版本| · v\d/);
   await button("确认创建").click();
   const taskRows = page.getByRole("table", { name: "逐位客户结果" });
   await expect(taskRows.getByRole("rowheader").first()).toBeVisible();
@@ -532,7 +542,6 @@ try {
       accountId: "125",
       targetIds: ["126", "127"],
       templateId: "21",
-      templateVersion: 1,
       text: "节日\n快乐",
     },
   ]);
@@ -550,11 +559,11 @@ try {
   slowSave = undefined;
   await expect.poll(() => writes.length).toBe(2);
   await expect(label).toHaveValue("进入新会话");
-  await expect(button("发布个人版本")).toBeEnabled();
+  await expect(button("发布个人配置")).toBeEnabled();
   await button("恢复默认").click();
   await button("删除草稿").click();
   await expect(label).toHaveValue("打开会话");
-  await expect(button("发布个人版本")).toBeDisabled();
+  await expect(button("发布个人配置")).toBeDisabled();
   await link("执行动作").click();
   await page.getByRole("searchbox", { name: "搜索执行动作" }).fill("核验");
   await link(verify.name).click();
@@ -578,24 +587,24 @@ try {
   await button("返回执行动作").click();
   await link(preset.name).click();
   await expect(page.locator("[data-node=click_result] strong")).toHaveText("进入应用");
-  await button("发布个人版本").click();
+  await button("发布个人配置").click();
   for (const item of preset.preset.impacts) await expect(page.getByRole("dialog")).toContainText(item.name);
   await button("确认发布").click();
-  await expect(page.locator(".asset-heading")).toContainText("个人版 v1");
+  await expect(page.locator(".asset-heading")).toContainText("个人配置");
   await button("恢复默认").click();
   await button("保存默认草稿").click();
-  await expect(page.locator(".asset-heading")).toContainText("个人版 v1");
+  await expect(page.locator(".asset-heading")).toContainText("个人配置");
   await expect(page.locator("[data-node=click_result] strong")).toHaveText("打开匹配的应用");
-  await button("发布个人版本").click();
+  await button("发布个人配置").click();
   await button("确认发布").click();
   await expect(page.locator(".asset-heading")).toContainText("系统默认");
   await page.goto(initial + "/25");
   await label.fill("换一个名称");
-  await button("发布个人版本").click();
+  await button("发布个人配置").click();
   stalePublish = true;
   await button("确认发布").click();
   await expect(page.getByText(/影响范围已变化/)).toBeVisible();
-  await expect(button("发布个人版本")).toBeDisabled();
+  await expect(button("发布个人配置")).toBeDisabled();
   await expect(label).toHaveValue("换一个名称");
   stalePublish = false;
   await page.goto(initial + "/33");
@@ -622,9 +631,9 @@ try {
   await previewDialog.getByRole("button", {name:"提交",exact:true}).click();
   await expect(previewDialog).toContainText("模拟提交完成");
   await page.keyboard.press("Escape");
-  await button("发布个人版本").click();
+  await button("发布个人配置").click();
   await button("确认发布").click();
-  await expect(page.locator(".asset-heading")).toContainText("个人版 v1");
+  await expect(page.locator(".asset-heading")).toContainText("个人配置");
   assert.deepEqual(bindingTemplate.definition.components.map(c => c.id), ["code","checkbox","submit"]);
   shared = true;
   await page.goto(initial + "/21");
@@ -667,7 +676,7 @@ try {
   );
   await button("发布资源").click();
   await button("确认发布").click();
-  await expect(page.getByText("已发布 v1。")).toBeVisible();
+  await expect(page.getByText("已发布。")).toBeVisible();
   await link("执行资源").click();
   const thumbnail=button("放大查看单聊输入区");
   await thumbnail.click();
@@ -917,6 +926,35 @@ try {
   await button("确认取消任务").click();
   await expect(taskRows).toContainText("已取消");
   await expect(taskRows).toContainText("下周三再联系");
+  assert.equal(submitted.at(-1).followupMode,"manual");
+  await page.goto(initial + "/new");
+  await button("客户跟进记录").click();
+  await page.getByLabel("允许自动填写").check();
+  const main = page.getByLabel("主动作",{exact:true});
+  await expect(main).not.toContainText(/企微单聊|系统绑定/);
+  await expect(button("预览")).toBeDisabled();
+  await main.selectOption({label:"自动填写跟进"});
+  await button("预览").click();
+  await previewDialog.getByRole("button",{name:"Celt"}).click();
+  await expect(previewDialog.getByLabel("自动跟进内容")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  const manual = assets.find(item=>item.id==="71");
+  const automatic = {...manual.definition,name:"自动回访",mode:"automatic",mainAction:{id:"35"}};
+  assets.push({...manual,id:"84",delivery:"failed",name:"自动回访",definition:automatic,publishedDefinition:automatic});
+  await page.goto(initial+"/84");
+  await button("创建任务").click();
+  await expect(page.getByRole("radio",{name:"本人填写"})).toBeChecked();
+  await expect(page.getByText("上次交付失败，创建任务时将重新核对主动作。")).toBeVisible();
+  await page.getByRole("radio",{name:"自动填写"}).check();
+  await page.getByLabel("测试号 · 125").check();
+  await button("搜索客户").click();
+  await page.getByLabel("目标甲 · 126").check();
+  await page.getByLabel("目标乙 · 127").check();
+  await button("预览并核对").click();
+  await expect(page.getByRole("dialog")).toContainText("自动填写示例内容并提交，不读取聊天记录");
+  await button("确认创建").click();
+  await expect(taskRows).toContainText("【自动测试】");
+  assert.deepEqual(submitted.at(-1),{requestId:submitted.at(-1).requestId,accountId:"125",targetIds:["126","127"],templateId:"84",followupMode:"automatic"});
   await page.goto(origin + "/workspaces/9/automation/templates");
   await expect(page.getByRole("alert")).toContainText("无权");
   await page.goto(origin + "/workspaces/1/plugins");

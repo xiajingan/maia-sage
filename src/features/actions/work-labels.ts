@@ -194,7 +194,7 @@ export function retryable(operation: Operation | undefined) {
   );
 }
 export function listedOperation(op: Operation) {
-  return op.version === 2 && op.contract?.revision === 2;
+  return op.contract?.revision === 2;
 }
 export function operationGroups(items: Operation[], flow: Flow, search = "") {
   const query = search.trim().toLowerCase();
@@ -218,7 +218,7 @@ export function publicOperations(items: Operation[]) {
   for (const item of items)
     if (listedOperation(item))
       result.set(
-        [item.scope, item.environment, item.id, item.version].join("/"),
+        [item.scope, item.environment, item.id].join("/"),
         item,
       );
   return Array.from(result.values());

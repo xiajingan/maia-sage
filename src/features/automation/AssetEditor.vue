@@ -34,7 +34,7 @@ import {
   isBindingTemplate,
   published,
   references,
-  versionLabel,
+  publicationLabel,
 } from "./definition";
 import { outline } from "../actions/flow-branches";
 import { useOperationCatalog } from "../actions/operation-catalog";
@@ -62,7 +62,7 @@ const emit = defineEmits<{
   replace: [path: string];
   refresh: [];
   back: [];
-  task: [id: string, version: number];
+  task: [id: string];
 }>();
 const { workspaceId, kind, assets, session } = props;
 const single = assetNames[kind].slice(2);
@@ -166,10 +166,8 @@ const actionDependencies = computed(() => {
   return [
     ...fragmentRefs(def).map(
       (r) =>
-        (actions.find((a) => a.id === r.action_id && a.version === r.version)
-          ?.definition.name ?? "子动作 " + r.action_id) +
-        " v" +
-        r.version,
+        (actions.find((a) => a.id === r.action_id)
+          ?.definition.name ?? "子动作 " + r.action_id),
     ),
     ...moveDependencies(def, resources, []).map((r) => r.name),
   ];
@@ -322,11 +320,11 @@ async function send<T>(run: (token: string) => Promise<T>, write = true) {
         dialog.value = undefined;
         blocked.value = true;
         note.value =
-          "草稿、版本或影响范围已变化，本次更改未提交。请返回列表重新读取后再确认。";
+          "草稿、已发布内容或影响范围已变化，本次更改未提交。请返回列表重新读取后再确认。";
       } else
-        note.value = "名称、授权或版本有变化，请检查名称并重新读取当前版本。";
+        note.value = "名称、授权或内容有变化，请检查名称并重新读取。";
     } else if (status >= 400 && status < 500) {
-      note.value = "无法提交，请核对名称、组件及引用版本。";
+      note.value = "无法提交，请核对名称、组件及引用内容。";
     } else if (write) {
       blocked.value = true;
       dialog.value = undefined;
@@ -460,8 +458,8 @@ async function publish() {
       result.delivery === "failed"
         ? "已发布，交付失败。"
         : result.preset
-          ? "已发布，后续操作使用" + versionLabel(result) + "。"
-          : "已发布 v" + result.version + "。",
+          ? "已发布，后续操作使用" + publicationLabel(result) + "。"
+          : "已发布。",
     );
     if (result.preset) emit("refresh");
   }
@@ -487,7 +485,7 @@ async function restoreDefault() {
   accept(
     result,
     result.hasDraft
-      ? "默认配置已存为草稿。确认发布前仍使用原个人版。"
+      ? "默认配置已存为草稿。确认发布前仍使用原个人配置。"
       : "草稿已删除，继续使用系统默认。",
   );
   if (template.value) selection.value = template.value.components[0]?.id ?? "";
@@ -496,7 +494,7 @@ async function restoreDefault() {
 }
 function openShare() {
   const current = record.value;
-  if (!current?.canManage || !current.version) return;
+  if (!current?.canManage || !current.published) return;
   shared.value = [...current.sharedUserIds];
   note.value = "";
   dialog.value = "share";
@@ -505,7 +503,7 @@ function openShare() {
 }
 async function share() {
   const current = record.value;
-  if (!current?.canManage || !current.version || dirty.value) return;
+  if (!current?.canManage || !current.published || dirty.value) return;
   const result = await send((token) =>
     assets.share(
       token,
@@ -518,15 +516,14 @@ async function share() {
       signal,
     ),
   );
-  if (result) accept(result, "正式版本的共享范围已更新。");
+  if (result) accept(result, "共享范围已更新。");
 }
 async function fork() {
   const current = record.value;
-  if (!current?.version || copyError.value || dirty.value) return;
+  if (!current?.published || copyError.value || dirty.value) return;
   const body = {
     workspaceId,
     id: current.id,
-    version: current.version,
     name: name.value.trim(),
   };
   const plan = preview.value;
@@ -546,7 +543,7 @@ async function fork() {
 function restore() {
   if (!formal.value || !editable.value) return;
   draft.value = globalThis.structuredClone(formal.value);
-  note.value = "已载入正式版本，保存草稿后生效。";
+  note.value = "已载入最新发布的内容，请保存草稿。";
 }
 </script>
 <template>
@@ -600,11 +597,7 @@ function restore() {
           </h2>
           <div>
             <small>{{
-              preset && record
-                ? versionLabel(record) + " · 引用版本 v" + record.version
-                : record?.version
-                  ? "正式版 v" + record.version
-                  : "未发布"
+              record ? publicationLabel(record) : "未发布"
             }}
               ·
               {{
@@ -613,9 +606,7 @@ function restore() {
                   : dirty
                     ? "有未保存更改"
                     : record?.hasDraft
-                      ? (preset?.restoring ? "恢复默认草稿" : "我的草稿") +
-                        " · 修订 " +
-                        record.editRevision
+                      ? (preset?.restoring ? "恢复默认草稿" : "我的草稿")
                       : !editable
                         ? systemOnly
                           ? "系统专用 · 只读"
@@ -645,7 +636,7 @@ function restore() {
               预览
             </button>
             <button
-              v-if="record?.version && !systemOnly"
+              v-if="record?.published && !systemOnly"
               :disabled="dirty || locked || busy"
               @click="
                 name = '';
@@ -662,7 +653,7 @@ function restore() {
                 :disabled="
                   locked ||
                     busy ||
-                    (!dirty && !record?.hasDraft && !preset.userVersion)
+                    (!dirty && !record?.hasDraft && !preset.customized)
                 "
                 @click="dialog = 'restore'"
               >
@@ -673,10 +664,10 @@ function restore() {
                 :disabled="locked"
                 @click="restore"
               >
-                还原正式版
+                还原已发布内容
               </button>
               <button
-                v-if="record?.version && record.canManage && !record.system"
+                v-if="record?.published && record.canManage && !record.system"
                 :disabled="dirty || locked"
                 @click="openShare"
               >
@@ -699,16 +690,16 @@ function restore() {
                   resign
                     ? "重试签名"
                     : preset
-                      ? "发布个人版本"
+                      ? "发布个人配置"
                       : "发布" + single
                 }}
               </button>
             </template>
             <button
-              v-if="template && record?.version && !systemOnly"
+              v-if="template && record?.published && !systemOnly"
               class="primary"
               :disabled="locked || busy || dirty || !taskAvailable(record)"
-              @click="emit('task', record.id, record.version)"
+              @click="emit('task', record.id)"
             >
               创建任务
             </button>
@@ -731,7 +722,9 @@ function restore() {
         v-if="record?.delivery === 'failed'"
         role="alert"
       >
-        正式版本交付失败，暂时不可用于任务。
+        {{ template?.purpose === "customer_followup" && template.mode === "automatic"
+          ? "上次交付失败，创建任务时将重新核对主动作。"
+          : "已发布内容交付失败，暂时不可用于任务。" }}
       </p>
       <p v-if="preset && record">
         <strong v-if="presetPurpose(record)">{{ presetPurpose(record) }}。</strong>
@@ -834,7 +827,7 @@ function restore() {
                 : resign
                   ? '重新签名'
                   : preset
-                    ? '确认发布个人版本'
+                    ? '确认发布个人配置'
                     : '确认发布' + single
       "
       @update:visible="close"
@@ -848,20 +841,20 @@ function restore() {
         </template>
         <p v-if="dialog === 'restore'">
           {{
-            preset?.userVersion
-              ? "将系统默认配置写入我的草稿，覆盖当前修改。确认发布后才会替换正在使用的个人版。"
+            preset?.customized
+              ? "将系统默认配置写入我的草稿，覆盖当前修改。确认发布后才会替换正在使用的个人配置。"
               : "放弃当前修改并删除我的草稿。系统默认配置继续生效，无需发布。"
           }}
         </p>
         <template v-if="dialog === 'publish'">
           <p v-if="resign">
-            重新签名交付「{{ draft.name }}」v{{ record?.version }}，版本号不变。
+            重新签名并交付「{{ draft.name }}」已发布的内容。
           </p>
           <template v-else-if="preset">
             <p>
               {{ preset.restoring ? "恢复系统默认" : "发布个人草稿" }}「{{
                 draft.name
-              }}」。仅影响本人后续操作，已提交任务继续使用原版本。
+              }}」。仅影响本人后续操作，已开始的执行项不受影响。
             </p>
             <template v-if="preset.impacts.length">
               <strong>同时更新以下本人预置流程</strong>
@@ -870,25 +863,21 @@ function restore() {
                   v-for="impact in preset.impacts"
                   :key="impact.id"
                 >
-                  {{ assetNames[impact.kind] }} · {{ impact.name }} · 引用版本
-                  v{{ impact.version }}
+                  {{ assetNames[impact.kind] }} · {{ impact.name }}
                 </RecordItem>
               </RecordList>
             </template>
           </template>
           <p v-else>
-            将「{{ draft.name }}」草稿修订 {{ record?.editRevision }} 发布为 v{{
-              (record?.version ?? 0) + 1
-            }}。已提交任务继续使用原版本。
+            发布「{{ draft.name }}」的草稿。尚未开始的执行项使用最新发布的内容。
           </p>
           <p v-if="template?.purpose==='customer_followup'">
-            仅本人填写。保存保留当前客户，收到正式提交回执后进入下一位。
+            {{ template.mode === "automatic" ? "本人可填写，也可由 Celt 自动填写示例内容并提交，不读取聊天记录。" : "仅本人填写。" }}
+            收到正式提交回执后进入下一位。
           </p>
           <p v-if="template?.mainAction">
-            主动作 {{ template.mainAction.id }} · v{{
-              template.mainAction.version
-            }}，{{ template.components.length }}
-            个组件。{{ systemOnly ? "首次绑定与重新核验使用同一页面。" : "确认正文交接后完成当前项。" }}
+            主动作 {{ template.mainAction.id }}，{{ template.components.length }}
+            个组件。{{ template.purpose === "customer_followup" ? "" : systemOnly ? "首次绑定与重新核验使用同一页面。" : "确认正文交接后完成当前项。" }}
           </p>
           <p v-if="actionDependencies.length">
             引用 {{ actionDependencies.join("、") }}
@@ -898,7 +887,7 @@ function restore() {
               record?.sharedUserIds.length
                 ? "已共享的 " +
                   record.sharedUserIds.length +
-                  " 人可以使用并复制新版本。"
+                  " 人可以使用并复制已发布内容。"
                 : "仅自己可用。"
             }}<template v-if="template?.purpose!=='customer_followup'">
               系统将检查依赖，任务所需的签名交付由平台处理。
@@ -907,9 +896,7 @@ function restore() {
         </template>
         <template v-else-if="dialog === 'share'">
           <p>
-            「{{ formal?.name }}」正式版 v{{
-              record?.version
-            }}。对方可使用并复制完整内容，已复制的副本不会随撤回消失。取消勾选即可撤回。
+            共享「{{ formal?.name }}」后，对方可使用并复制最新发布的内容，已复制的副本不会随撤回消失。取消勾选即可撤回。
           </p>
           <RecordList aria-label="可共享成员">
             <RecordItem
@@ -958,8 +945,7 @@ function restore() {
         </template>
         <template v-else-if="dialog === 'fork'">
           <p>
-            从「{{ formal?.name }}」正式版 v{{ record?.version }}
-            复制，个人草稿和原共享名单不会复制。
+            从「{{ formal?.name }}」复制最新发布的内容，个人草稿和原共享名单不会复制。
           </p>
           <label>新名称 <input
             v-model="name"
@@ -971,7 +957,7 @@ function restore() {
             <p>
               共 {{ preview.items.length }} 项，归我所有。{{
                 single
-              }}保存为私有草稿，依赖成为独立的个人版本。
+              }}保存为私有草稿，依赖复制为独立的个人资产。
             </p>
             <RecordList
               ordered
@@ -979,11 +965,9 @@ function restore() {
             >
               <RecordItem
                 v-for="item in preview.items"
-                :key="item.id + ':' + item.version"
+                :key="item.id"
               >
-                {{ assetNames[item.kind] }} · {{ item.name }} v{{
-                  item.version
-                }}
+                {{ assetNames[item.kind] }} · {{ item.name }}
                 → {{ item.newName }}
               </RecordItem>
             </RecordList>
@@ -1017,7 +1001,7 @@ function restore() {
           :disabled="busy"
           @click="restoreDefault"
         >
-          {{ preset?.userVersion ? "保存默认草稿" : "删除草稿" }}
+          {{ preset?.customized ? "保存默认草稿" : "删除草稿" }}
         </button>
         <button
           v-else-if="dialog === 'publish'"

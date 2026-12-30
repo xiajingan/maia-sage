@@ -181,7 +181,7 @@ function branch(condition: Condition) {
           <code>{{ step.id }}.{{ key }}</code>
           {{
             m.kind === "resource"
-              ? m.resourceId + " · v" + m.resourceVersion
+              ? m.resourceId
               : m.kind === "ref"
                 ? (read(m.value) ?? m.value)
                 : m.value

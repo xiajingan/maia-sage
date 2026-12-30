@@ -1,9 +1,5 @@
 import { outline } from "./flow-branches";
-import type { Mapping, Resource, Flow } from "./action-flow";
-type Pin = Pick<
-  Extract<Mapping, { kind: "resource" }>,
-  "resourceId" | "resourceVersion"
->;
+import type { Resource, Flow } from "./action-flow";
 export function adaptation(item: Resource["definition"]) {
   return [
     item.applicationVersion ?? "不限企微版本",
@@ -15,26 +11,17 @@ export function moveDependencies(
   source: Resource[],
   targets: Resource[],
 ) {
-  const seen = new Map<string, Pin>();
+  const seen = new Set<string>();
   for (const { step } of flow ? outline(flow) : [])
     if (step.kind !== "condition")
       for (const mapping of Object.values(step.input_mapping))
-        if (mapping.kind === "resource") {
-          const { resourceId, resourceVersion } = mapping;
-          seen.set(resourceId + "/" + resourceVersion, {
-            resourceId,
-            resourceVersion,
-          });
-        }
-  return Array.from(seen, ([key, pin]) => {
-    const definition = source.find(
-      (item) =>
-        item.id === pin.resourceId && item.version === pin.resourceVersion,
-    )?.definition;
+        if (mapping.kind === "resource") seen.add(mapping.resourceId);
+  return Array.from(seen, (resourceId) => {
+    const definition = source.find((item) => item.id === resourceId)?.definition;
     const options = targets.filter(
-      ({ definition: target, version, hasDraft }) =>
+      ({ definition: target, published, hasDraft }) =>
         !hasDraft &&
-        version &&
+        published &&
         definition?.content.type === target.content.type &&
         (!target.dpi || !definition.dpi || target.dpi === definition.dpi) &&
         (!target.applicationVersion ||
@@ -42,11 +29,10 @@ export function moveDependencies(
           target.applicationVersion === definition.applicationVersion),
     );
     return {
-      key,
-      pin,
+      resourceId,
       definition,
       options,
-      name: (definition?.name ?? pin.resourceId) + " · v" + pin.resourceVersion,
+      name: definition?.name ?? resourceId,
     };
   });
 }

@@ -21,7 +21,7 @@ const props = defineProps<{
   assets: AutomationApi;
   controller: ReturnType<typeof createSessionController>;
   workspaceId: string;
-  templateChoice?: { id: string; version: number };
+  templateChoice?: string;
   getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
 }>();
 const tasks = useWorkspaceRead<Awaited<ReturnType<ExecutionApi["list"]>>>(
@@ -35,7 +35,7 @@ const detail = useWorkspaceRead<Awaited<ReturnType<ExecutionApi["detail"]>>>(
 const creating = ref(!!props.templateChoice);
 const selected = ref("");
 const cursor = ref<string>();
-const manual = computed(
+const isFollowup = computed(
   () => detail.result.value?.purpose === "customer_followup",
 );
 const active = (status: string) =>
@@ -232,8 +232,9 @@ onMounted(() => void load());
               class="text-action"
               @click="open(task.taskId)"
             >
-              {{ task.templateName }} · v{{ task.templateVersion }}
+              {{ task.templateName }}
             </button><small>{{ task.taskId }}</small>
+            <small v-if="task.purpose === 'customer_followup'">{{ task.followupMode === "automatic" ? "自动填写" : "本人填写" }}</small>
           </template>
           <template #account>
             {{ task.accountId }}
@@ -260,7 +261,7 @@ onMounted(() => void load());
         </RecordRow>
       </RecordTable>
       <p v-else>
-        还没有任务，可从正式模板创建。
+        还没有任务，可从已发布模板创建。
       </p>
       <CursorPagination
         :has-first="!!cursor"
@@ -276,7 +277,7 @@ onMounted(() => void load());
     visible
     modal
     class="asset-dialog"
-    :header="manual ? '客户跟进记录' : '任务交接与发送状态'"
+    :header="isFollowup ? '客户跟进记录' : '任务交接与发送状态'"
     :draggable="false"
     @update:visible="
       selected = '';
@@ -298,17 +299,18 @@ onMounted(() => void load());
       </p>
       <template v-if="detail.result.value">
         <h2>
-          {{ detail.result.value.templateName }} · v{{
-            detail.result.value.templateVersion
-          }}
+          {{ detail.result.value.templateName }}
         </h2>
         <p>
           账号 {{ detail.result.value.accountId }} ·
-          {{ manual ? "已提交" : "已交接" }}
+          <template v-if="isFollowup">
+            {{ detail.result.value.followupMode === "automatic" ? "自动填写" : "本人填写" }} ·
+          </template>
+          {{ isFollowup ? "已提交" : "已交接" }}
           {{ detail.result.value.completedCount }} /
           {{ detail.result.value.targetCount }}
         </p>
-        <template v-if="manual">
+        <template v-if="isFollowup">
           <p>
             <StatusText
               :tone="phaseTones[detail.result.value.status]"
@@ -352,7 +354,7 @@ onMounted(() => void load());
         </template>
         <RecordTable
           :columns="
-            manual
+            isFollowup
               ? { identity: '目标', handover: '进度', sent: '跟进记录' }
               : { identity: '目标', handover: '交接状态', sent: '发送状态' }
           "
@@ -368,12 +370,12 @@ onMounted(() => void load());
             </template>
             <template #handover>
               <StatusText
-                :label="phaseLabel(item.status, manual)"
+                :label="phaseLabel(item.status, isFollowup)"
                 :tone="phaseTones[item.status]"
               />
             </template>
             <template #sent>
-              <template v-if="manual">
+              <template v-if="isFollowup">
                 <template v-if="item.followup">
                   <p class="notes">
                     {{ item.followup.notes }}
@@ -400,7 +402,7 @@ onMounted(() => void load());
             </template>
           </RecordRow>
         </RecordTable>
-        <small v-if="manual">仅展示已提交且有权查看的记录。草稿仅填写人可见。</small>
+        <small v-if="isFollowup">仅展示已提交且有权查看的记录。草稿仅填写人可见。</small>
         <small v-else>已交接表示正文已填入聊天输入框。是否发出以发送状态为准。</small>
       </template>
       <button

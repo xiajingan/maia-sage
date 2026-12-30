@@ -9,7 +9,6 @@ import {
 } from "../src/features/actions/action-flow";
 import { ref } from "vue";
 const base = {
-  version: 2,
   risk: "read",
   evidence: "template",
   retry: "read_only",
@@ -31,7 +30,7 @@ const base = {
   },
 } satisfies Pick<
   Operation,
-  "version" | "risk" | "evidence" | "retry" | "contract" | "environments"
+  "risk" | "evidence" | "retry" | "contract" | "environments"
 >;
 const operations: Operation[] = [
   {
@@ -203,7 +202,7 @@ test("可视化动作以输入和输出包围有序步骤，显示默认值及�
   expect(html).toContain("重试 2 次");
 });
 import FlowMappings from "../src/features/actions/FlowMappings.vue";
-test("参数来源仅提供兼容输入，精确展示被引用的历史资源并标出已撤权项", async () => {
+test("参数来源仅提供兼容输入，按资源 ID 标出已撤权项", async () => {
   const flow = ref(sample());
   const step = flow.value.steps[1]!;
   if (step.kind !== "operation") throw Error("缺循环");
@@ -211,7 +210,6 @@ test("参数来源仅提供兼容输入，精确展示被引用的历史资源�
   step.input_mapping.resource = {
     kind: "resource",
     resourceId: "77",
-    resourceVersion: 2,
   };
   const op = {
     ...operations[1]!,
@@ -235,13 +233,13 @@ test("参数来源仅提供兼容输入，精确展示被引用的历史资源�
   );
   expect(html).toContain("$input.threshold");
   expect(html).not.toContain("$input.title");
-  expect(html).toContain("77 · v2");
+  expect(html).toContain("77（不可用）");
   expect(html).toContain("不可用");
 });
 const published = {
   id: "9",
   definition: sample(),
-  version: 2,
+  published: true,
   editRevision: 0,
   hasDraft: false,
   modifiedAt: "2026-12-01T01:00:00Z",
@@ -352,13 +350,13 @@ test("TC-SAGE-017 共用一个操作表头，未接入不列出专属组，兼�
         operations[1]!,
         Object.assign(
           { ...operations[0]! },
-          { id: "send_text", name: "发送消息", version: 1 },
+          { id: "send_text", name: "发送消息", contract: {revision: 1} },
         ),
       ],
     }),
   );
   expect(html.match(/<thead>/g)).toHaveLength(1);
-  expect(html.match(/模板定位 · v2/g)).toHaveLength(1);
+  expect(html).not.toMatch(/模板定位 · v/);
   expect(html.match(/查看模板定位详情/g)).toHaveLength(1);
   expect(html).not.toContain("企微专属");
   expect(html).not.toContain("发送消息");
@@ -386,14 +384,13 @@ test("TC-SAGE-017 不自动插入打开企微，首个通用步骤可复制、�
 });
 
 import { moveDependencies } from "../src/features/actions/work-move";
-test("TC-SAGE-017 移动按已用的固定资源去重，排除类型和适配条件冲突的目标", () => {
+test("TC-SAGE-017 移动按已用的资源 ID 去重，排除类型和适配条件冲突的目标", () => {
   const flow = sample();
   const step = flow.steps[1]!;
   if (step.kind === "condition") throw Error();
   const pin = {
     kind: "resource" as const,
     resourceId: "91",
-    resourceVersion: 2,
   };
   step.input_mapping.image = step.input_mapping.image2 = pin;
   const source = {
@@ -577,7 +574,7 @@ test("TC-SAGE-017 旧步骤名不会隐式改变普通操作的编辑和校验",
 test("TC-SAGE-017 替换 H5 或原生按钮的定位图，不改变点击步骤和输出映射", async () => {
   const images = ["打开会话按钮", "保存文件按钮"].map((name, index) => ({
     id: String(91 + index),
-    version: 1,
+    published: true,
     hasDraft: false,
     editRevision: 0,
     modifiedAt: published.modifiedAt,
@@ -607,7 +604,6 @@ test("TC-SAGE-017 替换 H5 或原生按钮的定位图，不改变点击步骤�
     find.input_mapping.resource = {
       kind: "resource",
       resourceId: image.id,
-      resourceVersion: image.version,
     };
     expect(editor.issues.value.map((i) => i.field)).toEqual([]);
     expect(editor.sources("press", "match")).toContainEqual({
@@ -696,7 +692,7 @@ test("TC-030 三种步骤共用等待与失败策略，仅只读操作提供独�
 import type { Action } from "../src/features/actions/action-flow";
 const fragment: Action = {
   id: "601",
-  version: 3,
+  published: true,
   hasDraft: false,
   editRevision: 0,
   modifiedAt: "",
@@ -724,7 +720,7 @@ const fragment: Action = {
     },
   },
 };
-test("固定子动作版本并只暴露声明，按调用隔离，缺失的版本不会换成最新版", async () => {
+test("TC-SAGE-017 按 ID 引用子动作，按调用隔离输出，缺失时标出错误", async () => {
   const flow = ref<Flow>({
     ...sample(),
     output_mapping: undefined,
@@ -745,9 +741,9 @@ test("固定子动作版本并只暴露声明，按调用隔离，缺失的版�
     () => [],
     () => [fragment],
   );
-  const first = editor.insert(0, "action_ref", "601:3");
+  const first = editor.insert(0, "action_ref", "601");
   if (first?.kind !== "action_ref") throw Error("未添加子动作");
-  expect(first.action_ref).toEqual({ action_id: "601", version: 3 });
+  expect(first.action_ref).toEqual({ action_id: "601" });
   expect(first.input_mapping.threshold).toEqual({
     kind: "ref",
     value: "$input.threshold",
@@ -775,7 +771,8 @@ test("固定子动作版本并只暴露声明，按调用隔离，缺失的版�
   expect(html).toContain("可选步骤");
   expect(html).not.toContain("重试次数");
   expect(editor.issues.value).toEqual([]);
-  first.action_ref.version = 2;
+  expect(html).not.toMatch(/版本| · v/);
+  first.action_ref.action_id = "602";
   expect(editor.issues.value).toContainEqual(
     expect.objectContaining({ id: first.id, field: "子动作" }),
   );
@@ -805,7 +802,7 @@ test("条件分支仅可引用本侧前序和主线前序，每个出口单独�
               {
                 kind: "action_ref",
                 id: "ask",
-                action_ref: { action_id: "601", version: 3 },
+                action_ref: { action_id: "601" },
                 input_mapping: { threshold: { kind: "literal", value: 0.9 } },
               },
             ],
@@ -933,7 +930,7 @@ test("数组与对象按声明传给子动作，检查默认值类型", async ()
       {
         id: "check",
         kind: "action_ref",
-        action_ref: { action_id: "601", version: 3 },
+        action_ref: { action_id: "601" },
         input_mapping: {
           tags: { kind: "literal", value: ["VIP"] },
           customer: { kind: "ref", value: "$input.customer" },
@@ -1159,7 +1156,7 @@ test("多个可用来源不擅自绑定片段参数", () => {
     () => [],
     () => [fragment],
   );
-  const first = editor.insert(0, "action_ref", "601:3");
+  const first = editor.insert(0, "action_ref", "601");
   if (first?.kind !== "action_ref") throw Error();
   expect(first.input_mapping).toEqual({});
   expect(editor.issues.value[0]?.field).toBe("threshold");

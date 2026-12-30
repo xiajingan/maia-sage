@@ -15,7 +15,6 @@ import { setExit, type Branch } from "../src/features/actions/flow-branches";
 
 const locate: Operation = {
   id: "cv_locate",
-  version: 2,
   name: "图像定位",
   scope: "common",
   available: true,
@@ -342,7 +341,7 @@ test("同帧结果共存，固定截图不能重试，点击固定手势不显�
 test("只有声明匹配数的只读子动作可设置重试，整数零不会隐含重试", () => {
   const child: Action = {
     id: "52",
-    version: 1,
+    published: true,
     editRevision: 0,
     hasDraft: false,
     modifiedAt: "",
@@ -357,7 +356,7 @@ test("只有声明匹配数的只读子动作可设置重试，整数零不会�
     },
   };
   const { editor } = draft([], [child]);
-  const call = editor.insert(0, "action_ref", "52:1")!;
+  const call = editor.insert(0, "action_ref", "52")!;
   if (call.kind !== "action_ref") throw Error();
   call.retry_count = 3;
   call.retry_interval_ms = 800;

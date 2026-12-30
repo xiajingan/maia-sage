@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AutomaticFollowup from "../automation/AutomaticFollowup.vue";
 import TemplateFields from "../automation/TemplateFields.vue";
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
@@ -31,7 +32,7 @@ const props = defineProps<{
   assets: AutomationApi;
   controller: ReturnType<typeof createSessionController>;
   workspaceId: string;
-  templateChoice?: { id: string; version: number };
+  templateChoice?: string;
   getNameConfig?: AccountResourceApi["getWorkAccountNameConfig"];
 }>();
 const emit = defineEmits<{
@@ -51,13 +52,8 @@ const accountId = ref(""),
 const busy = ref(false);
 const recipients = ref<Recipient[]>([]);
 const accountChoices = useTemplateRef("accountChoices");
-const selectedKey = ref(
-  props.templateChoice
-    ? props.templateChoice.id + ":" + props.templateChoice.version
-    : "",
-);
+const selectedId = ref(props.templateChoice ?? "");
 const preview = shallowRef<TaskSubmission>();
-const key = (asset: Asset) => asset.id + ":" + asset.version;
 const options = computed(() =>
   (choices.result.value?.items ?? []).filter((item) => {
     const def = published(item);
@@ -70,7 +66,7 @@ const options = computed(() =>
   }),
 );
 const asset = computed(() =>
-  options.value.find((item) => key(item) === selectedKey.value),
+  options.value.find((item) => item.id === selectedId.value),
 );
 const definition = computed(() => asset.value && published(asset.value));
 const template = computed(() =>
@@ -78,7 +74,10 @@ const template = computed(() =>
     ? definition.value
     : undefined,
 );
-const manual = computed(() => template.value?.purpose === "customer_followup");
+const followup = computed(() => template.value?.purpose === "customer_followup");
+const followupMode = ref<NonNullable<TaskSubmission["followupMode"]>>("manual");
+const automatic = computed(() => followup.value && template.value?.mode === "automatic" && followupMode.value === "automatic");
+watch(selectedId, () => { followupMode.value = "manual"; });
 const deadline = ref("");
 const expiresAt = computed(() =>
   deadline.value ? Date.parse(deadline.value) : undefined,
@@ -119,10 +118,10 @@ function markPending(id: string) {
   }
 }
 const ready = computed(() => {
-  if (!asset.value?.version || !taskAvailable(asset.value) || locked.value)
+  if (!asset.value?.published || !taskAvailable(asset.value) || locked.value)
     return false;
   return (
-    (manual.value
+    (followup.value
       ? !deadline.value || Number.isFinite(expiresAt.value)
       : !!template.value?.mainAction &&
         !!text.value.trim() &&
@@ -160,9 +159,9 @@ watch(
 );
 function review() {
   const item = asset.value;
-  if (!ready.value || !item?.version || preview.value) return;
+  if (!ready.value || !item?.published || preview.value) return;
   if (
-    manual.value &&
+    followup.value &&
     expiresAt.value !== undefined &&
     expiresAt.value <= Date.now()
   ) {
@@ -175,12 +174,9 @@ function review() {
     requestId,
     accountId: accountId.value,
     templateId: item.id,
-    templateVersion: item.version,
     targetIds: recipients.value.map((r) => r.targetId),
-    ...(manual.value
-      ? expiresAt.value === undefined
-        ? {}
-        : { expiresAt: expiresAt.value }
+    ...(followup.value
+      ? { followupMode: followupMode.value, expiresAt: expiresAt.value }
       : { text: text.value }),
   };
 }
@@ -210,8 +206,8 @@ async function submit() {
       [400, 403, 404, 409, 422].includes(error.status)
     ) {
       markPending("");
-      issue.value = "当前版本、授权或输入无法提交，请重新核对可用选项。";
-      selectedKey.value = "";
+      issue.value = "当前模板、授权或输入无法提交，请重新核对可用选项。";
+      selectedId.value = "";
       void loadAssets();
       if ([403, 404].includes(error.status)) {
         accountId.value = "";
@@ -309,18 +305,17 @@ onMounted(() => {
       </fieldset>
       <label>执行模板
         <select
-          v-model="selectedKey"
+          v-model="selectedId"
           aria-label="执行模板"
         >
-          <option value="">选择正式版本</option>
+          <option value="">选择已发布模板</option>
           <option
             v-for="option in options"
-            :key="key(option)"
-            :value="key(option)"
+            :key="option.id"
+            :value="option.id"
             :disabled="!taskAvailable(option)"
           >
-            {{ published(option)?.name }} · v{{ option.version
-            }}{{ taskAvailable(option) ? "" : " · 尚不可交付" }}
+            {{ published(option)?.name }}{{ taskAvailable(option) ? "" : " · 尚不可交付" }}
           </option>
         </select>
       </label>
@@ -328,7 +323,7 @@ onMounted(() => {
         v-if="choices.busy.value"
         role="status"
       >
-        正在读取正式版本…
+        正在读取已发布模板…
       </p>
       <p
         v-else-if="choices.failure.value"
@@ -339,13 +334,13 @@ onMounted(() => {
         </button>
       </p>
       <p v-else-if="!options.length">
-        没有可选正式版本，请先发布或取得使用权。
+        没有可用的模板，请先发布或取得使用权。
       </p>
       <p
-        v-else-if="selectedKey && (!asset || !taskAvailable(asset))"
+        v-else-if="selectedId && (!asset || !taskAvailable(asset))"
         role="alert"
       >
-        原版本已不可用，请重新选择。
+        原模板已不可用，请重新选择。
       </p>
       <WecomRecipientPicker
         v-model="recipients"
@@ -355,12 +350,32 @@ onMounted(() => {
         :search="execution.recipients"
         :disabled="locked"
       />
-      <template v-if="manual">
+      <template v-if="followup">
+        <fieldset v-if="template?.mode === 'automatic'">
+          <legend>填写方式</legend>
+          <label><input
+            v-model="followupMode"
+            type="radio"
+            value="manual"
+          >本人填写</label>
+          <label><input
+            v-model="followupMode"
+            type="radio"
+            value="automatic"
+          >自动填写</label>
+          <p
+            v-if="asset?.delivery === 'failed'"
+            role="status"
+          >
+            上次交付失败，创建任务时将重新核对主动作。
+          </p>
+        </fieldset>
         <label>截止时间（可选，本地时间）<input
           v-model="deadline"
           type="datetime-local"
         ></label>
-        <small>执行账号本人在企微逐位填写，无需终端在线。到期后删除未提交的草稿，保留已提交记录。</small>
+        <small v-if="automatic">Celt 在工作台自动填写示例内容并提交，不读取聊天记录。任务开始后不可人工接管。</small>
+        <small v-else>执行账号本人在企微逐位填写，无需终端在线。到期后删除未提交的草稿，保留已提交记录。</small>
       </template>
       <template v-else>
         <label>消息正文<textarea
@@ -408,10 +423,10 @@ onMounted(() => {
     @update:visible="preview = undefined"
   >
     <div class="asset-panel">
-      <h2>{{ definition?.name }} · v{{ asset?.version }}</h2>
+      <h2>{{ definition?.name }}</h2>
       <template v-if="template">
-        <p v-if="manual">
-          执行账号 {{ preview.accountId }} · 本人填写 ·
+        <p v-if="followup">
+          执行账号 {{ preview.accountId }} · {{ automatic ? "自动填写" : "本人填写" }} ·
           {{
             preview.expiresAt
               ? "截止到 " + new Date(preview.expiresAt).toLocaleString("zh-CN")
@@ -420,8 +435,9 @@ onMounted(() => {
         </p>
         <p v-else>
           执行账号 {{ preview.accountId }} · 主动作
-          {{ template.mainAction?.id }} v{{ template.mainAction?.version }}
+          {{ template.mainAction?.id }}
         </p>
+        <p>每项执行开始时使用最新发布的模板。</p>
         <p>共 {{ preview.targetIds.length }} 位目标，按选择顺序逐位执行。</p>
         <RecordList
           ordered
@@ -439,14 +455,20 @@ onMounted(() => {
           aria-label="首位目标 H5 预览"
         >
           <small>首位目标 H5 预览</small>
-          <p v-if="manual">
+          <p v-if="followup">
             当前客户 · {{ recipients[0]?.label }}
           </p>
+          <AutomaticFollowup
+            v-if="automatic"
+            model-value="【自动测试】示例回访"
+            disabled
+          />
           <TemplateFields
+            v-else
             :items="template.components"
-            :manual="manual"
+            :manual="followup"
             :completion="template.completion?.button"
-            :disabled="manual"
+            :disabled="followup"
           >
             <template #contact>
               <p class="message">
@@ -467,7 +489,8 @@ onMounted(() => {
             </template>
           </TemplateFields>
         </section>
-        <p v-if="manual">
+        <p v-if="followup">
+          <span v-if="automatic">主动作 {{ template.mainAction?.id }} 将为每位客户写入一条示例记录。</span>
           每位客户提交后进入下一位。仅展示本人有权查看的正式记录。
         </p>
         <p v-else>

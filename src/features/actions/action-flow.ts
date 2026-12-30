@@ -26,13 +26,13 @@ import { settingIssues } from "./step-settings";
 import { computed, ref, type Ref } from "vue";
 import type { ListWorkOperationsResponse } from "maia-mud-client";
 import type { Asset, Definition } from "../../api/automation";
-type AssetVersion = Pick<
+type AssetReference = Pick<
   Asset,
-  "id" | "version" | "editRevision" | "hasDraft" | "modifiedAt"
+  "id" | "published" | "editRevision" | "hasDraft" | "modifiedAt"
 >;
 export type Flow = Extract<Definition, { steps: unknown }>;
-export type Action = AssetVersion & { definition: Flow };
-export type Resource = AssetVersion & {
+export type Action = AssetReference & { definition: Flow };
+export type Resource = AssetReference & {
   definition: Extract<Definition, { content: unknown }>;
 };
 export type Operation = ListWorkOperationsResponse["items"][number];
@@ -127,7 +127,7 @@ export function useActionFlow(
   const candidates = computed(() =>
     fragments().filter(
       (a) =>
-        a.version &&
+        a.published &&
         !a.hasDraft &&
         !a.definition.builtin &&
         a.definition.kind === "sub_action" &&
@@ -138,8 +138,7 @@ export function useActionFlow(
     if (step.kind !== "action_ref") return;
     return candidates.value.find(
       (a) =>
-        a.id === step.action_ref.action_id &&
-        a.version === step.action_ref.version,
+        a.id === step.action_ref.action_id,
     );
   }
   function target(step: MapStep): Target | undefined {
@@ -249,7 +248,7 @@ export function useActionFlow(
     if (param.enum && m.kind !== "literal")
       return { message: "请从当前可用选项中选择固定值。" };
     if (["image", "region"].includes(param.type) && m.kind !== "resource")
-      return { message: "请选择固定版本资源" };
+      return { message: "请选择已发布的资源" };
     if (m.kind === "literal" && !validLiteral(param, m.value))
       return { message: "请核对常量类型和范围" };
     if (
@@ -269,11 +268,11 @@ export function useActionFlow(
       !resources().some(
         (r) =>
           r.id === m.resourceId &&
-          r.version === m.resourceVersion &&
+          r.published &&
           r.definition.content.type === param.type,
       )
     )
-      return { message: "请核对资源及版本" };
+      return { message: "请核对资源的类型和使用权限" };
   }
   function insert(
     index: number,
@@ -298,8 +297,8 @@ export function useActionFlow(
     )
       return previous;
     const action = operation(type);
-    const child = candidates.value.find((a) => a.id + ":" + a.version === type);
-    if (kind === "action_ref" && !child?.version) return;
+    const child = candidates.value.find((a) => a.id === type);
+    if (kind === "action_ref" && !child) return;
     if (
       kind !== "condition" &&
       kind !== "action_ref" &&
@@ -327,7 +326,7 @@ export function useActionFlow(
           ? {
               id,
               kind,
-              action_ref: { action_id: child!.id, version: child!.version! },
+              action_ref: { action_id: child!.id },
               input_mapping: {},
             }
           : { id, kind, type, input_mapping: {} };
@@ -624,7 +623,7 @@ export function useActionFlow(
           !resources().some(
             (r) =>
               r.id === mapping.resourceId &&
-              r.version === mapping.resourceVersion &&
+              r.published &&
               r.definition.content.type === param.type,
           )
         )
@@ -902,7 +901,7 @@ export function useActionFlow(
         list.push({
           id: s.id,
           field: "子动作",
-          message: "固定版本不可用，请检查使用权限、环境与版本。",
+          message: "子动作不可用，请核对工作环境和使用权限。",
         });
         continue;
       }

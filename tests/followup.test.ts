@@ -1,4 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import TaskExecutionPage from "../src/features/tasks/TaskExecutionPage.vue";
 import { ApiFailure } from "../src/auth/session";
 import type { TaskExecutionApi } from "../src/api/mud";
 import type { Operation } from "../src/api/automation";
@@ -20,7 +23,6 @@ afterEach(() => {
 });
 const operations: Operation[] = ["save", "submit"].map((op) => ({
   id: op === "save" ? "mint.followup.save" : "mint.followup.submit",
-  version: 1,
   name: op,
   effect: op,
   modes: ["manual"],
@@ -42,7 +44,7 @@ test("已发布的本人填写模板无需签名，草稿与未签名的单聊�
   const asset = {
     id: "34",
     kind: "template",
-    version: 1,
+    published: true,
     name: template.name,
     definition: template,
     delivery: "none",
@@ -55,12 +57,19 @@ test("已发布的本人填写模板无需签名，草稿与未签名的单聊�
     modifiedAt: "2026-12-28T08:00:00.000Z",
   } as const;
   expect(taskAvailable({ ...asset, sharedUserIds: [] })).toBe(true);
+  const automatic = { ...template, mode: "automatic" as const, mainAction: { id: "35" } };
+  expect(templateIssue(automatic, true, operations)).toBe("");
+  expect(templateIssue(automatic, false, operations)).toContain("主动作");
+  expect(templateIssue({ ...automatic, mainAction: null }, true, operations)).toContain("主动作");
+  expect(taskAvailable({ ...asset, definition: automatic, delivery: "ready", sharedUserIds: [] })).toBe(true);
+  expect(taskAvailable({ ...asset, definition: automatic, sharedUserIds: [] })).toBe(true);
+  expect(taskAvailable({ ...asset, hasDraft: true, sharedUserIds: [] })).toBe(false);
   expect(
     taskAvailable({
       ...asset,
       sharedUserIds: [],
       hasDraft: true,
-      version: null,
+      published: false,
     }),
   ).toBe(false);
   expect(
@@ -70,14 +79,19 @@ test("已发布的本人填写模板无需签名，草稿与未签名的单聊�
       definition: {
         name: "单聊",
         environment: "wecom",
-        mainAction: { id: "12", version: 1 },
+        mainAction: { id: "12" },
         components: [],
       },
     }),
   ).toBe(false);
 });
-test("仅使用已授权的精确接口版本，保存与提交共享同一来源和一个完成按钮", () => {
+test("TC-SAGE-017 按 ID 引用已授权的接口，保存与提交共享同一来源和一个完成按钮", () => {
   const template = followupTemplate("客户回访");
+  expect(template.bindings?.map((b) => b.operation)).toEqual([
+    { id: "mint.followup.save" },
+    { id: "mint.followup.submit" },
+  ]);
+  for (const component of template.components) expect(component).not.toHaveProperty("version");
   const check = () => templateIssue(template, false, operations);
   template.components.reverse();
   expect(check()).toBe("");
@@ -121,13 +135,14 @@ const config = {
   agentSignature: "agent",
 };
 const form: Form = {
+  mode: "manual",
   taskId: "100",
   executionId: "101",
   viewRevision: 1,
   recipient: "客户A",
   recipientRef: "a",
   name: "回访",
-  components: followupTemplate("").components,
+  components: followupTemplate("").components.map((item) => ({ ...item, version: 1 })),
   recordRevision: 0,
   values: {},
   enabled: true,
@@ -158,6 +173,36 @@ function setup(sidebar = false) {
   );
   return { page, read, invoke, inspect, state: page.followup };
 }
+// TC-SAGE-016
+test("自动跟进只在工作台提交示例内容，不能暂存、接管或沿用手工输入", async () => {
+  const currentForm = { ...form, mode: "automatic" as const };
+  const response = { account, currentTask: null, currentForm };
+  const { page, read, invoke, state } = setup();
+  await page.refresh();
+  state.fields.value.set("notes", "手动记录");
+  read.mockResolvedValue(response);
+  await page.refresh();
+  expect(state.fields.value.size).toBe(0);
+  const html = await renderToString(h(TaskExecutionPage, { page }));
+  expect(html).toContain('aria-label="自动跟进执行 101"');
+  state.fields.value.set("notes", "普通备注");
+  await state.submit("submit");
+  state.fields.value.set("notes", "【自动测试】模拟记录");
+  await state.submit("save");
+  expect(invoke).not.toHaveBeenCalled();
+  invoke.mockResolvedValue({ receipt: "followup.submitted", recordRevision: 1 });
+  await state.submit("submit");
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(invoke.mock.calls[0]![0].values).toEqual({
+    notes: { value: "【自动测试】模拟记录" }, follow: { checked: false },
+  });
+  const sidebar = setup(true);
+  sidebar.read.mockResolvedValue({ ...response, hostConfig: config });
+  await sidebar.page.refresh();
+  expect(sidebar.state.locked.value).toBe(true);
+  expect(sidebar.inspect).not.toHaveBeenCalled();
+});
+
 test("同项轮询保留本地内容，仅提交声明的值，重复点击互斥，提交后清除页面", async () => {
   const { page, state, read, invoke } = setup();
   await page.refresh();
@@ -352,7 +397,7 @@ test("取消或切换执行项后，迟到保存不能覆盖下一项", async ()
   expect(state.fields.value.get("notes")).toBe("新值");
   page.dispose();
 });
-test("创建跟进无正文，查询正式结果，取消携带预览人数及版本", async () => {
+test("创建跟进无正文，查询正式结果，取消携带预览人数及并发校验值", async () => {
   const api = createExecutionApi("https://localhost");
   const signal = new AbortController().signal;
   const expiresAt = Date.now() + 60_000;
@@ -360,7 +405,6 @@ test("创建跟进无正文，查询正式结果，取消携带预览人数及�
     requestId: crypto.randomUUID(),
     templateId: "34",
     accountId: "12",
-    templateVersion: 1,
     targetIds: ["101", "102"],
     expiresAt,
   };
@@ -368,7 +412,6 @@ test("创建跟进无正文，查询正式结果，取消携带预览人数及�
     taskId: "200",
     templateName: "客户回访",
     templateId: "34",
-    templateVersion: 1,
     accountId: "12",
     purpose: "customer_followup",
     status: "partial_success",

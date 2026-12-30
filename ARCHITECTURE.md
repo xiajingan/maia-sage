@@ -26,7 +26,7 @@ Sage 组合业务所有者的查询/命令/事件，不承载领域状态机、�
 
 各 feature adapter 保存本次操作输入版本和关联，遇到未知响应先查原操作；错误呈现安全分类、影响、当前有权的恢复动作和关联 ID。Confirmation 绑定和一次消费引用[任务提交契约](../docs/architecture/task-execution.md#2-提交快照与确认)，Iris 卡片关联同一事实，Tea 已审核发送不加第二关。
 
-Action 编辑器使用 Mud 发布的 Operation/Action Schema；Workflow 编辑仅在对应业务恢复后采用。试用、推广和退回展示服务端版本与影响，不自行重建通用发布状态机。
+Action 编辑器使用 Mud 发布的 Operation/Action Schema；Workflow 编辑仅在对应业务恢复后采用。资产按稳定 ID 关联，选择器和任务预览读取最新发布内容。页面展示发布状态和服务端给出的影响范围，编辑冲突、预览确认仍使用服务端修订号和摘要校验。
 
 ### 3.1 信息架构
 

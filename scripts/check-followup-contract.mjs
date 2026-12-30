@@ -40,7 +40,7 @@ app.setErrorHandler((error, req, reply) => {
   return reply.code(response.status).send(response.body);
 });
 const origin = "https://ui.invalid";
-const definition = followupTemplate();
+const definition = { ...followupTemplate(), mode: "manual", mainAction: null };
 const item = {
   taskId: "901",
   executionId: "902",
@@ -283,6 +283,7 @@ try {
   assert((await legacy.current(item.recipientRef)).currentForm.enabled);
   const first = (await desk.current()).currentForm;
   assert(first.enabled);
+  assert.equal(first.mode, "manual");
   const values = {
     notes: { value: "本次沟通后续安排" },
     follow: { checked: false },

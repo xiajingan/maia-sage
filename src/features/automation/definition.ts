@@ -41,12 +41,10 @@ export function presetPurpose(asset: Asset) {
     ? "核验与发送 · 搜索并打开应用"
     : "";
 }
-export function versionLabel(asset: Asset) {
-  if (asset.preset)
-    return asset.preset.userVersion
-      ? "个人版 v" + asset.preset.userVersion
-      : "系统默认";
-  return asset.version ? "v" + asset.version : "未发布";
+export function publicationLabel(asset: Asset) {
+  if (!asset.published) return "未发布";
+  if (asset.preset) return asset.preset.customized ? "个人配置" : "系统默认";
+  return "已发布";
 }
 
 export function templateIssue(
@@ -64,7 +62,7 @@ export function templateIssue(
   )
     return "组件标识不能重复。";
   if (template.purpose === "customer_followup")
-    return followupIssue(template, operations);
+    return followupIssue(template, operations, compatible);
   const binding = isBindingTemplate(template);
   for (const item of template.components) {
     if (item.type === "contact" || item.type === "text") {
@@ -132,35 +130,35 @@ export function newDefinition(
   };
 }
 export function published(item: Asset) {
-  return item.version
+  return item.published
     ? (item.publishedDefinition ??
         (!item.hasDraft ? item.definition : undefined))
     : undefined;
 }
 export function taskAvailable(asset: Asset) {
-  const version = published(asset);
+  const template = published(asset);
   if (
-    !version ||
-    !("components" in version) ||
+    !template ||
+    !("components" in template) ||
     asset.id === bindingTemplateId ||
-    isBindingTemplate(version)
+    isBindingTemplate(template)
   )
     return false;
-  return version.purpose === "customer_followup"
-    ? version.mode === "manual" &&
-        version.mainAction === null &&
-        asset.delivery === "none"
-    : !!version.mainAction && asset.delivery === "ready";
+  if (template.purpose === "customer_followup")
+    return template.mode === "automatic"
+      ? !!template.mainAction
+      : template.mode === "manual" && template.mainAction === null && asset.delivery === "none";
+  return !!template.mainAction && asset.delivery === "ready";
 }
 export function references(items: Asset[]) {
   const actions: Action[] = [],
     resources: Resource[] = [];
   for (const item of items) {
     const definition = published(item);
-    if (!definition || !item.version) continue;
+    if (!definition || !item.published) continue;
     const base = {
       id: item.id,
-      version: item.version,
+      published: item.published,
       editRevision: item.editRevision,
       hasDraft: false,
       modifiedAt: item.modifiedAt,

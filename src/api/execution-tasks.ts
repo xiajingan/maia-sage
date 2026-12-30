@@ -8,15 +8,15 @@ import {
 import { ApiFailure } from "../auth/session";
 
 const id = InstallViewSchema.properties.operationId;
-const version = Type.Integer({ minimum: 1 });
+const followupMode = Type.Optional(Type.Union([Type.Literal("manual"), Type.Literal("automatic")]));
 const summary = Type.Object({
   taskId: id,
   templateName: Type.String(),
   templateId: id,
-  templateVersion: version,
   accountId: id,
   targetCount: Type.Integer({ minimum: 1, maximum: 32 }),
   completedCount: Type.Integer({ minimum: 0, maximum: 32 }),
+  followupMode,
   purpose: Type.Optional(Type.Literal("customer_followup")),
   expiresAt: Type.Optional(Type.Integer()),
   stoppedAt: Type.Optional(Type.Integer()),
@@ -91,7 +91,7 @@ const submit = Type.Object(
     requestId,
     accountId: id,
     templateId: id,
-    templateVersion: version,
+    followupMode,
     targetIds: Type.Array(id, { minItems: 1, maxItems: 32, uniqueItems: true }),
     text: Type.Optional(
       Type.String({ minLength: 1, maxLength: 1000, pattern: "\\S" }),
@@ -209,7 +209,7 @@ export function createExecutionApi(baseUrl: string) {
     async publish(token: string, body: TaskSubmission, signal: AbortSignal) {
       if (
         !Check(submit, body) ||
-        (body.text !== undefined && body.expiresAt !== undefined)
+        (body.text !== undefined && (body.expiresAt !== undefined || body.followupMode !== undefined))
       )
         throw new ApiFailure(400);
       return request("execution-tasks", token, signal, created, body);

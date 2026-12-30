@@ -29,7 +29,6 @@ const options = computed(() =>
       (op.name + op.effect).includes(query.value.trim()),
   ),
 );
-const key = (op: Operation) => op.id + "@" + op.version;
 function changeAction(value: string) {
   if (props.readOnly) return;
   const item = props.item;
@@ -66,7 +65,7 @@ function choose(op: FollowupOperation) {
   unbind(template, props.item.id);
   template.bindings?.push({
     button: props.item.id,
-    operation: { id: op.id, version: op.version },
+    operation: { id: op.id },
     inputs: { ...inputs },
   });
 }
@@ -96,18 +95,18 @@ function choose(op: FollowupOperation) {
       v-if="binding && !operation"
       class="warning"
     >
-      接口 {{ binding.operation.id }} · v{{ binding.operation.version }}
+      接口 {{ binding.operation.id }}
       已停用或无权使用。
     </p>
     <small v-if="!options.length">未找到可用接口。</small>
     <button
       v-for="op in options"
-      :key="key(op)"
+      :key="op.id"
       :aria-pressed="operation === op"
       :disabled="readOnly"
       @click="choose(op)"
     >
-      {{ op.name }} · v{{ op.version }}
+      {{ op.name }}
       <small>{{ op.effect }} · 本人 ·
         {{
           op.eligibleForCompletion ? "可完成当前客户" : "保留当前客户"
@@ -154,7 +153,7 @@ function choose(op: FollowupOperation) {
       </div>
       <details>
         <summary>由当前执行提供</summary>
-        <small>待办明细确定客户，会话确定填报人。系统核对记录版本，冲突时保留编辑并提示核对。</small>
+        <small>待办明细确定客户，会话确定填报人。记录有变化时保留编辑并提示核对。</small>
       </details>
       <small>成功回执 · {{ operation.receipt }}</small>
     </template>

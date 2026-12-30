@@ -16,7 +16,7 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 
 [模板字段](../../src/features/automation/TemplateFields.vue)用于模拟预览、创建任务前核对、当前任务和绑定表单。输入与勾选只存在本页组件内，按钮仅执行本地必填检查或清空。联系人和正文由页面插槽提供，仍按当前执行、阶段和宿主许可开放操作。附加字段不进入任务、绑定或宿主请求。
 
-[绑定页面](../../src/features/terminals/WecomAccountPage.vue)用已授权的企微会话读取发布模板。首次绑定先显示系统版本，完整绑定码可用后再读取本轮个人版本，附加读取失败时保留系统版本，身份核验结果仍以绑定命令为准。重新核验可直接使用会话对应版本。[共用表单](../../src/features/terminals/BindingCodeForm.vue)固定首位绑定码、末位提交按钮和原识别标识，仅切换输入标题。附加字段只能选填，附加输入框按回车不会提交。
+[绑定页面](../../src/features/terminals/WecomAccountPage.vue)用已授权的企微会话读取发布模板。首次绑定先显示系统默认配置，完整绑定码可用后再读取本轮个人配置，附加读取失败时保留系统默认配置，身份核验结果仍以绑定命令为准。重新核验可直接使用会话对应的配置。[共用表单](../../src/features/terminals/BindingCodeForm.vue)固定首位绑定码、末位提交按钮和原识别标识，仅切换输入标题。附加字段只能选填，附加输入框按回车不会提交。
 
 从账号或企业实例列表进入详情时，当前浏览器历史条目关联该页搜索条件、游标和对象 ID。页面返回按钮和浏览器后退都恢复同一个列表条目，重新向 Mud 读取该页。仍可访问对象时焦点回到原行的详情操作；对象消失时转到可用分页操作或列表区。用户在读取期间已移动的焦点保持原位。游标和对象 ID 只存于当前 SPA 会话内存，历史记录保存随机关联键。会话切换清除这些关联；直接打开详情时，返回入口打开列表首页。
 
@@ -39,7 +39,7 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 | StatusText、ResourceMenu | StatusText 接收 label、tone。ResourceMenu 接收 items 和可选 describedby，各菜单项包含 label、可选 disabled、danger，以及 select(trigger)。 | 终端行、账号行与详情。打开 Dialog 后用原触发点恢复焦点。 |
 | InfoCard、DetailGroup | title、eyebrow、icon、status 与 actions 插槽。facts 组使用语义化名称和值，compact 适合行内。 | 应用授权、账号状态、终端行和详情、操作与动作详情。 |
 | DetailDialog、RecordPreview | 模态框按 close 事件释放，预览内容由列表插槽提供。 | 操作详情、执行资源缩略图和放大查看。 |
-| ChoiceList | 接受分组标题、图标、候选及禁用态，select 返回候选 ID。 | 选择操作或固定版本子动作。 |
+| ChoiceList | 接受分组标题、图标、候选及禁用态，select 返回候选 ID。 | 选择操作或已发布子动作。 |
 | InlineName、InspectorDrawer | 点击改名，支持回车和取消。窄屏抽屉限制键盘焦点，关闭交还调用方。 | 动作与步骤名称，输入、输出与步骤配置。 |
 | [RecordTable](../../src/ui/RecordTable.vue)、[RecordRow](../../src/ui/RecordRow.vue) | 表格接收有序 columns 字典，键对应行的具名插槽。identity 生成行头，preview 在行头前提供可选缩略图。stacked 在窄屏按条目展示，复用同一列名。groups 插槽允许多组 tbody。 | 空间成员、联系人、执行模板、执行动作、执行资源、操作目录、任务与逐位客户结果。 |
 | [RecordList](../../src/ui/RecordList.vue)、[RecordItem](../../src/ui/RecordItem.vue) | 以 ul/li 或 ordered 的 ol/li 展示集合。compact 用于短清单，spaced 用于独立卡片，inline 用于可换行的标签。selected 只展示选中标记。焦点、选中语义和提交事件仍由内部原生控件承担。 | 企业实例、账号、终端，以及终端能力与分享对象、客户和账号选择、资产分享、发布影响与另存确认、模板组件、步骤选择、图片模板和区域示例。 |
@@ -72,21 +72,23 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 
 侧栏在工作环境下列出应用授权、可用操作、执行模板、执行动作和执行资源。可用操作按工作空间直达，独立于授权页面。原包登记、安装管理、发版和历史包的直达路径均不再作为登录恢复目标。见 [TC-SAGE-011](../test-cases/TC-SAGE-011.md)。
 
-[资产目录](../../src/features/automation/AutomationWorkspace.vue)与[编辑器](../../src/features/automation/AssetEditor.vue)共用 Mud 生成的资产接口、本人草稿修订和正式版本。主动作、子动作和资源均按正式版本引用。编辑器沿用多步动作与图片区域控件。个人草稿保存、发布确认、共享及另存均由 Mud 核权。共享选择成员即允许使用和完整复制，另存要求改名，先预览再按摘要确认。已撤回的共享不影响个人副本。
+[资产目录](../../src/features/automation/AutomationWorkspace.vue)与[编辑器](../../src/features/automation/AssetEditor.vue)共用 Mud 生成的资产接口、个人草稿和发布状态。主动作、子动作、资源、模板和业务接口均按稳定 ID 关联。选择器只使用最新发布内容，不能用草稿代替。编辑器沿用多步动作与图片区域控件。个人草稿保存、发布确认、共享及另存均由 Mud 核权。共享选择成员即允许使用和完整复制，另存要求改名，先预览再按摘要确认。已撤回的共享不影响个人副本。
 
 [模板编排](../../src/features/automation/TemplateCanvas.vue)沿用[交互原型](../../../docs/iterations/2026-12-plugin-action/execution-template.html)。单聊组件按受信目录固定映射到目标与正文，文案和顺序可以调整。完整页面、工作台和聊天侧栏使用同一个[手机画布](../../src/features/automation/TemplateDevice.vue)和[组件示例](../../src/features/automation/TemplateSample.vue)。拖动或在配置面板移动组件。窄屏用全屏配置，点击完成后回到画布。模拟运行可查看本人和 Celt 路径，不访问实际账号。正式任务的交接和发送结果分别展示。见 [TC-SAGE-017](../test-cases/TC-SAGE-017.md)。
 
-客户跟进采用本人填写模式。新建模板可一次加入跟进内容、复选框、保存和提交按钮。在[按钮配置](../../src/features/automation/ButtonBinding.vue)按当前工作空间的接口目录选用操作与兼容的组件输出。保存与提交共用同一组来源，唯一的完成条件是收到提交成功回执。重排按组件 ID 保留引用，删除前显示受影响的按钮。草稿可缺少映射，发布前需修复。模拟预览使用本地示例，不调用业务写入。
+客户跟进默认由本人填写。启用自动填写须选择已发布、接收字符串 `notes` 的企微主动作。预置模板 34 关联动作 35。新建模板可一次加入跟进内容、复选框、保存和提交按钮。在[按钮配置](../../src/features/automation/ButtonBinding.vue)按当前工作空间的接口目录选用操作与兼容的组件输出。保存与提交共用同一组来源，唯一的完成条件是收到提交成功回执。重排按组件 ID 保留引用，删除前显示受影响的按钮。草稿可缺少映射，发布前需修复。模拟预览使用本地示例，不调用业务写入。
 
-[创建任务](../../src/features/tasks/CreateExecutionTask.vue)从可用的正式模板选择版本。单聊要求已签名交付，跟进使用无主动作的纯人工版本（含预置模板 34）。两者均在 Mint 的 `execution-tasks/options` 中按游标读取 `accounts`。模板入口预选之前指定的正式版本，若不再可用需重新选择。
+[创建任务](../../src/features/tasks/CreateExecutionTask.vue)按 ID 选择已发布模板。单聊要求已签名交付，跟进模板可仅本人填写，支持自动填写的模板还可在创建任务时选择由 Celt 代填。两者均在 Mint 的 `execution-tasks/options` 中按游标读取 `accounts`。模板入口预选同一模板的最新发布内容，若不再可用需重新选择。
 
-[客户选择](../../src/features/tasks/WecomRecipientPicker.vue)按账号搜索外部客户，显示姓名、备注和稳定标识。同一账号在搜索和翻页时保留选择，切换账号即清空并丢弃旧请求。手动选择 1 至 32 个目标，核对目标顺序、模板版本后确认一次。单聊额外核对正文和主动作版本，跟进可指定截止时间。提交中锁住表单，结果未知时提示核对任务列表，禁止自动重发。会话存储仅按根空间和用户隔离保存请求号。见 [TC-SAGE-016](../test-cases/TC-SAGE-016.md)。
+[客户选择](../../src/features/tasks/WecomRecipientPicker.vue)按账号搜索外部客户，显示姓名、备注和稳定标识。同一账号在搜索和翻页时保留选择，切换账号即清空并丢弃旧请求。手动选择 1 至 32 个目标，核对目标顺序和模板后确认一次。单聊额外核对正文和主动作，跟进可指定截止时间。提交中锁住表单，结果未知时提示核对任务列表，禁止自动重发。会话存储仅按根空间和用户隔离保存请求号。见 [TC-SAGE-016](../test-cases/TC-SAGE-016.md)。
 
-[任务页](../../src/features/tasks/ExecutionTasks.vue)位于 `/workspaces/:workspaceId/tasks`。GET 与 POST 均使用 `/api/mint/v1/execution-tasks`，提交账号、有序目标、模板 ID 与版本、请求号，省去类型字段。单聊提交正文，详情分别展示交接进度与发送状态。已交接只表示正文进入聊天输入框。
+[任务页](../../src/features/tasks/ExecutionTasks.vue)位于 `/workspaces/:workspaceId/tasks`。GET 与 POST 均使用 `/api/mint/v1/execution-tasks`，提交账号、有序目标、模板 ID、请求号，省去类型字段。单聊提交正文，详情分别展示交接进度与发送状态。已交接只表示正文进入聊天输入框。
 
-跟进任务省略正文。详情显示已提交且授权可见的记录、固定分母、截止时间与停止原因。[取消确认](../../src/features/tasks/CancelFollowup.vue)展示服务端预览的草稿数，按预览版本确认，冲突重读后再次核对。取消或到期后保留已提交的记录。
+自动模板交付失败时，创建任务会重新核对主动作。跟进任务提交 `followupMode` 并省略正文。选择自动填写前提示用户，Celt 在工作台填写并提交随机示例内容，不读取聊天记录。详情显示已提交且授权可见的记录、固定分母、截止时间与停止原因。[取消确认](../../src/features/tasks/CancelFollowup.vue)展示服务端预览的草稿数，按预览版本确认，冲突重读后再次核对。取消或到期后保留已提交的记录。
 
-[跟进填写](../../src/features/tasks/followup-page.ts)从同一执行观察器的 `currentForm` 读取已保存值。工作台直接读取本人当前项，侧栏经宿主确认客户后再读取并在写入前复核。轮询同项保留本地编辑，版本冲突时并列显示最新草稿供本人选择。换项、客户不符、失权或结束后清除。写入只带冻结映射所需输出，未勾选传 `false`。防伪头来自当前视图。未知结果只允许显式核对原请求，草稿和防伪材料不写入浏览器存储。
+[跟进填写](../../src/features/tasks/followup-page.ts)从同一执行观察器的 `currentForm` 读取已保存值。工作台直接读取本人当前项，侧栏经宿主确认客户后再读取并在写入前复核。轮询同项保留本地编辑，并发冲突时并列显示最新草稿供本人选择。换项、客户不符、失权或结束后清除。写入只带冻结映射所需输出，未勾选传 `false`。防伪头来自当前视图。未知结果只允许显式核对原请求，草稿和防伪材料不写入浏览器存储。
+
+自动模式仅在工作台且服务端允许操作时展示[自动跟进表单](../../src/features/automation/AutomaticFollowup.vue)。工作台用「自动跟进执行 {executionId}」标识表单分组。单行输入框和提交按钮的无障碍名称分别为「自动跟进内容」和「自动提交跟进记录」。只提交带「【自动测试】」前缀的示例和未勾选的跟进标记。侧栏无输入入口，手动编辑和草稿不能带入自动任务。模板和任务预览复用该表单并禁用写入。
 
 ## 列表查询范围
 
@@ -113,7 +115,7 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 
 同一文档只维护一个[执行观察器](../../src/features/tasks/use-wecom-execution.ts)。已绑定的账号首次打开、恢复前台或确认成功时立即读取当前执行。前台每次读取结束四秒后重查，等待步骤时缩短为一秒。加载中显示核对提示，查询失败撤下旧内容，提示「暂时无法核实当前任务」并提供重试。空闲时显示账号页。收到执行项后，两个窗口各自就地展示这次执行的模板，移除账号卡片。执行结束后自动恢复账号页。切换无需导航、重载或再次授权。缓存恢复时重建观察器，沿用有效授权重新核对。直接打开的侧栏和旧入口刷新文档时复核原路径、账号与服务端会话，复用本次查询结果。
 
-模板依据执行编号隔离本地填写，同一执行的轮询与阶段切换保留填写，结束、换执行和失权时清除。准备阶段不展示正文。v1 和 v2 在本阶段获得 `open_chat` 后均可点击客户名称。侧栏客户核对仅对该次任务、执行、阶段、视图版本与客户生效。[页面](../../src/features/tasks/TaskExecutionPage.vue) · [控制器](../../src/features/tasks/task-execution-page.ts) · [交互样例](../prototypes/task-execution.html)
+模板依据执行编号隔离本地填写，同一执行的轮询与阶段切换保留填写，结束、换执行和失权时清除。准备阶段不展示正文。获得 `open_chat` 后均可点击客户名称。侧栏客户核对仅对该次任务、执行、阶段、视图版本与客户生效。[页面](../../src/features/tasks/TaskExecutionPage.vue) · [控制器](../../src/features/tasks/task-execution-page.ts) · [交互样例](../prototypes/task-execution.html)
 
 Sage 依据服务端 Action 版本、执行阶段及单次凭据控制操作。[侧栏填入](terminals.md#外部单聊的侧栏填入)只在点击且已取得本轮许可后调用一次 `getContext` 识别 Windows 单聊侧栏，再调用一次 `getCurExternalContact` 核对本次客户。网页端无需企微版本名单。「填入聊天输入框」调用 `sendChatMessage` 把本次正文交给企微，成功回调确认本次交接。Celt 独立核对原生草稿、前台输入焦点和零条新增外发，再按一次 Enter。[宿主适配](../../src/features/tasks/task-host.ts) · [企微 SDK](https://developer.work.weixin.qq.com/document/path/100749)
 

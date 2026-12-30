@@ -152,9 +152,7 @@ const operationName = (s: Step) =>
   s.kind === "condition"
     ? "条件判断"
     : s.kind === "action_ref"
-      ? (fragment(s)?.definition.name ?? "子动作不可用") +
-        " · v" +
-        s.action_ref.version
+      ? (fragment(s)?.definition.name ?? "子动作不可用")
       : (operation(s.type)?.name ?? s.type);
 const title = (s: Step) => s.name || operationName(s);
 function outputDescription(s: Step, path: string) {
@@ -280,10 +278,8 @@ const nodes = computed(() => [
               m.kind === "resource"
                 ? (props.resources.find(
                     (r) =>
-                      r.id === m.resourceId && r.version === m.resourceVersion,
-                  )?.definition.name ?? m.resourceId) +
-                  " v" +
-                  m.resourceVersion
+                      r.id === m.resourceId,
+                  )?.definition.name ?? m.resourceId)
                 : m.kind === "ref"
                   ? describe(m.value)
                   : optionLabel(key, m.value),
@@ -322,9 +318,9 @@ const reported = computed(() =>
         : field === "inputs"
           ? "入口无法提供此输入，请核对参数类型和默认值。"
           : field === "outputs"
-            ? "该输出与发布目标不兼容，请核对来源和版本。"
+            ? "该输出与发布目标不兼容，请核对来源和类型。"
             : field === "type"
-              ? "目标版本不支持此步骤，请核对操作与调用入口。"
+              ? "当前环境不支持此步骤，请核对操作与调用入口。"
               : "请核对此字段的来源、类型和范围。";
     return {
       id,
@@ -747,9 +743,9 @@ defineExpose({ focusIssue, select });
         class="work-stack"
         data-field="子动作"
       >
-        <strong>固定引用 · {{ operationName(step) }}</strong>
+        <strong>子动作 · {{ operationName(step) }}</strong>
         <small v-if="preset">打开子动作及我的草稿。发布预置子动作时，会列出随之更新的本人流程。</small>
-        <small v-else>打开当前详情和我的草稿。发布子动作不会更新此处的固定版本。</small>
+        <small v-else>引用子动作最新发布的内容。可以打开详情查看和编辑草稿。</small>
         <button
           type="button"
           :disabled="fragmentDisabled"
@@ -961,7 +957,7 @@ defineExpose({ focusIssue, select });
               <small v-if="currentOperation.windows">Windows 会话仅反映桌面状态，不能证明企业微信已登录。</small>
             </div>
             <details v-if="step.kind === 'action_ref' && fragment(step)">
-              <summary>查看固定版本 · {{ operationName(step) }}</summary>
+              <summary>查看已发布步骤 · {{ operationName(step) }}</summary>
               <RecordList
                 ordered
                 compact
@@ -973,7 +969,7 @@ defineExpose({ focusIssue, select });
                   {{ title(s) }}
                 </RecordItem>
               </RecordList>
-              <small>仅接收下方映射的输入。更换版本前，请核对声明差异。</small>
+              <small>仅接收下方映射的输入。更换子动作前，请核对声明差异。</small>
             </details>
           </StepSettings>
           <DetailGroup
@@ -1035,7 +1031,7 @@ defineExpose({ focusIssue, select });
                 {{ fieldName(key) }} ·
                 <code>{{
                   mapping.kind === "resource"
-                    ? mapping.resourceId + " · v" + mapping.resourceVersion
+                    ? mapping.resourceId
                     : mapping.value
                 }}</code>
               </p>

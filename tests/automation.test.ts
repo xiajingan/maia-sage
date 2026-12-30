@@ -1,3 +1,6 @@
+import { renderToString } from "vue/server-renderer";
+import { h } from "vue";
+import TemplateCanvas from "../src/features/automation/TemplateCanvas.vue";
 import { automationRoute } from "../src/features/automation/route";
 import { expect, test } from "vitest";
 import {
@@ -11,15 +14,14 @@ test("模板检查区分缺组件、锚点不匹配和可发布，重排不改�
   const template: Template = {
     name: "单聊问候",
     environment: "wecom",
-    mainAction: { id: "4", version: 2 },
-    components: [{ id: "body", type: "text", label: "填入正文", version: 1 }],
+    mainAction: { id: "4" },
+    components: [{ id: "body", type: "text", label: "填入正文" }],
   };
   expect(templateIssue(template, true)).toContain("联系人");
   template.components.push({
     id: "who",
     type: "contact",
     label: "打开会话",
-    version: 1,
   });
   expect(templateIssue(template, false)).toContain("锚点");
   expect(templateIssue(template, true)).toBe("");
@@ -27,6 +29,24 @@ test("模板检查区分缺组件、锚点不匹配和可发布，重排不改�
   expect(templateIssue(template, true)).toBe("");
   template.components[1]!.label = " ";
   expect(templateIssue(template, true)).toContain("按钮");
+});
+
+// TC-SAGE-017
+test("模板编辑器按稳定名称显示锚点标识", async () => {
+  const modelValue: Template = {
+    name: "单聊问候", environment: "wecom", mainAction: { id: "4" },
+    components: [
+      { id: "who", type: "contact", label: "打开" },
+      { id: "body", type: "text", label: "填入" },
+    ],
+  };
+  for (const [selection, hook] of [["who", "open_chat"], ["body", "sidebar_draft"]] as const) {
+    const html = await renderToString(h(TemplateCanvas, {
+      modelValue, selection, actions: [], operations: [], loading: false,
+      failed: false, canChoosePurpose: false, readOnly: true, canOpen: false,
+    }));
+    expect(html).toContain(">" + hook + "</code>");
+  }
 });
 
 // TC-SAGE-017
@@ -50,7 +70,7 @@ test("绑定模板保留首尾锚点和两种标题，只能附加本地选填�
   const template: Template = {
     name: "绑定企微账号",
     environment: "wecom",
-    mainAction: { id: "2", version: 1 },
+    mainAction: { id: "2" },
     components: [
       {
         id: "code",
@@ -58,15 +78,13 @@ test("绑定模板保留首尾锚点和两种标题，只能附加本地选填�
         label: "绑定码",
         reloginLabel: "重新核验绑定码",
         required: true,
-        version: 1,
       },
-      { id: "extra", type: "checkbox", label: "已核对", version: 1 },
+      { id: "extra", type: "checkbox", label: "已核对" },
       {
         id: "submit",
         type: "button",
         label: "提交",
         action: "bind",
-        version: 1,
       },
     ],
   };
@@ -85,23 +103,21 @@ test("普通模板允许多个独立本地按钮，拒绝绑定操作、重复�
   const template: Template = {
     name: "问候",
     environment: "wecom",
-    mainAction: { id: "4", version: 1 },
+    mainAction: { id: "4" },
     components: [
-      { id: "contact", type: "contact", label: "打开", version: 1 },
-      { id: "text", type: "text", label: "填入", version: 1 },
+      { id: "contact", type: "contact", label: "打开" },
+      { id: "text", type: "text", label: "填入" },
       {
         id: "button",
         type: "button",
         label: "检查",
         action: "validate",
-        version: 1,
       },
       {
         id: "button2",
         type: "button",
         label: "重置",
         action: "reset",
-        version: 1,
       },
     ],
   };

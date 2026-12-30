@@ -88,17 +88,17 @@ export async function checkWecomSend(browser, origin) {
   const definition = {
     name: "问候",
     environment: "wecom",
-    mainAction: { id: "78", version: 1 },
+    mainAction: { id: "78" },
     components: [
-      { id: "customer", type: "contact", label: "打开会话", version: 1 },
-      { id: "text", type: "text", label: "填入正文", version: 1 },
+      { id: "customer", type: "contact", label: "打开会话" },
+      { id: "text", type: "text", label: "填入正文" },
     ],
   };
   const template = {
     id: "79",
     name: "问候",
     kind: "template",
-    version: 2,
+    published: true,
     editRevision: 3,
     hasDraft: true,
     canManage: true,
@@ -117,7 +117,7 @@ export async function checkWecomSend(browser, origin) {
   await button("创建任务").click();
   await page.getByRole("radio", { name: /工作账号甲/ }).check();
   const choice = page.getByRole("combobox", { name: "执行模板" });
-  await choice.selectOption("79:2");
+  await choice.selectOption("79");
   await expect(choice).not.toContainText("个人草稿");
   await expect(page.getByText("原账号")).toHaveCount(0);
   const search = page.getByRole("searchbox", { name: "客户姓名或备注" });
@@ -186,7 +186,6 @@ export async function checkWecomSend(browser, origin) {
     accountId: "126",
     requestId: sent[0].requestId,
     templateId: "79",
-    templateVersion: 2,
     targetIds: ["702"],
     text: "首行\n 第二行 ",
   });

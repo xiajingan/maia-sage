@@ -11,23 +11,20 @@ export function followupTemplate(name: string): Template {
       {
         id: "notes",
         type: "input",
-        version: 1,
         label: "跟进内容",
         required: true,
         placeholder: "记录本次沟通和下一步安排",
       },
-      { id: "follow", type: "checkbox", version: 1, label: "需要后续跟进" },
+      { id: "follow", type: "checkbox", label: "需要后续跟进" },
       {
         id: "save",
         type: "button",
-        version: 1,
         label: "保存草稿",
         action: "invoke",
       },
       {
         id: "submit",
         type: "button",
-        version: 1,
         label: "提交并完成",
         action: "invoke",
       },
@@ -35,12 +32,12 @@ export function followupTemplate(name: string): Template {
     bindings: [
       {
         button: "save",
-        operation: { id: "mint.followup.save", version: 1 },
+        operation: { id: "mint.followup.save" },
         inputs: { notes: "notes.value", needsFollowUp: "follow.checked" },
       },
       {
         button: "submit",
-        operation: { id: "mint.followup.submit", version: 1 },
+        operation: { id: "mint.followup.submit" },
         inputs: { notes: "notes.value", needsFollowUp: "follow.checked" },
       },
     ],
@@ -69,8 +66,7 @@ export function allowed(operations: Operation[]) {
 export function resolveOperation(binding: Binding, operations: Operation[]) {
   return allowed(operations).find(
     (op) =>
-      op.id === binding.operation.id &&
-      op.version === binding.operation.version,
+      op.id === binding.operation.id,
   );
 }
 export function sources(template: Template, type: "string" | "boolean") {
@@ -82,9 +78,12 @@ export function sources(template: Template, type: "string" | "boolean") {
       path: c.id + (type === "string" ? ".value" : ".checked"),
     }));
 }
-export function followupIssue(template: Template, operations: Operation[]) {
-  if (template.mainAction || template.mode !== "manual")
-    return "客户跟进仅允许本人填写，无需主动作。";
+export function followupIssue(template: Template, operations: Operation[], compatible: boolean) {
+  if (template.mode === "automatic") {
+    if (!template.mainAction || !compatible) return "请选择支持填写跟进内容的企微主动作。";
+  } else if (template.mainAction || template.mode !== "manual") {
+    return "仅本人填写时无需主动作。";
+  }
   const bindings = template.bindings ?? [];
   const buttons = template.components.filter(
     (item) => item.type === "button" && item.action === "invoke",
@@ -107,7 +106,7 @@ export function followupIssue(template: Template, operations: Operation[]) {
       return item.label + " · 请选择一个业务接口。";
     const op = resolveOperation(binding, operations);
     if (!op)
-      return item.label + " · 当前接口版本不可用，请核对权限或重新选择。";
+      return item.label + " · 当前接口不可用，请核对权限或重新选择。";
     if (op.eligibleForCompletion && op.receipt === "followup.submitted")
       submit.push(item.id);
     for (const input of op.inputs) {

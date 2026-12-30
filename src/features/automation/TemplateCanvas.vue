@@ -36,7 +36,7 @@ const types = {
     title: "联系人",
     label: "打开会话",
     input: "执行目标 · recipient",
-    hook: "open_chat@1",
+    hook: "open_chat",
     host: "工作台",
     result: "打开目标单聊后进入填入阶段",
   },
@@ -44,7 +44,7 @@ const types = {
     title: "文本内容",
     label: "填入聊天输入框",
     input: "消息正文 · message",
-    hook: "sidebar_draft@1",
+    hook: "sidebar_draft",
     host: "聊天侧栏",
     result: "确认交接后完成当前执行项，发送结果另计",
   },
@@ -75,7 +75,13 @@ const types = {
 };
 type Item = Template["components"][number];
 const binding = computed(() => isBindingTemplate(model.value));
-const manual = computed(() => model.value.purpose === "customer_followup");
+const followup = computed(() => model.value.purpose === "customer_followup");
+const automatic = computed(() => followup.value && model.value.mode === "automatic");
+function changeMode(enabled: boolean) {
+  if (props.readOnly || !followup.value) return;
+  model.value.mode = enabled ? "automatic" : "manual";
+  model.value.mainAction = null;
+}
 const submitButtons = computed(() =>
   model.value.components.filter((c) => {
     const b = model.value.bindings?.find((b) => b.button === c.id);
@@ -96,7 +102,7 @@ function switchPurpose() {
     )
   )
     return;
-  const next: Template = manual.value
+  const next: Template = followup.value
     ? {
         name: model.value.name,
         environment: "wecom",
@@ -116,7 +122,7 @@ function complete(id: string) {
 }
 const library = computed(() =>
   (Object.keys(types) as Kind[]).filter(
-    (kind) => (!binding.value && !manual.value) || !types[kind].hook,
+    (kind) => (!binding.value && !followup.value) || !types[kind].hook,
   ),
 );
 const atLimit = computed(() => model.value.components.length >= 12);
@@ -154,26 +160,23 @@ const candidates = computed(() =>
     (a) =>
       a.definition.environment === "wecom" &&
       a.definition.kind === "action" &&
-      (binding.value
-        ? a.definition.builtin === "bind"
+      (followup.value
+        ? !a.definition.builtin && a.definition.inputs.notes?.type === "string"
+        : binding.value ? a.definition.builtin === "bind"
         : !a.definition.builtin || a.definition.builtin === "send"),
   ),
 );
 const main = computed(() =>
-  candidates.value.find(
-    (a) =>
-      a.id === model.value.mainAction?.id &&
-      a.version === model.value.mainAction.version,
-  ),
+  candidates.value.find((a) => a.id === model.value.mainAction?.id),
 );
+const compatible = computed(() => {
+  if (followup.value) return !!main.value;
+  return main.value
+    ? main.value.definition.builtin === "send"
+    : !!model.value.mainAction;
+});
 const problem = computed(() =>
-  templateIssue(
-    model.value,
-    main.value
-      ? main.value.definition.builtin === "send"
-      : !!model.value.mainAction,
-    props.operations,
-  ),
+  templateIssue(model.value, compatible.value, props.operations),
 );
 const preview = ref(false);
 const screen = globalThis.matchMedia?.("(max-width: 68rem)");
@@ -192,7 +195,7 @@ function choose(type: Kind) {
   let id: string = type;
   for (let i = 2; model.value.components.some((c) => c.id === id); i++)
     id = type + i;
-  const item: Item = { id, type, label: types[type].label, version: 1 };
+  const item: Item = { id, type, label: types[type].label };
   if (type === "button") item.action = "validate";
   if (type === "input") item.placeholder = "请输入备注";
   const items = model.value.components;
@@ -234,7 +237,7 @@ function setPlaceholder(value: string) {
 }
 function remove() {
   if (!movable(activeIndex.value)) return;
-  if (manual.value) {
+  if (followup.value) {
     const refs = referencesTo(model.value, selection.value);
     if (
       refs.length &&
@@ -267,14 +270,14 @@ defineExpose({
         <h2>模板用途</h2>
         <div class="actions">
           <button
-            :aria-pressed="!manual"
-            @click="manual && switchPurpose()"
+            :aria-pressed="!followup"
+            @click="followup && switchPurpose()"
           >
             企微单聊
           </button>
           <button
-            :aria-pressed="manual"
-            @click="!manual && switchPurpose()"
+            :aria-pressed="followup"
+            @click="!followup && switchPurpose()"
           >
             客户跟进记录
           </button>
@@ -347,7 +350,7 @@ defineExpose({
           模板输入
         </h2>
         <small v-if="binding">本轮绑定码 · 企微授权会话</small>
-        <small v-else-if="manual">当前客户 · 本人填写 · 无需主动作</small>
+        <small v-else-if="followup">当前客户 · {{ automatic ? "本人或自动填写" : "本人填写" }}</small>
         <RecordList
           v-else
           compact
@@ -380,14 +383,14 @@ defineExpose({
         :name="model.name"
         :host="host"
       >
-        <p v-if="manual">
+        <p v-if="followup">
           当前客户 · 林晓
         </p>
         <TemplateSample
           v-for="c in visible"
           :key="c.id"
           :item="c"
-          :multiline="manual"
+          :multiline="followup"
           :primary="model.completion?.button === c.id"
           :relogin="binding && host === '重新核验'"
           :active="active?.id === c.id"
@@ -406,7 +409,7 @@ defineExpose({
           "
         />
         <button
-          v-if="!manual && !readOnly && missing && !atLimit"
+          v-if="!followup && !readOnly && missing && !atLimit"
           class="empty"
           @click="choose(missing)"
         >
@@ -415,12 +418,23 @@ defineExpose({
         <small v-else-if="!visible.length">此处尚无组件。</small>
       </TemplateDevice>
       <small v-if="binding">首次绑定与重新核验共用此页。绑定码固定在首位，提交按钮固定在末位。</small>
-      <small v-else-if="manual">工作台和匹配客户的聊天侧栏都可填写。点击按钮配置接口。</small>
+      <small v-else-if="followup">本人可在工作台和匹配客户的聊天侧栏填写。自动填写仅在工作台进行。</small>
       <small v-else>示例数据，仅预览布局。运行时先开聊，再填入正文。</small>
     </section>
     <aside class="panel asset-panel">
-      <template v-if="manual">
-        <h2>客户跟进 · 本人填写</h2>
+      <template v-if="followup">
+        <h2>客户跟进</h2>
+        <label>
+          <input
+            type="checkbox"
+            :checked="automatic"
+            :disabled="readOnly"
+            @change="changeMode(($event.target as HTMLInputElement).checked)"
+          >
+          允许自动填写
+        </label>
+        <small v-if="automatic">创建任务时可选本人填写或由 Celt 自动填写示例内容并提交，不读取聊天记录。</small>
+        <small v-else>仅本人填写，无需主动作。</small>
         <p
           v-if="loading"
           role="status"
@@ -458,7 +472,7 @@ defineExpose({
         </label>
         <small>收到正式提交回执后进入下一位。保存草稿保留当前客户。</small>
       </template>
-      <template v-else>
+      <template v-if="!followup || automatic">
         <h2 class="pair">
           主动作<TemplateIcon name="flow" />
         </h2>
@@ -474,17 +488,17 @@ defineExpose({
             v-if="model.mainAction && !main"
             :value="model.mainAction"
           >
-            已固定主动作 · v{{ model.mainAction.version }}
+            主动作 {{ model.mainAction.id }}（未列出）
           </option>
           <option
             v-for="a in candidates"
             :key="a.id"
-            :value="{ id: a.id, version: a.version }"
+            :value="{ id: a.id }"
           >
-            {{ a.definition.name }} · v{{ a.version }}
+            {{ a.definition.name }}
           </option>
         </select>
-        <small v-if="!readOnly && !binding && !candidates.length">暂无可选择的正式动作，请先发布或取得使用权。</small>
+        <small v-if="!readOnly && !binding && !candidates.length">暂无可选主动作，请先发布或取得使用权。</small>
       </template>
       <p
         :class="problem ? 'warning' : 'match'"
@@ -492,8 +506,8 @@ defineExpose({
       >
         {{
           problem ||
-            (manual ? "已核对接口、取值来源和完成条件" : "") ||
-            (main ? "2 个锚点均已匹配" : "已固定主动作版本，发布时复核锚点")
+            (followup ? "已核对接口、取值来源和完成条件" : "") ||
+            (main ? "2 个锚点均已匹配" : "发布时将核对主动作及锚点")
         }}
       </p>
       <button
@@ -536,7 +550,7 @@ defineExpose({
             />
           </h2>
           <div
-            v-if="!manual"
+            v-if="!followup"
             class="field"
           >
             数据来源<small>{{
@@ -582,7 +596,7 @@ defineExpose({
             必填
           </label>
           <ButtonBinding
-            v-if="manual && active.type === 'button'"
+            v-if="followup && active.type === 'button'"
             :key="active.id"
             :item="active"
             :template="model"
@@ -610,7 +624,7 @@ defineExpose({
           </div>
           <small v-if="fixed(active)">由终端填写并提交，保留“绑定码”和“提交”识别标识。</small>
           <small v-else-if="binding && active.type !== 'button'">附加字段只在本页使用，保持选填以便终端自动提交。</small>
-          <small v-else-if="manual">组件标识 · {{ active.id
+          <small v-else-if="followup">组件标识 · {{ active.id
           }}<template v-if="active.type !== 'button'">
             ·
             {{

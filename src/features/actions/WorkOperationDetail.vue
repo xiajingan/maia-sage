@@ -14,7 +14,7 @@ const outputs = computed(() => Object.entries(props.op.outputs));
   <DetailDialog
     :title="op.name"
     :eyebrow="
-      [scope, op.category, op.id + ' · v' + op.version]
+      [scope, op.category, op.id]
         .filter(Boolean)
         .join(' · ')
     "

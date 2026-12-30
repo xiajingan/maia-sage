@@ -18,7 +18,7 @@ const props = defineProps<{ items: Operation[] }>();
 const search = defineModel<string>({ default: "" });
 const selected = ref("");
 const key = (op: Operation) =>
-  [op.scope, op.environment, op.id, op.version].join("/");
+  [op.scope, op.environment, op.id].join("/");
 const items = computed(() => publicOperations(props.items));
 const current = computed(() =>
   items.value.find((op) => key(op) === selected.value),
@@ -134,7 +134,7 @@ const groups = computed(() => {
               aria-haspopup="dialog"
               @click="selected = key(op)"
             >
-              {{ op.name }} · v{{ op.version }}
+              {{ op.name }}
             </button>
             <small>{{
               op.environments

@@ -57,17 +57,16 @@ const pieces = computed(() =>
   ),
 );
 const child = computed(() =>
-  pieces.value.find((f) => f.id + ":" + f.version === chosen.value),
+  pieces.value.find((f) => f.id === chosen.value),
 );
 const changes = computed(() => {
   const prior = props.replacing;
   if (prior?.kind !== "action_ref" || !child.value) return [];
   const before = props.fragments?.find(
     (a) =>
-      a.id === prior.action_ref.action_id &&
-      a.version === prior.action_ref.version,
+      a.id === prior.action_ref.action_id,
   );
-  if (!before) return ["原版本不可用，请逐项核对输入和输出。"];
+  if (!before) return ["原先选择的子动作不可用，请逐项核对输入和输出。"];
   const changes: string[] = [];
   for (const side of ["inputs", "outputs"] as const) {
     const label = side === "inputs" ? "输入" : "输出";
@@ -140,7 +139,7 @@ function choose(type: string) {
             kind === "condition"
               ? "条件判断"
               : child
-                ? child.definition.name + " · v" + child.version
+                ? child.definition.name
                 : (groups
                   .flatMap((g) => g.items)
                   .find((item) => item.id === chosen)?.name ?? chosen)
@@ -175,7 +174,7 @@ function choose(type: string) {
         <RecordList
           v-if="changes.length"
           compact
-          aria-label="版本差异"
+          aria-label="子动作声明差异"
         >
           <RecordItem
             v-for="change in changes"
@@ -285,7 +284,7 @@ function choose(type: string) {
             aria-label="搜索子动作"
             placeholder="搜索子动作名称"
           >
-          <small>同工作环境的已发布子动作。选择后固定版本。</small>
+          <small>可选择同一工作环境的子动作，使用最新发布的内容。</small>
           <p
             v-if="!pieces.length"
             role="status"
@@ -298,8 +297,8 @@ function choose(type: string) {
             icon="flow"
             :items="
               pieces.map((a) => ({
-                id: a.id + ':' + a.version,
-                title: a.definition.name + ' · v' + a.version,
+                id: a.id,
+                title: a.definition.name,
                 description: a.definition.description,
                 detail:
                   '输入 · ' +
@@ -308,8 +307,7 @@ function choose(type: string) {
                   (Object.keys(a.definition.outputs).join('、') || '无'),
                 disabled:
                   replacing?.kind === 'action_ref' &&
-                  replacing.action_ref.action_id === a.id &&
-                  replacing.action_ref.version === a.version,
+                  replacing.action_ref.action_id === a.id,
               }))
             "
             @select="choose"

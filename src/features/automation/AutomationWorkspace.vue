@@ -20,7 +20,7 @@ import {
   type ListPosition,
 } from "../../ui/pagination-focus";
 import AssetEditor from "./AssetEditor.vue";
-import { presetPurpose, versionLabel, taskAvailable } from "./definition";
+import { presetPurpose, published, publicationLabel, taskAvailable } from "./definition";
 import "./automation.css";
 
 const props = defineProps<{
@@ -35,7 +35,7 @@ const emit = defineEmits<{
   open: [path: string, position: ListPosition];
   replace: [path: string];
   back: [path: string];
-  task: [id: string, version: number];
+  task: [id: string];
 }>();
 const { workspaceId, kind, id } = props.route;
 const ops = useOperationCatalog(
@@ -88,17 +88,13 @@ function open(target: string) {
 function describe(item: Asset) {
   const d = item.definition;
   if ("mainAction" in d) {
-    if(d.purpose==="customer_followup")return "客户跟进 · 本人填写";
+    if (d.purpose === "customer_followup") return d.mode === "automatic" ? "客户跟进 · 本人或自动填写" : "客户跟进 · 本人填写";
     const ref = d.mainAction;
     if (!ref) return "尚未指定主动作";
     const action = directory.result.value?.items.find(
-      (x) => x.id === ref.id && x.version === ref.version,
+      (x) => x.id === ref.id,
     );
-    return (
-      (action?.publishedDefinition?.name ?? "主动作 " + ref.id) +
-      " · v" +
-      ref.version
-    );
+    return (action && published(action)?.name) ?? "主动作 " + ref.id;
   }
   if ("steps" in d)
     return (
@@ -226,7 +222,7 @@ onMounted(() =>
         :columns="{
           identity: '名称',
           type: kind === 'template' ? '企业微信 · 执行方式' : '类型',
-          version: '正式版本',
+          publication: '发布状态',
           sharing: '使用范围',
         }"
         stacked
@@ -293,8 +289,8 @@ onMounted(() =>
           <template #type>
             {{ describe(item) }}
           </template>
-          <template #version>
-            {{ versionLabel(item) }}
+          <template #publication>
+            {{ publicationLabel(item) }}
             <StatusText
               v-if="item.delivery === 'failed'"
               tone="danger"
@@ -361,7 +357,7 @@ onMounted(() =>
       @open="(path, position) => emit('open', path, position)"
       @replace="(path) => emit('replace', path)"
       @back="emit('back', listPath)"
-      @task="(id, version) => emit('task', id, version)"
+      @task="(id) => emit('task', id)"
     />
   </template>
 </template>

@@ -15,7 +15,7 @@
 | [TC-SAGE-011](TC-SAGE-011.md) | 从工作环境进入应用授权与独立资产 | P1 | US-014 |
 | [TC-SAGE-012](TC-SAGE-012.md) | 按工作空间查看可用 Operation | P1 | US-014 |
 | [TC-SAGE-013](TC-SAGE-013.md) | 查看终端归属并调整使用范围 | P1 | US-077 |
-| [TC-SAGE-014](TC-SAGE-014.md) | 保存和发布固定 Operation 与 Resource 版本的 Action | P1 | US-014、US-015 |
+| [TC-SAGE-014](TC-SAGE-014.md) | 按操作和资源 ID 编排并发布动作 | P1 | US-014、US-015 |
 | [TC-SAGE-015](TC-SAGE-015.md) | 保存和发布适配企微的区域与 PNG 模板 | P1 | US-014 |
 | [TC-SAGE-016](TC-SAGE-016.md) | 选择正式模板创建多目标任务并核对结果 | P1 | US-015 |
 | [TC-SAGE-017](TC-SAGE-017.md) | 编排、共享并完整另存独立执行资产 | P0 | US-014、US-015、US-022、US-044、US-077 |
