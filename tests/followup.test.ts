@@ -101,7 +101,6 @@ test("TC-SAGE-017 按 ID 引用已授权的接口，保存与提交共享同一�
 test("人工模板可映射固定内容、组件名和不映射选填参数。自动模板仅接受真实输入和勾选状态", () => {
   const template = followupTemplate("客户跟进记录");
   template.components.push(
-    { id: "contact", type: "contact", label: "打开" },
     { id: "text", type: "text", label: "问候", content: "下周再联系" },
     { id: "text2", type: "text", label: "通知", content: "请查收" },
   );
@@ -311,10 +310,10 @@ test("任务与最新模板不兼容时清除表单并提示重建，普通冲�
 });
 
 // TC-SAGE-016
-test("自动跟进只在工作台提交示例内容，不能暂存、接管或沿用手工输入", async () => {
+test("自动跟进在匹配侧栏提交示例内容，不能暂存、接管或沿用手工输入", async () => {
   const currentForm = { ...form, mode: "automatic" as const };
-  const response = { account, currentTask: null, currentForm };
-  const { page, read, invoke, state } = setup();
+  const response = { account, currentTask: null, currentForm, hostConfig: config };
+  const { page, read, invoke, state } = setup(true);
   await page.refresh();
   state.fields.value.set("notes", "手动记录");
   read.mockResolvedValue(response);
@@ -334,10 +333,13 @@ test("自动跟进只在工作台提交示例内容，不能暂存、接管或�
     notes: { value: "【自动测试】模拟记录" }, follow: { checked: false },
   });
   const sidebar = setup(true);
+  sidebar.inspect.mockResolvedValue("different_chat");
   sidebar.read.mockResolvedValue({ ...response, hostConfig: config });
   await sidebar.page.refresh();
   expect(sidebar.state.locked.value).toBe(true);
-  expect(sidebar.inspect).not.toHaveBeenCalled();
+  expect(sidebar.inspect).toHaveBeenCalled();
+  expect(sidebar.state.navigation.value).toBe(true);
+  expect(invoke.mock.calls[0]![0].sidebarRecipient).toBe("a");
 });
 
 test("同项轮询保留本地内容，仅提交声明的值，重复点击互斥，提交后清除页面", async () => {

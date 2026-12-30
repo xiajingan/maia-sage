@@ -2,7 +2,7 @@
 import { ChoiceList } from "../../ui";
 import { computed, ref } from "vue";
 import { continues, type Branch } from "./flow-branches";
-import Dialog from "primevue/dialog";
+import Dialog from "../../ui/Dialog.vue";
 import { fieldName, operationGroups, typeName } from "./work-labels";
 import { shapeMatches } from "../../ui/action-values";
 import type {

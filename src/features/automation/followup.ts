@@ -12,7 +12,9 @@ export function followupTemplate(name: string): Template {
     mainAction: null,
     purpose: "customer_followup",
     mode: "manual",
+    workbenchOrder: ["contact"],
     components: [
+      { id: "contact", type: "contact", label: "打开会话" },
       {
         id: "notes",
         type: "input",

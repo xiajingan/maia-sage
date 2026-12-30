@@ -57,13 +57,14 @@ try {
   const formCalls=[];
   let currentForm=null;
   let currentError;
-  let interruptWorkbench = false;
+  let interruptSidebar = false;
   const submissions = [];
   let bundleRequests = 0;
   const bindingTemplate = {templateId:"33", templateVersion:2, components:[
     {id:"code",type:"input",version:1,label:"绑定码",reloginLabel:"核验当前账号",required:true},
     {id:"submit",type:"button",version:1,label:"确认核验",action:"bind"}
   ]};
+  let profileReads = 0;
   let profileAvailable = true;
   let reported = true;
   const callbacks = new Map();
@@ -143,6 +144,7 @@ try {
           reloginPending = false;
           return route.fulfill({json:{phase:"completed"}});
         case "profile":
+          profileReads++;
           if (!profileAvailable) return route.fulfill({ status: 503, json: {} });
           if (body.includeBindingTemplate) assert.deepEqual(body, { context, includeRelogin: true, includeBindingTemplate: true });
           else if (body.includeRelogin === true) assert.deepEqual(body, { context, includeRelogin: true });
@@ -169,19 +171,28 @@ try {
             rendered.add(executionPages.at(-1) + ":" + sample);
           }
           reads++;
-          if (interruptWorkbench && executionPages.at(-1) === "/account") {
-            interruptWorkbench = false;
+          if (interruptSidebar && executionPages.at(-1) === "/account/exec/") {
+            interruptSidebar = false;
             return route.fulfill({status:503,json:{code:"UNAVAILABLE",requestId:"request",message:"temporary",recovery:"internal"}});
           }
           if (currentError) return route.fulfill({
             status:409, json:{code:currentError,requestId:"request",message:"technical detail",recovery:"internal"},
           });
-          if(currentForm){
-            const sidebar=executionPages.at(-1)==="/account/exec/";
-            const verified=!sidebar||body.sidebarRecipient===currentForm.recipientRef;
-            const scoped=sidebar?{...currentForm,components:currentForm.components.toReversed()}:currentForm;
+          if (currentForm) {
+            const sidebar = executionPages.at(-1) === "/account/exec/";
+            const verified = sidebar && body.sidebarRecipient === currentForm.recipientRef;
+            const scoped = verified
+              ? { ...currentForm, components: currentForm.components.toReversed() }
+              : {
+                  ...currentForm, enabled: false, waitingReason: "wrong_host",
+                  components: currentForm.components.filter(c => c.type === "contact"),
+                  buttons: [], recordRevision: 0, values: {},
+                };
             if (scoped.executionId === "903") await new Promise(resolve => globalThis.setTimeout(resolve, 1850));
-            return route.fulfill({headers:observe?{"X-Maia-H5-Observe":"1"}:{},json:{account,currentTask:null,hostConfig,currentForm:verified?scoped:{...scoped,enabled:false,values:{},waitingReason:"wrong_host"}}});
+            return route.fulfill({
+              headers: observe ? {"X-Maia-H5-Observe":"1"} : {},
+              json: { account, currentTask: null, ...(!verified && {hostConfig}), currentForm: scoped },
+            });
           }
           if (reloginPending) {
             verificationReads++;
@@ -204,7 +215,8 @@ try {
           assert.equal(body.context,context);
           assert.equal(body.executionId,currentForm.executionId);
           assert.equal(body.recordRevision,currentForm.recordRevision);
-          assert.equal(body.sidebarRecipient,headers["x-maia-wecom-page"]==="/account/exec/"?currentForm.recipientRef:undefined);
+          assert.equal(headers["x-maia-wecom-page"], "/account/exec/");
+          assert.equal(body.sidebarRecipient, currentForm.recipientRef);
           assert.equal(body.operation,undefined);
           if(currentForm.executionId==="904")assert.deepEqual(body.values,{});
           else assert.equal(body.values.follow.checked,false);
@@ -410,9 +422,11 @@ try {
   await expect(page.getByText(task.text, { exact: true })).toBeVisible();
   await expect(fill).toBeVisible();
   await page.getByPlaceholder("填写备注").fill("保留本地填写");
-  const retryProfile = page.waitForResponse(response => response.url().endsWith("/profile"));
+  const beforeProfile = profileReads;
+  const taskRefresh = page.waitForResponse(response => response.url().endsWith("/h5/execution"));
   await focus();
-  await retryProfile;
+  await taskRefresh;
+  assert.equal(profileReads, beforeProfile);
   await expect(page.getByPlaceholder("填写备注")).toHaveValue("保留本地填写");
   profileAvailable = true;
   await page.goto(origin+"/task-execution");
@@ -572,6 +586,7 @@ try {
   bindingState = "bound";
   task = null;
   const peer = await browserContext.newPage();
+  peer.on("pageerror", error => errors.push(error.message));
   const paths = ["/account", "/account/exec/"];
   const docs = [page, peer];
   const idle = p => p.getByRole("heading", {name:"账号管理"});
@@ -653,100 +668,119 @@ try {
   currentError = "CONFLICT";
   for (const doc of docs) await expect(doc.getByRole("alert")).toHaveText("暂时无法核实当前任务。",{timeout:6500});
   currentError = undefined;
-  const automaticForm = {...currentForm,mode:"automatic",executionId:"903"};
-  const notes=doc=>doc.getByRole("textbox",{name:/跟进内容/});
-  const beforeChat=[launches.length,confirmations.length];
-  const sdkWrites=doc=>doc.evaluate(()=>globalThis.sdkWrites);
-  const peerFill=peer.getByRole("button",{name:"填入问候",exact:true});
-  await expect(page.getByText("您好，方便聊两句吗？")).toBeVisible();
-  await expect(button("填入问候")).toBeDisabled();
-  await expect(peer.getByText("您好，方便聊两句吗？")).toHaveCount(0);
-  await expect(page.locator("article[aria-label='客户跟进记录'] button").first()).toContainText("打开客户会话");
-  assert.deepEqual(await sdkWrites(page),[]);
-  await page.getByRole("button",{name:/打开客户会话/}).click();
-  await expect.poll(()=>sdkWrites(page)).toEqual(["customer-a"]);
-  await expect(page.getByRole("status")).toHaveText("已打开客户会话。");
-  assert.equal(formCalls.length,0);
-  await notes(page).fill("下周回访");
-  await button("保存草稿").click();
-  await expect(page.getByRole("status")).toContainText("草稿已保存");
-  await expect(peer.getByText("请进入对应客户的聊天侧栏。")).toBeVisible();
-  await expect(notes(peer)).toHaveCount(0);
-  await peer.evaluate(()=>{globalThis.customer="customer-a";});
-  await peer.getByRole("button",{name:"刷新当前任务"}).click();
-  await expect(notes(peer)).toHaveValue("下周回访");
+  const automaticForm = {
+    ...currentForm, mode: "automatic", executionId: "903", recipient: "客户乙", recipientRef: "customer-b",
+  };
+  const notes = peer.getByRole("textbox", {name:/跟进内容/});
+  const beforeChat = [launches.length, confirmations.length];
+  const sdkWrites = doc => doc.evaluate(() => globalThis.sdkWrites);
+  const peerButton = name => peer.getByRole("button", {name, exact: true});
+  const peerFill = peerButton("填入问候");
+  const openContact = (doc, who, id) => doc.getByRole("button", {name: "打开任务会话：" + who + "（执行 " + id + "）", exact: true});
+  async function contactOnly(doc, who, id) {
+    const card = doc.getByRole("article", {name:"客户跟进记录"});
+    await expect(openContact(doc, who, id)).toBeEnabled({timeout: 9000});
+    await expect(card.getByRole("button")).toHaveCount(1);
+    await expect(card.getByRole("textbox")).toHaveCount(0);
+    await expect(card.getByRole("checkbox")).toHaveCount(0);
+    await expect(card).not.toContainText("您好，方便聊两句吗？");
+  }
+  async function showSidebar(customer) {
+    await peer.evaluate(value => { globalThis.customer = value; }, customer);
+    await peerButton("刷新当前任务").click();
+  }
+  // Both the workbench and unrelated chat C may open A, without receiving A's record.
+  for (const doc of docs) {
+    await contactOnly(doc, "客户甲", "902");
+    assert.deepEqual(await sdkWrites(doc), []);
+    await openContact(doc, "客户甲", "902").click();
+    await expect.poll(() => sdkWrites(doc)).toEqual(["customer-a"]);
+  }
+  assert.equal(formCalls.length, 0);
+  await showSidebar("customer-a");
+  await expect(peer.getByText("您好，方便聊两句吗？")).toBeVisible();
   await expect(peer.locator("article[aria-label='客户跟进记录'] button").first()).toHaveText("提交并完成");
   await expect(peer.getByRole("button",{name:/打开客户会话/})).toBeDisabled();
+  await notes.fill("下周回访");
+  await peerButton("保存草稿").click();
+  await expect(peer.getByRole("status")).toContainText("草稿已保存");
   await expect(peerFill).toBeEnabled();
-  await peerFill.evaluate(button=>{globalThis.customer="customer-other";button.click();});
-  await expect(peer.getByText("请进入对应客户的聊天侧栏。")).toBeVisible();
-  assert.deepEqual(await sdkWrites(peer),[]);
-  await peer.evaluate(()=>{globalThis.customer="customer-a";});
-  await peer.getByRole("button",{name:"刷新当前任务"}).click();
-  await peerFill.evaluate(button=>{button.click();button.click();});
-  await expect.poll(()=>sdkWrites(peer)).toEqual(["您好，方便聊两句吗？"]);
+  await peerFill.evaluate(button => { globalThis.customer = "customer-other"; button.click(); });
+  await contactOnly(peer, "客户甲", "902");
+  assert.deepEqual(await sdkWrites(peer), ["customer-a"]);
+  await showSidebar("customer-a");
+  await expect(notes).toHaveValue("下周回访");
+  await peerFill.evaluate(button => { button.click(); button.click(); });
+  await expect.poll(() => sdkWrites(peer)).toEqual(["customer-a", "您好，方便聊两句吗？"]);
   await expect(peer.getByRole("status")).toHaveText("已填入聊天框，请自行确认发送。");
-  await expect(notes(peer)).toHaveValue("下周回访");
-  assert.equal(formCalls.length,1);
-  assert.deepEqual([launches.length,confirmations.length],beforeChat);
-  await notes(page).fill("尚未保存");
-  await notes(peer).fill("更新回访时间");
-  await peer.getByRole("button",{name:"保存草稿"}).click();
-  await expect(page.getByRole("button",{name:"使用最新草稿"})).toBeVisible({timeout:6500});
-  await expect(notes(page)).toHaveValue("尚未保存");
-  await button("使用最新草稿").click();
-  await expect(notes(page)).toHaveValue("更新回访时间");
-  await peer.getByRole("button",{name:"提交并完成"}).click();
-  for(const doc of docs)await expect(idle(doc)).toBeVisible({timeout:6500});
-  assert.deepEqual(formCalls.map(call=>call.buttonId),["save","save","submit"]);
-  assert.equal(new Set(formCalls.map(call=>call.requestId)).size,3);
-  // Both idle documents should pick up the automatic form by polling alone.
+  await expect(notes).toHaveValue("下周回访");
+  assert.equal(formCalls.length, 1);
+  assert.deepEqual([launches.length, confirmations.length], beforeChat);
+  // Another device updates the record while the local draft is dirty.
+  await notes.fill("尚未保存");
+  currentForm.recordRevision++;
+  currentForm.values = { notes: {value: "更新回访时间"}, follow: {checked: false} };
+  await expect(peerButton("使用最新草稿")).toBeVisible({timeout: 9000});
+  await expect(notes).toHaveValue("尚未保存");
+  await peerButton("使用最新草稿").click();
+  await expect(notes).toHaveValue("更新回访时间");
+  await peerButton("提交并完成").click();
+  for (const doc of docs) await expect(idle(doc)).toBeVisible({timeout: 6500});
+  assert.deepEqual(formCalls.map(call => call.buttonId), ["save", "submit"]);
+  assert.equal(formCalls.at(-1).values.notes.value, "更新回访时间");
+  assert.equal(new Set(formCalls.map(call => call.requestId)).size, 2);
+
+  // A's sidebar must offer only contact B until the chat switches to B.
   rendered.clear();
   currentForm = automaticForm;
-  const automaticGroup = page.getByRole("group",{name:"自动跟进执行 903",exact:true});
-  const automaticSubmit = automaticGroup.getByRole("button",{name:"自动提交跟进记录",exact:true});
-  await expect(automaticSubmit).toBeDisabled({timeout:7500});
-  await expect(automaticGroup.getByRole("button",{name:/保存草稿/})).toBeDisabled();
-  await expect(page.getByRole("checkbox")).toBeDisabled();
+  for (const doc of docs) await contactOnly(doc, "客户乙", "903");
+  await openContact(peer, "客户乙", "903").click();
+  await expect.poll(() => sdkWrites(peer)).toEqual(["customer-a", "您好，方便聊两句吗？", "customer-b"]);
+  await showSidebar("customer-b");
+  const automaticGroup = peer.getByRole("group", {name: "自动跟进执行 903", exact:true});
+  const automaticSubmit = automaticGroup.getByRole("button", {name: "自动提交跟进记录", exact:true});
+  await expect(automaticSubmit).toBeDisabled({timeout: 12000});
+  await expect(automaticGroup.getByRole("button", {name:/保存草稿/})).toBeDisabled();
+  await expect(peer.getByRole("checkbox")).toBeDisabled();
   await expect(automaticGroup.getByText("您好，方便聊两句吗？")).toBeVisible();
-  await expect(automaticGroup.locator("button:enabled")).toHaveCount(0);
-  await expect(peer.getByText("由 Celt 在工作台处理，请等待任务更新。")).toBeVisible();
-  await expect(notes(peer)).toHaveCount(0);
-  const field = automaticGroup.getByRole("textbox",{name:"自动跟进内容",exact:true});
-  await field.fill("【自动测试】客户甲示例");
+  await expect(automaticGroup.locator("button:enabled:not([data-anchor='open_chat'])")).toHaveCount(0);
+  await contactOnly(page, "客户乙", "903");
+  const field = automaticGroup.getByRole("textbox", {name: "自动跟进内容", exact:true});
+  await field.fill("【自动测试】客户乙示例");
   const node = await field.elementHandle();
   const beforeCalls = formCalls.length;
-  const nextPoll = status => page.waitForResponse(r => r.url().endsWith("/h5/execution") && r.status() === status);
+  const nextPoll = status => peer.waitForResponse(r => r.url().endsWith("/h5/execution") && r.status() === status &&
+    (status !== 200 || r.request().postDataJSON().sidebarRecipient === "customer-b"));
   const failedPoll = nextPoll(503);
-  interruptWorkbench = true;
+  interruptSidebar = true;
   await failedPoll;
   // Check the original node, not just another textbox with the same label.
   const verifyFocus = async () => {
-    await page.evaluate(() => new Promise(resolve => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve))));
+    await peer.evaluate(() => new Promise(resolve => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve))));
     assert(await node.evaluate(n => n.isConnected && n === document.activeElement));
-    await expect(field).toHaveValue("【自动测试】客户甲示例");
+    await expect(field).toHaveValue("【自动测试】客户乙示例");
     assert.equal(formCalls.length, beforeCalls);
-    assert.equal(bundleRequests,scriptCount);
+    assert.equal(bundleRequests, scriptCount);
   };
   await verifyFocus();
   await nextPoll(200);
   await verifyFocus();
-  await expect.poll(() => rendered.has("/account:followup.editable")).toBe(true);
-  await expect.poll(() => rendered.has("/account/exec/:followup.waiting")).toBe(true);
+  await expect.poll(() => rendered.has("/account:followup.waiting")).toBe(true);
+  await expect.poll(() => rendered.has("/account/exec/:followup.editable")).toBe(true);
   await automaticSubmit.click();
-  for(const doc of docs) await expect(idle(doc)).toBeVisible({timeout:6500});
-  assert.deepEqual(formCalls.at(-1).values,{notes:{value:"【自动测试】客户甲示例"},follow:{checked:false}});
-  assert.equal(bundleRequests,scriptCount);
+  for (const doc of docs) await expect(idle(doc)).toBeVisible({timeout: 6500});
+  assert.deepEqual(formCalls.at(-1).values, {notes:{value:"【自动测试】客户乙示例"},follow:{checked:false}});
+  assert.equal(bundleRequests, scriptCount);
   // A static mapping is resolved on the server. The browser sends no label or text.
-  currentForm = {...automaticForm,mode:"manual",executionId:"904",
-    components:automaticForm.components.filter(c=>["message","submit"].includes(c.id)),
+  currentForm = {...automaticForm, mode:"manual", executionId:"904",
+    components: automaticForm.components.filter(c => ["target", "message", "submit"].includes(c.id)),
     buttons:[{button:"submit",sources:[],completes:true}]};
-  await button("刷新当前任务").click();
-  await button("提交并完成").click();
-  await expect(idle(page)).toBeVisible({timeout:6500});
-  assert.equal(formCalls.at(-1).executionId,"904");
-  assert.deepEqual(formCalls.at(-1).values,{});
-  assert.deepEqual(await sdkWrites(page),["customer-a"]);
+  await peerButton("刷新当前任务").click();
+  await peerButton("提交并完成").click();
+  await expect(idle(peer)).toBeVisible({timeout:6500});
+  assert.equal(formCalls.at(-1).executionId, "904");
+  assert.deepEqual(formCalls.at(-1).values, {});
+  assert.deepEqual(await sdkWrites(page), ["customer-a"]);
   // Both hosts complete distinct, simultaneous provider round trips.
   returnedPaths.clear();
   const initial = authorizations.length;

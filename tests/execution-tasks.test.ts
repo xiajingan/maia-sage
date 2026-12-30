@@ -37,12 +37,11 @@ test("多目标任务仅一次提交有序且不重复的目标和模板 ID，�
 });
 
 // TC-SAGE-016
-test("跟进任务按用户选择提交执行方式，自动填写不允许传入消息正文", async () => {
+test("跟进任务只提交目标与模板，拒绝指定执行方式", async () => {
   const request = {
     accountId: "10",
     targetIds: ["20"],
     templateId: "34",
-    followupMode: "automatic" as const,
     requestId: crypto.randomUUID(),
   };
   const fetch = vi.fn(async (req: Request) => {
@@ -51,7 +50,8 @@ test("跟进任务按用户选择提交执行方式，自动填写不允许传�
   });
   vi.stubGlobal("fetch", fetch);
   await expect(api.publish("test", request, signal)).resolves.toEqual({ taskId: "55" });
-  await expect(api.publish("test", { ...request, text: "请发送" }, signal)).rejects.toThrow();
+  const manual = { ...request, followupMode: "manual" };
+  await expect(api.publish("test", manual, signal)).rejects.toThrow();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -92,7 +92,7 @@ test("跟进详情保留执行中、失败与待核对，拒绝未知失败原�
     items: [
       { targetId: "22", name: "A", status: "failed", reason: "before_steps" },
       { targetId: "23", name: "B", status: "review", reason: "unconfirmed" },
-      { targetId: "24", name: "C", status: "queued" },
+      { targetId: "24", name: "C", status: "not_started" },
     ],
   };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(task)));

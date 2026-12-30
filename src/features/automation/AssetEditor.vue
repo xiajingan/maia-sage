@@ -11,7 +11,7 @@ import {
   onMounted,
   watch,
 } from "vue";
-import Dialog from "primevue/dialog";
+import Dialog from "../../ui/Dialog.vue";
 import type { AutomationCatalogApi } from "../../api/automation-catalog";
 import { AutomationFailure } from "../../api/automation-catalog";
 import type {

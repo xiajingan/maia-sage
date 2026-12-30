@@ -34,7 +34,6 @@ const emit = defineEmits<{ authenticated: [session: Session]; sessionLost: [] }>
 type AccountStatus = Awaited<ReturnType<WecomAccountApi["getWecomAccountStatus"]>>;
 type Account = AccountStatus["account"];
 const account = shallowRef<Account>();
-const accountEntry = props.path === wecomAccountPath;
 const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession, true);
 const busy = ref(false);
 const reauthorizing = ref(false);
@@ -170,7 +169,7 @@ watchEffect(() => {
   globalThis.document.title = task.value || phase.value==="form" ? "任务执行" : showCodeForm.value ? "账号绑定" : "企微账号";
 });
 watch(profile, (value) => {
-  if (value && value.bindingState !== "bound") forgetTaskDocument();
+  if (value?.bindingState === "identity_conflict") forgetTaskDocument();
   // Another document may have finished the binding while this one was open.
   // A profile alone cannot establish the new execution identity.
   if (value?.bindingState === "bound" && account.value?.state === "unbound" &&
@@ -249,7 +248,7 @@ async function enter() {
     return;
   }
   if (session) return beginSession(session);
-  if (!accountEntry && entry.kind === "entry") {
+  if (entry.kind === "entry") {
     try {
       const resumed = await resumeTaskDocument(api, path, lifetime.signal);
       if (lifetime.signal.aborted) return;
@@ -292,7 +291,7 @@ async function completeAuthorization() {
   try {
     const result = await props.api.completeWecomAccountAuthorization(authorization, lifetime.signal);
     if (lifetime.signal.aborted) return;
-    if (!accountEntry) await rememberTaskDocument(props.path, result, lifetime.signal);
+    await rememberTaskDocument(props.path, result, lifetime.signal);
     if (lifetime.signal.aborted) return;
     await beginSession(result);
     if (lifetime.signal.aborted || !context) return;
@@ -431,6 +430,7 @@ function dispose() {
   bindingCode.value = "";
 }
 function refreshBindingOverview() {
+  if (phase.value === "form" || phase.value === "active") return;
   if (context && !busy.value && !pending.value && globalThis.document.visibilityState === "visible")
     void refreshProfile(context, false);
 }

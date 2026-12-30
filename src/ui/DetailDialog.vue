@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, useTemplateRef } from "vue";
+import DialogTitle from "./DialogTitle.vue";
 import InfoCard from "./InfoCard.vue";
 defineProps<{ title: string; eyebrow?: string }>();
 defineEmits<{ close: [] }>();
@@ -14,9 +15,11 @@ onMounted(() => dialog.value?.showModal());
     @close="$emit('close')"
   >
     <InfoCard
-      :title="title"
       :eyebrow="eyebrow"
     >
+      <template #title>
+        <DialogTitle>{{ title }}</DialogTitle>
+      </template>
       <template
         v-if="$slots.status"
         #status

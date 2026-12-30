@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import Dialog from "primevue/dialog";
+import Dialog from "../../ui/Dialog.vue";
 import { type Flow } from "./action-flow";
 
 import FieldShape from "./FieldShape.vue";
@@ -52,6 +52,7 @@ function submit() {
 </script>
 <template>
   <Dialog
+    focus-input
     visible
     modal
     :draggable="false"

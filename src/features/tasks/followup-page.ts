@@ -184,12 +184,15 @@ export function followupPage(
     message.value = "";
   }
   // These helpers never call the send-task handoff or complete a form.
+  const contact = computed(() => form.value?.components.find(c => c.type === "contact"));
+  const navigation = computed(() => !!contact.value && !!signature.value &&
+    form.value?.waitingReason === "wrong_host" && !form.value.enabled);
   function guidance(id: string) {
     const current = form.value;
     const item = current?.components.find((c) => c.id === id);
-    if (!current || current.mode !== "manual" || !item)
+    if (!current || !item || (current.mode !== "manual" && item.type !== "contact"))
       return "此项仅供本人填写时使用。";
-    if (item.type === "contact" && adapter.sidebar)
+    if (item.type === "contact" && adapter.sidebar && current.mode === "manual" && !navigation.value)
       return "已打开当前客户会话。";
     if (item.type === "text") {
       if (!item.content?.trim()) return "此模板缺少聊天内容。";
@@ -203,7 +206,8 @@ export function followupPage(
     const current = form.value;
     const config = signature.value;
     const item = current?.components.find((c) => c.id === id);
-    if (!current || !config || !item || locked.value || guidance(id)) return;
+    const navigating = item?.type === "contact" && navigation.value;
+    if (!current || !config || !item || (navigating ? busy.value || paused.value : locked.value) || guidance(id)) return;
     const draft = item.type === "text";
     const request = new AbortController();
     write = request;
@@ -228,7 +232,7 @@ export function followupPage(
             dispatched ||
             paused.value ||
             conflict.value ||
-            !latest?.enabled ||
+            !latest || (!latest.enabled && !(navigating && navigation.value)) ||
             !sameForm(current, latest) ||
             latest.viewRevision !== current.viewRevision
           )
@@ -372,6 +376,8 @@ export function followupPage(
   }
   return {
     sameSidebar,
+    navigation,
+    contact,
     form,
     fields,
     busy,

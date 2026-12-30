@@ -66,7 +66,7 @@ const server = createServer(async (request, response) => {
       "/account",
       "/wecom/terminal-binding",
       "/wecom/terminal-binding/return",
-    ].includes(path) || /^\/workspaces\/[1-9]\d*\/(?:tasks|accounts(?:\/[1-9]\d*\/readiness)?)$/.test(path)
+    ].includes(path) || /^\/workspaces\/[1-9]\d*\/(?:tasks(?:\/(?:create(?:\/[1-9]\d*)?|[1-9]\d*))?|accounts(?:\/[1-9]\d*\/readiness)?)$/.test(path)
   ) {
     const nonce = randomBytes(18).toString("base64url");
     response.writeHead(200, {
@@ -622,17 +622,23 @@ try {
   await pollCurrent();
   assert.equal(accountAuthorizations, beforeStale + 1);
 
-  // If polling interrupts a pending request, resume this round once available.
+  // One failed read keeps the same entry proof and pending OAuth request.
   operationId = "808";
   reloginAuthorizationStart = new Promise(resolve => { releaseReloginStart = resolve; });
   await pollCurrent();
   await expect.poll(() => accountAuthorizations).toBe(beforeStale + 2);
+  const entryField = await bindingCode.elementHandle();
+  const unavailable = page.waitForResponse(response =>
+    response.url().endsWith("/h5/execution") && response.status() === 503);
   interruptExecution = true;
   await pollCurrent();
-  await expect(activeTitle).toHaveCount(0);
+  await unavailable;
   interruptExecution = false;
+  await checkDisabled();
   await pollCurrent();
-  await expect.poll(() => accountAuthorizations).toBe(beforeStale + 3);
+  await checkDisabled();
+  assert(await entryField.evaluate(node => node.isConnected));
+  assert.equal(accountAuthorizations, beforeStale + 2);
   const completions = accountCompletions;
   releaseReloginStart();
   await expect.poll(() => accountCompletions).toBe(completions + 1);
@@ -734,6 +740,11 @@ try {
   await expect(page.getByRole("region", { name: "当前任务" })).toHaveCount(0);
   await expect(page.getByText("企鹅", { exact: true })).toHaveCount(0);
 
+  // The earlier WeCom document can keep its tab-scoped proof. Downloads must leave storage unchanged.
+  const storage = () => page.evaluate(() => [Object.entries(localStorage), Object.entries(sessionStorage)]);
+  const storageBeforeDownload = await storage();
+  assert.deepEqual(storageBeforeDownload[0], []);
+  assert(storageBeforeDownload[1].every(([key]) => key === "maia.wecom.task-document"));
   await page.clock.install();
   await page.goto(origin);
   await page.getByRole("link", { name: "终端", exact: true }).click();
@@ -760,6 +771,8 @@ try {
   const dialog = page.getByRole("dialog", { name: "添加终端" });
   const downloadZip = dialog.getByRole("button", { name: "下载专属 ZIP", exact: true });
   const progress = dialog.getByRole("progressbar", { name: "专属 ZIP 下载进度" });
+  await expect(dialog.getByRole("heading", { name: "添加终端" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(button("关闭")).toBeFocused();
   await expect(dialog).toContainText("Windows 电脑上下载专属 ZIP，解压到要保留的文件夹");
   await expect(dialog).toContainText("双击解压目录里的 Celt.exe，电脑会自动登记到当前工作空间");
@@ -782,10 +795,7 @@ try {
     await expect(downloadZip).toBeEnabled();
   }
   await checkDownload(true);
-  assert.deepEqual(
-    await page.evaluate(() => [localStorage.length, sessionStorage.length]),
-    [0, 0],
-  );
+  assert.deepEqual(await storage(), storageBeforeDownload);
   holdNextZip();
   await downloadZip.click();
   await expect(progress).toHaveAttribute("value", "50");

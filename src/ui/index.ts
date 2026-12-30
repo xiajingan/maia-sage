@@ -1,8 +1,12 @@
+export { default as AccountPicker } from "./AccountPicker.vue";
+export { default as CustomerPicker } from "./CustomerPicker.vue";
 export { default as ActionTextValue } from "./ActionTextValue.vue";
 export { default as BrandMark } from "./BrandMark.vue";
 export { default as ChoiceList } from "./ChoiceList.vue";
 export { default as CursorPagination } from "./CursorPagination.vue";
 export { default as DetailDialog } from "./DetailDialog.vue";
+export { default as Dialog } from "./Dialog.vue";
+export { default as DialogTitle } from "./DialogTitle.vue";
 export { default as DetailGroup } from "./DetailGroup.vue";
 export { default as InfoCard } from "./InfoCard.vue";
 export { default as InlineName } from "./InlineName.vue";

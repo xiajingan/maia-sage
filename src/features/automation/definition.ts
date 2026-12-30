@@ -65,10 +65,22 @@ export function templateIssue(
   )
     return "组件标识不能重复。";
   const sidebar = pageComponents(template.components, template.sidebarOrder);
-  if (template.sidebarOrder && sidebar === template.components)
-    return "侧边栏顺序不完整，请恢复跟随工作台。";
-  if (template.purpose === "customer_followup")
+  const workbench = pageComponents(template.components, template.workbenchOrder);
+  if (template.sidebarOrder && (sidebar === template.components || !sidebar.length))
+    return "请检查侧边栏的组件和顺序。";
+  if (template.workbenchOrder && (workbench === template.components || !workbench.length))
+    return "请检查工作台的组件和顺序。";
+  if (new Set([...workbench, ...sidebar]).size !== template.components.length)
+    return "请将每个组件放入工作台或侧边栏。";
+  if (template.purpose === "customer_followup") {
+    if (workbench.length !== 1 || workbench[0]?.type !== "contact" ||
+        template.components.filter(c => c.type === "contact").length !== 1 ||
+        sidebar.length !== template.components.length)
+      return "跟进工作台仅放联系人，侧边栏需包含联系人和完整表单。";
     return followupIssue(template, operations, compatible, catalog);
+  }
+  if (isBindingTemplate(template) && sidebar.length !== template.components.length)
+    return "绑定侧边栏应保留表单组件。";
   const binding = isBindingTemplate(template);
   for (const item of template.components) {
     if (item.type === "contact" || item.type === "text") {
@@ -90,6 +102,8 @@ export function templateIssue(
     const first = template.components[0],
       last = template.components.at(-1);
     if (
+      workbench[0]?.id !== "code" ||
+      workbench.at(-1)?.id !== "submit" ||
       sidebar[0]?.id !== "code" ||
       sidebar.at(-1)?.id !== "submit" ||
       first?.id !== "code" ||
@@ -112,6 +126,9 @@ export function templateIssue(
     if (items.length !== 1) return "应有一个" + label + "组件。";
     if (!items[0]!.label.trim()) return "请填写" + label + "的按钮名称。";
   }
+  if (!workbench.some(c => c.type === "contact") || !sidebar.some(c => c.type === "contact") ||
+      !sidebar.some(c => c.type === "text"))
+    return "工作台需保留联系人，侧边栏需保留联系人和文本内容。";
   return "";
 }
 export function newDefinition(

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DialogTitle from "../../ui/DialogTitle.vue";
 import {
   computed,
   onBeforeUnmount,
@@ -234,9 +235,9 @@ onBeforeUnmount(() => {
       class="notice"
       :aria-busy="busy || loadingInstances"
     >
-      <h2 id="binding-dialog-title">
+      <DialogTitle id="binding-dialog-title">
         {{ terminal.displayName ?? terminal.hostname }} · {{ title }}
-      </h2>
+      </DialogTitle>
       <details
         v-if="workspace && !denied"
         class="muted"
@@ -575,7 +576,6 @@ onBeforeUnmount(() => {
       <div>
         <button
           type="button"
-          autofocus
           @click="dialog?.close()"
         >
           关闭

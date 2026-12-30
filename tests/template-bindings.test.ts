@@ -106,6 +106,9 @@ test("同一子动作取各模板可定位控件交集，间接引用与草稿�
     controlLabels({ ...flow(), builtin: "bind" }, directory.linked("2")),
   ).toEqual({ code: "我的绑定码" });
   expect(controlLabels(flow(), directory.linked("35"))).toEqual({
+    chat: "打开会话（工作台）",
+    sidebar_chat: "打开会话（侧栏）",
+    sidebar_app: "侧栏应用",
     followup_notes: "跟进内容",
     followup_submit: "提交并完成",
   });

@@ -756,6 +756,8 @@ export function createMudApi(
       return result.response?.status === 204;
     },
     async getWorkAccountNameConfig(token, body, signal) {
+      const pathSuffix = globalThis.location?.pathname.match(/^\/workspaces\/\d+\/tasks(\/(?:create(?:\/\d+)?|\d+))$/)?.[1];
+      if (body.pageKey === "tasks" && pathSuffix) body = { ...body, ...{ pathSuffix } };
       return read<GetWorkAccountNameConfigResponses[200]>(
         await getWorkAccountNameConfig({
           client, auth: token, body, cache: "no-store",

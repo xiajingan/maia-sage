@@ -1,0 +1,90 @@
+.people-picker {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.people-picker legend {
+  padding: 0;
+  margin-block-end: var(--space-2);
+  font-weight: var(--weight-strong);
+}
+.people-picker p,
+.people-picker small {
+  font-size: var(--text-small);
+  color: var(--color-muted);
+  margin: 0;
+}
+.people-picker [role="alert"] {
+  color: var(--color-danger);
+}
+.people-picker .actions {
+  margin: 0;
+}
+.people-picker input[type="search"] {
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: var(--control-height);
+  padding-inline: var(--space-3);
+  border: var(--line-thin) solid var(--color-active-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: inherit;
+}
+.picker-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+.picker-options {
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-control);
+  max-block-size: calc(4 * var(--resource-row-min));
+  overflow-y: auto;
+  scroll-padding-block: var(--space-2);
+}
+.picker-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--control-height);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+}
+.picker-option:has(:disabled) {
+  cursor: default;
+  opacity: var(--opacity-muted);
+}
+.picker-option input {
+  accent-color: var(--color-action);
+  flex: none;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  margin: 0;
+}
+.picker-option:has(:enabled):hover {
+  background: var(--color-surface-muted);
+}
+.picker-options [data-selected] .picker-option {
+  background: var(--color-soft);
+  box-shadow: inset var(--line-accent) 0 var(--color-action);
+}
+.picker-label {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.people-picker button.picker-chip {
+  border-color: var(--color-active-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-soft);
+  overflow-wrap: anywhere;
+  max-inline-size: 100%;
+}

@@ -2,7 +2,7 @@
 import { RecordPreview } from "../../ui";
 import RecordTable from "../../ui/RecordTable.vue";
 import RecordRow from "../../ui/RecordRow.vue";
-import Dialog from "primevue/dialog";
+import Dialog from "../../ui/Dialog.vue";
 import { computed, onMounted, ref, useTemplateRef } from "vue";
 import type { createSessionController } from "../../auth/session";
 import type { AutomationCatalogApi } from "../../api/automation-catalog";

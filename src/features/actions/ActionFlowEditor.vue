@@ -18,7 +18,7 @@ import {
   typeName,
 } from "./work-labels";
 import { InspectorDrawer, InlineName, DetailGroup } from "../../ui";
-import Dialog from "primevue/dialog";
+import Dialog from "../../ui/Dialog.vue";
 import ParameterDialog from "./ParameterDialog.vue";
 import OperationContract from "./OperationContract.vue";
 import {

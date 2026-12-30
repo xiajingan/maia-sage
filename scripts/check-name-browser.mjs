@@ -1221,6 +1221,7 @@ try {
   await taskAccountsPage.route("**/api/mud/v1/accounts", (route) =>
     route.fulfill({ json: { items: [], nextCursor: null } }));
   await taskAccountsPage.route("**/api/mint/v1/execution-tasks*",route=>route.fulfill({json:{items:[]}}));
+  await taskAccountsPage.route("**/api/mint/v1/execution-tasks/recipients", route => route.fulfill({json:{items:[]}}));
   await taskAccountsPage.route("**/api/mud/v1/automation-assets*",route=>route.fulfill({json:{items:[]}}));
   await taskAccountsPage.route("**/api/mint/v1/execution-tasks/options{,?*}", (route) => route.fulfill({ json: {
     accounts: [{ accountId: "125", label: "合成备用名称" }],
@@ -1229,7 +1230,7 @@ try {
     const input = route.request().postDataJSON();
     taskAccountRequests.push(input);
     return route.fulfill({ json: {
-      pageKey: "tasks", pageUrl: origin + "/workspaces/1/tasks",
+      pageKey: "tasks", pageUrl: origin + "/workspaces/1/tasks/create",
       source: "installation_binding", environment: "web",
       instanceId: "20", scopeVersion: "1", corpId: "synthetic-corp", agentId: "300",
       timestamp: Math.floor(Date.now() / 1000), nonceStr: "1".repeat(32),
@@ -1242,9 +1243,9 @@ try {
   const publishAccount = taskAccountsPage.getByRole("group", { name: "执行账号" });
   await publishAccount.getByRole("radio", { name: /合成成员甲/ }).check();
   assert.ok(taskAccountRequests.length >= 1);
-  assert.ok(taskAccountRequests.every(({ pageKey, accountIds }) =>
-    pageKey === "tasks" && accountIds.join(",") === "125"));
-  await taskAccountsPage.getByRole("button", { name: "关闭" }).click();
+  assert.ok(taskAccountRequests.every(({ pageKey, accountIds, pathSuffix }) =>
+    pageKey === "tasks" && pathSuffix === "/create" && accountIds.join(",") === "125"));
+  await taskAccountsPage.getByRole("button", { name: "返回任务列表" }).click();
   await taskAccountsPage.close();
 
   // TC-SAGE-009: a signed-in overview prepares the exact accounts URL in the

@@ -135,9 +135,7 @@ export function createTaskExecutionPage(
   }
   function pollInterval() {
     if (failures) return 2000 * 2 ** (failures - 1);
-    // Each manual refresh includes live customer authorization, twice on a
-    // matching sidebar. Action transitions need faster feedback than typing.
-    if (phase.value === "form" && followup.form.value?.mode === "manual") return 6000;
+    if (phase.value === "form" && followup.form.value?.enabled && followup.form.value.mode === "manual") return 6000;
     if (binding.value || (task.value?.step === "none" && !busy.value)) return 1000;
     return task.value ? 4000 : 2000;
   }
@@ -208,9 +206,7 @@ export function createTaskExecutionPage(
         account.value = view.account;
         if (followup.form.value && !sameForm(followup.form.value, currentForm))
           followup.clear();
-        if (adapter.sidebar && currentForm.mode === "automatic") {
-          followup.receive({ ...currentForm, enabled: false, values: {}, waitingReason: "wrong_host" });
-        } else if (adapter.sidebar) {
+        if (adapter.sidebar) {
           const config = view.hostConfig;
           const host =
             config &&
@@ -221,8 +217,8 @@ export function createTaskExecutionPage(
               ...currentForm,
               enabled: false,
               values: {},
-              waitingReason: "wrong_host",
-            });
+              waitingReason: currentForm.waitingReason ?? "wrong_host",
+            }, host === "different_chat" ? config : undefined);
           } else {
             // A matching host has just been inspected, but its scoped record
             // still needs a second request. Never bridge a changed revision.

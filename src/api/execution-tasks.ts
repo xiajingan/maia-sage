@@ -14,6 +14,8 @@ const summary = Type.Object({
   templateName: Type.String(),
   templateId: id,
   accountId: id,
+  accountLabel: Type.Optional(Type.String()),
+  terminalOffline: Type.Optional(Type.Boolean()),
   targetCount: Type.Integer({ minimum: 1, maximum: 32 }),
   failedCount: Type.Optional(Type.Integer({ minimum: 0, maximum: 32 })),
   reviewCount: Type.Optional(Type.Integer({ minimum: 0, maximum: 32 })),
@@ -30,7 +32,7 @@ const summary = Type.Object({
     Type.Literal("partial_success"),
     Type.Literal("failed"),
     Type.Literal("cancelled"),
-    Type.Literal("queued"),
+    Type.Literal("not_started"),
     Type.Literal("running"),
     Type.Literal("needs_attention"),
     Type.Literal("completed"),
@@ -57,7 +59,7 @@ const detail = Type.Object({
       status: Type.Union([
         Type.Literal("running"),
         Type.Literal("review"),
-        Type.Literal("queued"),
+        Type.Literal("not_started"),
         Type.Literal("completed"),
         Type.Literal("failed"),
         Type.Literal("cancelled"),
@@ -102,7 +104,6 @@ const submit = Type.Object(
     requestId,
     accountId: id,
     templateId: id,
-    followupMode,
     targetIds: Type.Array(id, { minItems: 1, maxItems: 32, uniqueItems: true }),
     text: Type.Optional(
       Type.String({ minLength: 1, maxLength: 1000, pattern: "\\S" }),
@@ -112,7 +113,7 @@ const submit = Type.Object(
   { additionalProperties: false },
 );
 const options = Type.Object({
-  accounts: Type.Array(Type.Object({ accountId: id, label: Type.String() })),
+  accounts: Type.Array(Type.Object({ accountId: id, label: Type.String(), hasTerminal: Type.Optional(Type.Boolean()) })),
   nextCursor: Type.Optional(Type.String()),
 });
 export type TaskSubmission = Static<typeof submit>;
@@ -220,7 +221,7 @@ export function createExecutionApi(baseUrl: string) {
     async publish(token: string, body: TaskSubmission, signal: AbortSignal) {
       if (
         !Check(submit, body) ||
-        (body.text !== undefined && (body.expiresAt !== undefined || body.followupMode !== undefined))
+        (body.text !== undefined && body.expiresAt !== undefined)
       )
         throw new ApiFailure(400);
       return request("execution-tasks", token, signal, created, body);

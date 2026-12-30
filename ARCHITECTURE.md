@@ -14,7 +14,7 @@ Sage 组合业务所有者的查询/命令/事件，不承载领域状态机、�
 
 各服务 OpenAPI/事件 Schema 是机器契约来源，client 按服务分包并锁定发布版本；构建和消费者契约检测不兼容变更，不手写重复 DTO。页面展示有效权限来源、Owner/使用范围及本次操作影响，具体字段和允许写法引用[权限模型](../docs/product/constraints/permission-model.md)，不在前端重建权限图。
 
-认证入口、平台身份核验及 OIDC issuer 接入契约归 Mud 维护，实际 issuer 实现与密码/撤销方案待验证，不预设已部署的认证服务。企微安装、存档配置和 Celt 登录三项分别展示；联系人同步不增加 Maia 成员。
+认证入口、平台身份核验及 OIDC issuer 接入契约归 Mud 维护，登录、授权与撤销见[认证设计](docs/tech/authentication.md)。企微安装、存档配置和 Celt 登录三项分别展示；联系人同步不增加 Maia 成员。
 
 浏览器通过同源 `/api/*` 调用服务接口，作为 OIDC 公共客户端采用授权码 + PKCE，access token 仅内存并以 Bearer 发送，不持有服务身份或另建 BFF 会话。根切换重新授权；服务校验 token 和当前 User/撤销事实，页面缓存不是权限。入口路由和运行配置见[部署设计](../docs/DEPLOYMENT.md)，不在本文复制 Ingress/ClusterIP 拓扑。
 
@@ -22,11 +22,11 @@ Sage 组合业务所有者的查询/命令/事件，不承载领域状态机、�
 
 ## 3. 交互适配
 
-按动作已有业务语义分别处理管理变更确认、任务提交人确认和 Tea 审核。需要影响预览的场景展示资源所属服务返回的预览结果；第一片账号范围预览和动作保存定义比较分别遵守[管理端 §2～3](../docs/architecture/management-ui-contracts.md#2-账号范围预览)，不固定跨服务统一 preview DTO，也不将所有创建/取消强制放进同一审批流程。
+按动作已有业务语义分别处理管理变更确认、任务提交人确认和 Tea 审核。需要影响预览的场景展示资源所属服务返回的预览结果；账号范围预览和动作保存定义比较分别遵守[管理端 §2～3](../docs/architecture/management-ui-contracts.md#2-账号范围预览)，不固定跨服务统一 preview DTO，也不将所有创建/取消强制放进同一审批流程。
 
 各 feature adapter 保存本次操作输入版本和关联，遇到未知响应先查原操作；错误呈现安全分类、影响、当前有权的恢复动作和关联 ID。Confirmation 绑定和一次消费引用[任务提交契约](../docs/architecture/task-execution.md#2-提交快照与确认)，Iris 卡片关联同一事实，Tea 已审核发送不加第二关。
 
-Action 编辑器使用 Mud 发布的 Operation/Action Schema；Workflow 编辑仅在对应业务恢复后采用。资产按稳定 ID 关联，选择器和任务预览读取最新发布内容。页面展示发布状态和服务端给出的影响范围，编辑冲突、预览确认仍使用服务端修订号和摘要校验。
+Action 编辑器使用 [编排目录](docs/tech/action-editor.md)中的 Operation/Action Schema；Workflow 编辑仅在对应业务恢复后采用。资产按稳定 ID 关联，选择器和任务预览读取最新发布内容。页面展示发布状态和服务端给出的影响范围，编辑冲突、预览确认仍使用服务端修订号和摘要校验。
 
 ### 3.1 信息架构
 

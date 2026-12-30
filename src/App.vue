@@ -21,6 +21,7 @@ import AccountWorkspace from "./features/accounts/AccountWorkspace.vue";
 import AccountReadinessWorkspace from "./features/terminals/AccountReadinessWorkspace.vue";
 import type { ListPosition } from "./ui/pagination-focus";
 import type { ExecutionApi } from "./api/execution-tasks";
+import { taskRoute } from "./features/tasks/route";
 import ExecutionTasks from "./features/tasks/ExecutionTasks.vue";
 import type { AutomationApi } from "./api/automation";
 import { automationRoute,assetPath,assetNames, operationsPath } from "./features/automation/route";
@@ -54,9 +55,7 @@ const installRoute = computed(() =>
 const wecomInstanceRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/wecom\/instances\/([1-9]\d*)$/.exec(path.value),
 );
-const tasksRoute = computed(() =>
-  /^\/workspaces\/([1-9]\d*)\/tasks$/.exec(path.value),
-);
+const tasksRoute = computed(() => taskRoute(path.value));
 const accountRoute = computed(() =>
   /^\/workspaces\/([1-9]\d*)\/accounts\/([1-9]\d*)\/readiness$/.exec(path.value),
 );
@@ -104,8 +103,6 @@ function backFromAsset(target: string) {
   if (assetSource.value) globalThis.history.back();
   else navigate(target);
 }
-const templateChoice=ref<string>();
-watch(path,()=>{if(!tasksRoute.value)templateChoice.value=undefined});
 const editor=ref<{ guard:(resume:()=>void)=>boolean }>()
 function replaceWork(target:string){
   globalThis.history.replaceState(globalThis.history.state,"",target)
@@ -302,11 +299,14 @@ watch(
           <li v-if="api?.execution && api.assets">
             <a
               :href="tasksPath()"
-              :aria-current="tasksRoute ? 'page' : undefined"
+              :aria-current="tasksRoute?.page === 'list' ? 'page' : tasksRoute ? 'location' : undefined"
               @click="followWorkspace($event, tasksPath())"
             >
               <WorkspaceIcon name="tasks" />任务
             </a>
+            <ul v-if="tasksRoute && tasksRoute.page !== 'list'">
+              <li><span aria-current="page">{{ tasksRoute.page === "create" ? "创建任务" : "任务详情" }}</span></li>
+            </ul>
           </li>
           <li
             v-if="api"
@@ -438,7 +438,7 @@ watch(
           @open="(target, position) => navigate(target, rememberList(position))"
           @back="backFromAsset"
           @replace="replaceWork"
-          @task="(id)=>{templateChoice=id;navigate(tasksPath())}"
+          @task="(id) => navigate(tasksPath() + '/create/' + id)"
         />
         <TerminalWorkspace
           v-else-if="path === '/terminals' && controller.state.session"
@@ -451,11 +451,15 @@ watch(
           v-else-if="tasksRoute && api?.execution && api.assets && controller.state.session"
           :key="path"
           :controller="controller"
-          :workspace-id="tasksRoute[1]!"
+          :workspace-id="tasksRoute.workspaceId"
           :assets="api.assets"
           :execution="api.execution"
-          :template-choice="templateChoice"
+          :route="tasksRoute"
+          :position="returningList"
           :get-name-config="wecomNamesEnabled ? api.getWorkAccountNameConfig : undefined"
+          @open="(target, position) => navigate(target, rememberList(position))"
+          @created="(id) => replaceWork(tasksPath() + '/' + id)"
+          @back="backToList(tasksPath())"
         />
         <AccountWorkspace
           v-else-if="accountsRoute && api?.listAccounts && controller.state.session"

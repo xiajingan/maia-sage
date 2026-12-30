@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AutomaticFollowup from "../automation/AutomaticFollowup.vue";
+import { pageComponents } from "../automation/template-pages";
 import TemplateFields from "../automation/TemplateFields.vue";
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
@@ -12,7 +13,7 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
-import Dialog from "primevue/dialog";
+import Dialog from "../../ui/Dialog.vue";
 import type { AutomationApi, Asset } from "../../api/automation";
 import type { ExecutionApi, TaskSubmission } from "../../api/execution-tasks";
 import type { AccountResourceApi } from "../../api/mud";
@@ -24,8 +25,13 @@ import {
   isBindingTemplate,
   published,
 } from "../automation/definition";
-import { useWorkAccountNames } from "../contacts/work-account-names";
-import WecomName from "../contacts/WecomName.vue";
+import { useTaskAccountNames, accountLabel } from "./task-account-names";
+import TaskAccountName from "./TaskAccountName.vue";
+import AccountPicker from "../../ui/AccountPicker.vue";
+import InfoCard from "../../ui/InfoCard.vue";
+import { withPaginationFocus } from "../../ui/pagination-focus";
+import PageHeader from "../../ui/PageHeader.vue";
+import PageNavigation from "../../ui/PageNavigation.vue";
 import WecomRecipientPicker from "./WecomRecipientPicker.vue";
 const props = defineProps<{
   execution: ExecutionApi;
@@ -77,26 +83,78 @@ const template = computed(() =>
 const mainName = computed(() => {
   const id = template.value?.mainAction?.id;
   if (!id) return "";
-  const item = choices.result.value?.items.find(a => a.id === id && a.kind === "action");
+  const item = choices.result.value?.items.find(
+    (a) => a.id === id && a.kind === "action",
+  );
   return (item && published(item)?.name) || "已随模板关联（详情不可见）";
 });
-const followup = computed(() => template.value?.purpose === "customer_followup");
-const followupMode = ref<NonNullable<TaskSubmission["followupMode"]>>("manual");
-const automatic = computed(() => followup.value && template.value?.mode === "automatic" && followupMode.value === "automatic");
-watch(selectedId, () => { followupMode.value = "manual"; });
+const followup = computed(
+  () => template.value?.purpose === "customer_followup",
+);
+const previewPages = computed(() => {
+  const item = template.value;
+  if (!item) return [];
+  const { components, workbenchOrder, sidebarOrder } = item;
+  if (!followup.value && !workbenchOrder && !sidebarOrder)
+    return [{ name: "", items: components }];
+  const workbench = pageComponents(components, workbenchOrder);
+  return [
+    {
+      name: "工作台",
+      items: followup.value
+        ? workbench.filter((c) => c.type === "contact")
+        : workbench,
+    },
+    { name: "客户侧栏", items: pageComponents(components, sidebarOrder) },
+  ];
+});
+const selectedAccount = computed(() =>
+  accountList.value.find((a) => a.accountId === accountId.value),
+);
+const automatic = computed(
+  () =>
+    !!selectedAccount.value?.hasTerminal &&
+    (!followup.value || template.value?.mode === "automatic"),
+);
+const guidance = computed(() => {
+  if (!selectedAccount.value) return "选定执行账号后，可核对处理方式。";
+  if (followup.value)
+    return automatic.value
+      ? "Celt 在客户侧栏自动填写示例内容并提交，不读取聊天记录。任务开始后不可人工接管。"
+      : "执行账号本人在企微逐位填写。到期后删除未提交的草稿，保留已提交记录。";
+  return automatic.value
+    ? "由绑定终端逐位处理，离线时等待终端恢复。"
+    : "执行账号本人在企微逐位处理。";
+});
 const deadline = ref("");
 const expiresAt = computed(() =>
   deadline.value ? Date.parse(deadline.value) : undefined,
 );
-const accountList = computed(() => accounts.result.value?.accounts ?? []);
-const names = useWorkAccountNames(
-  controller,
-  () => props.getNameConfig,
-  () => {
-    const accountIds = accountList.value.map((a) => a.accountId);
-    return accountIds.length ? { pageKey: "tasks", accountIds } : undefined;
-  },
-  () => [...(accountChoices.value?.querySelectorAll("ww-open-data") ?? [])],
+const accountCursor = ref<string>();
+const pinnedAccount = shallowRef<Options["accounts"][number]>();
+const accountList = computed(() => {
+  const accountsOnPage = (accounts.result.value?.accounts ?? []).map((a) => ({
+    ...a,
+    label: accountLabel(a.accountId, a.label),
+  }));
+  const selected = pinnedAccount.value;
+  if (
+    selected &&
+    selected.accountId === accountId.value &&
+    !accountsOnPage.some((a) => a.accountId === selected.accountId)
+  )
+    accountsOnPage.unshift(selected);
+  return accountsOnPage;
+});
+const previewAccount = useTemplateRef("previewAccount");
+const names = useTaskAccountNames(
+  props,
+  () =>
+    preview.value
+      ? [preview.value.accountId]
+      : accountList.value.map((a) => a.accountId),
+  () => (preview.value ? previewAccount.value : accountChoices.value),
+  () => (preview.value ? "preview" : "select"),
 );
 const request = new globalThis.AbortController();
 const { signal } = request;
@@ -132,7 +190,8 @@ const ready = computed(() => {
       : !!template.value?.mainAction &&
         !!text.value.trim() &&
         text.value.length <= 1000) &&
-    accountList.value.some((a) => a.accountId === accountId.value) &&
+    !!selectedAccount.value &&
+    !accounts.busy.value &&
     recipients.value.length > 0 &&
     recipients.value.length <= 32
   );
@@ -142,19 +201,24 @@ function loadAssets() {
     props.assets.list(token, workspaceId, signal),
   );
 }
-function loadAccounts() {
-  const before = accounts.result.value;
-  return accounts.read(async (token, signal) => {
-    const page = await props.execution.options(
-      token,
-      signal,
-      before?.nextCursor,
-    );
-    return {
-      ...page,
-      accounts: [...(before?.accounts ?? []), ...(page.accounts ?? [])],
-    };
-  }, !!before);
+async function loadAccounts(next?: string) {
+  if (accounts.busy.value) return;
+  accountCursor.value = next;
+  pinnedAccount.value = selectedAccount.value;
+  await accounts.read(
+    (token, signal) => props.execution.options(token, signal, next),
+    true,
+  );
+  if (accounts.failure.value === "denied") {
+    pinnedAccount.value = undefined;
+    accountId.value = "";
+  }
+}
+function accountPage(next?: string) {
+  return withPaginationFocus(
+    () => loadAccounts(next),
+    () => accountChoices.value,
+  );
 }
 watch(
   accountId,
@@ -163,6 +227,10 @@ watch(
   },
   { flush: "sync" },
 );
+// A customer search can return a permission denial after the review opened.
+watch(recipients, (items) => {
+  if (!items.length && !busy.value) preview.value = undefined;
+});
 function review() {
   const item = asset.value;
   if (!ready.value || !item?.published || preview.value) return;
@@ -181,9 +249,7 @@ function review() {
     accountId: accountId.value,
     templateId: item.id,
     targetIds: recipients.value.map((r) => r.targetId),
-    ...(followup.value
-      ? { followupMode: followupMode.value, expiresAt: expiresAt.value }
-      : { text: text.value }),
+    ...(followup.value ? { expiresAt: expiresAt.value } : { text: text.value }),
   };
 }
 async function submit() {
@@ -235,199 +301,189 @@ onMounted(() => {
 </script>
 <template>
   <section
-    class="task-form asset-panel"
+    class="task-form"
     aria-label="创建任务"
   >
-    <h2>创建任务</h2>
+    <PageHeader
+      title="创建任务"
+      focus-title
+    >
+      <template #breadcrumb>
+        <PageNavigation
+          label="返回任务列表"
+          :disabled="busy"
+          @back="emit('close')"
+        />
+      </template>
+    </PageHeader>
     <div
       v-if="pending && !busy"
       role="alert"
-      class="warning"
+      class="notice warning"
     >
       <p>
-        原请求
-        {{ pending }}
-        的结果尚未确认，请先刷新任务列表并核对执行记录，避免重复提交。
+        上一次创建任务的结果尚未确认，请先返回任务列表核对记录，避免重复提交。
       </p>
-      <button @click="markPending('')">
-        已核对原记录，结束核对
-      </button>
-    </div>
-    <fieldset
-      class="asset-panel"
-      :disabled="locked"
-    >
-      <label>执行模板
-        <select
-          v-model="selectedId"
-          aria-label="执行模板"
-        >
-          <option value="">选择已发布模板</option>
-          <option
-            v-for="option in options"
-            :key="option.id"
-            :value="option.id"
-            :disabled="!taskAvailable(option)"
-          >
-            {{ published(option)?.name }}{{ taskAvailable(option) ? "" : " · 尚不可交付" }}
-          </option>
-        </select>
-      </label>
-      <p
-        v-if="choices.busy.value"
-        role="status"
-      >
-        正在读取已发布模板…
-      </p>
-      <p
-        v-else-if="choices.failure.value"
-        role="alert"
-      >
-        暂时无法读取资产。<button @click="loadAssets">
-          重试读取资产
+      <div>
+        <button @click="markPending('')">
+          已核对原记录，结束核对
         </button>
-      </p>
-      <p v-else-if="!options.length">
-        没有可用的模板，请先发布或取得使用权。
-      </p>
-      <p
-        v-else-if="selectedId && (!asset || !taskAvailable(asset))"
-        role="alert"
-      >
-        原模板已不可用，请重新选择。
-      </p>
-      <p
-        v-if="template"
-        role="status"
-        aria-label="关联执行动作"
-      >
-        <template v-if="mainName">
-          执行动作 · <strong>{{ mainName }}</strong>
-          <small v-if="followup && !automatic">（本人填写时不运行）</small>
-        </template>
-        <template v-else>
-          仅本人填写，无需执行动作。
-        </template>
-      </p>
-      <fieldset
-        ref="accountChoices"
-        class="asset-panel"
-      >
-        <legend>执行账号</legend>
-        <RecordList
-          v-if="accountList.length"
-          aria-label="执行账号列表"
-        >
-          <RecordItem
-            v-for="item in accountList"
-            :key="item.accountId"
+      </div>
+    </div>
+    <div class="task-columns">
+      <div class="task-scope asset-panel">
+        <label class="task-field">执行模板
+          <select
+            v-model="selectedId"
+            :disabled="locked || choices.busy.value"
+            aria-label="执行模板"
           >
-            <label><input
-                     v-model="accountId"
-                     type="radio"
-                     name="account"
-                     :value="item.accountId"
-                   >
-              <WecomName
-                :active="!!names.config.value"
-                :corp-id="names.config.value?.corpId"
-                :reference="names.reference(item.accountId)"
-                :fallback="item.label"
-              />
-              · {{ item.accountId }}
-            </label>
-          </RecordItem>
-        </RecordList>
+            <option value="">选择已发布模板</option>
+            <option
+              v-for="option in options"
+              :key="option.id"
+              :value="option.id"
+              :disabled="!taskAvailable(option)"
+            >
+              {{ published(option)?.name
+              }}{{ taskAvailable(option) ? "" : " · 尚不可交付" }}
+            </option>
+          </select>
+        </label>
         <p
-          v-if="accounts.busy.value"
+          v-if="choices.busy.value"
           role="status"
         >
-          正在读取执行账号…
+          正在读取已发布模板…
         </p>
         <p
-          v-else-if="accounts.failure.value"
+          v-else-if="choices.failure.value"
           role="alert"
         >
-          执行账号读取失败。
+          暂时无法读取模板。<button @click="loadAssets">
+            重试读取模板
+          </button>
         </p>
-        <p v-else-if="!accountList.length">
-          暂无可用的执行账号，请先核对账号授权。
+        <p v-else-if="!options.length">
+          没有可用的模板，请先发布或取得使用权。
         </p>
-        <button
-          v-if="accounts.failure.value || accounts.result.value?.nextCursor"
-          :disabled="accounts.busy.value"
-          @click="loadAccounts"
+        <p
+          v-else-if="selectedId && (!asset || !taskAvailable(asset))"
+          role="alert"
         >
-          {{ accounts.failure.value ? "重试读取账号" : "加载更多账号" }}
-        </button>
-      </fieldset>
-      <WecomRecipientPicker
-        v-model="recipients"
-        :workspace-id="workspaceId"
-        :controller="controller"
-        :account-id="accountId"
-        :search="execution.recipients"
-        :disabled="locked"
-      />
-      <template v-if="followup">
-        <fieldset v-if="template?.mode === 'automatic'">
-          <legend>填写方式</legend>
-          <label><input
-            v-model="followupMode"
-            type="radio"
-            value="manual"
-          >本人填写</label>
-          <label><input
-            v-model="followupMode"
-            type="radio"
-            value="automatic"
-          >自动填写</label>
-          <p
-            v-if="asset?.delivery === 'failed'"
-            role="status"
+          原模板已不可用，请重新选择。
+        </p>
+        <div
+          ref="accountChoices"
+          tabindex="-1"
+        >
+          <AccountPicker
+            v-model="accountId"
+            :accounts="accountList"
+            :busy="accounts.busy.value"
+            :disabled="locked || accounts.busy.value"
+            :failed="!!accounts.failure.value"
+            :has-first="!!accountCursor"
+            :has-next="!!accounts.result.value?.nextCursor"
+            @first="accountPage()"
+            @next="accountPage(accounts.result.value?.nextCursor)"
+            @retry="accountPage(accountCursor)"
           >
-            上次交付失败，创建任务时将重新核对主动作。
-          </p>
-        </fieldset>
-        <label>截止时间（可选，本地时间）<input
-          v-model="deadline"
-          type="datetime-local"
-        ></label>
-        <small v-if="automatic">Celt 在工作台自动填写示例内容并提交，不读取聊天记录。任务开始后不可人工接管。</small>
-        <small v-else>执行账号本人在企微逐位填写，无需终端在线。到期后删除未提交的草稿，保留已提交记录。</small>
-      </template>
-      <template v-else>
-        <label>消息正文<textarea
-          v-model="text"
-          rows="4"
-          maxlength="1000"
-          required
+            <template #default="{ account }">
+              <TaskAccountName
+                :names="names"
+                :account-id="account.accountId"
+                :label="account.label"
+              />
+              <small
+                v-if="
+                  account.hasTerminal === false &&
+                    account.label !== '未绑定终端'
+                "
+              >未绑定终端</small>
+            </template>
+          </AccountPicker>
+        </div>
+        <WecomRecipientPicker
+          v-model="recipients"
+          :workspace-id="workspaceId"
+          :controller="controller"
+          :account-id="accountId"
+          :search="execution.recipients"
+          :disabled="locked"
         />
-        </label>
-        <small>正文将对
-          {{ recipients.length }}
-          位目标分别使用。终端未就绪时任务会排队。</small>
-      </template>
-    </fieldset>
-    <p
-      v-if="issue"
-      role="alert"
-    >
-      {{ issue }}
-    </p>
-    <div class="actions">
-      <button
-        :disabled="busy"
-        @click="emit('close')"
+      </div>
+      <InfoCard
+        class="panel task-content"
+        :icon="followup ? 'tasks' : 'application'"
+        :title="!template ? '任务内容' : followup ? '跟进设置' : '消息正文'"
       >
-        关闭
-      </button><button
-        class="primary"
-        :disabled="!ready"
-        @click="review"
-      >
-        预览并核对
-      </button>
+        <template #status>
+          <small v-if="template && !followup">{{ text.length }} / 1000</small>
+        </template>
+        <div class="asset-panel">
+          <p v-if="!template">
+            选择执行模板后，可填写消息正文或设置跟进截止时间。
+          </p>
+          <template v-else>
+            <label
+              v-if="followup"
+              class="task-field"
+            >截止时间（可选，本地时间）
+              <input
+                v-model="deadline"
+                type="datetime-local"
+                :disabled="locked"
+              >
+            </label>
+            <textarea
+              v-else
+              v-model="text"
+              :disabled="locked"
+              rows="6"
+              maxlength="1000"
+              aria-label="消息正文"
+              placeholder="输入每位客户将收到的消息"
+              required
+            />
+            <p
+              role="status"
+              aria-label="关联执行动作"
+            >
+              <template v-if="mainName">
+                执行动作 · <strong>{{ mainName }}</strong>
+              </template>
+              <template v-else>
+                仅本人填写，无需执行动作。
+              </template>
+            </p>
+            <small>{{ guidance }}</small>
+            <p
+              v-if="automatic && asset?.delivery === 'failed'"
+              class="warning"
+              role="status"
+            >
+              上次交付失败，创建任务时将重新核对主动作。
+            </p>
+          </template>
+          <p
+            v-if="issue"
+            role="alert"
+          >
+            {{ issue }}
+          </p>
+          <div class="task-review">
+            <span>已选 <strong>{{ recipients.length }}</strong> 位客户</span>
+            <button
+              class="primary"
+              :disabled="!ready"
+              @click="review"
+            >
+              预览并核对
+            </button>
+          </div>
+        </div>
+      </InfoCard>
     </div>
   </section>
   <Dialog
@@ -444,16 +500,27 @@ onMounted(() => {
     <div class="asset-panel">
       <h2>{{ definition?.name }}</h2>
       <template v-if="template">
+        <div
+          ref="previewAccount"
+          class="preview-identity"
+        >
+          执行账号
+          <TaskAccountName
+            :names="names"
+            :account-id="preview.accountId"
+            :label="selectedAccount?.label"
+          />
+        </div>
+        <p v-if="mainName">
+          执行动作 {{ mainName }}
+        </p>
+        <p>{{ guidance }}</p>
         <p v-if="followup">
-          执行账号 {{ preview.accountId }} · {{ automatic ? "自动填写" : "本人填写" }} ·
           {{
             preview.expiresAt
               ? "截止到 " + new Date(preview.expiresAt).toLocaleString("zh-CN")
               : "未设截止时间"
           }}
-        </p>
-        <p v-else>
-          执行账号 {{ preview.accountId }} · 执行动作 {{ mainName }}
         </p>
         <p>每项执行开始时使用最新发布的模板。</p>
         <p>共 {{ preview.targetIds.length }} 位目标，按选择顺序逐位执行。</p>
@@ -465,52 +532,65 @@ onMounted(() => {
             v-for="item in recipients"
             :key="item.targetId"
           >
-            {{ item.label }} {{ item.remark }} · {{ item.targetId }}
+            <bdi>{{ item.label }}</bdi>
+            <bdi v-if="item.remark">（{{ item.remark }}）</bdi>
           </RecordItem>
         </RecordList>
         <section
-          class="panel asset-panel"
-          aria-label="首位目标 H5 预览"
+          class="panel asset-panel task-preview"
+          aria-label="首位客户预览"
         >
-          <small>首位目标 H5 预览</small>
+          <small>首位客户预览</small>
           <p v-if="followup">
             当前客户 · {{ recipients[0]?.label }}
           </p>
-          <AutomaticFollowup
-            v-if="automatic"
-            :items="template.components"
-            :input="template.bindings?.find(b => b.button === template?.completion?.button)?.inputs.notes.split('.')[0]"
-            :completion="template.completion?.button"
-            model-value="【自动测试】示例回访"
-            disabled
-          />
-          <TemplateFields
-            v-else
-            :items="template.components"
-            :manual="followup"
-            :completion="template.completion?.button"
-            :disabled="followup"
+          <template
+            v-for="part in previewPages"
+            :key="part.name"
           >
-            <template #contact="{ item }">
-              <p class="message">
-                {{ recipients[0]?.label }}
-              </p>
-              <small>{{ item.label }}</small>
-            </template>
-            <template #text="{ item }">
-              <p class="message">
-                {{ followup ? item.content : preview.text }}
-              </p>
-              <small>{{ item.label }}</small>
-            </template>
-          </TemplateFields>
+            <h3 v-if="part.name">
+              {{ part.name }}
+            </h3>
+            <AutomaticFollowup
+              v-if="followup && automatic && part.name === '客户侧栏'"
+              :items="part.items"
+              :input="
+                template.bindings
+                  ?.find((b) => b.button === template?.completion?.button)
+                  ?.inputs.notes.split('.')[0]
+              "
+              :completion="template.completion?.button"
+              model-value="【自动测试】示例回访"
+              disabled
+            />
+            <TemplateFields
+              v-else
+              :items="part.items"
+              :manual="followup"
+              :completion="template.completion?.button"
+              disabled
+            >
+              <template #contact="{ item }">
+                <p class="message">
+                  {{ recipients[0]?.label }}
+                </p>
+                <small>{{ item.label }}</small>
+              </template>
+              <template #text="{ item }">
+                <p class="message">
+                  {{ followup ? item.content : preview.text }}
+                </p>
+                <small>{{ item.label }}</small>
+              </template>
+            </TemplateFields>
+          </template>
         </section>
         <p v-if="followup">
           <span v-if="automatic">执行动作「{{ mainName }}」将为每位客户写入一条示例记录。</span>
           每位客户提交后进入下一位。仅展示本人有权查看的正式记录。
         </p>
         <p v-else>
-          确认后任务将进入执行队列，可能向上述客户发送消息。
+          确认后，可能向上述客户逐位发送消息。
         </p>
       </template>
     </div>
@@ -531,16 +611,63 @@ onMounted(() => {
   </Dialog>
 </template>
 <style scoped>
-.task-form {
-  max-inline-size: var(--reading-width);
+.task-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-6);
+  align-items: start;
 }
-.task-form fieldset {
-  padding: var(--space-3);
-  margin: 0;
-  border: var(--line-thin) solid var(--color-line);
-  border-radius: var(--radius-panel);
+.task-scope {
+  gap: var(--space-5);
+}
+.task-field {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  font-weight: var(--weight-strong);
+}
+.task-field select,
+.task-field input {
+  font-weight: var(--weight-normal);
+}
+.task-content {
+  position: sticky;
+  top: var(--space-4);
+}
+.task-content textarea {
+  resize: vertical;
+}
+.task-review,
+.preview-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.task-review {
+  border-block-start: var(--line-thin) solid var(--color-line);
+  padding-block-start: var(--space-4);
+  justify-content: space-between;
+}
+.task-form .warning {
+  margin-block-end: var(--space-4);
+  border-radius: var(--radius-control);
+}
+.task-preview {
+  padding: var(--space-4);
+}
+.task-content :deep(.card-identity) {
+  flex-basis: auto;
 }
 .message {
   white-space: pre-wrap;
+}
+@media (max-width: 68rem) {
+  .task-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .task-content {
+    position: static;
+  }
 }
 </style>

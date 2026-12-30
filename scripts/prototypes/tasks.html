@@ -1,37 +1,90 @@
-<header class="page-header"><h1>任务</h1></header>
-<section class="panel"><button class="primary" id="create">创建任务</button>
-<form id="form" hidden>
-<fieldset><legend>执行账号</legend><label><input type="radio" checked>陈晨 · 销售号</label></fieldset>
-<label>执行模板 <select id="template"><option>节日问候</option><option>客户跟进记录</option></select></label>
+<section id="list">
+<header class="page-header"><div class="page-header-row"><h1>任务</h1><button class="primary" id="create">创建任务</button></div></header>
+<table class="record-table work-table" aria-label="任务清单"><thead><tr><th>执行模板</th><th>执行账号</th><th>完成进度</th></tr></thead>
+<tbody><tr class="record-row"><th scope="row"><a href="#detail" id="name">节日问候</a></th><td id="account" data-key="执行账号">陈晨 · 前台电脑</td><td id="progress" data-key="完成进度">已交接 1 / 2</td></tr></tbody></table>
+</section>
+<section id="editor" hidden>
+<a href="#list">← 返回任务列表</a><h1>创建任务</h1>
+<form id="form">
+<div>
+<label>执行模板<select id="template"><option>节日问候</option><option>客户跟进记录</option></select></label>
+<fieldset><legend>执行账号</legend>
+<label><input type="radio" name="account" checked value="陈晨 · 前台电脑">陈晨 · 前台电脑</label>
+<label><input type="radio" name="account" value="张萍 · 未绑定终端">张萍 · 未绑定终端</label>
+</fieldset>
 <fieldset><legend>外部客户</legend>
-<label><input type="checkbox" value="林晓" checked>林晓</label>
-<label><input type="checkbox" value="周宁">周宁</label></fieldset>
-<div id="manual" hidden>
-<fieldset><legend>填写方式</legend><label><input type="radio" name="mode" checked>本人填写</label>
-<label><input type="radio" name="mode" id="auto">自动填写</label></fieldset>
-<label>截止时间（可选）<input type="datetime-local" id="deadline"></label><p id="guide">由执行账号本人逐位填写。到期后删除未提交的草稿。</p></div>
-<label id="chat">消息正文 <textarea required maxlength="1000">你好，祝你今天工作顺利！</textarea></label>
-<div class="actions"><button type="button" id="cancel">关闭</button><button class="primary">预览并核对</button></div></form>
-<p id="result" role="status">还没有任务，可从已发布模板创建。</p>
-<dialog><form method="dialog"><h2>确认创建任务</h2><p id="kind"></p><p id="message"></p><button>返回修改</button><button id="submit" class="primary">确认创建</button></form></dialog>
-<button hidden id="stop">取消任务</button><small>交互样稿，仅在本页模拟，不发送消息。</small></section>
-<style>#form{line-height:var(--line-body);max-width:var(--reading-width)}#form fieldset,#form label{margin-block:var(--space-3)}#form>label{display:grid;gap:var(--space-2)}#form :is(textarea,select){font:inherit;min-height:var(--control-height)}#message{white-space:pre-wrap;overflow-wrap:anywhere}dialog{max-width:min(100%,var(--reading-width));color:inherit;border:var(--line-thin) solid var(--color-line);border-radius:var(--radius-panel)}</style>
+<input type="search" id="search" placeholder="客户姓名或备注" aria-label="客户姓名或备注">
+<label><input type="checkbox" value="林晓（东区）">林晓（东区）</label>
+<label><input type="checkbox" value="周宁（西区）">周宁（西区）</label></fieldset>
+</div>
+<div class="panel notice">
+<h2 id="heading">消息正文</h2>
+<textarea aria-label="消息正文" required maxlength="1000" rows="5">你好，祝你今天工作顺利！</textarea>
+<label id="followup" hidden>截止时间（可选）<input type="datetime-local" id="deadline"></label>
+<p id="guide"></p>
+<h2>执行顺序</h2><p id="order"></p>
+<button id="review" class="primary">预览并核对</button>
+</div>
+</form>
+</section>
+<section id="detail" hidden>
+<a href="#list">← 返回任务列表</a><h1>任务详情</h1>
+<div class="panel notice"><h2 id="summary">节日问候</h2><p id="result">陈晨 · 前台电脑　已交接 1 / 2</p></div>
+<h2>客户进度</h2>
+<ol id="rows"><li>林晓（东区）　已交接　已发出</li><li>周宁（西区）　未开始　发送状态未知</li></ol>
+<button id="stop" hidden>取消任务</button>
+</section>
+<dialog autofocus><form method="dialog"><h2>确认创建任务</h2><p id="message"></p><button>返回修改</button><button id="submit" class="primary">确认创建</button></form></dialog>
+<small>交互样稿，仅在本页模拟，不发送消息。</small>
+<style>
+a {color:var(--color-action)}
+#form {display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--space-5);align-items:start}
+h1,h2,fieldset {margin-block:var(--space-3)}
+#form fieldset,#form :is(textarea,select,input[type="search"]),dialog {min-width:0;max-width:100%;margin-inline:0;padding:var(--space-3);color:inherit;border:var(--line-thin) solid var(--color-line);border-radius:var(--radius-control)}
+#form label:not([hidden]),#form select {display:block;width:100%;padding-block:var(--space-2)}
+#form label:has(:checked) {background:var(--color-soft)}
+#message {white-space:pre-wrap;overflow-wrap:anywhere}
+dialog {margin:auto;max-width:min(100%,var(--reading-width))}
+@media(max-width:68rem){#form{grid-template-columns:minmax(0,1fr)}}
+</style>
 <script>
-const get=id=>document.getElementById(id), form=get("form"), dialog=document.querySelector("dialog")
-get("create").onclick=()=>{form.hidden=false}
-get("cancel").onclick=()=>{form.hidden=true}
-const manual=()=>get("template").selectedIndex===1
-get("manual").onchange=()=>{get("guide").textContent=get("auto").checked?"Celt 自动填写示例内容并提交，不读取聊天记录。":"由执行账号本人逐位填写。到期后删除未提交的草稿。"}
-get("template").onchange=()=>{form.querySelector("[name=mode]").checked=true;get("manual").onchange(); get("manual").hidden=!manual();get("chat").hidden=form.querySelector("textarea").disabled=manual() }
-get("stop").onclick=()=>{if(confirm("取消后删除 1 份草稿，保留已提交记录。")){get("stop").hidden=true;get("result").textContent="客户跟进记录　已取消"}}
+const get=id=>document.getElementById(id), form=get("form"), dialog=document.querySelector("dialog"), text=form.querySelector("textarea")
+const followup=()=>get("template").selectedIndex===1
+let names=[]
+const route=()=>{ for (const page of ["list","editor","detail"]) get(page).hidden=page!==(location.hash.slice(1)||"list") }
+window.onhashchange=route
+route()
+get("create").onclick=()=>{location.hash="editor"}
+const update=()=>{
+ const auto=form.elements.account[0].checked
+ get("heading").textContent=followup()?"跟进设置":"消息正文"
+ get("followup").hidden=!followup()
+ text.hidden=text.disabled=followup()
+ get("guide").textContent=auto?(followup()?"Celt 自动填写示例内容并提交，不读取聊天记录。":"由绑定终端执行。"):"执行账号本人在企微逐位处理。"
+ get("order").textContent=names.join("、")||"请选择客户"
+ get("review").disabled=!names.length
+}
+form.onchange=e=>{
+ if(e.target.name==="account"){names=[];for(const box of form.querySelectorAll("[type=checkbox]")) box.checked=false}
+ if(e.target.type==="checkbox")names=e.target.checked?[...names,e.target.value]:names.filter(n=>n!==e.target.value)
+ update()
+}
+get("search").oninput=e=>{for(const box of form.querySelectorAll("[type=checkbox]")) box.parentElement.hidden=!box.value.includes(e.target.value)}
 form.onsubmit=e=>{
  e.preventDefault()
- const names=[...form.querySelectorAll("input[type=checkbox]:checked")].map(n=>n.value)
- get("kind").textContent=manual()?"客户跟进记录　"+(get("auto").checked?"自动填写示例内容并提交，不读取聊天记录":"本人填写"):"节日问候　企微单聊"
- const message=manual()?"截止时间 · "+(get("deadline").value||"未设置"):form.querySelector("textarea").value
- if(!names.length||!message.trim()){get("result").textContent="请选择客户并填写正文。";return}
- get("message").textContent="执行账号 陈晨 · "+names.join("、")+"\n"+message
+ const content=followup()?"截止时间 "+(get("deadline").value||"未设置"):text.value
+ get("message").textContent=[form.elements.account.value,get("guide").textContent,names.join("、"),content].join("\n")
  dialog.showModal()
- get("submit").onclick=()=>{get("stop").hidden=!manual();get("result").textContent=get("kind").textContent+"　陈晨　排队中　0 / "+names.length;form.hidden=true}
 }
+get("submit").onclick=()=>{
+ get("name").textContent=get("summary").textContent=get("template").value
+ get("account").textContent=form.elements.account.value
+ get("progress").textContent="未开始 0 / "+names.length
+ get("result").textContent=form.elements.account.value+"　"+get("progress").textContent
+ get("stop").hidden=!followup()
+ get("rows").replaceChildren(...names.map(name=>{const row=document.createElement("li");row.textContent=name+"　未开始";return row}))
+ location.hash="detail"
+}
+get("stop").onclick=()=>{if(confirm("取消后删除未提交的草稿，保留已提交记录。")){get("stop").hidden=true;get("progress").textContent="已取消";get("result").textContent=form.elements.account.value+"　已取消";for(const row of get("rows").children)row.textContent=row.textContent.replace("未开始","已取消")}}
+update()
 </script>

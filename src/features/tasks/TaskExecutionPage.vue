@@ -19,6 +19,7 @@ const props = defineProps<{
 }>();
 const followup = computed(() => props.page.followup);
 const form = computed(() => followup.value.form.value);
+const contact = computed(() => followup.value.contact.value);
 const automatic = computed(() => form.value?.mode === "automatic");
 function latest(id: string) {
   const value = form.value?.values[id];
@@ -88,12 +89,25 @@ const guidance = computed(() => {
         >
           正在核对当前客户…
         </p>
+        <button
+          v-else-if="contact && followup.navigation.value"
+          :key="form.executionId + '/' + contact.id"
+          type="button"
+          class="mobile-target"
+          data-anchor="open_chat"
+          :data-component-id="contact.id"
+          :aria-label="'打开任务会话：' + form.recipient + '（执行 ' + form.executionId + '）'"
+          :disabled="followup.busy.value || !!followup.guidance(contact.id)"
+          @click="followup.useChat(contact.id)"
+        >
+          <strong>{{ form.recipient }}</strong><span>{{ contact.label }} ›</span>
+        </button>
         <p
           v-else-if="!form.enabled"
           role="status"
         >
           {{
-            automatic ? "由 Celt 在工作台处理，请等待任务更新。" : form.waitingReason === "wrong_host"
+            form.waitingReason === "wrong_host"
               ? "请进入对应客户的聊天侧栏。"
               : "当前记录正在核对，请等待任务更新。"
           }}
@@ -118,7 +132,20 @@ const guidance = computed(() => {
               :completion="followup.completion.value"
               :disabled="followup.locked.value"
               @submit="followup.submit(followup.completion.value)"
-            />
+            >
+              <template #contact="{ item }">
+                <button
+                  type="button"
+                  class="mobile-target"
+                  data-anchor="open_chat"
+                  :aria-label="'打开任务会话：' + form.recipient + '（执行 ' + form.executionId + '）'"
+                  :disabled="followup.locked.value"
+                  @click="followup.useChat(item.id)"
+                >
+                  <strong>{{ form.recipient }}</strong><span>{{ item.label }} ›</span>
+                </button>
+              </template>
+            </AutomaticFollowup>
           </div>
           <TemplateFields
             v-else-if="!automatic"

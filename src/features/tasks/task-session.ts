@@ -16,7 +16,7 @@ async function fingerprint(account: Session["account"]) {
   return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
 }
 
-// Only a direct task document can resume on reload. Mint also requires the
+// Only the same tab and entry can resume. Mud also requires the
 // document's HttpOnly cookie and checks the live binding before returning data.
 export async function rememberTaskDocument(path: string, session: Session, signal: AbortSignal) {
   forgetTaskDocument();
@@ -32,8 +32,6 @@ export async function rememberTaskDocument(path: string, session: Session, signa
 export async function resumeTaskDocument(api: TaskExecutionApi, path: string, signal: AbortSignal) {
   let saved;
   try {
-    const nav = globalThis.performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-    if (nav?.type !== "reload") return;
     saved = JSON.parse(globalThis.sessionStorage.getItem(key) ?? "null");
   } catch { return; }
   if (!saved || saved.path !== path || !Number.isSafeInteger(saved.expires) ||

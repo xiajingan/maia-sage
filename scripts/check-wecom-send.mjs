@@ -30,10 +30,13 @@ export async function checkWecomSend(browser, origin) {
   const endpoint = "**/api/mint/v1/execution-tasks";
   await page.route(endpoint + "/options{,?*}", (route) =>
     route.fulfill({
-      json: {
+      json: new URL(route.request().url()).searchParams.get("cursor") === "126" ? {
+        accounts: [{accountId:"138", label:"研发部电脑", hasTerminal:true}],
+      } : {
+        nextCursor: "126",
         accounts: [
-          { accountId: "125", label: "工作账号甲" },
-          { accountId: "126", label: "工作账号乙" },
+          { accountId: "125", label: "工作账号甲", hasTerminal: true },
+          { accountId: "126", label: "工作账号乙", hasTerminal: false },
         ],
       },
     }),
@@ -42,10 +45,17 @@ export async function checkWecomSend(browser, origin) {
   const searches = [];
   let rejected = false;
   const release = Promise.withResolvers();
+  const revoke = Promise.withResolvers();
   await page.route(endpoint + "/recipients", async (route) => {
     const query = route.request().postDataJSON();
     searches.push(query);
     assert.equal(query.kind, "external");
+    if (query.q === "内部标识")
+      return route.fulfill({json: {items: [{targetId:"77133", label:"77133", remark:"华南经销商"}]}});
+    if (query.q === "权限失效") {
+      await revoke.promise;
+      return route.fulfill({status:403, json:{code:"DENIED"}});
+    }
     if (query.q === "未找到") return route.fulfill({ json: { items: [] } });
     if (query.q === "延迟") {
       await release.promise;
@@ -115,6 +125,8 @@ export async function checkWecomSend(browser, origin) {
   );
   await page.goto(origin + "/workspaces/1/tasks");
   await button("创建任务").click();
+  await expect(page).toHaveURL(origin + "/workspaces/1/tasks/create");
+  await expect(button("刷新进度")).toHaveCount(0);
   await page.getByRole("radio", { name: /工作账号甲/ }).check();
   const choice = page.getByRole("combobox", { name: "执行模板" });
   await choice.selectOption("79");
@@ -124,13 +136,24 @@ export async function checkWecomSend(browser, origin) {
   const lookup = button("搜索客户"),
     send = button("预览并核对");
   const text = page.getByLabel("消息正文");
-  const west = page.getByRole("checkbox", { name: /周宁.*西区.*502/ });
+  const west = page.getByRole("checkbox", { name: /周宁.*西区/ });
   await search.fill("周宁");
   await search.press("Enter");
   await west.check();
+  await expect(page.getByRole("main")).not.toContainText(/125|126|501|502/);
   await text.fill("   ");
   await expect(send).toBeDisabled();
   await text.fill("回访消息");
+  await button("下一页账号").click();
+  await expect(page.getByRole("radio", {name:/研发部电脑/})).toBeVisible();
+  await expect(page.getByRole("radio", {name:/工作账号甲/})).toBeChecked();
+  await expect(west).toBeChecked();
+  await button("返回账号首页").click();
+  const accountFilter = page.getByRole("searchbox",{name:/终端名称/});
+  await accountFilter.fill("不存在");
+  await expect(page.getByText(/没有匹配的终端/)).toBeVisible();
+  await expect(page.getByRole("radio", {name:/工作账号甲/})).toBeChecked();
+  await accountFilter.clear();
   await expect(send).toBeEnabled();
   await button("下一页客户").click();
   await expect(page.getByText(/中区/)).toBeVisible();
@@ -143,9 +166,30 @@ export async function checkWecomSend(browser, origin) {
   await expect(send).toBeEnabled();
   await button("返回客户首页").click();
   await expect(west).toBeChecked();
+  await page.getByRole("button",{name:/移除 周宁 西区/}).click();
+  await expect(search).toBeFocused();
+  await expect(west).not.toBeChecked();
+  await search.fill("内部标识");
+  await lookup.click();
+  await expect(page.getByRole("checkbox", {name:/华南经销商/})).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("77133");
+  await page.getByRole("checkbox", {name:/华南经销商/}).check();
+  await search.fill("权限失效");
+  await lookup.click();
+  await send.click();
+  await expect(page.getByRole("dialog")).toContainText("华南经销商");
+  revoke.resolve();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText("当前账号无法读取客户");
+  await expect(send).toBeDisabled();
+  await expect(page.getByText(/华南经销商/)).toHaveCount(0);
   await search.fill("未找到");
   await lookup.click();
   await expect(page.getByText(/没有匹配的客户/)).toBeVisible();
+  await search.fill("周宁");
+  await lookup.click();
+  await west.check();
+  await expect(send).toBeEnabled();
   await search.fill("延迟");
   await lookup.click();
   await expect.poll(() => searches.at(-1).q).toBe("延迟");
@@ -159,7 +203,7 @@ export async function checkWecomSend(browser, origin) {
   await expect(page.getByRole("alert")).toContainText("暂时无法读取客户");
   await expect(page.getByText("原始报错")).toHaveCount(0);
   await button("重试搜索").click();
-  await page.getByRole("checkbox", { name: /周扬.*北区.*702/ }).check();
+  await page.getByRole("checkbox", { name: /周扬.*北区/ }).check();
   assert.deepEqual(searches.at(-1), {
     accountId: "126",
     kind: "external",
@@ -175,6 +219,7 @@ export async function checkWecomSend(browser, origin) {
   await text.fill("首行\n 第二行 ");
   await send.click();
   await expect(page.getByRole("dialog")).toContainText("北区");
+  await expect(page.getByRole("dialog")).not.toContainText(/126|702/);
   assert.equal(sent.length, 0);
   await button("确认创建").evaluate((button) => {
     button.click();
@@ -197,10 +242,11 @@ export async function checkWecomSend(browser, origin) {
     false,
   );
   await page.reload();
-  await button("创建任务").click();
-  await expect(page.getByRole("alert")).toContainText(sent[0].requestId);
+  await expect(page.getByRole("alert")).toContainText("结果尚未确认");
+  await expect(page.getByRole("main")).not.toContainText(sent[0].requestId);
   await expect(send).toBeDisabled();
   await button("已核对原记录，结束核对").click();
+  await choice.selectOption("79");
   await expect(text).toHaveValue("");
   assert.equal(sent.length, 1);
   assert.deepEqual(errors, []);

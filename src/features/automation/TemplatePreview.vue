@@ -9,7 +9,7 @@ import BindingCodeForm from "../terminals/BindingCodeForm.vue";
 import AutomaticFollowup from "./AutomaticFollowup.vue";
 import TemplateFields from "./TemplateFields.vue";
 import TemplateSample from "./TemplateSample.vue";
-import Dialog from "primevue/dialog";
+import Dialog from "../../ui/Dialog.vue";
 import type { Template } from "../../api/automation";
 const props = defineProps<{ template: Template }>();
 defineEmits<{ close: [] }>();
@@ -28,8 +28,11 @@ const scenario = ref("工作台");
 const sidebar = computed(() =>
   pageComponents(props.template.components, props.template.sidebarOrder),
 );
+const workbench = computed(() =>
+  pageComponents(props.template.components, props.template.workbenchOrder),
+);
 const items = computed(() =>
-  scenario.value === "侧边栏" ? sidebar.value : props.template.components,
+  scenario.value === "工作台" ? workbench.value : sidebar.value,
 );
 const automaticInput = computed(
   () =>
@@ -195,7 +198,7 @@ function advance() {
           <AutomaticFollowup
             v-else-if="scenario === 'Celt' && template.mode === 'automatic'"
             model-value="【自动测试】示例跟进"
-            :items="template.components"
+            :items="sidebar"
             :input="automaticInput"
             :completion="template.completion?.button"
             disabled
@@ -220,7 +223,7 @@ function advance() {
                   type="button"
                   class="mobile-target"
                   :disabled="scenario !== '工作台'"
-                  @click="output = '模拟打开客户会话'"
+                  @click="scenario = '侧边栏'; output = '已进入目标会话'"
                 >
                   <strong>{{ index ? "周宁" : "林晓" }}</strong><span>{{ item.label }}</span>
                 </button>
@@ -301,7 +304,7 @@ function advance() {
           >
             <TemplateFields
               :key="run + target + phase"
-              :items="phase === 'text' ? sidebar : template.components"
+              :items="phase === 'text' ? sidebar : workbench"
             >
               <template #[inactive]>
                 <p

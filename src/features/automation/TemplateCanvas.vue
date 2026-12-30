@@ -2,7 +2,7 @@
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
 import { computed, ref, nextTick, useTemplateRef, onScopeDispose } from "vue";
-import Dialog from "primevue/dialog";
+import Dialog from "../../ui/Dialog.vue";
 import ButtonBinding from "./ButtonBinding.vue";
 import {
   followupTemplate,
@@ -91,7 +91,7 @@ function switchPurpose() {
       }
     : followupTemplate(model.value.name);
   model.value = next;
-  selection.value = next.completion?.button ?? "";
+  selection.value = next.components[0]?.id ?? "";
   host.value = "工作台";
 }
 function complete(id: string) {
@@ -108,6 +108,7 @@ const added = (type: Kind) =>
   (type === "contact" || (type === "text" && !followup.value) || props.readOnly) &&
   model.value.components.some((c) => c.type === type);
 function blocked(type: Kind) {
+  if (followup.value && !sidebar.value && type !== "contact") return "请切换到侧边栏编排";
   if (binding.value && defaults[type].hook) return "需要客户任务";
   if (props.readOnly)
     return model.value.components.some((c) => c.type === type) ? "" : "只读";
@@ -120,7 +121,7 @@ const sidebar = computed(() => host.value === "侧边栏");
 const visible = computed(() =>
   pageComponents(
     model.value.components,
-    sidebar.value ? model.value.sidebarOrder : undefined,
+    sidebar.value ? model.value.sidebarOrder : model.value.workbenchOrder,
   ),
 );
 const active = computed(() =>
@@ -133,7 +134,8 @@ const activeIndex = computed(() =>
   visible.value.findIndex((c) => c.id === selection.value),
 );
 const fixed = (item: Item) =>
-  binding.value && (item.id === "code" || item.id === "submit");
+  (binding.value && (item.id === "code" || item.id === "submit")) ||
+  (followup.value && item.type === "contact" && !sidebar.value);
 const missing = computed(() =>
   library.value.find(
     (c) => defaults[c.type].hook && !added(c.type) && !blocked(c.type),
@@ -190,8 +192,10 @@ onScopeDispose(() => screen?.removeEventListener("change", resize));
 function choose(type: Kind) {
   const current = model.value.components.find((c) => c.type === type);
   if (blocked(type)) return;
-  if (current && added(type))
+  if (current && added(type)) {
+    if (!props.readOnly && !visible.value.includes(current)) addExisting(current);
     return select(current);
+  }
   if (props.readOnly || atLimit.value) return;
   let id: string = type;
   for (let i = 2; model.value.components.some((c) => c.id === id); i++)
@@ -201,8 +205,15 @@ function choose(type: Kind) {
   if (type === "input") item.placeholder = "请输入备注";
   const items = model.value.components;
   const index = items.length - (binding.value ? 1 : 0);
+  if (!binding.value && type !== "contact") {
+    if (sidebar.value) model.value.workbenchOrder ??= items.map(c => c.id);
+    else model.value.sidebarOrder ??= items.map(c => c.id);
+  }
   items.splice(index, 0, item);
-  model.value.sidebarOrder?.splice(index, 0, item.id);
+  if (sidebar.value || binding.value || type === "contact")
+    model.value.sidebarOrder?.splice(index, 0, item.id);
+  if (!sidebar.value || binding.value || type === "contact")
+    model.value.workbenchOrder?.splice(index, 0, item.id);
   select(item);
 }
 function select(item: Item) {
@@ -236,8 +247,25 @@ function setOptionalText(key: "content" | "placeholder", value: string) {
   if (value) active.value[key] = value;
   else delete active.value[key];
 }
+const availableHere = computed(() => binding.value || followup.value || props.readOnly ? [] :
+  model.value.components.filter(c => !visible.value.includes(c)));
+function addExisting(item: Item) {
+  if (props.readOnly || visible.value.includes(item)) return;
+  const key = sidebar.value ? "sidebarOrder" : "workbenchOrder";
+  model.value[key]?.push(item.id);
+  select(item);
+}
 function remove() {
   if (!movable(activeIndex.value)) return;
+  const other = pageComponents(model.value.components,
+    sidebar.value ? model.value.workbenchOrder : model.value.sidebarOrder);
+  if (!binding.value && other.some(c => c.id === selection.value)) {
+    const key = sidebar.value ? "sidebarOrder" : "workbenchOrder";
+    model.value[key] = visible.value.filter(c => c.id !== selection.value).map(c => c.id);
+    selection.value = visible.value[0]?.id ?? "";
+    drawer.value = false;
+    return;
+  }
   if (followup.value) {
     const refs = referencesTo(model.value, selection.value);
     if (
@@ -258,6 +286,8 @@ function remove() {
   const keep = (c: Item) => c.id !== selection.value;
   model.value.components = model.value.components.filter(keep);
   setSidebarOrder(model.value, items.filter(keep));
+  if (model.value.workbenchOrder)
+    model.value.workbenchOrder = model.value.workbenchOrder.filter(id => id !== selection.value);
   selection.value = visible.value[0]?.id ?? "";
   drawer.value = false;
 }
@@ -389,7 +419,7 @@ defineExpose({
     <small v-if="followup">
       {{
         automatic
-          ? "创建任务时可选择本人填写或由 Celt 填写示例内容并提交。"
+          ? "已关联终端的账号可由 Celt 在目标会话侧栏填写并提交。"
           : "仅本人填写，无需主动作。"
       }}
       保存草稿保留当前客户，正式提交成功后进入下一位。
@@ -493,21 +523,30 @@ defineExpose({
           v-for="tab in tabs"
           :key="tab"
           :aria-pressed="host === tab"
-          @click="host = tab"
+          @click="host = tab; selection = visible[0]?.id ?? ''"
         >
           {{ tab }}
         </button>
       </div>
       <div class="stage-hint">
         <small>{{
-          model.sidebarOrder ? "侧边栏独立排序" : "侧边栏顺序跟随工作台"
+          followup ? (sidebar ? "在客户会话内填写并提交" : "点击联系人，进入客户会话") :
+          (binding ? "两端使用同一份绑定表单" : "在当前页面添加、移除和排序")
         }}</small>
         <button
-          v-if="sidebar && model.sidebarOrder && !readOnly"
+          v-if="sidebar && binding && model.sidebarOrder && !readOnly"
           class="text-action"
           @click="delete model.sidebarOrder"
         >
           恢复跟随工作台
+        </button>
+        <button
+          v-for="item in availableHere"
+          :key="item.id"
+          class="text-action"
+          @click="addExisting(item)"
+        >
+          + 复用{{ item.label }}
         </button>
       </div>
       <div

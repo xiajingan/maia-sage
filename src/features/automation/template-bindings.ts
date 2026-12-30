@@ -158,6 +158,12 @@ function pageControls(template: Template) {
         c.id === submit.button && c.type === "button" && c.action === "invoke",
     );
     if (!button) return labels;
+    const contact = fields.find(c => c.type === "contact");
+    if (contact) {
+      labels.chat = contact.label + "（工作台）";
+      labels.sidebar_chat = contact.label + "（侧栏）";
+      labels.sidebar_app = optionLabel("control", "sidebar_app");
+    }
     labels.followup_submit = button.label;
     const input = fields.find(
       (c) => c.type === "input" && c.id + ".value" === submit.inputs.notes,

@@ -207,6 +207,8 @@ try {
     templateId: "21",
     templateName: "节日问候",
     accountId: "125",
+    accountLabel: "前台电脑",
+    terminalOffline: true,
     targetCount: 2,
     completedCount: 1,
     status: "running",
@@ -397,7 +399,10 @@ try {
     }
     if (path.endsWith("/execution-tasks/options"))
       return reply({
-        accounts: [{ accountId: "125", label: "测试号" }],
+        accounts: [
+          { accountId: "125", label: "前台电脑", hasTerminal: true },
+          { accountId: "138", label: "未绑定终端", hasTerminal: false },
+        ],
       });
     if (path.endsWith("/execution-tasks/recipients"))
       return reply({
@@ -431,7 +436,7 @@ try {
       ...task,taskId:"72",templateId:"71",templateName:"我的跟进",purpose:"customer_followup",
       ...(cancelled&&{stopReason:"cancelled",status:"partial_success",stoppedAt:Date.now()}),
       items:[{targetId:"126",name:"目标甲",status:"completed",followup:{notes:"下周三再联系",needsFollowUp:true,submittedAt:Date.now()}},
-        {targetId:"127",name:"目标乙",status:cancelled?"cancelled":"queued"}]
+        {targetId:"127",name:"目标乙",status:cancelled?"cancelled":"not_started"}]
     });
     if (path.endsWith("/execution-tasks/41"))
       return reply({
@@ -446,7 +451,7 @@ try {
           {
             targetId: "127",
             name: "目标乙",
-            status: "queued",
+            status: "not_started",
             sendStatus: "unknown",
           },
         ],
@@ -491,13 +496,14 @@ try {
   await button("上移").click();
   await expect(layout.locator(".sample").first()).toContainText("填入祝福");
   await button("侧边栏").click();
-  await expect(layout.locator(".sample").first()).toContainText("填入祝福");
-  await button("下移").click();
+  await expect(layout.locator(".sample")).toHaveCount(1);
+  await button("+ 复用填入祝福").click();
   await expect(layout.locator(".sample").first()).toContainText("打开会话");
   await button("工作台").click();
   await expect(layout.locator(".sample").first()).toContainText("填入祝福");
   await button("侧边栏").click();
-  await button("恢复跟随工作台").click();
+  await layout.locator(".sample").filter({hasText:"填入祝福"}).click();
+  await button("上移").click();
   await expect(layout.locator(".sample").first()).toContainText("填入祝福");
   await button("工作台").click();
   await button("输入框 · 添加").click();
@@ -513,6 +519,9 @@ try {
   await checkPhone(page, layout);
   await button("预览").click();
   await page.getByRole("dialog").waitFor();
+  await expect(page.getByRole("dialog").getByText("模拟预览", { exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("dialog").getByRole("button").first()).toBeFocused();
 
   await button("Celt").click();
   await capture("preview");
@@ -553,28 +562,65 @@ try {
   await expect(button("保存草稿")).toHaveCount(0);
   await button("创建任务").click();
 
-  await expect(page).toHaveURL(origin + "/workspaces/1/tasks");
+  await expect(page).toHaveURL(origin + "/workspaces/1/tasks/create/21");
+  await page.reload();
+  await expect(page.getByLabel("执行模板")).toHaveValue("21");
   await expect(page.locator("main")).not.toContainText(
     /模板任务|历史记录|Windows|桌面动作|执行方式/,
   );
   await expect(page.locator("main")).not.toContainText("绑定企微账号");
   await expect(page.getByLabel("关联执行动作")).toContainText("已随模板关联（详情不可见）");
-  await page.getByLabel("测试号 · 125").check();
+  await page.getByRole("radio", {name:/前台电脑/}).check();
   await button("搜索客户").click();
 
-  await page.getByLabel("目标甲 · 126").check();
-  await page.getByLabel("目标乙 · 127").check();
+  await page.getByLabel("目标甲").check();
+  await page.getByLabel("目标乙").check();
   await page.getByLabel("消息正文").fill("节日\n快乐");
+  const checkTaskWidth = async (name) => {
+    const previous = page.viewportSize();
+    await page.setViewportSize({width:320, height:812});
+    await capture(name);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize(previous);
+  };
   await capture("tasks");
+  await checkTaskWidth("tasks-narrow");
   await button("预览并核对").click();
   await expect(page.getByRole("dialog")).toContainText("共 2 位目标");
+  await expect(page.getByRole("dialog").getByPlaceholder("请输入备注")).toBeDisabled();
+  await expect(page.getByRole("dialog")).not.toContainText(/125|126|127|138/);
+  await expect(page.getByRole("dialog").getByText("确认创建任务")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(button("预览并核对")).toBeFocused();
+  await button("预览并核对").click();
+  await capture("task-preview");
 
   await expect(page.getByRole("dialog")).not.toContainText(/版本| · v\d/);
   await button("确认创建").click();
   const taskRows = page.getByRole("table", { name: "逐位客户结果" });
   await expect(taskRows.getByRole("rowheader").first()).toBeVisible();
   await expect(taskRows.locator("td").first()).toHaveAttribute("data-key", "交接状态");
+  await expect(page).toHaveURL(origin + "/workspaces/1/tasks/41");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const taskMain = page.getByRole("main");
+  await expect(taskMain).toContainText("前台电脑");
+  await expect(taskMain).toContainText("终端离线");
+  await expect(taskMain).not.toContainText(/125|126|127|排队中/);
+  await expect(taskRows).toContainText("未开始");
   await capture("task-results");
+  await checkTaskWidth("task-results-narrow");
+  await page.reload();
+  await expect(taskRows).toContainText("目标甲");
+  await button("返回任务列表").click();
+  const records = page.getByRole("table", {name:"任务清单"});
+  await expect(records).toContainText("前台电脑");
+  await expect(records).not.toContainText(/125|126|127|41/);
+  const title = records.getByRole("link", {name:"节日问候"});
+  await title.click();
+  await expect(taskRows).toContainText("目标乙");
+  await page.goBack();
+  await expect(title).toBeFocused();
+  await capture("task-list");
   assert.deepEqual(submitted, [
     {
       requestId: submitted[0].requestId,
@@ -719,6 +765,9 @@ try {
   await button("放大查看登录标记").click();
   const imageDialog=page.getByRole("dialog",{name:"登录标记"});
   await expect(imageDialog.getByRole("img")).toHaveJSProperty("naturalWidth",1);
+  await expect(imageDialog.getByRole("heading", {name:"登录标记"})).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(imageDialog.getByRole("button",{name:"关闭"})).toBeFocused();
   await imageDialog.getByRole("button",{name:"关闭"}).click();
   await expect(button("放大查看登录标记")).toBeFocused();
   await button("新建区域").click();
@@ -943,13 +992,16 @@ try {
   await button("新建模板").click();
   await button("客户跟进记录").click();
   await renameTemplate("我的跟进");
+  await expect(layout.locator(".sample")).toHaveCount(1);
+  await expect(layout.locator(".sample")).toContainText("打开会话");
+  await button("侧边栏").click();
+  await layout.locator(".sample").filter({hasText:"提交并完成"}).click();
   await expect(page.getByLabel("主动作")).toHaveCount(0);
   await expect(page.getByLabel("跟进内容来源",{exact:true})).toHaveValue("notes.value");
   await page.getByLabel("跟进内容来源",{exact:true}).selectOption("");
   await expect(button("预览")).toBeDisabled();
   await page.getByLabel("跟进内容来源",{exact:true}).selectOption("notes.value");
   await expect(page.getByLabel("按钮操作").locator("option[value='mud.account.bind']")).toHaveJSProperty("disabled",true);
-  await button("联系人 · 添加").click();
   await button("内容输入 · 添加").click();
   await expect(button("预览")).toBeDisabled();
   await page.getByLabel("固定文本").fill("模板中的固定内容");
@@ -964,6 +1016,8 @@ try {
   await page.getByLabel("跟进内容来源",{exact:true}).selectOption("text.content");
   await expect(button("预览")).toBeEnabled();
   await button("预览").click();
+  await expect(previewDialog.getByRole("button",{name:"保存草稿"})).toHaveCount(0);
+  await previewDialog.getByRole("button",{name:"侧边栏"}).click();
   await previewDialog.getByRole("button",{name:"保存草稿"}).click();
   await expect(previewDialog).toContainText("模拟保存成功 · followup.saved · 模板中的固定内容");
   await previewDialog.getByRole("button",{name:"侧边栏"}).click();
@@ -984,6 +1038,8 @@ try {
   await button("定位跟进内容来源组件").click();
   await expect(layout.getByRole("button",{name:/跟进内容/})).toBeFocused();
   await button("预览").click();
+  await expect(previewDialog.getByRole("textbox")).toHaveCount(0);
+  await previewDialog.getByRole("button",{name:"侧边栏"}).click();
   await previewDialog.getByRole("button",{name:"保存草稿"}).click();
   await expect(previewDialog).toContainText("空白草稿");
   await previewDialog.getByRole("button",{name:"提交并完成"}).click();
@@ -1000,10 +1056,10 @@ try {
   await button("发布模板").click();
   await button("确认发布").click();
   await button("创建任务").click();
-  await page.getByLabel("测试号 · 125").check();
+  await page.getByRole("radio", {name:/前台电脑/}).check();
   await button("搜索客户").click();
-  await page.getByLabel("目标甲 · 126").check();
-  await page.getByLabel("目标乙 · 127").check();
+  await page.getByLabel("目标甲").check();
+  await page.getByLabel("目标乙").check();
   await expect(page.getByLabel("消息正文")).toHaveCount(0);
   await button("预览并核对").click();
   await button("确认创建").click();
@@ -1011,11 +1067,11 @@ try {
   assert.equal(submitted.at(-1).text,undefined);
   await button("取消任务").click();
   await button("确认取消任务").click();
-  await expect(page.getByRole("dialog")).toContainText("删除 1 份");
+  await expect(page.getByRole("group",{name:"核对取消影响"})).toContainText("删除 1 份");
   await button("确认取消任务").click();
   await expect(taskRows).toContainText("已取消");
   await expect(taskRows).toContainText("下周三再联系");
-  assert.equal(submitted.at(-1).followupMode,"manual");
+  assert.ok(!("followupMode" in submitted.at(-1)));
   await page.goto(initial + "/new");
   await button("客户跟进记录").click();
   await page.getByLabel("允许自动填写").check();
@@ -1032,17 +1088,16 @@ try {
   assets.push({...manual,id:"84",delivery:"failed",name:"自动跟进",definition:automatic,publishedDefinition:automatic});
   await page.goto(initial+"/84");
   await button("创建任务").click();
-  await expect(page.getByRole("radio",{name:"本人填写"})).toBeChecked();
-  await expect(page.getByText("上次交付失败，创建任务时将重新核对主动作。")).toBeVisible();
+  await expect(page.getByRole("radio",{name:/本人填写|自动填写/})).toHaveCount(0);
   await expect(page.getByLabel("关联执行动作")).toContainText("自动填写跟进");
-  await expect(page.getByLabel("关联执行动作")).toContainText("本人填写时不运行");
-  await page.getByRole("radio",{name:"自动填写"}).check();
-  await expect(page.getByLabel("关联执行动作")).not.toContainText("本人填写时不运行");
-  await expect(page.getByText(/仅支持预置跟进模板/)).toHaveCount(0);
-  await page.getByLabel("测试号 · 125").check();
+  await page.getByRole("radio",{name:/未绑定终端/}).check();
+  await expect(page.getByRole("main")).toContainText("执行账号本人在企微逐位填写");
+  await expect(page.getByRole("main")).not.toContainText("自动填写示例内容");
+  await page.getByRole("radio", {name:/前台电脑/}).check();
+  await expect(page.getByText("上次交付失败，创建任务时将重新核对主动作。")).toBeVisible();
   await button("搜索客户").click();
-  await page.getByLabel("目标甲 · 126").check();
-  await page.getByLabel("目标乙 · 127").check();
+  await page.getByLabel("目标甲").check();
+  await page.getByLabel("目标乙").check();
   await button("预览并核对").click();
   await expect(page.getByRole("dialog")).toContainText("自动填写示例内容并提交，不读取聊天记录");
   await button("确认创建").click();
@@ -1053,8 +1108,9 @@ try {
   await expect(taskRows).toContainText("目标乙");
   await button("全部目标 · 2").click();
   await expect(taskRows).toContainText("目标甲");
-  assert.deepEqual(submitted.at(-1),{requestId:submitted.at(-1).requestId,accountId:"125",targetIds:["126","127"],templateId:"84",followupMode:"automatic"});
+  assert.deepEqual(submitted.at(-1),{requestId:submitted.at(-1).requestId,accountId:"125",targetIds:["126","127"],templateId:"84"});
   await page.goto(initial + "/71");
+  await button("侧边栏").click();
   await button("内容输入 · 添加").click();
   await page.getByLabel("固定文本").fill("即将清空的文字");
   await page.getByLabel("固定文本").fill("");
@@ -1067,6 +1123,7 @@ try {
   assert.equal(texts[0].content,"模板中的固定内容");
   assert(!("content" in texts[1]) && !("content" in texts[2]));
   await page.reload();
+  await button("侧边栏").click();
   await expect(layout.getByText("请配置固定文本",{exact:true})).toHaveCount(2);
   await expect(button("预览")).toBeDisabled();
   await expect(button("发布模板")).toBeDisabled();

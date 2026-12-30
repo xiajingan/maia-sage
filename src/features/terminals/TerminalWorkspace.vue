@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DialogTitle from "../../ui/DialogTitle.vue";
 import { InfoCard } from "../../ui";
 import ResourceColumns from "../../ui/ResourceColumns.vue";
 import RecordList from "../../ui/RecordList.vue";
@@ -948,9 +949,9 @@ onBeforeUnmount(() => {
     @cancel.prevent="closeDialog"
   >
     <div class="notice">
-      <h2 id="terminal-dialog-title">
+      <DialogTitle id="terminal-dialog-title">
         添加终端
-      </h2>
+      </DialogTitle>
       <p>在要接入的 Windows 电脑上下载专属 ZIP，解压到要保留的文件夹。双击解压目录里的 Celt.exe，电脑会自动登记到当前工作空间。以后也从这个目录启动 Celt.exe。</p>
       <div v-if="issuing">
         <p role="status">
@@ -997,7 +998,6 @@ onBeforeUnmount(() => {
       </div>
       <div class="terminal-actions">
         <button
-          autofocus
           @click="closeDialog"
         >
           关闭
