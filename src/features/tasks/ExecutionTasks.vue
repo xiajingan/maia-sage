@@ -34,6 +34,15 @@ const detail = useWorkspaceRead<Awaited<ReturnType<ExecutionApi["detail"]>>>(
 );
 const creating = ref(!!props.templateChoice);
 const selected = ref("");
+const failuresOnly = ref(false);
+const failed = computed(() => detail.result.value?.items.filter(item => item.status === "failed") ?? []);
+const reasons = {
+  preparation_failed: "执行准备未完成",
+  before_steps: "首个步骤执行前中断",
+  before_submit: "提交前执行中断",
+  rejected: "业务服务未受理提交",
+  unconfirmed: "结果尚未确认，后续目标暂停",
+};
 const cursor = ref<string>();
 const isFollowup = computed(
   () => detail.result.value?.purpose === "customer_followup",
@@ -53,6 +62,7 @@ const phases = {
   completed: "已交接",
   failed: "交接失败",
   needs_attention: "需关注",
+  review: "待核对",
 };
 function phaseLabel(
   status: keyof typeof phases,
@@ -64,7 +74,7 @@ function phaseLabel(
     status === "completed"
       ? "已提交"
       : status === "failed"
-        ? "未完成"
+        ? stopReason ? "未完成" : "执行失败"
         : phases[status];
   return stopReason && label !== phases[stopReason]
     ? label + " · " + phases[stopReason]
@@ -79,6 +89,7 @@ const phaseTones = {
   completed: "success",
   failed: "danger",
   needs_attention: "warning",
+  review: "warning",
 } as const;
 const sentTones = {
   unknown: "neutral",
@@ -98,6 +109,7 @@ function load(next?: string, retain = false) {
 let remainingChecks = 8;
 function open(id: string, retain = false) {
   if (!retain) {
+    failuresOnly.value = false;
     detail.clear();
     remainingChecks = 8;
   }
@@ -138,7 +150,7 @@ watch([tasks.busy, tasks.result, detail.busy, detail.result, selected], () => {
     timer = globalThis.setTimeout(() => {
       if (refreshList) void load(cursor.value, true);
       if (refreshDetails) {
-        if (current?.status === "completed") remainingChecks--;
+        if (current && !active(current.status)) remainingChecks--;
         void open(selected.value, true);
       }
     }, 4000);
@@ -252,6 +264,8 @@ onMounted(() => void load());
             />
             · {{ task.completedCount }} /
             {{ task.targetCount }}
+            <small v-if="task.failedCount">失败 {{ task.failedCount }} 项</small>
+            <small v-if="task.reviewCount">待核对 {{ task.reviewCount }} 项</small>
           </template>
           <template #date>
             <time :datetime="task.createdAt">{{
@@ -352,6 +366,20 @@ onMounted(() => void load());
             @refresh="refresh"
           />
         </template>
+        <div
+          v-if="failed.length"
+          class="actions"
+          role="group"
+          aria-label="筛选执行结果"
+        >
+          <button :aria-pressed="!failuresOnly" @click="failuresOnly = false">
+            全部目标 · {{ detail.result.value.targetCount }}
+          </button>
+          <button :aria-pressed="failuresOnly" @click="failuresOnly = true">
+            失败队列 · {{ failed.length }}
+          </button>
+          <small>已失败的目标不会自动重试。</small>
+        </div>
         <RecordTable
           :columns="
             isFollowup
@@ -362,7 +390,7 @@ onMounted(() => void load());
           aria-label="逐位客户结果"
         >
           <RecordRow
-            v-for="item in detail.result.value.items"
+            v-for="item in failuresOnly && failed.length ? failed : detail.result.value.items"
             :key="item.targetId"
           >
             <template #identity>
@@ -373,6 +401,7 @@ onMounted(() => void load());
                 :label="phaseLabel(item.status, isFollowup)"
                 :tone="phaseTones[item.status]"
               />
+              <small v-if="item.reason">{{ reasons[item.reason] }}</small>
             </template>
             <template #sent>
               <template v-if="isFollowup">

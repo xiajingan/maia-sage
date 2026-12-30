@@ -15,6 +15,8 @@ const summary = Type.Object({
   templateId: id,
   accountId: id,
   targetCount: Type.Integer({ minimum: 1, maximum: 32 }),
+  failedCount: Type.Optional(Type.Integer({ minimum: 0, maximum: 32 })),
+  reviewCount: Type.Optional(Type.Integer({ minimum: 0, maximum: 32 })),
   completedCount: Type.Integer({ minimum: 0, maximum: 32 }),
   followupMode,
   purpose: Type.Optional(Type.Literal("customer_followup")),
@@ -45,7 +47,16 @@ const detail = Type.Object({
     Type.Object({
       targetId: id,
       name: Type.String(),
+      reason: Type.Optional(Type.Union([
+        Type.Literal("preparation_failed"),
+        Type.Literal("before_steps"),
+        Type.Literal("before_submit"),
+        Type.Literal("rejected"),
+        Type.Literal("unconfirmed"),
+      ])),
       status: Type.Union([
+        Type.Literal("running"),
+        Type.Literal("review"),
         Type.Literal("queued"),
         Type.Literal("completed"),
         Type.Literal("failed"),
@@ -178,7 +189,7 @@ export function createExecutionApi(baseUrl: string) {
       if (
         task.taskId !== taskId ||
         task.items.length !== task.targetCount ||
-        task.completedCount > task.targetCount
+        task.completedCount + (task.failedCount ?? 0) + (task.reviewCount ?? 0) > task.targetCount
       )
         throw new ApiFailure(0);
       return task;

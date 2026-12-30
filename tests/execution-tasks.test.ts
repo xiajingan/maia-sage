@@ -83,3 +83,24 @@ test("执行任务详情分开展示交接和发送，拒绝串任务及无效�
   task.items[0]!.sendStatus = "completed";
   await expect(api.detail("test", "55", signal)).rejects.toThrow();
 });
+
+test("跟进详情保留执行中、失败与待核对，拒绝未知失败原因", async () => {
+  const task = {
+    taskId: "55", templateId: "34", templateName: "客户跟进记录", accountId: "9",
+    targetCount: 3, completedCount: 0, failedCount: 1, reviewCount: 1,
+    status: "needs_attention", purpose: "customer_followup", createdAt: "2026-12-30T12:25:00.000Z",
+    items: [
+      { targetId: "22", name: "A", status: "failed", reason: "before_steps" },
+      { targetId: "23", name: "B", status: "review", reason: "unconfirmed" },
+      { targetId: "24", name: "C", status: "queued" },
+    ],
+  };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(task)));
+  await expect(api.detail("test", "55", signal)).resolves.toEqual(task);
+  task.items[1] = { targetId: "23", name: "B", status: "running" };
+  task.reviewCount = 0;
+  task.status = "running";
+  await expect(api.detail("test", "55", signal)).resolves.toEqual(task);
+  task.items[0]!.reason = "arbitrary";
+  await expect(api.detail("test", "55", signal)).rejects.toThrow();
+});

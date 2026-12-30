@@ -423,9 +423,9 @@ try {
     }
     if(path.endsWith("/execution-tasks/85/cancellation")) return reply({draftCount:0,revision:1});
     if(path.endsWith("/execution-tasks/85"))return reply({
-      ...task,taskId:"85",templateId:"84",templateName:"自动跟进",purpose:"customer_followup",followupMode:"automatic",
+      ...task,taskId:"85",templateId:"84",templateName:"自动跟进",purpose:"customer_followup",followupMode:"automatic",status:"partial_success",failedCount:1,reviewCount:0,
       items:[{targetId:"126",name:"目标甲",status:"completed",followup:{notes:"【自动测试】示例跟进",needsFollowUp:false,submittedAt:Date.now()}},
-        {targetId:"127",name:"目标乙",status:"queued"}]
+        {targetId:"127",name:"目标乙",status:"failed",reason:"before_steps"}]
     });
     if(path.endsWith("/execution-tasks/72"))return reply({
       ...task,taskId:"72",templateId:"71",templateName:"我的跟进",purpose:"customer_followup",
@@ -1047,6 +1047,12 @@ try {
   await expect(page.getByRole("dialog")).toContainText("自动填写示例内容并提交，不读取聊天记录");
   await button("确认创建").click();
   await expect(taskRows).toContainText("【自动测试】");
+  await expect(taskRows).toContainText("首个步骤执行前中断");
+  await button("失败队列 · 1").click();
+  await expect(taskRows).not.toContainText("目标甲");
+  await expect(taskRows).toContainText("目标乙");
+  await button("全部目标 · 2").click();
+  await expect(taskRows).toContainText("目标甲");
   assert.deepEqual(submitted.at(-1),{requestId:submitted.at(-1).requestId,accountId:"125",targetIds:["126","127"],templateId:"84",followupMode:"automatic"});
   await page.goto(initial + "/71");
   await button("内容输入 · 添加").click();
