@@ -199,7 +199,6 @@ function choose(type: Kind) {
   const item: Item = { id, type, label: defaults[type].label };
   if (type === "button") item.action = "validate";
   if (type === "input") item.placeholder = "请输入备注";
-  if (followup.value && type === "text") item.content = "";
   const items = model.value.components;
   const index = items.length - (binding.value ? 1 : 0);
   items.splice(index, 0, item);
@@ -232,10 +231,10 @@ function move(id: string, to: number) {
   moveComponent(model.value, sidebar.value, from, to);
   selection.value = id;
 }
-function setPlaceholder(value: string) {
+function setOptionalText(key: "content" | "placeholder", value: string) {
   if (!active.value) return;
-  if (value) active.value.placeholder = value;
-  else delete active.value.placeholder;
+  if (value) active.value[key] = value;
+  else delete active.value[key];
 }
 function remove() {
   if (!movable(activeIndex.value)) return;
@@ -541,6 +540,7 @@ defineExpose({
           :key="c.id"
           :item="c"
           :multiline="followup"
+          :fixed-text="followup"
           :primary="model.completion?.button === c.id"
           :relogin="binding && relogin"
           :active="active?.id === c.id"
@@ -623,11 +623,12 @@ defineExpose({
           >
             固定文本
             <textarea
-              v-model="active.content"
+              :value="active.content ?? ''"
               maxlength="1000"
               rows="4"
               :readonly="readOnly"
               placeholder="填写要放入客户聊天输入框的文字"
+              @input="setOptionalText('content', ($event.target as HTMLTextAreaElement).value)"
             />
           </label>
           <label
@@ -646,7 +647,7 @@ defineExpose({
             :readonly="readOnly"
             maxlength="128"
             @input="
-              setPlaceholder(($event.target as HTMLInputElement).value)
+              setOptionalText('placeholder', ($event.target as HTMLInputElement).value)
             "
           ></label>
           <label v-if="active.type === 'input' || active.type === 'checkbox'">

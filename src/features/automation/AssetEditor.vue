@@ -699,7 +699,7 @@ function restore() {
               <button
                 class="primary"
                 :disabled="
-                  locked || busy || dirty || (!record?.hasDraft && !resign)
+                  locked || busy || dirty || (!resign && (!record?.hasDraft || !!canvas?.problem))
                 "
                 @click="preparePublish"
               >

@@ -283,6 +283,13 @@ try {
     }
     if (path.endsWith("/automation-assets/draft")) {
       assert.doesNotMatch(JSON.stringify(data.definition), /"(version|resourceVersion)":/);
+      if (data.id === "71") {
+        const existing = assets.find(item => item.id === data.id);
+        existing.definition = data.definition;
+        existing.hasDraft = true;
+        existing.editRevision++;
+        return reply(existing);
+      }
       if (defaults.has(data.id)) {
         const record = assets.find(item => item.id === data.id);
         assert.equal(data.editRevision, record.editRevision);
@@ -1040,6 +1047,28 @@ try {
   await button("确认创建").click();
   await expect(taskRows).toContainText("【自动测试】");
   assert.deepEqual(submitted.at(-1),{requestId:submitted.at(-1).requestId,accountId:"125",targetIds:["126","127"],templateId:"84",followupMode:"automatic"});
+  await page.goto(initial + "/71");
+  await button("内容输入 · 添加").click();
+  await page.getByLabel("固定文本").fill("即将清空的文字");
+  await page.getByLabel("固定文本").fill("");
+  await button("内容输入 · 添加").click();
+  await expect(layout.getByText("请配置固定文本",{exact:true})).toHaveCount(2);
+  await page.locator("header").getByRole("button",{name:"保存草稿",exact:true}).click();
+  await expect(page.getByRole("status").filter({hasText:"已保存个人草稿"})).toBeVisible();
+  const texts = manual.definition.components.filter(c=>c.type==="text");
+  assert.equal(texts.length,3);
+  assert.equal(texts[0].content,"模板中的固定内容");
+  assert(!("content" in texts[1]) && !("content" in texts[2]));
+  await page.reload();
+  await expect(layout.getByText("请配置固定文本",{exact:true})).toHaveCount(2);
+  await expect(button("预览")).toBeDisabled();
+  await expect(button("发布模板")).toBeDisabled();
+  for (const content of ["可编辑文案一","可编辑文案二"]) {
+    await layout.getByText("请配置固定文本",{exact:true}).first().click();
+    await page.getByLabel("固定文本").fill(content);
+    await expect(layout).toContainText(content);
+  }
+  await expect(button("预览")).toBeEnabled();
   await page.goto(origin + "/workspaces/9/automation/templates");
   await expect(page.getByRole("alert")).toContainText("无权");
   await page.goto(origin + "/workspaces/1/plugins");
