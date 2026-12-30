@@ -6,6 +6,7 @@ import { WecomAccountBindInputSchema } from "maia-mud-client/schemas";
 import type { TaskExecutionApi, WecomAccountApi } from "../../api/mud";
 import { ApiFailure } from "../../auth/session";
 import MemberProfileName from "../contacts/MemberProfileName.vue";
+import { incompatibleTemplateNotice } from "../tasks/task-execution-page";
 import { useWecomExecution } from "../tasks/use-wecom-execution";
 import { forgetTaskDocument, rememberTaskDocument, resumeTaskDocument } from "../tasks/task-session";
 import { useAccountProfile } from "./account-profile";
@@ -232,8 +233,9 @@ async function enter() {
         execution.seed(undefined);
         return;
       }
-    } catch {
-      if (!lifetime.signal.aborted) message.value = "暂时无法核实当前任务。";
+    } catch (error) {
+      if (!lifetime.signal.aborted)
+        message.value = incompatibleTemplateNotice(error) || "暂时无法核实当前任务。";
       return;
     }
   }
@@ -468,7 +470,7 @@ onBeforeUnmount(() => {
         </p>
         <template v-else>
           <p role="alert">
-            暂时无法核实当前任务。
+            {{ page?.message.value || "暂时无法核实当前任务。" }}
           </p>
           <button
             type="button"

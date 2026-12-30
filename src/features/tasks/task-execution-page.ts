@@ -26,6 +26,14 @@ type Host = {
   ) => Promise<import("./task-anchors").TaskHost>;
 };
 
+export function incompatibleTemplateNotice(error: unknown) {
+  return error instanceof ApiFailure &&
+    error.status === 409 &&
+    error.code === "INCOMPATIBLE"
+    ? "当前任务与最新模板不兼容，请在 Sage 按最新模板重新创建任务。"
+    : "";
+}
+
 export function createTaskExecutionPage(
   api: Api,
   context: string,
@@ -311,7 +319,8 @@ export function createTaskExecutionPage(
       clearWork();
       task.value = undefined;
       binding.value = undefined;
-      if (adapter.sidebar) followup.clear();
+      message.value = incompatibleTemplateNotice(error);
+      if (adapter.sidebar || message.value) followup.clear();
       followup.paused.value = true;
       phase.value = "unavailable";
     } finally {

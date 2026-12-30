@@ -173,6 +173,28 @@ function setup(sidebar = false) {
   );
   return { page, read, invoke, inspect, state: page.followup };
 }
+// TC-SAGE-010
+test("任务与最新模板不兼容时清除表单并提示重建，普通冲突仍保留工作台输入", async () => {
+  const { page, state, read } = setup();
+  await page.refresh();
+  state.fields.value.set("notes", "未保存的记录");
+  read.mockRejectedValueOnce(new ApiFailure(409, "request", undefined, "CONFLICT"));
+  await page.refresh();
+  expect(page.phase.value).toBe("unavailable");
+  expect(page.message.value).not.toContain("重新创建");
+  expect(state.fields.value.get("notes")).toBe("未保存的记录");
+  read.mockRejectedValueOnce(new ApiFailure(409, "request", undefined, "INCOMPATIBLE"));
+  await page.refresh();
+  expect(page.phase.value).toBe("unavailable");
+  expect(page.message.value).toContain("按最新模板重新创建任务");
+  expect(state.form.value).toBeUndefined();
+  expect(state.fields.value.size).toBe(0);
+  await page.refresh();
+  expect(page.phase.value).toBe("form");
+  expect(page.message.value).toBe("");
+  page.dispose();
+});
+
 // TC-SAGE-016
 test("自动跟进只在工作台提交示例内容，不能暂存、接管或沿用手工输入", async () => {
   const currentForm = { ...form, mode: "automatic" as const };

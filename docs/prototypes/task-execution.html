@@ -1188,6 +1188,12 @@ button.mobile-target span {
       <p id="hint" role="status"></p>
     </article>
   </main>
+  <main id="incompatible" class="wecom-mobile-main" hidden>
+    <section class="mobile-card">
+      <p role="alert">当前任务与最新模板不兼容，请在 Sage 按最新模板重新创建任务。</p>
+      <button type="button" id="reload-task">刷新当前任务</button>
+    </section>
+  </main>
   <main id="active" class="wecom-mobile-main" hidden>
     <header class="mobile-between mobile-task-head"><h1>当前任务</h1><button id="refresh" class="text-action">刷新当前任务</button></header>
     <article class="mobile-card mobile-task"><div class="mobile-between"><h2>发送客户消息</h2><span id="stage" class="mobile-stage">准备执行</span></div><p class="mobile-label">执行账号 · 林禾</p>
@@ -1197,7 +1203,7 @@ button.mobile-target span {
     </article>
   </main>
 </div>
-<nav aria-label="原型场景"><a href="#account">账号页</a> · <a href="#binding">首次绑定</a> · <a href="#relogin">重新核验</a> · <a href="#followup">本人填写</a> · <a href="#automatic">自动填写</a> · <a href="#active">有任务</a> · <a href="#idle">无任务</a></nav>
+<nav aria-label="原型场景"><a href="#account">账号页</a> · <a href="#binding">首次绑定</a> · <a href="#relogin">重新核验</a> · <a href="#followup">本人填写</a> · <a href="#automatic">自动填写</a> · <a href="#active">有任务</a> · <a href="#incompatible">模板不兼容</a> · <a href="#idle">无任务</a></nav>
 <script>
 const byId = id => document.getElementById(id);
 function navigate() {
@@ -1209,15 +1215,16 @@ function navigate() {
   const automatic = location.hash === '#automatic';
   byId('automatic').hidden = !automatic;
   byId('feedback').hidden = automatic;
-  const view = automatic ? 'followup' : location.hash === '#relogin' ? 'binding' : ['#binding', '#active', '#followup'].includes(location.hash) ? location.hash.slice(1) : 'account';
-  for (const id of ['account', 'binding', 'active', 'followup']) byId(id).hidden = view !== id;
-  document.title = { followup:'客户跟进记录', binding: '账号绑定', active: '任务执行', account: '企微账号' }[view];
+  const view = automatic ? 'followup' : location.hash === '#relogin' ? 'binding' : ['#binding', '#active', '#followup', '#incompatible'].includes(location.hash) ? location.hash.slice(1) : 'account';
+  for (const id of ['account', 'binding', 'active', 'followup', 'incompatible']) byId(id).hidden = view !== id;
+  document.title = { incompatible:'企微账号', followup:'客户跟进记录', binding: '账号绑定', active: '任务执行', account: '企微账号' }[view];
   byId('stage').textContent = '准备执行';
   byId('draft').hidden = true;
   byId('open').disabled = false;
   byId('guide').textContent = '打开目标单聊后，在该会话的侧边栏填入正文。';
   window.scrollTo(0,0);
 }
+byId('reload-task').onclick = navigate;
 byId('sample-form').onsubmit = event => {
   event.preventDefault();
   byId('outcome').textContent = '模拟提交完成，未发起真实绑定。';

@@ -54,6 +54,7 @@ try {
   let verificationReads = 0;
   const formCalls=[];
   let currentForm=null;
+  let currentError;
   const submissions = [];
   let bundleRequests = 0;
   const bindingTemplate = {templateId:"33", templateVersion:2, components:[
@@ -153,6 +154,9 @@ try {
             rendered.add(executionPages.at(-1) + ":" + sample);
           }
           reads++;
+          if (currentError) return route.fulfill({
+            status:409, json:{code:currentError,requestId:"request",message:"technical detail",recovery:"internal"},
+          });
           if(currentForm){
             const sidebar=executionPages.at(-1)==="/account/exec/";
             const verified=!sidebar||body.sidebarRecipient===currentForm.recipientRef;
@@ -349,6 +353,14 @@ try {
   assert.equal(authorizations.length, authCount);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), []);
   assert.equal(executionPages.length - readsBeforeResume, 1, "reload uses the authenticated task snapshot once");
+  currentError = "INCOMPATIBLE";
+  await page.reload();
+  const rebuild = "当前任务与最新模板不兼容，请在 Sage 按最新模板重新创建任务。";
+  await expect(page.getByText(rebuild)).toBeVisible();
+  await expect(fill).toHaveCount(0);
+  currentError = undefined;
+  await page.reload();
+  await expect(fill).toBeVisible();
   const sessionKey = "maia.wecom.task-document";
   const stored = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), sessionKey);
   assert.deepEqual(Object.keys(stored).sort(), ["context", "expires", "owner", "path"]);
@@ -586,6 +598,14 @@ try {
       {id:"submit",type:"button",version:1,label:"提交并完成",action:"invoke"}
     ],buttons:["save","submit"].map(button=>({button,sources:["notes.value","follow.checked"],completes:button==="submit"}))
   };
+  currentError = "INCOMPATIBLE";
+  for (const doc of docs) {
+    await expect(doc.getByRole("alert")).toHaveText(rebuild,{timeout:6500});
+    await expect(doc.getByRole("textbox")).toHaveCount(0);
+  }
+  currentError = "CONFLICT";
+  for (const doc of docs) await expect(doc.getByRole("alert")).toHaveText("暂时无法核实当前任务。",{timeout:6500});
+  currentError = undefined;
   const automaticForm = {...currentForm,mode:"automatic",executionId:"903"};
   const notes=doc=>doc.getByRole("textbox",{name:/跟进内容/});
   await notes(page).fill("下周回访");
