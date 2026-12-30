@@ -38,6 +38,7 @@ const accountEntry = props.path === wecomAccountPath;
 const { profile, name, failed: profileFailed, refresh: refreshProfile, clear: clearProfile } = useAccountProfile(props.api, loseAccountSession, true);
 const busy = ref(false);
 const reauthorizing = ref(false);
+const authorizationRejected = ref(false);
 const pending = ref(false);
 const message = ref("");
 const accessDenied = ref(false);
@@ -85,20 +86,14 @@ const submitted = computed(() => !!round.value && submittedRound.value === round
 const showCodeForm = computed(() => verificationActive.value ||
   (!pending.value && !bindingMismatch.value && !profileFailed.value && !reloginReturn.value &&
     profile.value?.bindingState === "unbound"));
-const canSubmit = computed(() => showCodeForm.value && !reauthorizing.value &&
+const canSubmit = computed(() => showCodeForm.value && !reauthorizing.value && !authorizationRejected.value &&
   (!relogin.value || (formReady.value && !submitted.value)));
 type PublishedForm = NonNullable<NonNullable<typeof profile.value>["bindingTemplate"]>;
 const personalForm = shallowRef<PublishedForm>();
 const bindingForm = computed(() => verification.value?.template ?? personalForm.value ?? profile.value?.bindingTemplate);
-const progress = computed(() => {
-  switch (verification.value?.stage) {
-    case "queued": return "正在等待终端执行";
-    case "login_completed": return "已登录，正在核验账号";
-    case "ready_for_member": return "等待提交核验码";
-    default: return "";
-  }
-});
+
 watch(() => verification.value?.operationId, (id, previous) => {
+  authorizationRejected.value = false;
   bindingCode.value = "";
   if (id) {
     message.value = "";
@@ -191,6 +186,8 @@ const reloginMismatch = "扫码账号与终端原绑定账号不一致，请在 
 const existingLoginMismatch = "当前企微账号与终端原绑定账号不一致，请在 Sage 核对。";
 const staleReloginAuthorization = "企微身份核验凭据早于本轮，请在工作台重新认证。";
 const expiredBindingAuthorization = "企微认证已失效，请重新认证。";
+const needsAuthentication = computed(() => !busy.value && !reauthorizing.value &&
+  (!bindingForm.value || !canSubmit.value));
 const unnamedEnterpriseMismatch = "本轮要求使用另一家企业的企微账号，请在 Sage 核对绑定企业后重新扫码。";
 const namedEnterpriseMismatch = /^本轮需绑定「[^\r\n]+」，请在 Sage 重新发起绑定，并使用该企业的企微账号扫码。$/u;
 let context: string | undefined;
@@ -384,6 +381,7 @@ async function submit() {
       const recovery = error.recovery;
       if (error.status === 409 && error.code === "CONFLICT" &&
           (recovery === staleReloginAuthorization || recovery === expiredBindingAuthorization)) {
+        authorizationRejected.value = true;
         bindingCode.value = "";
         message.value = recovery;
       } else if (error.status === 403 && error.code === "FORBIDDEN" && recovery &&
@@ -497,15 +495,55 @@ onBeforeUnmount(() => {
           </button>
         </template>
       </section>
+      <template v-else-if="showCodeForm">
+        <section
+          v-if="bindingForm"
+          class="mobile-card mobile-binding"
+          :aria-label="relogin ? '账号核验' : '账号绑定'"
+          :data-verification-stage="verification?.stage"
+        >
+          <BindingCodeForm
+            :key="round"
+            v-model="bindingCode"
+            :components="bindingForm.components"
+            :relogin="relogin"
+            :busy="busy || !canSubmit"
+            @submit="submit"
+          />
+        </section>
+        <p
+          v-if="message"
+          role="alert"
+        >
+          {{ message }}
+        </p>
+        <p
+          v-if="submitted"
+          role="status"
+        >
+          {{ reloginNotice || "已提交，正在等待核验结果。" }}
+        </p>
+        <aside
+          v-else-if="needsAuthentication"
+          class="mobile-feedback"
+        >
+          <p v-if="!message">
+            {{ bindingForm ? "请重新认证后提交本轮核验码。" : "暂时无法读取绑定页面，请重新认证。" }}
+          </p>
+          <button
+            type="button"
+            @click="authorize(true, relogin ? 'relogin' : 'rebind')"
+          >
+            重新认证
+          </button>
+        </aside>
+      </template>
       <section
         v-else
         class="mobile-card mobile-binding"
-        :aria-label="verificationActive ? '账号核验' : '企微绑定状态'"
+        aria-label="企微绑定状态"
       >
-        <div
-          v-if="!verificationActive"
-          class="mobile-between"
-        >
+        <div class="mobile-between">
           <div>
             <p class="mobile-label">
               企微绑定状态
@@ -554,16 +592,6 @@ onBeforeUnmount(() => {
             重新认证
           </button>
         </div>
-        <div
-          v-if="verificationActive"
-          class="verification-progress"
-          :data-stage="verification?.stage"
-          role="status"
-          aria-live="polite"
-        >
-          <strong>执行中</strong>
-          <span>{{ progress }}</span>
-        </div>
         <template v-if="pending">
           <p role="status">
             正在核对本轮绑定结果。也可回到 Sage 查看进度。
@@ -582,67 +610,6 @@ onBeforeUnmount(() => {
           >
             重新认证
           </button>
-        </template>
-        <template v-else-if="showCodeForm">
-          <h2>{{ relogin ? "账号核验" : "账号绑定" }}</h2>
-          <p v-if="account?.corporationName">
-            当前企微企业「{{ account.corporationName }}」
-          </p>
-          <p
-            v-if="submitted"
-            role="status"
-          >
-            {{ reloginNotice || "已提交，正在等待核验结果。" }}
-          </p>
-          <p
-            v-else-if="relogin && !canSubmit"
-            role="status"
-          >
-            {{ reauthorizing ? "正在确认当前企微身份…" : "请重新认证后提交本轮核验码。" }}
-          </p>
-          <p v-else>
-            {{ relogin ? "请填写本轮核验码，也可由 Celt 自动填写。" : "请在终端管理发起绑定，并提交绑定码。" }}
-          </p>
-          <BindingCodeForm
-            v-if="bindingForm"
-            :key="round"
-            v-model="bindingCode"
-            :components="bindingForm.components"
-            :relogin="relogin"
-            :busy="busy || !canSubmit"
-            @submit="submit"
-          >
-            <template
-              v-if="!submitted && !reauthorizing"
-              #actions
-            >
-              <button
-                type="button"
-                :disabled="busy || reauthorizing"
-                @click="authorize(true, relogin ? 'relogin' : 'rebind')"
-              >
-                重新认证
-              </button>
-            </template>
-          </BindingCodeForm>
-          <div v-else>
-            <p role="alert">
-              暂时无法读取绑定页面，请重新认证。
-            </p>
-            <button
-              type="button"
-              :disabled="busy"
-              @click="authorize(true, relogin ? 'relogin' : 'rebind')"
-            >
-              重新认证
-            </button>
-          </div>
-          <p
-            v-if="busy"
-            role="status"
-          >
-            正在提交绑定码…
-          </p>
         </template>
         <button
           v-if="!account && !pending && message && !accessDenied"
@@ -722,19 +689,3 @@ onBeforeUnmount(() => {
     </main>
   </div>
 </template>
-
-<style scoped>
-.verification-progress {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border-inline-start: 3px solid currentColor;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, currentColor 7%, transparent);
-}
-.verification-progress span {
-  font-size: .875rem;
-}
-</style>

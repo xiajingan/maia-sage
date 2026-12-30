@@ -22,7 +22,7 @@ defineEmits<{ submit: [] }>();
       id="binding-code-title"
       for="binding-code"
     >{{
-      (relogin ? field?.reloginLabel : field?.label) || "绑定码"
+      components ? (relogin ? field?.reloginLabel : field?.label) : "绑定码"
     }}</label>
     <input
       id="binding-code"
@@ -51,9 +51,8 @@ defineEmits<{ submit: [] }>();
         :disabled="busy"
         class="primary"
       >
-        {{ components?.at(-1)?.label || "提交" }}
+        {{ components ? components.at(-1)?.label : "提交" }}
       </button>
-      <slot name="actions" />
     </div>
   </form>
 </template>

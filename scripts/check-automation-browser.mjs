@@ -650,6 +650,8 @@ try {
   await expect(previewDialog).toContainText("绑定码");
   await previewDialog.getByRole("button", {name:"重新核验"}).click();
   await expect(previewDialog).toContainText("本轮重新登录绑定码");
+  await expect(previewDialog.locator(".mobile-binding .mobile-between, .mobile-binding .mobile-label")).toHaveCount(0);
+  await expect(previewDialog.locator(".mobile-binding button")).toHaveCount(1);
   await previewDialog.getByPlaceholder("请输入有效绑定码").fill("模拟");
   await capture("preview-binding");
   await previewDialog.getByRole("button", {name:"提交",exact:true}).click();

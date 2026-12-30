@@ -583,7 +583,8 @@ try {
     verificationStage = "queued";
     reloginPending = true;
     for (const view of docs) {
-      await expect(view.getByRole("heading",{name:"账号核验"})).toBeVisible({timeout:6500});
+      await expect(code(view)).toBeVisible({timeout:6500});
+      await expect(view.locator(".mobile-binding h2, .verification-progress")).toHaveCount(0);
       await expect(view.getByText("核验当前账号", {exact:true})).toBeVisible();
       await expect(idle(view)).toHaveCount(0);
       await expect(view.getByRole("heading", {name:"已绑定",exact:true})).toHaveCount(0);
@@ -603,7 +604,14 @@ try {
     for (const view of docs) await expect(code(view)).toBeEnabled({timeout:6500});
     assert(verificationReads >= readsBefore + 2);
     verificationStage = "ready_for_member";
-    for (const view of docs) await expect(view.getByText("等待提交核验码")).toBeVisible();
+    for (const view of docs) {
+      const field = code(view);
+      const beforeStage = await field.boundingBox();
+      await expect(view.locator("[data-verification-stage=ready_for_member]")).toBeVisible();
+      await expect(view.locator(".mobile-binding button")).toHaveCount(1);
+      await expect(view.locator(".mobile-binding p")).toHaveCount(0);
+      assert.deepEqual(await field.boundingBox(), beforeStage);
+    }
     for (const path of paths) await expect.poll(() => rendered.has(path + ":form.ready_for_member")).toBe(true);
     await code(doc).fill("1".repeat(32));
     await doc.getByRole("button", {name:"提交",exact:true}).click();

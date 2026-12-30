@@ -200,7 +200,7 @@ function renderedH5() {
     const node = globalThis.document.querySelector<HTMLElement>(selector);
     return node && node.getClientRects().length && globalThis.getComputedStyle(node).visibility === "visible" ? node : undefined;
   };
-  const stage = visible(".verification-progress")?.dataset.stage;
+  const stage = visible("[data-verification-stage]")?.dataset.verificationStage;
   if (stage && ["queued","login_completed","ready_for_member"].includes(stage)) {
     const field = visible("#binding-code");
     if (field) return (field.hasAttribute("disabled") ? "entry." : "form.") + stage;

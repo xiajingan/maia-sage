@@ -389,26 +389,27 @@ try {
   await expect(page.getByText("正在核验当前企微身份", { exact: false })).toHaveCount(0);
   await expect(bindingCode).toHaveCount(0);
   releaseAccount();
-  await expect(page.getByRole("heading", { name: "账号绑定", exact: true })).toBeVisible();
+  await expect(bindingCode).toBeVisible();
   await expect(page).toHaveTitle("账号绑定");
   await expect(bindingCode).toHaveAttribute("id", "binding-code");
-  await expect(page.getByText("请在终端管理发起绑定，并提交绑定码。", { exact: true })).toBeVisible();
+  await expect(page.locator(".mobile-binding h2,.mobile-binding p")).toHaveCount(0);
+  await expect(button("重新认证")).toHaveCount(0);
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: 320, height: 640 });
-  const [submitBox, reauthorizeBox] = await Promise.all([
-    button("提交").boundingBox(),
-    button("重新认证").boundingBox(),
-  ]);
-  assert.ok(submitBox && reauthorizeBox);
-  assert.equal(submitBox.y, reauthorizeBox.y, "绑定操作应在同一行");
-  assert.ok(submitBox.x + submitBox.width <= reauthorizeBox.x && reauthorizeBox.x + reauthorizeBox.width <= 320);
+  await expect(button("提交")).toBeInViewport();
   await page.setViewportSize(viewport);
   await expect(button("提交")).toBeEnabled();
-  await expect(page.getByText("当前企微企业「江苏微盛武汉分公司」", { exact: true })).toBeVisible();
   await bindingCode.fill("5".repeat(32));
   await button("提交").click();
   await expect(page.getByRole("alert")).toHaveText("企微认证已失效，请重新认证。");
   await expect(bindingCode).toHaveValue("");
+  await expect(bindingCode).toBeDisabled();
+  denyAuthorizationStart = true;
+  await button("重新认证").click();
+  await expect(page.getByRole("alert")).toContainText("暂时无法发起企微认证");
+  await expect(bindingCode).toBeDisabled();
+  await expect(page.locator(".mobile-binding button")).toHaveCount(1);
+  denyAuthorizationStart = false;
   await button("重新认证").click();
   await expect.poll(() => accountCompletions).toBe(2);
   await expect(bindingCode).toBeFocused();
@@ -445,7 +446,7 @@ try {
 
   await expect(page.getByRole("heading", { name: "账号管理" })).toBeVisible();
   await page.goto(`${origin}/account`);
-  await expect.poll(() => accountAuthorizations).toBe(4);
+  await expect.poll(() => accountAuthorizations).toBe(5);
   await expect(page.getByRole("heading", { name: "已绑定", exact: true })).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
   await expect(page.getByText("离线", { exact: true })).toBeVisible();
@@ -478,7 +479,7 @@ try {
   reloginPending = true;
   await expect(activeTitle).toBeVisible({ timeout: 8000 });
   await checkDisabled();
-  await expect.poll(() => accountAuthorizations).toBe(5);
+  await expect.poll(() => accountAuthorizations).toBe(6);
   assert.equal(accountBinds, 5);
   releaseReloginStart();
   await expect.poll(() => accountCompletions).toBe(5);
@@ -490,21 +491,10 @@ try {
   await expect(formMarker).toBeVisible();
   await expect(activeTitle).toBeVisible();
   await checkNoTransfer();
-  await bindingCode.fill("6".repeat(32));
-  await expect(formMarker).toHaveCount(0);
-  reloginAuthorizationStart = new Promise((resolve) => { releaseReloginStart = resolve; });
-  reloginAuthorization = new Promise((resolve) => { releaseRelogin = resolve; });
-  await button("重新认证").click();
-  await expect.poll(() => accountAuthorizations).toBe(6);
-  await checkDisabled();
-  await expect(bindingCode).toHaveValue("");
-  releaseReloginStart();
-  await expect.poll(() => accountCompletions).toBe(6);
-  await expect(bindingCode).toHaveCount(0);
-  assert.equal(accountBinds, 5);
-  releaseRelogin();
-  await expect(bindingCode).toBeFocused();
-  await expect(bindingCode).toHaveValue("");
+  await expect(button("重新认证")).toHaveCount(0);
+  await expect(page.locator(".mobile-binding h2,.mobile-binding p")).toHaveCount(0);
+  await expect(page.locator(".mobile-binding button")).toHaveCount(1);
+  await expect(page.locator(".mobile-binding")).toHaveText("终端核验码提交本轮核验");
   await bindingCode.fill("6".repeat(32));
   await button("提交").click();
   await expect(page.getByRole("alert")).toContainText("扫码账号与终端原绑定账号不一致");
@@ -572,7 +562,7 @@ try {
   await expect(button("重新认证")).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
   assert.equal(accountAuthorizations, 7);
-  assert.equal(accountCompletions, 7);
+  assert.equal(accountCompletions, 6);
 
   operationId = "804";
   freshRelogin = true;

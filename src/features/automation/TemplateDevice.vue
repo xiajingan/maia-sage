@@ -45,24 +45,31 @@ const binding = computed(
     <div class="host">
       <span aria-hidden="true">‹</span><strong>{{ host === "完整页面" ? "当前执行" : host }}</strong><span aria-hidden="true">•••</span>
     </div>
-    <div class="screen">
+    <div
+      class="screen"
+      :class="{ binding }"
+    >
       <div
         class="mobile-card"
         :class="binding ? 'mobile-binding' : 'mobile-task'"
       >
-        <div class="mobile-between">
+        <div
+          v-if="!binding"
+          class="mobile-between"
+        >
           <strong>{{ name || "未命名模板" }}</strong><span class="mobile-stage">{{
-            binding
-              ? host
-              : host === "工作台"
-                ? "准备执行"
-                : host === "聊天侧栏"
-                  ? "执行中"
-                  : "布局预览"
+            host === "工作台"
+              ? "准备执行"
+              : host === "聊天侧栏"
+                ? "执行中"
+                : "布局预览"
           }}</span>
         </div>
-        <p class="mobile-label">
-          {{ binding ? "当前企微企业「春禾科技」" : "执行账号 · 陈晨" }}
+        <p
+          v-if="!binding"
+          class="mobile-label"
+        >
+          执行账号 · 陈晨
         </p>
         <slot />
       </div>
@@ -136,6 +143,10 @@ const binding = computed(
 .screen .mobile-card {
   margin: 0;
   padding: var(--space-3);
+}
+.screen.binding,
+.screen.binding .mobile-card {
+  padding: var(--space-4);
 }
 .screen p {
   margin: var(--space-1) 0 var(--space-2);
