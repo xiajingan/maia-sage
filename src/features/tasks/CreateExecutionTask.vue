@@ -84,6 +84,9 @@ const followup = computed(() => template.value?.purpose === "customer_followup")
 const followupMode = ref<NonNullable<TaskSubmission["followupMode"]>>("manual");
 const automatic = computed(() => followup.value && template.value?.mode === "automatic" && followupMode.value === "automatic");
 watch(selectedId, () => { followupMode.value = "manual"; });
+// This describes an installed client limitation. The server still decides eligibility.
+const legacyFollowup = computed(() => automatic.value &&
+  (asset.value?.id !== "34" || template.value?.mainAction?.id !== "35"));
 const deadline = ref("");
 const expiresAt = computed(() =>
   deadline.value ? Date.parse(deadline.value) : undefined,
@@ -393,6 +396,12 @@ onMounted(() => {
           v-model="deadline"
           type="datetime-local"
         ></label>
+        <p
+          v-if="legacyFollowup"
+          role="alert"
+        >
+          Celt 0.3.84 仅支持预置跟进模板及原主动作。使用该版本时，请改选本人填写或预置模板。
+        </p>
         <small v-if="automatic">Celt 在工作台自动填写示例内容并提交，不读取聊天记录。任务开始后不可人工接管。</small>
         <small v-else>执行账号本人在企微逐位填写，无需终端在线。到期后删除未提交的草稿，保留已提交记录。</small>
       </template>
@@ -505,6 +514,12 @@ onMounted(() => {
             </template>
           </TemplateFields>
         </section>
+        <p
+          v-if="legacyFollowup"
+          role="alert"
+        >
+          Celt 0.3.84 无法自动执行此模板，请核对目标终端。
+        </p>
         <p v-if="followup">
           <span v-if="automatic">执行动作「{{ mainName }}」将为每位客户写入一条示例记录。</span>
           每位客户提交后进入下一位。仅展示本人有权查看的正式记录。
