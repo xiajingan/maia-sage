@@ -1,4 +1,9 @@
-import type { Binding, Operation, Template } from "../../api/automation";
+import type {
+  Binding,
+  Operation,
+  Template,
+  TemplateComponent,
+} from "../../api/automation";
 
 export function followupTemplate(name: string): Template {
   return {
@@ -44,43 +49,68 @@ export function followupTemplate(name: string): Template {
     completion: { button: "submit", receipt: "followup.submitted" },
   };
 }
-type Input = Operation["inputs"][number] & {
-  key: keyof Binding["inputs"];
-  type: "string" | "boolean";
-};
-export type FollowupOperation = Omit<Operation, "id" | "inputs"> & {
-  id: Binding["operation"]["id"];
-  inputs: Input[];
-};
-export function allowed(operations: Operation[]) {
-  return operations.filter(
-    (op): op is FollowupOperation =>
-      op.purpose === "customer_followup" &&
-      op.modes.includes("manual") &&
-      (op.id === "mint.followup.save" || op.id === "mint.followup.submit") &&
-      op.inputs.length === 2 &&
-      op.inputs.some((i) => i.key === "notes" && i.type === "string") &&
-      op.inputs.some((i) => i.key === "needsFollowUp" && i.type === "boolean"),
-  );
+type Input = Operation["inputs"][number];
+
+export function usable(op: Operation, template: Template, action?: string) {
+  if (op.purpose === "account_binding")
+    return action === "bind" ? "" : "仅限账号绑定的提交按钮";
+  if (op.purpose !== template.purpose) return "需要客户跟进任务";
+  if (!op.modes.includes("manual")) return "不支持本人填写";
+  if (
+    template.mode === "automatic" &&
+    op.eligibleForCompletion &&
+    !op.modes.includes("automatic")
+  )
+    return "不支持自动提交";
+  return "";
 }
+
 export function resolveOperation(binding: Binding, operations: Operation[]) {
-  return allowed(operations).find(
-    (op) =>
-      op.id === binding.operation.id,
-  );
+  return operations.find((op) => op.id === binding.operation.id);
 }
-export function sources(template: Template, type: "string" | "boolean") {
-  return template.components
-    .filter((c) => c.type === (type === "string" ? "input" : "checkbox"))
-    .map((c) => ({
-      id: c.id,
-      label: c.label,
-      path: c.id + (type === "string" ? ".value" : ".checked"),
-    }));
+
+export function sources(
+  template: Template,
+  type: string,
+  catalog: TemplateComponent[],
+) {
+  return template.components.flatMap((c) => {
+    const meta = catalog.find(
+      (entry) =>
+        entry.type === c.type && entry.environment === template.environment,
+    );
+    return (meta?.outputs ?? [])
+      .filter(
+        (output) =>
+          output.type === type &&
+          (output.key !== "content" || !!c.content?.trim()) &&
+          (template.mode !== "automatic" ||
+            output.key === "value" ||
+            output.key === "checked"),
+      )
+      .map((output) => ({
+        id: c.id,
+        label: c.label,
+        name: output.name,
+        description: output.description,
+        path: c.id + "." + output.key,
+      }));
+  }).sort((a,b) => Number(a.path.endsWith(".label")) - Number(b.path.endsWith(".label")));
 }
-export function followupIssue(template: Template, operations: Operation[], compatible: boolean) {
+
+export function required(template: Template, input: Input) {
+  return input.required || template.mode === "automatic";
+}
+
+export function followupIssue(
+  template: Template,
+  operations: Operation[],
+  compatible: boolean,
+  catalog: TemplateComponent[],
+) {
   if (template.mode === "automatic") {
-    if (!template.mainAction || !compatible) return "请选择支持填写跟进内容的企微主动作。";
+    if (!template.mainAction || !compatible)
+      return "请选择支持填写跟进内容的企微主动作。";
   } else if (template.mainAction || template.mode !== "manual") {
     return "仅本人填写时无需主动作。";
   }
@@ -91,13 +121,11 @@ export function followupIssue(template: Template, operations: Operation[], compa
   const submit: string[] = [];
   for (const item of template.components) {
     if (!item.label.trim()) return item.id + " · 请填写组件标题。";
-    if (
-      !["input", "checkbox", "button"].includes(item.type) ||
-      item.action === "bind"
-    )
-      return item.id + " · 此组件不能用于客户跟进。";
+    if (item.type === "text" && !item.content?.trim())
+      return item.label + " · 请填写固定文本。";
+    if (item.action === "bind") return "绑定按钮仅限账号绑定模板。";
   }
-  if (!allowed(operations).length)
+  if (!operations.some((op) => !usable(op, template)))
     return "暂无可用的跟进接口，请核对权限或刷新目录。";
   for (const item of buttons) {
     const matches = bindings.filter((b) => b.button === item.id);
@@ -105,22 +133,35 @@ export function followupIssue(template: Template, operations: Operation[], compa
     if (!binding || matches.length !== 1)
       return item.label + " · 请选择一个业务接口。";
     const op = resolveOperation(binding, operations);
-    if (!op)
+    if (!op || usable(op, template))
       return item.label + " · 当前接口不可用，请核对权限或重新选择。";
     if (op.eligibleForCompletion && op.receipt === "followup.submitted")
       submit.push(item.id);
     for (const input of op.inputs) {
+      if (input.key === "code") return "绑定码仅用于账号绑定。";
       const path = binding.inputs[input.key];
-      const list = sources(template, input.type);
-      if (!list.some((i) => i.path === path))
+      const list = sources(template, input.type, catalog);
+      if (
+        (path || required(template, input)) &&
+        !list.some((i) => i.path === path)
+      )
         return (
           item.label +
           " · " +
           input.name +
           " 需要" +
-          (input.type === "string" ? "输入框的值" : "复选框的勾选状态") +
-          "，请选择" +
-          (list.map((i) => i.path).join("、") || "对应组件") +
+          (input.type === "string"
+            ? template.mode === "automatic"
+              ? "输入框的值"
+              : "输入框的值或组件内容"
+            : "复选框的勾选状态") +
+          (list.length
+            ? "，可选 " +
+              list
+                .slice(0, 3)
+                .map((i) => i.path)
+                .join("、")
+            : "") +
           "。"
         );
       if (path !== bindings[0]?.inputs[input.key])
@@ -158,7 +199,8 @@ export function unbind(template: Template, id: string) {
 export function removeReferences(template: Template, id: string) {
   unbind(template, id);
   for (const b of template.bindings ?? []) {
-    if (b.inputs.notes === id + ".value") b.inputs.notes = "";
-    if (b.inputs.needsFollowUp === id + ".checked") b.inputs.needsFollowUp = "";
+    if (b.inputs.notes.startsWith(id + ".")) b.inputs.notes = "";
+    if (b.inputs.needsFollowUp === id + ".checked")
+      delete b.inputs.needsFollowUp;
   }
 }

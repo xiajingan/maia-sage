@@ -1,5 +1,6 @@
 import { renderToString } from "vue/server-renderer";
 import { h } from "vue";
+import { moveComponent, pageComponents } from "../src/features/automation/template-pages";
 import TemplateCanvas from "../src/features/automation/TemplateCanvas.vue";
 import { automationRoute } from "../src/features/automation/route";
 import { expect, test } from "vitest";
@@ -31,6 +32,32 @@ test("模板检查区分缺组件、锚点不匹配和可发布，重排不改�
   expect(templateIssue(template, true)).toContain("按钮");
 });
 
+test("侧边栏只覆盖完整顺序，不能缺少、重复、增加或调换绑定首尾组件", () => {
+  const template: Template = {
+    name: "账号绑定", environment: "wecom", mainAction: { id: "2" },
+    components: [
+      { id: "code", type: "input", label: "绑定码", reloginLabel:"核验码", required:true },
+      { id: "x", type: "input", label: "附加1"},
+      { id: "y", type: "input", label: "附加2"},
+      { id: "submit", type: "button", label: "提交", action:"bind" },
+    ],
+  };
+  const check = () => templateIssue(template, true);
+  moveComponent(template, true, 1, 2);
+  expect(template.sidebarOrder).toEqual(["code","y","x","submit"]);
+  expect(check()).toBe("");
+  const sorted = pageComponents(template.components, template.sidebarOrder);
+  expect(sorted[1]).toBe(template.components[2]);
+  moveComponent(template, true, 2, 1);
+  expect(template.sidebarOrder).toBeUndefined();
+  for (const ids of [["code", "submit"], ["code","y","y","submit"], ["code","x","z","submit"]]) {
+    template.sidebarOrder = ids;
+    expect(check()).toContain("侧边栏");
+  }
+  template.sidebarOrder = ["x","code","y","submit"];
+  expect(check()).toContain("首位");
+});
+
 // TC-SAGE-017
 test("模板编辑器按稳定名称显示锚点标识", async () => {
   const modelValue: Template = {
@@ -42,7 +69,7 @@ test("模板编辑器按稳定名称显示锚点标识", async () => {
   };
   for (const [selection, hook] of [["who", "open_chat"], ["body", "sidebar_draft"]] as const) {
     const html = await renderToString(h(TemplateCanvas, {
-      modelValue, selection, actions: [], operations: [], loading: false,
+      modelValue, selection, components: [], actions: [], operations: [], loading: false,
       failed: false, canChoosePurpose: false, readOnly: true, canOpen: false,
     }));
     expect(html).toContain(">" + hook + "</code>");

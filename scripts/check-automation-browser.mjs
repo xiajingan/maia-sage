@@ -1,3 +1,4 @@
+import { components, operations } from "../tests/fixtures/template-catalog.ts";
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -194,11 +195,9 @@ try {
     },
   };
 
-  const catalog=["save","submit"].map(op=>({
-    id:"mint.followup."+op,name:op==="save"?"保存跟进记录":"提交跟进记录",effect:op==="save"?"保存草稿":"写入正式记录",
-    modes:["manual"],purpose:"customer_followup",eligibleForCompletion:op==="submit",receipt:op==="submit"?"followup.submitted":"followup.saved",
-    inputs:[{key:"notes",type:"string",required:true,name:"跟进内容"},{key:"needsFollowUp",type:"boolean",required:true,name:"需要后续跟进"}],
-  }));
+  const catalog = process.env.SAGE_TEMPLATE_CATALOG
+    ? JSON.parse(await readFile(process.env.SAGE_TEMPLATE_CATALOG, "utf8"))
+    : { components, operations };
   let cancelled=false, draftCount=0;
   let shared = false;
   const submitted = [];
@@ -260,7 +259,7 @@ try {
       });
     if (path.endsWith("/execution-templates/authoring-catalog")){
       assert.equal(url.searchParams.get("workspaceId"),"1");
-      return reply({operations:catalog});
+      return reply(catalog);
     }
     if (path.endsWith("/automation-assets")) {
       if (url.searchParams.get("workspaceId") !== "1")
@@ -417,12 +416,12 @@ try {
     }
     if(path.endsWith("/execution-tasks/85/cancellation")) return reply({draftCount:0,revision:1});
     if(path.endsWith("/execution-tasks/85"))return reply({
-      ...task,taskId:"85",templateId:"84",templateName:"自动回访",purpose:"customer_followup",followupMode:"automatic",
-      items:[{targetId:"126",name:"目标甲",status:"completed",followup:{notes:"【自动测试】示例回访",needsFollowUp:false,submittedAt:Date.now()}},
+      ...task,taskId:"85",templateId:"84",templateName:"自动跟进",purpose:"customer_followup",followupMode:"automatic",
+      items:[{targetId:"126",name:"目标甲",status:"completed",followup:{notes:"【自动测试】示例跟进",needsFollowUp:false,submittedAt:Date.now()}},
         {targetId:"127",name:"目标乙",status:"queued"}]
     });
     if(path.endsWith("/execution-tasks/72"))return reply({
-      ...task,taskId:"72",templateId:"71",templateName:"我的回访",purpose:"customer_followup",
+      ...task,taskId:"72",templateId:"71",templateName:"我的跟进",purpose:"customer_followup",
       ...(cancelled&&{stopReason:"cancelled",status:"partial_success",stoppedAt:Date.now()}),
       items:[{targetId:"126",name:"目标甲",status:"completed",followup:{notes:"下周三再联系",needsFollowUp:true,submittedAt:Date.now()}},
         {targetId:"127",name:"目标乙",status:cancelled?"cancelled":"queued"}]
@@ -453,15 +452,27 @@ try {
 
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });
+  const renameTemplate = async name => {
+    await button("修改模板名称").click();
+    const title = page.getByLabel("模板名称", { exact: true });
+    await title.fill(name);
+    await title.press("Enter");
+    await expect(button("修改模板名称")).toContainText(name);
+  };
   await expect(link("工作插件")).toHaveCount(0);
   await button("新建模板").click();
 
-  await page.getByLabel("模板名称").fill("节日问候");
+  await expect(page.getByRole("textbox", {name:"模板名称"})).toHaveCount(0);
+  await button("修改模板名称").click();
+  await page.getByLabel("模板名称", { exact:true }).fill("放弃修改");
+  await page.keyboard.press("Escape");
+  await expect(button("修改模板名称")).toContainText("未命名模板");
+  await renameTemplate("节日问候");
   await expect(page.getByLabel("主动作")).not.toContainText("系统绑定");
   await expect(page.getByLabel("主动作").locator("option").filter({hasText:"发送节日问候"})).toBeDisabled();
   await page.getByLabel("主动作").selectOption({ label: "企微单聊" });
-  await button("联系人 ＋ 工作台").click();
-  await button("文本内容 ＋ 聊天侧栏").click();
+  await button("联系人 · 添加").click();
+  await button("内容输入 · 添加").click();
 
   await page.getByLabel("按钮名称").fill("填入祝福");
   const layout = page.getByRole("region", { name: "H5 页面布局" });
@@ -471,20 +482,24 @@ try {
   await capture("template");
   await checkPhone(page, layout);
   await button("上移").click();
+  await expect(layout.locator(".sample").first()).toContainText("填入祝福");
+  await button("侧边栏").click();
+  await expect(layout.locator(".sample").first()).toContainText("填入祝福");
+  await button("下移").click();
+  await expect(layout.locator(".sample").first()).toContainText("打开会话");
   await button("工作台").click();
-  await expect(layout).not.toContainText("填入祝福");
-  await expect(layout).toContainText("林晓");
-  await button("聊天侧栏").click();
-  await expect(layout).toContainText("填入祝福");
-  await expect(layout).not.toContainText("打开会话");
-  await button("完整页面").click();
-  await button("输入框 ＋ 本页").click();
+  await expect(layout.locator(".sample").first()).toContainText("填入祝福");
+  await button("侧边栏").click();
+  await button("恢复跟随工作台").click();
+  await expect(layout.locator(".sample").first()).toContainText("填入祝福");
+  await button("工作台").click();
+  await button("输入框 · 添加").click();
   await page.getByLabel("组件标题").fill("本页备注");
   await page.getByLabel("必填", { exact: true }).check();
-  await button("复选框 ＋ 本页").click();
+  await button("复选框 · 添加").click();
   await page.getByLabel("必填", { exact: true }).check();
-  await button("按钮 ＋ 本页").click();
-  await button("按钮 ＋ 本页").click();
+  await button("按钮 · 添加").click();
+  await button("按钮 · 添加").click();
   await page.getByLabel("按钮操作").selectOption("reset");
   await page.getByLabel("按钮名称").fill("清空填写");
   await capture("template-fields");
@@ -527,7 +542,7 @@ try {
   assert.deepEqual(assets.find((a) => a.id === "21").sharedUserIds, ["3"]);
   shared = true;
   await page.reload();
-  await expect(page.getByLabel("模板名称")).toHaveAttribute("readonly", "");
+  await expect(button("修改模板名称")).toHaveCount(0);
   await expect(button("保存草稿")).toHaveCount(0);
   await button("创建任务").click();
 
@@ -564,7 +579,7 @@ try {
   ]);
   shared = false;
   await page.goto(initial + "/25");
-  await expect(page.getByLabel("模板名称")).toHaveAttribute("readonly", "");
+  await expect(button("修改模板名称")).toHaveCount(0);
   await expect(button("共享模板")).toHaveCount(0);
   const label = page.getByLabel("按钮名称");
   let release;
@@ -636,11 +651,16 @@ try {
   await expect(button("创建任务")).toHaveCount(0);
   await expect(button("另存为我的模板")).toHaveCount(0);
   await expect(button("移除组件")).toHaveCount(0);
+  await expect(button("联系人 · 添加")).toBeDisabled();
+  await layout.locator(".sample").last().click();
+  await expect(page.getByLabel("按钮操作")).toHaveValue("mud.account.bind");
+  await expect(page.getByLabel("绑定码来源",{exact:true})).toHaveValue("code.value");
+  await layout.locator(".sample").first().click();
   await page.getByLabel("重新核验时的标题").fill("本轮重新登录绑定码");
   await page.getByLabel("输入提示").fill("请输入有效绑定码");
   await button("重新核验").click();
   await expect(layout).toContainText("本轮重新登录绑定码");
-  await button("复选框 ＋ 本页").click();
+  await button("复选框 · 添加").click();
   await expect(page.getByLabel("必填", {exact:true})).toBeDisabled();
   await expect(button("上移")).toBeDisabled();
   await expect(button("下移")).toBeDisabled();
@@ -672,12 +692,12 @@ try {
   await expect(page.getByRole("dialog")).toContainText("企微单聊副本");
   await button("确认完整复制").click();
   await expect(page).toHaveURL(initial + "/34");
-  await expect(page.getByLabel("模板名称")).toHaveValue("我的问候");
+  await expect(button("修改模板名称")).toContainText("我的问候");
   await expect(
     page.getByLabel("主动作").locator("option:checked"),
   ).toContainText("企微单聊副本");
   await page.setViewportSize({ width: 375, height: 812 });
-  await button("文本内容 ✓ 聊天侧栏").click();
+  await button("内容输入 · 定位").click();
 
   await button("完成").click();
   await capture("narrow");
@@ -686,7 +706,7 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
-  await page.getByLabel("模板名称").fill("未保存");
+  await renameTemplate("未保存");
   await link("执行资源").click();
   await button("放弃并离开").click();
   await button("放大查看登录标记").click();
@@ -909,19 +929,50 @@ try {
   await page.keyboard.press("Escape");
   await link("执行模板").click();
   await link("我的问候").click();
-  await page.getByLabel("模板名称").fill("未保存");
+  await renameTemplate("未保存");
   await page.goBack();
   await button("放弃并离开").click();
   await expect(page).toHaveURL(initial);
   await button("新建模板").click();
   await button("客户跟进记录").click();
-  await page.getByLabel("模板名称").fill("我的回访");
+  await renameTemplate("我的跟进");
   await expect(page.getByLabel("主动作")).toHaveCount(0);
   await expect(page.getByLabel("跟进内容来源",{exact:true})).toHaveValue("notes.value");
   await page.getByLabel("跟进内容来源",{exact:true}).selectOption("");
   await expect(button("预览")).toBeDisabled();
   await page.getByLabel("跟进内容来源",{exact:true}).selectOption("notes.value");
+  await expect(page.getByLabel("按钮操作").locator("option[value='mud.account.bind']")).toHaveJSProperty("disabled",true);
+  await button("联系人 · 添加").click();
+  await button("内容输入 · 添加").click();
+  await expect(button("预览")).toBeDisabled();
+  await page.getByLabel("固定文本").fill("模板中的固定内容");
+  await button("内容输入 · 添加").click();
+  await page.getByLabel("固定文本").fill("另一条文本");
+  await button("移除组件").click();
+  await layout.locator(".sample").filter({hasText:"提交并完成"}).click();
+  await expect(page.getByLabel("跟进内容来源",{exact:true}).locator("option[value='text.label']")).toContainText("组件名称");
+  await page.getByLabel("跟进内容来源",{exact:true}).selectOption("text.content");
+  await expect(button("预览")).toBeDisabled();
+  await layout.locator(".sample").filter({hasText:"保存草稿"}).click();
+  await page.getByLabel("跟进内容来源",{exact:true}).selectOption("text.content");
+  await expect(button("预览")).toBeEnabled();
+  await button("预览").click();
+  await previewDialog.getByRole("button",{name:"保存草稿"}).click();
+  await expect(previewDialog).toContainText("模拟保存成功 · followup.saved · 模板中的固定内容");
+  await previewDialog.getByRole("button",{name:"侧边栏"}).click();
+  await previewDialog.getByRole("button",{name:"填入聊天输入框"}).click();
+  await expect(previewDialog).toContainText("模拟填入聊天输入框");
+  await page.keyboard.press("Escape");
+  await page.getByLabel("跟进内容来源",{exact:true}).selectOption("notes.value");
+  await layout.locator(".sample").filter({hasText:"提交并完成"}).click();
+  await page.getByLabel("跟进内容来源",{exact:true}).selectOption("notes.value");
   await capture("manual-template");
+  await button("按钮 · 添加").click();
+  await page.getByLabel("按钮操作").selectOption("mint.followup.save");
+  await expect(page.getByLabel("跟进内容来源",{exact:true})).toHaveValue("notes.value");
+  page.once("dialog", dialog => dialog.accept());
+  await button("移除组件").click();
+  await layout.locator(".sample").filter({hasText:"提交并完成"}).click();
   await checkPhone(page,layout);
   await button("定位跟进内容来源组件").click();
   await expect(layout.getByRole("button",{name:/跟进内容/})).toBeFocused();
@@ -930,7 +981,7 @@ try {
   await expect(previewDialog).toContainText("空白草稿");
   await previewDialog.getByRole("button",{name:"提交并完成"}).click();
   await expect(previewDialog).toContainText("请补全标记的必填项");
-  await previewDialog.getByRole("textbox").fill("演示用回访");
+  await previewDialog.getByRole("textbox").fill("演示用跟进");
   await previewDialog.getByRole("button",{name:"保存草稿"}).click();
   await expect(previewDialog).toContainText("followup.saved");
   await previewDialog.getByRole("button",{name:"提交并完成"}).click();
@@ -970,8 +1021,8 @@ try {
   await expect(previewDialog.getByLabel("自动跟进内容")).toBeDisabled();
   await page.keyboard.press("Escape");
   const manual = assets.find(item=>item.id==="71");
-  const automatic = {...manual.definition,name:"自动回访",mode:"automatic",mainAction:{id:"35"}};
-  assets.push({...manual,id:"84",delivery:"failed",name:"自动回访",definition:automatic,publishedDefinition:automatic});
+  const automatic = {...manual.definition,name:"自动跟进",mode:"automatic",mainAction:{id:"35"}};
+  assets.push({...manual,id:"84",delivery:"failed",name:"自动跟进",definition:automatic,publishedDefinition:automatic});
   await page.goto(initial+"/84");
   await button("创建任务").click();
   await expect(page.getByRole("radio",{name:"本人填写"})).toBeChecked();

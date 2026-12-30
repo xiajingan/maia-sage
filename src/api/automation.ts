@@ -2,6 +2,7 @@ import type * as Client from "maia-mud-client";
 export type Asset = Client.ListAutomationAssetsResponse["items"][number];
 export type Definition = Asset["definition"];
 export type Template = Extract<Definition, { components: unknown }>;
+export type TemplateComponent = Client.ListTemplateOperationsResponse["components"][number];
 export type Operation =
   Client.ListTemplateOperationsResponse["operations"][number];
 export type Binding = NonNullable<Template["bindings"]>[number];

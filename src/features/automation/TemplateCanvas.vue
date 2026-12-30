@@ -10,7 +10,16 @@ import {
   removeReferences,
   resolveOperation,
 } from "./followup";
-import type { Template, Operation } from "../../api/automation";
+import {
+  moveComponent,
+  pageComponents,
+  setSidebarOrder,
+} from "./template-pages";
+import type {
+  Template,
+  TemplateComponent,
+  Operation,
+} from "../../api/automation";
 import { acceptsTemplate, type TemplateLink } from "./template-bindings";
 import type { Action } from "../actions/action-flow";
 import TemplateDevice from "./TemplateDevice.vue";
@@ -22,6 +31,7 @@ import { isBindingTemplate, templateIssue } from "./definition";
 const model = defineModel<Template>({ required: true });
 const selection = defineModel<string>("selection", { required: true });
 const props = defineProps<{
+  components: TemplateComponent[];
   actions: Action[];
   occupied?: Map<string, TemplateLink>;
   templateId?: string;
@@ -34,52 +44,19 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ reload: []; open: [id: string] }>();
 type Kind = Template["components"][number]["type"];
-const types = {
-  contact: {
-    title: "联系人",
-    label: "打开会话",
-    input: "执行目标 · recipient",
-    hook: "open_chat",
-    host: "工作台",
-    result: "打开目标单聊后进入填入阶段",
-  },
-  text: {
-    title: "文本内容",
-    label: "填入聊天输入框",
-    input: "消息正文 · message",
-    hook: "sidebar_draft",
-    host: "聊天侧栏",
-    result: "确认交接后完成当前执行项，发送结果另计",
-  },
-  input: {
-    title: "输入框",
-    label: "备注",
-    input: "仅保留在本页",
-    host: "本页",
-    hook: "",
-    result: "填写内容不会随任务或绑定提交",
-  },
-  checkbox: {
-    title: "复选框",
-    label: "我已核对以上信息",
-    input: "仅保留在本页",
-    host: "本页",
-    hook: "",
-    result: "选中状态不会随任务或绑定提交",
-  },
-  button: {
-    title: "按钮",
-    label: "检查填写",
-    input: "本页附加字段",
-    host: "本页",
-    hook: "",
-    result: "仅检查或清空附加字段",
-  },
+const defaults = {
+  contact: { label: "打开会话", hook: "open_chat" },
+  text: { label: "填入聊天输入框", hook: "sidebar_draft" },
+  input: { label: "备注", hook: "" },
+  checkbox: { label: "我已核对以上信息", hook: "" },
+  button: { label: "检查填写", hook: "" },
 };
 type Item = Template["components"][number];
 const binding = computed(() => isBindingTemplate(model.value));
 const followup = computed(() => model.value.purpose === "customer_followup");
-const automatic = computed(() => followup.value && model.value.mode === "automatic");
+const automatic = computed(
+  () => followup.value && model.value.mode === "automatic",
+);
 function changeMode(enabled: boolean) {
   if (props.readOnly || !followup.value) return;
   model.value.mode = enabled ? "automatic" : "manual";
@@ -115,7 +92,7 @@ function switchPurpose() {
     : followupTemplate(model.value.name);
   model.value = next;
   selection.value = next.completion?.button ?? "";
-  host.value = "完整页面";
+  host.value = "工作台";
 }
 function complete(id: string) {
   if (props.readOnly) return;
@@ -124,48 +101,52 @@ function complete(id: string) {
   else delete model.value.completion;
 }
 const library = computed(() =>
-  (Object.keys(types) as Kind[]).filter(
-    (kind) => (!binding.value && !followup.value) || !types[kind].hook,
-  ),
+  props.components.filter((c) => c.environment === model.value.environment),
 );
 const atLimit = computed(() => model.value.components.length >= 12);
 const added = (type: Kind) =>
-  !!types[type].hook && model.value.components.some((c) => c.type === type);
-const tabs = computed(() =>
-  binding.value ? ["首次绑定", "重新核验"] : ["完整页面", "工作台", "聊天侧栏"],
+  (type === "contact" || (type === "text" && !followup.value) || props.readOnly) &&
+  model.value.components.some((c) => c.type === type);
+function blocked(type: Kind) {
+  if (binding.value && defaults[type].hook) return "需要客户任务";
+  if (props.readOnly)
+    return model.value.components.some((c) => c.type === type) ? "" : "只读";
+  return atLimit.value && !added(type) ? "组件已满" : "";
+}
+const tabs = ["工作台", "侧边栏"];
+const host = ref("工作台");
+const relogin = ref(false);
+const sidebar = computed(() => host.value === "侧边栏");
+const visible = computed(() =>
+  pageComponents(
+    model.value.components,
+    sidebar.value ? model.value.sidebarOrder : undefined,
+  ),
 );
-const host = ref(tabs.value[0]!);
 const active = computed(() =>
-  model.value.components.find((c) => c.id === selection.value),
+  visible.value.find((c) => c.id === selection.value),
+);
+const meta = computed(() =>
+  library.value.find((c) => c.type === active.value?.type),
 );
 const activeIndex = computed(() =>
-  model.value.components.findIndex((c) => c.id === selection.value),
+  visible.value.findIndex((c) => c.id === selection.value),
 );
 const fixed = (item: Item) =>
   binding.value && (item.id === "code" || item.id === "submit");
-const visible = computed(() =>
-  model.value.components.filter(
-    (c) =>
-      !types[c.type].hook ||
-      host.value === "完整页面" ||
-      types[c.type].host === host.value,
-  ),
-);
 const missing = computed(() =>
-  (["contact", "text"] as const).find(
-    (kind) =>
-      !added(kind) &&
-      (host.value === "完整页面" || host.value === types[kind].host),
+  library.value.find(
+    (c) => defaults[c.type].hook && !added(c.type) && !blocked(c.type),
   ),
 );
 const candidates = computed(() =>
-  props.actions.filter(a => acceptsTemplate(model.value,a.definition)),
+  props.actions.filter((a) => acceptsTemplate(model.value, a.definition)),
 );
 function owner(id: string) {
   const link = props.occupied?.get(id);
   return link?.id === props.templateId ? undefined : link;
 }
-const busyActions = computed(() => candidates.value.filter(a => owner(a.id)));
+const busyActions = computed(() => candidates.value.filter((a) => owner(a.id)));
 const main = computed(() =>
   candidates.value.find((a) => a.id === model.value.mainAction?.id),
 );
@@ -176,11 +157,25 @@ const compatible = computed(() => {
     : !!model.value.mainAction;
 });
 const problem = computed(() => {
-  if (model.value.mainAction && !main.value && props.actions.some(a => a.id === model.value.mainAction?.id))
+  if (
+    model.value.mainAction &&
+    !main.value &&
+    props.actions.some((a) => a.id === model.value.mainAction?.id)
+  )
     return "主动作与当前模板不兼容，请重新选择。";
-  if (main.value && owner(main.value.id)) return "该主动作已绑定其他模板，请重新选择。";
-  if (main.value && !main.value.published) return "请先保存模板草稿并发布关联的执行动作，再发布模板。";
-  return templateIssue(model.value, compatible.value, props.operations);
+  if (main.value && owner(main.value.id))
+    return "该主动作已绑定其他模板，请重新选择。";
+  if (main.value && !main.value.published)
+    return "请先保存模板草稿并发布关联的执行动作，再发布模板。";
+  if (props.failed || (!props.loading && !library.value.length))
+    return "组件和接口目录不可用，请重新读取。";
+  if (props.loading) return "正在读取组件和接口…";
+  return templateIssue(
+    model.value,
+    compatible.value,
+    props.operations,
+    props.components,
+  );
 });
 const preview = ref(false);
 const screen = globalThis.matchMedia?.("(max-width: 68rem)");
@@ -194,22 +189,25 @@ screen?.addEventListener("change", resize);
 onScopeDispose(() => screen?.removeEventListener("change", resize));
 function choose(type: Kind) {
   const current = model.value.components.find((c) => c.type === type);
-  if (current && (types[type].hook || props.readOnly)) return select(current);
+  if (blocked(type)) return;
+  if (current && added(type))
+    return select(current);
   if (props.readOnly || atLimit.value) return;
   let id: string = type;
   for (let i = 2; model.value.components.some((c) => c.id === id); i++)
     id = type + i;
-  const item: Item = { id, type, label: types[type].label };
+  const item: Item = { id, type, label: defaults[type].label };
   if (type === "button") item.action = "validate";
   if (type === "input") item.placeholder = "请输入备注";
+  if (followup.value && type === "text") item.content = "";
   const items = model.value.components;
-  items.splice(items.length - (binding.value ? 1 : 0), 0, item);
+  const index = items.length - (binding.value ? 1 : 0);
+  items.splice(index, 0, item);
+  model.value.sidebarOrder?.splice(index, 0, item.id);
   select(item);
 }
 function select(item: Item) {
   selection.value = item.id;
-  if (host.value !== "完整页面" && types[item.type].hook)
-    host.value = types[item.type].host;
   if (narrow.value) drawer.value = true;
 }
 const stage = useTemplateRef("stage");
@@ -224,14 +222,14 @@ async function locate(id: string) {
   target?.scrollIntoView({ block: "nearest" });
 }
 function movable(index: number) {
-  const item = model.value.components[index];
+  const item = visible.value[index];
   return !props.readOnly && !!item && !fixed(item);
 }
 function move(id: string, to: number) {
-  const items = model.value.components;
+  const items = visible.value;
   const from = items.findIndex((c) => c.id === id);
   if (!movable(from) || !movable(to) || from === to) return;
-  items.splice(to, 0, items.splice(from, 1)[0]!);
+  moveComponent(model.value, sidebar.value, from, to);
   selection.value = id;
 }
 function setPlaceholder(value: string) {
@@ -254,10 +252,14 @@ function remove() {
       return;
     removeReferences(model.value, selection.value);
   }
-  model.value.components = model.value.components.filter(
-    (c) => c.id !== selection.value,
+  const items = pageComponents(
+    model.value.components,
+    model.value.sidebarOrder,
   );
-  selection.value = model.value.components[0]?.id ?? "";
+  const keep = (c: Item) => c.id !== selection.value;
+  model.value.components = model.value.components.filter(keep);
+  setSidebarOrder(model.value, items.filter(keep));
+  selection.value = visible.value[0]?.id ?? "";
   drawer.value = false;
 }
 defineExpose({
@@ -268,11 +270,17 @@ defineExpose({
 });
 </script>
 <template>
-  <div class="template-grid">
-    <aside class="panel asset-panel">
-      <template v-if="canChoosePurpose && !binding && !readOnly">
-        <h2>模板用途</h2>
-        <div class="actions">
+  <section
+    class="template-summary panel asset-panel"
+    aria-label="模板配置"
+  >
+    <div class="properties">
+      <div
+        v-if="canChoosePurpose && !binding && !readOnly"
+        class="field"
+      >
+        模板用途
+        <div class="actions segments">
           <button
             :aria-pressed="!followup"
             @click="followup && switchPurpose()"
@@ -286,57 +294,183 @@ defineExpose({
             客户跟进记录
           </button>
         </div>
-      </template>
-      <h2>组件库</h2>
-      <small>{{ readOnly ? "当前为只读模式" : "点击添加或定位组件" }}</small>
-      <small v-if="atLimit">已达到每页 12 个组件的上限。</small>
+      </div>
+      <div
+        v-if="followup"
+        class="field"
+      >
+        执行方式
+        <label>
+          <input
+            type="checkbox"
+            :checked="automatic"
+            :disabled="readOnly"
+            @change="changeMode(($event.target as HTMLInputElement).checked)"
+          >
+          允许自动填写
+        </label>
+      </div>
+      <div
+        v-if="!followup || automatic"
+        class="field main-action"
+      >
+        <div class="pair">
+          <label for="template-action">主动作</label>
+          <button
+            v-if="main"
+            class="text-action"
+            :disabled="!canOpen"
+            @click="emit('open', main.id)"
+          >
+            查看关联动作
+          </button>
+        </div>
+        <select
+          id="template-action"
+          v-model="model.mainAction"
+          :disabled="readOnly || binding"
+        >
+          <option :value="null">
+            选择主动作
+          </option>
+          <option
+            v-if="model.mainAction && !main"
+            :value="model.mainAction"
+          >
+            已关联主动作（详情不可见）
+          </option>
+          <option
+            v-for="a in candidates"
+            :key="a.id"
+            :value="{ id: a.id }"
+            :disabled="!!owner(a.id)"
+          >
+            {{ a.definition.name }}{{ !a.published ? "（草稿）" : ""
+            }}{{
+              owner(a.id)
+                ? " · 已绑定「" + owner(a.id)?.template.name + "」"
+                : ""
+            }}
+          </option>
+        </select>
+      </div>
+      <label
+        v-if="followup"
+        class="field"
+      >完成条件
+        <select
+          :value="model.completion?.button ?? ''"
+          :disabled="readOnly"
+          @change="complete(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">选择提交按钮</option>
+          <option
+            v-for="item in submitButtons"
+            :key="item.id"
+            :value="item.id"
+          >
+            {{ item.label }} · 提交成功
+          </option>
+        </select>
+      </label>
+      <p
+        :class="problem ? 'warning' : 'match'"
+        role="status"
+      >
+        {{
+          problem ||
+            (followup
+              ? "映射与完成条件已匹配"
+              : binding
+                ? "绑定表单已匹配"
+                : "两个锚点已匹配")
+        }}
+      </p>
+    </div>
+    <small v-if="followup">
+      {{
+        automatic
+          ? "创建任务时可选择本人填写或由 Celt 填写示例内容并提交。"
+          : "仅本人填写，无需主动作。"
+      }}
+      保存草稿保留当前客户，正式提交成功后进入下一位。
+    </small>
+    <small v-else-if="!readOnly && !binding && !candidates.length">暂无兼容主动作，请先保存动作草稿或另存同类模板。</small>
+    <small v-else-if="!readOnly && !binding && busyActions.length">主动作只能绑定一个模板。若需复用，请将原模板另存为自己的副本。</small>
+  </section>
+  <div class="template-grid">
+    <aside class="panel asset-panel">
+      <div class="pair">
+        <h2>组件库</h2>
+        <button
+          v-if="!loading"
+          class="text-action"
+          aria-label="刷新组件和接口目录"
+          @click="emit('reload')"
+        >
+          刷新
+        </button>
+      </div>
+      <small v-if="loading">正在加载…</small>
+      <small
+        v-else-if="failed"
+        role="alert"
+      >读取失败，请刷新目录。</small>
+      <small v-else-if="atLimit">已达到 12 个组件的上限。</small>
+      <small v-else>{{
+        readOnly ? "当前为只读模式" : "企业微信 · 两端共用组件"
+      }}</small>
       <RecordList
         spaced
         class="component-list"
       >
         <RecordItem
-          v-for="type in library"
-          :key="type"
+          v-for="entry in library"
+          :key="entry.type"
         >
           <button
             class="component-choice"
             :aria-label="
-              types[type].title +
-                (added(type) ? ' ✓ ' : ' ＋ ') +
-                types[type].host
+              entry.name + (added(entry.type) ? ' · 定位' : ' · 添加')
             "
-            :aria-pressed="active?.type === type"
-            :disabled="
-              readOnly
-                ? !model.components.some((c) => c.type === type)
-                : atLimit && !added(type)
-            "
-            @click="choose(type)"
+            :aria-description="blocked(entry.type) || entry.description"
+            :title="entry.description"
+            :aria-pressed="active?.type === entry.type"
+            :disabled="!!blocked(entry.type)"
+            @click="choose(entry.type)"
           >
             <span
               class="component-icon"
-              :class="type"
-            ><TemplateIcon :name="type" /></span>
-            <span><strong>{{ types[type].title }}</strong><small>{{ types[type].host }}</small></span>
-            <TemplateIcon :name="added(type) ? 'check' : 'plus'" />
-            <span
-              v-if="types[type].hook"
-              class="example"
-            >{{ type === "contact" ? "林晓" : "祝你今天工作顺利！"
-            }}<span v-if="type === 'contact'">打开会话 ›</span></span>
+              :class="entry.type"
+            ><TemplateIcon :name="entry.type" /></span>
+            <span>
+              <strong>{{ entry.name }}</strong>
+              <small>{{
+                blocked(entry.type) ||
+                  (entry.type === "contact"
+                    ? "打开客户会话"
+                    : entry.type === "text"
+                      ? "填入聊天输入框"
+                      : "通用组件")
+              }}</small>
+            </span>
+            <TemplateIcon
+              v-if="!blocked(entry.type)"
+              :name="added(entry.type) ? 'check' : 'plus'"
+            />
           </button>
         </RecordItem>
       </RecordList>
       <div class="order asset-panel">
-        <h2>页面顺序</h2>
-        <small>{{ readOnly ? "只读" : "拖动画布卡片或在右侧调整" }}</small>
+        <h2>{{ host }}顺序</h2>
+        <small v-if="!readOnly">拖动组件或在属性中调整</small>
         <RecordList
           spaced
           class="component-list"
           aria-label="组件顺序"
         >
           <RecordItem
-            v-for="(item, index) in model.components"
+            v-for="(item, index) in visible"
             :key="item.id"
           >
             <button
@@ -344,26 +478,8 @@ defineExpose({
               :aria-pressed="active?.id === item.id"
               @click="select(item)"
             >
-              <small>{{ index + 1 }}</small><TemplateIcon :name="item.type" />{{
-                types[item.type].hook ? types[item.type].title : item.label
-              }}
+              <small>{{ index + 1 }}</small><TemplateIcon :name="item.type" />{{ item.label || item.id }}
             </button>
-          </RecordItem>
-        </RecordList>
-        <h2 class="divider">
-          模板输入
-        </h2>
-        <small v-if="binding">本轮绑定码 · 企微授权会话</small>
-        <small v-else-if="followup">当前客户 · {{ automatic ? "本人或自动填写" : "本人填写" }}</small>
-        <RecordList
-          v-else
-          compact
-        >
-          <RecordItem
-            v-for="item in [types.contact, types.text]"
-            :key="item.hook"
-          >
-            {{ item.input }}
           </RecordItem>
         </RecordList>
       </div>
@@ -383,7 +499,37 @@ defineExpose({
           {{ tab }}
         </button>
       </div>
+      <div class="stage-hint">
+        <small>{{
+          model.sidebarOrder ? "侧边栏独立排序" : "侧边栏顺序跟随工作台"
+        }}</small>
+        <button
+          v-if="sidebar && model.sidebarOrder && !readOnly"
+          class="text-action"
+          @click="delete model.sidebarOrder"
+        >
+          恢复跟随工作台
+        </button>
+      </div>
+      <div
+        v-if="binding"
+        class="actions segments"
+      >
+        <button
+          :aria-pressed="!relogin"
+          @click="relogin = false"
+        >
+          首次绑定
+        </button>
+        <button
+          :aria-pressed="relogin"
+          @click="relogin = true"
+        >
+          重新核验
+        </button>
+      </div>
       <TemplateDevice
+        :binding="binding"
         :name="model.name"
         :host="host"
       >
@@ -396,7 +542,7 @@ defineExpose({
           :item="c"
           :multiline="followup"
           :primary="model.completion?.button === c.id"
-          :relogin="binding && host === '重新核验'"
+          :relogin="binding && relogin"
           :active="active?.id === c.id"
           :draggable="!readOnly && !fixed(c)"
           @click="select(c)"
@@ -406,18 +552,15 @@ defineExpose({
             !readOnly &&
               $event.dataTransfer &&
               $event.dataTransfer.getData('text/plain') !== c.id &&
-              move(
-                $event.dataTransfer.getData('text/plain'),
-                model.components.indexOf(c),
-              )
+              move($event.dataTransfer.getData('text/plain'), visible.indexOf(c))
           "
         />
         <button
           v-if="!followup && !readOnly && missing && !atLimit"
           class="empty"
-          @click="choose(missing)"
+          @click="choose(missing.type)"
         >
-          ＋ 添加{{ types[missing].title }}
+          ＋ 添加{{ missing.name }}
         </button>
         <small v-else-if="!visible.length">此处尚无组件。</small>
       </TemplateDevice>
@@ -425,112 +568,19 @@ defineExpose({
       <small v-else-if="followup">本人可在工作台和匹配客户的聊天侧栏填写。自动填写仅在工作台进行。</small>
       <small v-else>示例数据，仅预览布局。运行时先开聊，再填入正文。</small>
     </section>
-    <aside class="panel asset-panel">
-      <template v-if="followup">
-        <h2>客户跟进</h2>
-        <label>
-          <input
-            type="checkbox"
-            :checked="automatic"
-            :disabled="readOnly"
-            @change="changeMode(($event.target as HTMLInputElement).checked)"
-          >
-          允许自动填写
-        </label>
-        <small v-if="automatic">创建任务时可选本人填写或由 Celt 自动填写示例内容并提交，不读取聊天记录。</small>
-        <small v-else>仅本人填写，无需主动作。</small>
-        <p
-          v-if="loading"
-          role="status"
-        >
-          正在读取业务接口…
-        </p>
-        <p
-          v-else-if="failed"
-          role="alert"
-        >
-          暂时无法读取业务接口。
-        </p>
-        <button
-          v-if="!loading"
-          class="text-action"
-          @click="emit('reload')"
-        >
-          刷新接口目录
-        </button>
-        <label>完成条件
-          <select
-            :value="model.completion?.button ?? ''"
-            :disabled="readOnly"
-            @change="complete(($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">选择提交按钮</option>
-            <option
-              v-for="item in submitButtons"
-              :key="item.id"
-              :value="item.id"
-            >
-              {{ item.label }} · 提交成功
-            </option>
-          </select>
-        </label>
-        <small>收到正式提交回执后进入下一位。保存草稿保留当前客户。</small>
+    <aside
+      :class="{ panel: !narrow }"
+      class="asset-panel properties-panel"
+    >
+      <template v-if="!active && !narrow">
+        <h2>组件属性</h2>
+        <small>从组件库添加或在页面中选择一个组件。</small>
       </template>
-      <template v-if="!followup || automatic">
-        <h2 class="pair">
-          主动作<TemplateIcon name="flow" />
-        </h2>
-        <select
-          v-model="model.mainAction"
-          aria-label="主动作"
-          :disabled="readOnly || binding"
-        >
-          <option :value="null">
-            选择主动作
-          </option>
-          <option
-            v-if="model.mainAction && !main"
-            :value="model.mainAction"
-          >
-            已关联主动作（详情不可见）
-          </option>
-          <option
-            v-for="a in candidates"
-            :key="a.id"
-            :value="{ id: a.id }"
-            :disabled="!!owner(a.id)"
-          >
-            {{ a.definition.name }}{{ !a.published ? "（草稿）" : "" }}{{ owner(a.id) ? " · 已绑定「" + owner(a.id)?.template.name + "」" : "" }}
-          </option>
-        </select>
-        <small v-if="!readOnly && !binding && !candidates.length">暂无兼容主动作，请先保存动作草稿或另存同类模板。</small>
-        <small v-else-if="!readOnly && !binding && busyActions.length">
-          每个主动作仅可绑定一个模板。如需复用，请将原模板另存为自己的副本。
-        </small>
-      </template>
-      <p
-        :class="problem ? 'warning' : 'match'"
-        role="status"
-      >
-        {{
-          problem ||
-            (followup ? "已核对接口、取值来源和完成条件" : "") ||
-            (main ? "2 个锚点均已匹配" : "发布时将核对主动作及锚点")
-        }}
-      </p>
-      <button
-        v-if="main"
-        class="text-action"
-        :disabled="!canOpen"
-        @click="emit('open', main.id)"
-      >
-        查看关联动作
-      </button>
       <button
         v-if="narrow && active"
         @click="drawer = true"
       >
-        配置{{ types[active.type].title }}
+        配置{{ meta?.name ?? "组件" }}
       </button>
       <component
         :is="narrow ? Dialog : 'div'"
@@ -539,7 +589,7 @@ defineExpose({
           narrow
             ? {
               visible: drawer,
-              header: types[active.type].title + '配置',
+              header: (meta?.name ?? '组件') + '配置',
               modal: true,
               draggable: false,
               class: 'asset-drawer',
@@ -551,20 +601,11 @@ defineExpose({
         <div class="asset-panel settings">
           <h2
             v-if="!narrow"
-            class="pair divider"
+            class="pair"
           >
-            {{ types[active.type].title }}配置<TemplateIcon
-              :name="active.type"
-            />
+            {{ meta?.name ?? "组件" }}配置<TemplateIcon :name="active.type" />
           </h2>
-          <div
-            v-if="!followup"
-            class="field"
-          >
-            数据来源<small>{{
-              fixed(active) ? "本轮企微绑定" : types[active.type].input
-            }}</small>
-          </div>
+          <small v-if="meta && !fixed(active) && active.type !== 'button'">{{ meta.description }}</small>
           <label class="field">{{
             active.type === "input" || active.type === "checkbox"
               ? fixed(active)
@@ -576,6 +617,19 @@ defineExpose({
             :readonly="readOnly"
             maxlength="128"
           ></label>
+          <label
+            v-if="followup && active.type === 'text'"
+            class="field"
+          >
+            固定文本
+            <textarea
+              v-model="active.content"
+              maxlength="1000"
+              rows="4"
+              :readonly="readOnly"
+              placeholder="填写要放入客户聊天输入框的文字"
+            />
+          </label>
           <label
             v-if="fixed(active) && active.type === 'input'"
             class="field"
@@ -604,42 +658,29 @@ defineExpose({
             必填
           </label>
           <ButtonBinding
-            v-if="followup && active.type === 'button'"
+            v-if="active.type === 'button'"
             :key="active.id"
             :item="active"
             :template="model"
             :operations="operations"
+            :components="components"
             :read-only="readOnly"
             @locate="locate"
           />
-          <label
-            v-else-if="active.type === 'button' && !fixed(active)"
-            class="field"
-          >按钮操作
-            <select
-              v-model="active.action"
-              :disabled="readOnly"
-            >
-              <option value="validate">检查必填项</option>
-              <option value="reset">清空附加字段</option>
-            </select>
-          </label>
           <div
-            v-if="types[active.type].hook || fixed(active)"
+            v-if="(!followup && defaults[active.type].hook) || fixed(active)"
             class="field"
           >
-            锚点标识<code>{{ types[active.type].hook || active.id }}</code>
+            锚点标识<code>{{ defaults[active.type].hook || active.id }}</code>
           </div>
-          <small v-if="fixed(active)">由终端填写并提交，保留“绑定码”和“提交”识别标识。</small>
-          <small v-else-if="binding && active.type !== 'button'">附加字段只在本页使用，保持选填以便终端自动提交。</small>
-          <small v-else-if="followup">组件标识 · {{ active.id
-          }}<template v-if="active.type !== 'button'">
-            ·
-            {{
-              referencesTo(model, active.id).join("、") || "仅本页使用"
-            }}</template></small>
-          <small v-else>{{ types[active.type].host }} ·
-            {{ types[active.type].result }}</small>
+          <small v-if="fixed(active)">本轮绑定码由当前会话核验。</small>
+          <small v-else-if="binding && active.type !== 'button'">附加字段仅供本页使用，保持选填。</small>
+          <small v-else-if="followup && active.type !== 'button'">
+            组件标识 · {{ active.id }}
+            <template v-if="referencesTo(model, active.id).length">
+              · 用于{{ referencesTo(model, active.id).join("、") }}
+            </template>
+          </small>
           <div
             v-if="!readOnly && !fixed(active)"
             class="actions"
@@ -681,11 +722,57 @@ defineExpose({
   />
 </template>
 <style scoped>
+.template-summary {
+  padding: var(--space-3) var(--space-4);
+}
+.properties {
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  align-items: end;
+}
+.properties .field {
+  flex: 1 1 auto;
+}
+.properties .main-action {
+  flex: 2 1 15rem;
+  max-inline-size: min(100%, var(--reading-width));
+}
+.properties .text-action,
+.properties .segments button,
+.template-grid .text-action {
+  padding-block: 0;
+  min-block-size: 0;
+}
+.properties .segments button {
+  min-block-size: var(--control-height);
+}
+.properties .pair {
+  flex-wrap: wrap;
+}
+.properties .field > label {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  gap: var(--space-2);
+}
+.properties .field input[type="checkbox"] {
+  width: auto;
+}
+.properties .warning {
+  flex: 1 1 13rem;
+}
+.stage-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .template-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.28fr);
   gap: var(--space-3);
-  align-items: stretch;
+  align-items: start;
 }
 .template-grid .panel {
   margin: 0;
@@ -731,26 +818,6 @@ button.component-choice {
   background: var(--color-action);
   color: var(--color-surface);
 }
-.example {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-1);
-  flex-wrap: wrap;
-  grid-column: 1/-1;
-  background: var(--color-surface-muted);
-  border-radius: var(--radius-control);
-  padding: var(--space-2);
-  color: var(--color-muted);
-  font-size: var(--text-small);
-  line-height: var(--line-heading);
-}
-.example span {
-  color: var(--color-action);
-}
-.component-choice[aria-pressed="true"] .example {
-  background: var(--color-surface);
-}
-.divider,
 .order {
   border-block-start: var(--line-thin) solid var(--color-line);
   padding-block-start: var(--space-4);
@@ -861,14 +928,15 @@ button.empty {
   .template-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .properties > * {
+    max-inline-size: 100%;
+    flex-basis: 100%;
+  }
   .order {
     display: none;
   }
   .component-list {
     grid-template-columns: 1fr 1fr;
-  }
-  .component-choice .example {
-    display: none;
   }
   .component-choice span small {
     font-size: var(--text-small);

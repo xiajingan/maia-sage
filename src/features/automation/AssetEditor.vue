@@ -86,10 +86,7 @@ const catalog=useWorkspaceRead<Awaited<ReturnType<AutomationApi["operations"]>>>
 function refreshCatalog(){
   return catalog.read((token,signal)=>assets.operations(token,workspaceId,signal));
 }
-watch(()=>template.value?.purpose,(purpose)=>{
-  if(purpose==="customer_followup")void refreshCatalog();
-  else catalog.clear();
-},{immediate:true});
+if (template.value) void refreshCatalog();
 const flow = computed({
   get: () => ("steps" in draft.value ? draft.value : undefined),
   set: (v) => {
@@ -605,22 +602,13 @@ function restore() {
             <small v-else-if="!flow.builtin && flow.environment === 'wecom'"> · 未关联执行模板</small>
           </div>
           <InlineName
-            v-if="flow"
+            v-if="flow || template"
             v-model="draft.name"
-            fallback="未命名动作"
-            label="动作名称"
+            :fallback="'未命名' + single"
+            :label="single + '名称'"
             :limit="128"
             :read-only="!editable || locked || !!preset"
           />
-          <input
-            v-else-if="!resource"
-            v-model="draft.name"
-            class="asset-name"
-            :aria-label="single + '名称'"
-            :placeholder="'请输入' + single + '名称'"
-            maxlength="128"
-            :readonly="!editable || locked || !!preset"
-          >
           <h2 v-else>
             {{ draft.name || "新建资源" }}
           </h2>
@@ -791,6 +779,7 @@ function restore() {
       v-model:selection="selection"
       :model-value="template"
       :can-choose-purpose="!record"
+      :components="catalog.result.value?.components ?? []"
       :operations="catalog.result.value?.operations??[]"
       :loading="catalog.busy.value"
       :failed="!!catalog.failure.value"
@@ -1079,10 +1068,6 @@ function restore() {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-}
-.asset-heading .asset-name {
-  font-size: var(--text-section);
-  font-weight: var(--weight-strong);
 }
 .asset-resource {
   padding: 0;

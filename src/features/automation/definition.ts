@@ -1,9 +1,11 @@
+import { pageComponents } from "./template-pages";
 import { followupIssue } from "./followup";
 import type {
   Asset,
   Definition,
   Template,
   Operation,
+  TemplateComponent,
 } from "../../api/automation";
 import type { Action, Resource } from "../actions/action-flow";
 import type { AssetKind } from "./route";
@@ -51,6 +53,7 @@ export function templateIssue(
   template: Template,
   compatible: boolean,
   operations: Operation[] = [],
+  catalog: TemplateComponent[] = [],
 ) {
   if (!template.name.trim()) return "请填写模板名称。";
   if (!template.mainAction && template.purpose !== "customer_followup")
@@ -61,8 +64,11 @@ export function templateIssue(
     template.components.length
   )
     return "组件标识不能重复。";
+  const sidebar = pageComponents(template.components, template.sidebarOrder);
+  if (template.sidebarOrder && sidebar === template.components)
+    return "侧边栏顺序不完整，请恢复跟随工作台。";
   if (template.purpose === "customer_followup")
-    return followupIssue(template, operations, compatible);
+    return followupIssue(template, operations, compatible, catalog);
   const binding = isBindingTemplate(template);
   for (const item of template.components) {
     if (item.type === "contact" || item.type === "text") {
@@ -84,6 +90,8 @@ export function templateIssue(
     const first = template.components[0],
       last = template.components.at(-1);
     if (
+      sidebar[0]?.id !== "code" ||
+      sidebar.at(-1)?.id !== "submit" ||
       first?.id !== "code" ||
       first.type !== "input" ||
       !first.required ||
@@ -147,7 +155,9 @@ export function taskAvailable(asset: Asset) {
   if (template.purpose === "customer_followup")
     return template.mode === "automatic"
       ? !!template.mainAction
-      : template.mode === "manual" && template.mainAction === null && asset.delivery === "none";
+      : template.mode === "manual" &&
+          template.mainAction === null &&
+          asset.delivery === "none";
   return !!template.mainAction && asset.delivery === "ready";
 }
 export function references(items: Asset[]) {

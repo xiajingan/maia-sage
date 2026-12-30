@@ -3,6 +3,7 @@ import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
 import { computed, ref } from "vue";
 import TemplateDevice from "./TemplateDevice.vue";
+import { pageComponents } from "./template-pages";
 import { isBindingTemplate } from "./definition";
 import BindingCodeForm from "../terminals/BindingCodeForm.vue";
 import AutomaticFollowup from "./AutomaticFollowup.vue";
@@ -24,6 +25,18 @@ function changeMode(value: string) {
   confirmed.value = false;
 }
 const scenario = ref("工作台");
+const sidebar = computed(() =>
+  pageComponents(props.template.components, props.template.sidebarOrder),
+);
+const items = computed(() =>
+  scenario.value === "侧边栏" ? sidebar.value : props.template.components,
+);
+const automaticInput = computed(
+  () =>
+    props.template.bindings
+      ?.find((b) => b.button === props.template.completion?.button)
+      ?.inputs.notes.split(".")[0],
+);
 const output = ref("");
 const index = ref(0);
 function resetFollowup(value: string) {
@@ -35,9 +48,17 @@ function resetFollowup(value: string) {
 function simulate(button: string, values: Map<string, string | boolean>) {
   const binding = props.template.bindings?.find((b) => b.button === button);
   if (!binding) return;
-  const value = values.get(binding.inputs.notes.split(".")[0]!) ?? "";
+  const [id, key] = binding.inputs.notes.split(".");
+  const item = props.template.components.find((c) => c.id === id);
+  const value =
+    key === "label"
+      ? item?.label
+      : key === "content"
+        ? item?.content
+        : (values.get(id!) ?? "");
   const done = props.template.completion?.button === button;
   const checked =
+    !!binding.inputs.needsFollowUp &&
     values.get(binding.inputs.needsFollowUp.split(".")[0]!) === true;
   if (typeof value !== "string" || (done && !value.trim())) {
     output.value = "请填写跟进内容。";
@@ -56,6 +77,9 @@ function simulate(button: string, values: Map<string, string | boolean>) {
 const actor = ref("本人");
 const phase = ref<"contact" | "text" | "report" | "timeout">("contact");
 const results = ref<string[]>([]);
+const inactive = computed(() =>
+  phase.value === "contact" ? "text" : "contact",
+);
 const target = computed(() => (results.value.length ? "B" : "A"));
 const component = computed(() =>
   props.template.components.find((c) => c.type === phase.value),
@@ -99,6 +123,17 @@ function advance() {
         >
           {{ label }}
         </button>
+        <button
+          v-for="label in ['工作台', '侧边栏']"
+          :key="label"
+          :aria-pressed="scenario === label"
+          @click="
+            scenario = label;
+            changeMode(bindingMode);
+          "
+        >
+          {{ label }}
+        </button>
         <button @click="changeMode(bindingMode)">
           重新开始
         </button>
@@ -106,7 +141,8 @@ function advance() {
       <section class="asset-panel preview">
         <TemplateDevice
           :name="template.name"
-          :host="bindingMode"
+          :host="scenario"
+          binding
         >
           <p
             v-if="confirmed"
@@ -119,7 +155,7 @@ function advance() {
             :key="run"
             v-model="code"
             :busy="false"
-            :components="template.components"
+            :components="items"
             :relogin="bindingMode === '重新核验'"
             @submit="confirmed = true"
           />
@@ -133,7 +169,7 @@ function advance() {
       <small>仅使用示例客户。不会写入真实记录。</small>
       <div class="actions">
         <button
-          v-for="mode in ['工作台', '聊天侧栏', '客户不符', '失去权限', 'Celt']"
+          v-for="mode in ['工作台', '侧边栏', '客户不符', '失去权限', 'Celt']"
           :key="mode"
           :aria-pressed="scenario === mode"
           @click="resetFollowup(mode)"
@@ -151,14 +187,17 @@ function advance() {
           :host="scenario"
         >
           <p v-if="scenario === '客户不符'">
-            请进入对应客户的聊天侧栏。
+            请进入对应客户的侧边栏。
           </p>
           <p v-else-if="scenario === '失去权限'">
             请重新验证账号权限。
           </p>
           <AutomaticFollowup
             v-else-if="scenario === 'Celt' && template.mode === 'automatic'"
-            model-value="【自动测试】示例回访"
+            model-value="【自动测试】示例跟进"
+            :items="template.components"
+            :input="automaticInput"
+            :completion="template.completion?.button"
             disabled
           />
           <p v-else-if="scenario === 'Celt'">
@@ -171,11 +210,40 @@ function advance() {
             <strong>当前客户 · {{ index ? "周宁" : "林晓" }}</strong>
             <TemplateFields
               :key="run + '-' + index"
-              :items="template.components"
+              :items="items"
               manual
               :completion="template.completion?.button"
               @invoke="simulate"
-            />
+            >
+              <template #contact="{ item }">
+                <button
+                  type="button"
+                  class="mobile-target"
+                  :disabled="scenario !== '工作台'"
+                  @click="output = '模拟打开客户会话'"
+                >
+                  <strong>{{ index ? "周宁" : "林晓" }}</strong><span>{{ item.label }}</span>
+                </button>
+              </template>
+              <template #text="{ item }">
+                <p class="mobile-message">
+                  {{ item.content }}
+                </p>
+                <button
+                  type="button"
+                  class="mobile-target"
+                  :disabled="scenario !== '侧边栏'"
+                  @click="output = '模拟填入聊天输入框，不发送消息'"
+                >
+                  {{ item.label }}
+                </button>
+                <small class="mobile-label">{{
+                  scenario === "侧边栏"
+                    ? "仅填入，不发送。"
+                    : "请到目标客户侧边栏填入。"
+                }}</small>
+              </template>
+            </TemplateFields>
           </template>
         </TemplateDevice>
       </div>
@@ -225,16 +293,30 @@ function advance() {
           </div>
         </template>
         <template v-else>
-          <small>{{ phase === "contact" ? "工作台" : "聊天侧栏" }} · 模拟目标
+          <small>{{ phase === "contact" ? "工作台" : "侧边栏" }} · 模拟目标
             {{ target }}</small>
           <TemplateDevice
             :name="template.name"
-            :host="phase === 'contact' ? '工作台' : '聊天侧栏'"
+            :host="phase === 'contact' ? '工作台' : '侧边栏'"
           >
             <TemplateFields
               :key="run + target + phase"
-              :items="template.components"
+              :items="phase === 'text' ? sidebar : template.components"
             >
+              <template #[inactive]>
+                <p
+                  v-if="phase === 'contact'"
+                  class="mobile-label"
+                >
+                  待发送正文 · 进入目标客户的侧边栏后可填入。
+                </p>
+                <p
+                  v-else
+                  class="mobile-target"
+                >
+                  <strong>{{ target === "B" ? "周宁" : "林晓" }}</strong>
+                </p>
+              </template>
               <template #[phase]>
                 <TemplateSample
                   v-if="component"

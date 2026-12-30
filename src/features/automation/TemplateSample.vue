@@ -22,7 +22,7 @@ defineProps<{
       v-if="item.type === 'contact' || item.type === 'text'"
       class="sample-label"
     ><TemplateIcon :name="item.type" />{{
-      item.type === "contact" ? "目标联系人" : "待发送正文"
+      item.type === "contact" ? "目标联系人" : item.content !== undefined ? "固定文本" : "待发送正文"
     }}</span>
     <template v-if="item.type === 'input'">
       <span>{{ relogin && item.reloginLabel ? item.reloginLabel : item.label
@@ -59,7 +59,7 @@ defineProps<{
       <span>{{ item.label || "请设置按钮名称" }} ›</span>
     </span>
     <template v-else>
-      <span class="mobile-message">你好，祝你今天工作顺利！</span>
+      <span class="mobile-message">{{ item.content === undefined ? "你好，祝你今天工作顺利！" : item.content || "请配置固定文本" }}</span>
       <span class="mobile-primary">{{ item.label || "请设置按钮名称" }}</span>
     </template>
   </button>

@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import "../../styles/wecom-mobile.css";
 import { computed } from "vue";
-const props = defineProps<{ name: string; host: string }>();
-const binding = computed(
-  () => props.host === "首次绑定" || props.host === "重新核验",
-);
+const props = defineProps<{ name: string; host: string; binding?: boolean }>();
+const binding = computed(() => !!props.binding);
 </script>
 <template>
   <div class="phone">
@@ -43,7 +41,7 @@ const binding = computed(
       </svg>
     </div>
     <div class="host">
-      <span aria-hidden="true">‹</span><strong>{{ host === "完整页面" ? "当前执行" : host }}</strong><span aria-hidden="true">•••</span>
+      <span aria-hidden="true">‹</span><strong>{{ host }}</strong><span aria-hidden="true">•••</span>
     </div>
     <div
       class="screen"
@@ -60,7 +58,7 @@ const binding = computed(
           <strong>{{ name || "未命名模板" }}</strong><span class="mobile-stage">{{
             host === "工作台"
               ? "准备执行"
-              : host === "聊天侧栏"
+              : host === "侧边栏"
                 ? "执行中"
                 : "布局预览"
           }}</span>

@@ -4,7 +4,7 @@ import { renderToString } from "vue/server-renderer";
 import TaskExecutionPage from "../src/features/tasks/TaskExecutionPage.vue";
 import { ApiFailure } from "../src/auth/session";
 import type { TaskExecutionApi } from "../src/api/mud";
-import type { Operation } from "../src/api/automation";
+import { components, operations } from "./fixtures/template-catalog";
 import {
   taskAvailable,
   templateIssue,
@@ -21,24 +21,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-const operations: Operation[] = ["save", "submit"].map((op) => ({
-  id: op === "save" ? "mint.followup.save" : "mint.followup.submit",
-  name: op,
-  effect: op,
-  modes: ["manual"],
-  purpose: "customer_followup",
-  inputs: [
-    { key: "notes", type: "string", name: "跟进内容", required: true },
-    {
-      key: "needsFollowUp",
-      type: "boolean",
-      name: "是否后续跟进",
-      required: true,
-    },
-  ],
-  receipt: op === "save" ? "followup.saved" : "followup.submitted",
-  eligibleForCompletion: op === "submit",
-}));
 test("已发布的本人填写模板无需签名，草稿与未签名的单聊不可执行", () => {
   const template = followupTemplate("客户跟进记录");
   const asset = {
@@ -58,9 +40,9 @@ test("已发布的本人填写模板无需签名，草稿与未签名的单聊�
   } as const;
   expect(taskAvailable({ ...asset, sharedUserIds: [] })).toBe(true);
   const automatic = { ...template, mode: "automatic" as const, mainAction: { id: "35" } };
-  expect(templateIssue(automatic, true, operations)).toBe("");
-  expect(templateIssue(automatic, false, operations)).toContain("主动作");
-  expect(templateIssue({ ...automatic, mainAction: null }, true, operations)).toContain("主动作");
+  expect(templateIssue(automatic, true, operations, components)).toBe("");
+  expect(templateIssue(automatic, false, operations, components)).toContain("主动作");
+  expect(templateIssue({ ...automatic, mainAction: null }, true, operations, components)).toContain("主动作");
   expect(taskAvailable({ ...asset, definition: automatic, delivery: "ready", sharedUserIds: [] })).toBe(true);
   expect(taskAvailable({ ...asset, definition: automatic, sharedUserIds: [] })).toBe(true);
   expect(taskAvailable({ ...asset, hasDraft: true, sharedUserIds: [] })).toBe(false);
@@ -92,13 +74,13 @@ test("TC-SAGE-017 按 ID 引用已授权的接口，保存与提交共享同一�
     { id: "mint.followup.submit" },
   ]);
   for (const component of template.components) expect(component).not.toHaveProperty("version");
-  const check = () => templateIssue(template, false, operations);
+  const check = () => templateIssue(template, false, operations, components);
   template.components.reverse();
   expect(check()).toBe("");
-  expect(templateIssue(template, false, operations.slice(1))).toContain(
+  expect(templateIssue(template, false, operations.slice(1),components)).toContain(
     "不可用",
   );
-  expect(sources(template, "boolean").map((s) => s.path)).toEqual([
+  expect(sources(template, "boolean", components).map((s) => s.path)).toEqual([
     "follow.checked",
   ]);
   template.completion!.button = "save";
@@ -116,6 +98,32 @@ test("TC-SAGE-017 按 ID 引用已授权的接口，保存与提交共享同一�
   removeReferences(template, "submit");
   expect(template.completion).toBeUndefined();
 });
+test("人工模板可映射固定内容、组件名和不映射选填参数。自动模板仅接受真实输入和勾选状态", () => {
+  const template = followupTemplate("客户跟进记录");
+  template.components.push(
+    { id: "contact", type: "contact", label: "打开" },
+    { id: "text", type: "text", label: "问候", content: "下周再联系" },
+    { id: "text2", type: "text", label: "通知", content: "请查收" },
+  );
+  const check = () => templateIssue(template, true, operations, components);
+  for (const b of template.bindings!) {
+    b.inputs.notes = "text2.content";
+    delete b.inputs.needsFollowUp;
+  }
+  expect(check()).toBe("");
+  for (const b of template.bindings!) b.inputs.notes = "contact.label";
+  expect(check()).toBe("");
+  expect(referencesTo(template, "contact")).toEqual(["保存草稿","提交并完成"]);
+  template.mode = "automatic";
+  template.mainAction = { id: "35" };
+  expect(check()).toContain("输入框");
+  for (const b of template.bindings!) b.inputs.notes = "notes.value";
+  expect(check()).toContain("勾选状态");
+  for (const b of template.bindings!) b.inputs.needsFollowUp = "follow.checked";
+  expect(check()).toBe("");
+  expect(sources(template, "string", components).map(s => s.path)).toEqual(["notes.value"]);
+});
+
 type Read = TaskExecutionApi["getWecomTaskExecution"];
 type View = Awaited<ReturnType<Read>>;
 type Form = NonNullable<View["currentForm"]>;
