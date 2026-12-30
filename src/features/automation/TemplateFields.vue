@@ -5,6 +5,7 @@ const props = defineProps<{
   items: Readonly<Template["components"]>;
   disabled?: boolean;
   binding?: boolean;
+  passive?: boolean;
   manual?: boolean;
   completion?: string;
 }>();
@@ -65,10 +66,12 @@ function reset() {
     <slot
       v-if="item.type === 'contact'"
       name="contact"
+      :item="item"
     />
     <slot
       v-else-if="item.type === 'text'"
       name="text"
+      :item="item"
     />
     <label
       v-else-if="item.type === 'input' || item.type === 'checkbox'"
@@ -87,6 +90,7 @@ function reset() {
       <span>{{ item.label }}<small v-if="item.required">（必填）</small></span>
       <textarea
         v-if="manual && item.type === 'input'"
+        :aria-label="passive ? '仅人工填写 · ' + item.label : undefined"
         rows="5"
         maxlength="2000"
         :placeholder="item.placeholder"
@@ -124,6 +128,7 @@ function reset() {
       class="local-action"
       :class="{ 'primary mobile-primary': item.id === completion }"
       :disabled="disabled"
+      :aria-label="passive ? '仅人工操作 · ' + item.label : undefined"
       @click="validate(item.id)"
     >
       {{ item.label }}
@@ -134,7 +139,7 @@ function reset() {
           (item.action === 'validate' || item.action === 'reset')
       "
       type="button"
-      :aria-label="binding ? '本地操作 · ' + item.label : undefined"
+      :aria-label="binding || passive ? '本地操作 · ' + item.label : undefined"
       class="local-action"
       :disabled="disabled"
       @click="item.action === 'validate' ? validate() : reset()"

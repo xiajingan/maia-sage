@@ -478,6 +478,9 @@ onMounted(() => {
           </p>
           <AutomaticFollowup
             v-if="automatic"
+            :items="template.components"
+            :input="template.bindings?.find(b => b.button === template?.completion?.button)?.inputs.notes.split('.')[0]"
+            :completion="template.completion?.button"
             model-value="【自动测试】示例回访"
             disabled
           />
@@ -488,22 +491,17 @@ onMounted(() => {
             :completion="template.completion?.button"
             :disabled="followup"
           >
-            <template #contact>
+            <template #contact="{ item }">
               <p class="message">
                 {{ recipients[0]?.label }}
               </p>
-              <small>{{
-                template.components.find((item) => item.type === "contact")
-                  ?.label
-              }}</small>
+              <small>{{ item.label }}</small>
             </template>
-            <template #text>
+            <template #text="{ item }">
               <p class="message">
-                {{ preview.text }}
+                {{ followup ? item.content : preview.text }}
               </p>
-              <small>{{
-                template.components.find((item) => item.type === "text")?.label
-              }}</small>
+              <small>{{ item.label }}</small>
             </template>
           </TemplateFields>
         </section>

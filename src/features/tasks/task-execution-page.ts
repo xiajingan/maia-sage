@@ -56,7 +56,7 @@ export function createTaskExecutionPage(
   const followup = followupPage(
     context,
     api.invokeTemplateOperation,
-    adapter.inspect,
+    adapter,
     () => {
       if (foreground && !stopped) void refresh();
     },
@@ -212,7 +212,7 @@ export function createTaskExecutionPage(
             }
             followup.receive(checked.currentForm, config);
           }
-        } else followup.receive(currentForm);
+        } else followup.receive(currentForm, view.hostConfig);
         phase.value = "form";
         return;
       }

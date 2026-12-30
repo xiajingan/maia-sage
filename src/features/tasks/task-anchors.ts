@@ -2,10 +2,14 @@ import type { TaskExecutionApi } from "../../api/mud";
 
 type Handoff = Pick<TaskExecutionApi, "launchWecomTaskStep" | "confirmWecomTaskStep">;
 type Task = NonNullable<Awaited<ReturnType<TaskExecutionApi["getWecomTaskExecution"]>>["currentTask"]>;
-type Launch = Awaited<ReturnType<Handoff["launchWecomTaskStep"]>>["launch"];
+type View = Awaited<ReturnType<TaskExecutionApi["getWecomTaskExecution"]>>;
+type Target = NonNullable<View["hostConfig"]> & {
+  recipientKind: "external" | "internal";
+  recipientRef: string;
+};
 export type AnchorId = Parameters<Handoff["launchWecomTaskStep"]>[0]["step"];
 export type TaskHost = "workbench" | "sidebar" | "different_chat" | "member_unverified" | "other";
-export type ApplyAnchor = (launch: Launch, signal: AbortSignal, id: AnchorId,
+export type ApplyAnchor = (launch: Target, signal: AbortSignal, id: AnchorId,
   text: string, dispatch: () => void) => Promise<void>;
 
 type Anchor = {

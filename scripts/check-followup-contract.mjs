@@ -41,6 +41,11 @@ app.setErrorHandler((error, req, reply) => {
 });
 const origin = "https://ui.invalid";
 const definition = { ...followupTemplate(), mode: "manual", mainAction: null };
+definition.components.push(
+  { id: "customer", type: "contact", version: 1, label: "联系客户" },
+  { id: "reply", type: "text", version: 1, label: "填入问候", content: "您好，方便通话吗？" },
+);
+definition.sidebarOrder = definition.components.map(c => c.id).reverse();
 const item = {
   taskId: "901",
   executionId: "902",
@@ -181,7 +186,7 @@ const account = createWecomAccountService({
       );
       const submit = mapping.operation.id === "mint.followup.submit";
       draft = {
-        ...mapFollowup(mapping.inputs, body.values, submit),
+        ...mapFollowup(mapping.inputs, body.values, submit, definition.components),
         recordRevision: draft.recordRevision + 1,
       };
       writes.push(scope.host);
@@ -281,7 +286,10 @@ try {
   const legacy = await login("/task-execution");
   assert(!(await legacy.current()).currentForm.enabled);
   assert((await legacy.current(item.recipientRef)).currentForm.enabled);
-  const first = (await desk.current()).currentForm;
+  const firstView = await desk.current();
+  assert(firstView.hostConfig);
+  const first = firstView.currentForm;
+  assert.deepEqual(first.components, definition.components);
   assert(first.enabled);
   assert.equal(first.mode, "manual");
   const values = {
@@ -300,6 +308,7 @@ try {
   assert.deepEqual(wrong.currentForm.values, {});
   const next = (await side.current(item.recipientRef)).currentForm;
   assert(next.enabled);
+  assert.deepEqual(next.components, definition.components.toReversed());
   assert.deepEqual(next.values, values);
   const submit = {
     buttonId: "submit",
@@ -337,6 +346,17 @@ try {
   });
   assert.equal(malformed.response.status, 400, "boolean must be strict");
   assert.equal(writes.length, 2);
+  for (const source of ["content", "label"]) {
+    for (const binding of definition.bindings)
+      binding.inputs = { notes: "reply." + source };
+    const fixed = (await desk.current()).currentForm;
+    assert.deepEqual(fixed.values, {});
+    assert.deepEqual(fixed.buttons.map(button => button.sources), [[], []]);
+    const response = await desk.invoke(fixed, { buttonId: "submit", values: {} });
+    assert.equal(response.data?.receipt, "followup.submitted");
+    assert.equal(draft.notes, definition.components.at(-1)[source]);
+    assert.equal(draft.needsFollowUp, false);
+  }
   console.log(
     "Sage SDK 对接 Mud Fastify 和 Mint 字段映射通过。合成会话覆盖双端 Cookie、CSRF、宿主、客户和严格布尔值。",
   );

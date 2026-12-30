@@ -174,7 +174,8 @@ try {
           if(currentForm){
             const sidebar=executionPages.at(-1)==="/account/exec/";
             const verified=!sidebar||body.sidebarRecipient===currentForm.recipientRef;
-            return route.fulfill({json:{account,currentTask:null,...(sidebar&&{hostConfig}),currentForm:verified?currentForm:{...currentForm,enabled:false,values:{},waitingReason:"wrong_host"}}});
+            const scoped=sidebar?{...currentForm,components:currentForm.components.toReversed()}:currentForm;
+            return route.fulfill({json:{account,currentTask:null,hostConfig,currentForm:verified?scoped:{...scoped,enabled:false,values:{},waitingReason:"wrong_host"}}});
           }
           if (reloginPending) {
             verificationReads++;
@@ -199,7 +200,8 @@ try {
           assert.equal(body.recordRevision,currentForm.recordRevision);
           assert.equal(body.sidebarRecipient,headers["x-maia-wecom-page"]==="/account/exec/"?currentForm.recipientRef:undefined);
           assert.equal(body.operation,undefined);
-          assert.equal(body.values.follow.checked,false);
+          if(currentForm.executionId==="904")assert.deepEqual(body.values,{});
+          else assert.equal(body.values.follow.checked,false);
           formCalls.push(body);
           const recordRevision=++currentForm.recordRevision;
           currentForm.values=body.values;
@@ -280,6 +282,7 @@ try {
   await expect(open).toHaveAttribute("data-component-id", contact.componentId);
   assert.equal(await page.evaluate(() => typeof globalThis.wx), "undefined", "open button precedes JSSDK");
   await expect(open).toBeInViewport();
+  await expect(page.getByText("进入目标客户的聊天侧栏后可填入。")).toBeVisible();
   assert.deepEqual(executionPages.slice(2).sort(), ["/account", "/account/exec/"]);
   task = null;
   await sidebar.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
@@ -628,6 +631,8 @@ try {
     mode:"manual",taskId:"901",executionId:"902",viewRevision:1,recordRevision:0,recipient:"客户甲",recipientRef:"customer-a",
     name:"填写回访",values:{},enabled:true,csrfToken:"a".repeat(64),
     components:[
+      {id:"target",type:"contact",version:1,label:"打开客户会话"},
+      {id:"message",type:"text",version:1,label:"填入问候",content:"您好，方便聊两句吗？"},
       {id:"notes",type:"input",version:1,label:"跟进内容",required:true},
       {id:"follow",type:"checkbox",version:1,label:"后续跟进"},
       {id:"save",type:"button",version:1,label:"保存草稿",action:"invoke"},
@@ -644,6 +649,18 @@ try {
   currentError = undefined;
   const automaticForm = {...currentForm,mode:"automatic",executionId:"903"};
   const notes=doc=>doc.getByRole("textbox",{name:/跟进内容/});
+  const beforeChat=[launches.length,confirmations.length];
+  const sdkWrites=doc=>doc.evaluate(()=>globalThis.sdkWrites);
+  const peerFill=peer.getByRole("button",{name:"填入问候",exact:true});
+  await expect(page.getByText("您好，方便聊两句吗？")).toBeVisible();
+  await expect(button("填入问候")).toBeDisabled();
+  await expect(peer.getByText("您好，方便聊两句吗？")).toHaveCount(0);
+  await expect(page.locator("article[aria-label='客户跟进记录'] button").first()).toContainText("打开客户会话");
+  assert.deepEqual(await sdkWrites(page),[]);
+  await page.getByRole("button",{name:/打开客户会话/}).click();
+  await expect.poll(()=>sdkWrites(page)).toEqual(["customer-a"]);
+  await expect(page.getByRole("status")).toHaveText("已打开客户会话。");
+  assert.equal(formCalls.length,0);
   await notes(page).fill("下周回访");
   await button("保存草稿").click();
   await expect(page.getByRole("status")).toContainText("草稿已保存");
@@ -652,6 +669,20 @@ try {
   await peer.evaluate(()=>{globalThis.customer="customer-a";});
   await peer.getByRole("button",{name:"刷新当前任务"}).click();
   await expect(notes(peer)).toHaveValue("下周回访");
+  await expect(peer.locator("article[aria-label='客户跟进记录'] button").first()).toHaveText("提交并完成");
+  await expect(peer.getByRole("button",{name:/打开客户会话/})).toBeDisabled();
+  await expect(peerFill).toBeEnabled();
+  await peerFill.evaluate(button=>{globalThis.customer="customer-other";button.click();});
+  await expect(peer.getByText("请进入对应客户的聊天侧栏。")).toBeVisible();
+  assert.deepEqual(await sdkWrites(peer),[]);
+  await peer.evaluate(()=>{globalThis.customer="customer-a";});
+  await peer.getByRole("button",{name:"刷新当前任务"}).click();
+  await peerFill.evaluate(button=>{button.click();button.click();});
+  await expect.poll(()=>sdkWrites(peer)).toEqual(["您好，方便聊两句吗？"]);
+  await expect(peer.getByRole("status")).toHaveText("已填入聊天框，请自行确认发送。");
+  await expect(notes(peer)).toHaveValue("下周回访");
+  assert.equal(formCalls.length,1);
+  assert.deepEqual([launches.length,confirmations.length],beforeChat);
   await notes(page).fill("尚未保存");
   await notes(peer).fill("更新回访时间");
   await peer.getByRole("button",{name:"保存草稿"}).click();
@@ -668,8 +699,10 @@ try {
   const automaticGroup = page.getByRole("group",{name:"自动跟进执行 903",exact:true});
   const automaticSubmit = automaticGroup.getByRole("button",{name:"自动提交跟进记录",exact:true});
   await expect(automaticSubmit).toBeDisabled();
-  await expect(button("保存草稿")).toHaveCount(0);
-  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(automaticGroup.getByRole("button",{name:/保存草稿/})).toBeDisabled();
+  await expect(page.getByRole("checkbox")).toBeDisabled();
+  await expect(automaticGroup.getByText("您好，方便聊两句吗？")).toBeVisible();
+  await expect(automaticGroup.locator("button:enabled")).toHaveCount(0);
   await peer.getByRole("button",{name:"刷新当前任务"}).click();
   await expect(peer.getByText("由 Celt 在工作台处理，请等待任务更新。")).toBeVisible();
   await expect(notes(peer)).toHaveCount(0);
@@ -678,6 +711,16 @@ try {
   for(const doc of docs) await expect(idle(doc)).toBeVisible({timeout:6500});
   assert.deepEqual(formCalls.at(-1).values,{notes:{value:"【自动测试】客户甲示例"},follow:{checked:false}});
   assert.equal(bundleRequests,scriptCount);
+  // A static mapping is resolved on the server. The browser sends no label or text.
+  currentForm = {...automaticForm,mode:"manual",executionId:"904",
+    components:automaticForm.components.filter(c=>["message","submit"].includes(c.id)),
+    buttons:[{button:"submit",sources:[],completes:true}]};
+  await button("刷新当前任务").click();
+  await button("提交并完成").click();
+  await expect(idle(page)).toBeVisible({timeout:6500});
+  assert.equal(formCalls.at(-1).executionId,"904");
+  assert.deepEqual(formCalls.at(-1).values,{});
+  assert.deepEqual(await sdkWrites(page),["customer-a"]);
   // Both hosts complete distinct, simultaneous provider round trips.
   returnedPaths.clear();
   const initial = authorizations.length;

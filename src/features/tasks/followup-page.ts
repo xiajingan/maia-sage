@@ -1,5 +1,7 @@
 import { computed, ref, shallowRef } from "vue";
 import type { TaskExecutionApi } from "../../api/mud";
+import type { ApplyAnchor } from "./task-anchors";
+import { TaskSdkFailure } from "./task-host";
 import { ApiFailure } from "../../auth/session";
 type View = Awaited<ReturnType<TaskExecutionApi["getWecomTaskExecution"]>>;
 type Form = NonNullable<View["currentForm"]>;
@@ -60,7 +62,7 @@ function collect(form: Form, buttonId: string, fields: Fields) {
 export function followupPage(
   context: string,
   invoke: Invoke | undefined,
-  inspect: HostCheck | undefined,
+  adapter: { inspect?: HostCheck; apply: ApplyAnchor; sidebar?: boolean },
   refresh: () => void,
   deny: () => void,
 ) {
@@ -85,8 +87,10 @@ export function followupPage(
     () => form.value?.buttons.find((b) => b.completes)?.button,
   );
   const automaticInput = computed(() =>
-    form.value?.buttons.find((b) => b.completes)?.sources
-      .find((source) => source.endsWith(".value"))?.slice(0, -6),
+    form.value?.buttons
+      .find((b) => b.completes)
+      ?.sources.find((source) => source.endsWith(".value"))
+      ?.slice(0, -6),
   );
   const automaticNotes = computed({
     get: () => String(fields.value.get(automaticInput.value ?? "") ?? ""),
@@ -96,7 +100,8 @@ export function followupPage(
       edit();
     },
   });
-  let signature: View["hostConfig"];
+  const signature = shallowRef<View["hostConfig"]>();
+  const chatBusy = ref(false);
   let write: AbortController | undefined;
   let dirty = false;
   // The proof is scoped to the original view revision. Never replay another
@@ -110,7 +115,8 @@ export function followupPage(
   function clear() {
     write?.abort();
     write = undefined;
-    signature = undefined;
+    signature.value = undefined;
+    chatBusy.value = false;
     form.value = undefined;
     fields.value.clear();
     dirty = false;
@@ -151,7 +157,7 @@ export function followupPage(
         message.value = "记录已更新，请核对后继续。";
       } else fields.value = restore(next);
     }
-    signature = hostConfig;
+    signature.value = hostConfig;
     form.value = next;
   }
   function resolve(keep: boolean) {
@@ -166,6 +172,82 @@ export function followupPage(
   function edit() {
     dirty = true;
     message.value = "";
+  }
+  // These helpers never call the send-task handoff or complete a form.
+  function guidance(id: string) {
+    const current = form.value;
+    const item = current?.components.find((c) => c.id === id);
+    if (!current || current.mode !== "manual" || !item)
+      return "此项仅供本人填写时使用。";
+    if (item.type === "contact" && adapter.sidebar)
+      return "已打开当前客户会话。";
+    if (item.type === "text") {
+      if (!item.content?.trim()) return "此模板缺少聊天内容。";
+      if (!adapter.sidebar) return "在当前客户的聊天侧栏中可填入。";
+    } else if (item.type !== "contact") return "此组件不支持打开会话。";
+    if (!signature.value || signature.value.expiresAt <= Date.now())
+      return "暂时无法使用企微能力，请刷新后再试。";
+    return "";
+  }
+  async function useChat(id: string) {
+    const current = form.value;
+    const config = signature.value;
+    const item = current?.components.find((c) => c.id === id);
+    if (!current || !config || !item || locked.value || guidance(id)) return;
+    const draft = item.type === "text";
+    const request = new AbortController();
+    write = request;
+    busy.value = true;
+    chatBusy.value = true;
+    message.value = "";
+    let dispatched = false;
+    try {
+      await adapter.apply(
+        {
+          ...config,
+          recipientKind: "external",
+          recipientRef: current.recipientRef,
+        },
+        request.signal,
+        draft ? "sidebar_draft" : "open_chat",
+        draft ? (item.content ?? "") : "",
+        () => {
+          request.signal.throwIfAborted();
+          const latest = form.value;
+          if (
+            dispatched ||
+            paused.value ||
+            conflict.value ||
+            !latest?.enabled ||
+            !sameForm(current, latest) ||
+            latest.viewRevision !== current.viewRevision
+          )
+            throw new TaskSdkFailure("当前任务已变化，请核对后再试。");
+          dispatched = true;
+        },
+      );
+      if (dispatched && !request.signal.aborted)
+        message.value = draft
+          ? "已填入聊天框，请自行确认发送。"
+          : "已打开客户会话。";
+    } catch (error) {
+      if (request.signal.aborted) return;
+      message.value = dispatched
+        ? "操作结果待核对，请先查看聊天窗口。"
+        : error instanceof TaskSdkFailure
+          ? error.message
+          : "企微暂时不可用，请稍后再试。";
+      if (adapter.sidebar && !dispatched) {
+        paused.value = true;
+        refresh();
+      }
+    } finally {
+      if (write === request) {
+        write = undefined;
+        chatBusy.value = false;
+        busy.value = false;
+      }
+    }
   }
   async function submit(buttonId: string, recover = false) {
     const current = form.value;
@@ -193,7 +275,7 @@ export function followupPage(
       buttonId,
       requestId: globalThis.crypto.randomUUID(),
       values,
-      ...(signature && { sidebarRecipient: current.recipientRef }),
+      ...(adapter.sidebar && { sidebarRecipient: current.recipientRef }),
     };
     busy.value = true;
     const request = new AbortController();
@@ -201,8 +283,14 @@ export function followupPage(
     const { signal } = request;
     let sent = false;
     try {
-      if (signature) {
-        const host = await inspect?.(signature, signal, current.recipientRef);
+      if (adapter.sidebar) {
+        const host =
+          signature.value &&
+          (await adapter.inspect?.(
+            signature.value,
+            signal,
+            current.recipientRef,
+          ));
         if (signal.aborted || paused.value) return;
         if (host !== "sidebar") {
           clear();
@@ -252,7 +340,10 @@ export function followupPage(
       if (status === 409) {
         forgetRequest();
         conflict.value = true;
-        message.value = current.mode === "automatic" ? "自动提交已暂停，请核对任务结果。" : "当前记录或任务已变化，请核对最新内容。";
+        message.value =
+          current.mode === "automatic"
+            ? "自动提交已暂停，请核对任务结果。"
+            : "当前记录或任务已变化，请核对最新内容。";
       } else if (status === 400 || status === 422) {
         forgetRequest();
         message.value = "跟进内容未通过检查，请核对后再试。";
@@ -281,6 +372,9 @@ export function followupPage(
     completion,
     automaticNotes,
     automaticInput,
+    chatBusy,
+    guidance,
+    useChat,
     clear,
     receive,
     resolve,

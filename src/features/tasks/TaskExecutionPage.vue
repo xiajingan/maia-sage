@@ -98,7 +98,10 @@ const guidance = computed(() => {
           }}
         </p>
         <template v-else>
-          <p class="mobile-target">
+          <p
+            v-if="automatic || !form.components.some(c => c.type === 'contact')"
+            class="mobile-target"
+          >
             当前客户 · <strong>{{ form.recipient }}</strong>
           </p>
           <div
@@ -109,6 +112,9 @@ const guidance = computed(() => {
           >
             <AutomaticFollowup
               v-model="followup.automaticNotes.value"
+              :items="form.components"
+              :input="followup.automaticInput.value"
+              :completion="followup.completion.value"
               :disabled="followup.locked.value"
               @submit="followup.submit(followup.completion.value)"
             />
@@ -123,13 +129,47 @@ const guidance = computed(() => {
             :disabled="followup.locked.value"
             @edit="followup.edit"
             @invoke="followup.submit($event)"
-          />
+          >
+            <template #contact="{ item }">
+              <button
+                type="button"
+                class="mobile-target"
+                :disabled="followup.locked.value || !!followup.guidance(item.id)"
+                @click="followup.useChat(item.id)"
+              >
+                <strong>{{ form.recipient }}</strong>
+                <span class="followup-label">{{ item.label }}</span>
+              </button>
+              <small
+                v-if="followup.guidance(item.id)"
+                class="mobile-label"
+              >
+                {{ followup.guidance(item.id) }}
+              </small>
+            </template>
+            <template #text="{ item }">
+              <p class="mobile-message">
+                {{ item.content }}
+              </p>
+              <button
+                type="button"
+                class="mobile-target"
+                :disabled="followup.locked.value || !!followup.guidance(item.id)"
+                @click="followup.useChat(item.id)"
+              >
+                {{ item.label }}
+              </button>
+              <small class="mobile-label">
+                {{ followup.guidance(item.id) || "仅填入聊天框，发送由你确认。" }}
+              </small>
+            </template>
+          </TemplateFields>
           <p
             role="status"
             class="mobile-label mobile-hint"
           >
             {{
-              followup.busy.value ? "正在核对写入结果…" : followup.message.value
+              followup.chatBusy.value ? "正在连接企微…" : followup.busy.value ? "正在核对写入结果…" : followup.message.value
             }}
           </p>
           <template v-if="!automatic && followup.conflict.value">
@@ -213,10 +253,16 @@ const guidance = computed(() => {
             </p>
           </template>
           <template #text>
-            <template v-if="task.stage === 'running' && task.text">
-              <p class="mobile-label mobile-field-title">
-                待发送正文
-              </p>
+            <p class="mobile-label mobile-field-title">
+              待发送正文
+            </p>
+            <p
+              v-if="task.stage !== 'running' || !task.text"
+              class="mobile-label"
+            >
+              进入目标客户的聊天侧栏后可填入。
+            </p>
+            <template v-else>
               <p class="mobile-message">
                 {{ task.text }}
               </p>
@@ -254,3 +300,9 @@ const guidance = computed(() => {
     </main>
   </div>
 </template>
+<style scoped>
+.mobile-task button.mobile-target .followup-label {
+  flex-shrink: 1;
+  overflow-wrap: anywhere;
+}
+</style>
