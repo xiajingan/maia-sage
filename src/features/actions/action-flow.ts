@@ -22,6 +22,7 @@ import {
   retryable,
 } from "./work-labels";
 
+import { controlLabels } from "../automation/template-bindings";
 import { settingIssues } from "./step-settings";
 import { computed, ref, type Ref } from "vue";
 import type { ListWorkOperationsResponse } from "maia-mud-client";
@@ -77,6 +78,7 @@ export function useActionFlow(
   operations: () => Operation[],
   resources: () => Resource[],
   fragments: () => Action[] = () => [],
+  controls: () => Record<string, string> = () => controlLabels(flow.value, []),
 ) {
   function operation(type: string) {
     const op = operations().find(
@@ -84,15 +86,6 @@ export function useActionFlow(
     );
     if (!op) return;
     const { kind, builtin } = flow.value;
-    const controls: Record<string, string[]> = {
-      bind: ["code", "relogin", "reauth", "home"],
-      send: ["task", "chat", "sidebar_chat", "sidebar_app", "fill"],
-      exit_preview: ["profile_control", "settings_control", "sign_out_control"],
-      exit: ["sign_out_control", "confirm_sign_out_control"],
-      ordinary: [
-        flow.value.environment === "windows" ? "editor" : "workbench_tab",
-      ],
-    };
     function select(key: string, allowed: (value: string) => boolean) {
       const field = op?.inputs[key];
       if (!field?.enum || !op) return op;
@@ -106,13 +99,11 @@ export function useActionFlow(
     }
     if (type === "select_window")
       return select("app_ref", (v) => (v === "editor") === (flow.value.environment === "windows"));
-    if (type === "uia_locate" && kind === "sub_action")
-      return select("control", (v) => (v === "editor") === (flow.value.environment === "windows"));
+    if (type === "uia_locate") {
+      const allowed = controls();
+      return select("control", (value) => Object.hasOwn(allowed, value));
+    }
     if (kind === "sub_action") return op;
-    if (type === "uia_locate")
-      return select("control", (v) =>
-        controls[builtin ?? "ordinary"]!.includes(v),
-      );
     if (type === "verify_value")
       return select(
         "source",
@@ -302,7 +293,8 @@ export function useActionFlow(
     if (
       kind !== "condition" &&
       kind !== "action_ref" &&
-      (!action?.available || !matchesEntry(action, flow.value))
+      (!action?.available || !matchesEntry(action, flow.value) ||
+        (type === "uia_locate" && !action.inputs.control?.enum?.length))
     )
       return;
     const id =
@@ -402,7 +394,7 @@ export function useActionFlow(
       ...flow.value,
       steps: JSON.parse(JSON.stringify(flow.value.steps)),
     });
-    const preview = useActionFlow(draft, operations, resources, fragments);
+    const preview = useActionFlow(draft, operations, resources, fragments, controls);
     const location = preview.row(id)!;
     const next = preview.insert(
       location.index,
@@ -960,7 +952,14 @@ export function useActionFlow(
           continue;
         }
         const problem = mappingIssue(s.id, param, m);
-        if (problem) list.push({ id: s.id, field, ...problem });
+        if (problem) list.push({
+          id: s.id,
+          field,
+          ...problem,
+          ...(s.kind === "operation" && s.type === "uia_locate" && field === "control"
+            ? { message: "当前控件不在可选范围内，请核对绑定模板并重新选择。" }
+            : {}),
+        });
         if (
           param.type === "match" &&
           m.kind === "ref" &&

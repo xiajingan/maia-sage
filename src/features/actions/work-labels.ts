@@ -102,6 +102,8 @@ const controls = new Map([
   ["editor", "编辑器输入框"],
   ["workbench_tab", "工作台标签"],
   ["code", "绑定码"],
+  ["followup_notes", "跟进内容"],
+  ["followup_submit", "提交并完成"],
   ["relogin", "重新登录验证"],
   ["reauth", "重新认证"],
   ["home", "返回首页"],

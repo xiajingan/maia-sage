@@ -38,6 +38,7 @@ import FieldShape from "./FieldShape.vue";
 import FlowDefault from "./FlowDefault.vue";
 import BranchValue from "./BranchValue.vue";
 import StepSettings from "./StepSettings.vue";
+import { controlLabels } from "../automation/template-bindings";
 import { timingSummary } from "./step-settings";
 import FlowMappings from "./FlowMappings.vue";
 import StatusText from "../../ui/StatusText.vue";
@@ -53,6 +54,7 @@ import {
 import "./action-editor.css";
 const props = defineProps<{
   operations: Operation[];
+  controls?: Record<string, string>;
   fragments?: Action[];
   dirty?: boolean;
   fragmentDisabled?: boolean;
@@ -65,6 +67,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ fragment: [id: string] }>();
 const flow = defineModel<Flow>({ required: true });
+const labels = computed(() => props.controls ?? controlLabels(flow.value, []));
 const catalog = computed(() => publicOperations(props.operations));
 const narrowScreen = globalThis.matchMedia?.("(max-width: 68rem)");
 const narrow = ref(!!narrowScreen?.matches);
@@ -115,6 +118,7 @@ const {
   () => catalog.value,
   () => props.resources,
   () => props.fragments ?? [],
+  () => labels.value,
 );
 const current = computed(() => row(selected.value));
 const index = computed(() => current.value?.index ?? -1);
@@ -282,7 +286,9 @@ const nodes = computed(() => [
                   )?.definition.name ?? m.resourceId)
                 : m.kind === "ref"
                   ? describe(m.value)
-                  : optionLabel(key, m.value),
+                  : key === "control" && labels.value[String(m.value)]
+                    ? labels.value[String(m.value)]
+                    : optionLabel(key, m.value),
             ),
           ]
             .filter(Boolean)
@@ -334,7 +340,10 @@ const displayed = computed(() => [
   ...reported.value,
 ]);
 const picking = ref<"add" | "replace">();
-const groups = computed(() => operationGroups(catalog.value, flow.value));
+const selectableOperations = computed(() => catalog.value.filter(op =>
+  op.id !== "uia_locate" || operation(op.id)?.inputs.control?.enum?.length,
+));
+const groups = computed(() => operationGroups(selectableOperations.value, flow.value));
 const currentOperation = computed(() => {
   const s = step.value;
   if (s?.kind !== "operation") return;
@@ -530,7 +539,7 @@ defineExpose({ focusIssue, select });
     <StepPicker
       v-if="picking && !readOnly"
       :flow="flow"
-      :operations="catalog"
+      :operations="selectableOperations"
       :fragments="candidates"
       :initial-position="insertion?.position"
       :branch="insertion?.branch"
@@ -1014,6 +1023,7 @@ defineExpose({ focusIssue, select });
                 :inputs="flow.inputs"
                 :model-value="step"
                 :op="target(step)!"
+                :control-labels="labels"
                 :resources="resources"
                 :sources="sources"
                 :reusable-inputs="reusableInputs"

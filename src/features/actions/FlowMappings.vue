@@ -26,6 +26,7 @@ const step = defineModel<MapStep>({ required: true });
 const props = defineProps<{
   inputs?: Flow["inputs"];
   op: Target;
+  controlLabels?: Record<string, string>;
   describe?: (value: string) => string;
   resources: Resource[];
   reusableInputs?: ReturnType<typeof useActionFlow>["reusableInputs"];
@@ -205,7 +206,7 @@ function choose(name: string, event: globalThis.Event) {
             ? value.value
             : (op.contract?.defaults[name] ?? '')
         "
-        :disabled="param.enum.length <= 1"
+        :disabled="!param.enum.length || (param.enum.length === 1 && value?.kind === 'literal' && value.value === param.enum[0])"
         :required="param.required"
         @change="selectFixed(name, $event)"
       >
@@ -220,12 +221,13 @@ function choose(name: string, event: globalThis.Event) {
           :key="option"
           :value="option"
         >
-          {{ optionLabel(name, option) }}
+          {{ name === "control" && controlLabels?.[String(option)] || optionLabel(name, option) }}
         </option>
       </select>
       <small v-if="op.inputDescriptions?.[name]">{{
         op.inputDescriptions[name]
       }}</small>
+      <small v-if="!param.enum.length && name === 'control'">没有共同可用的控件，请检查关联模板和组件映射。</small>
       <small v-if="param.enum.length === 1">当前授权目录仅允许此选项。</small>
     </label>
     <details

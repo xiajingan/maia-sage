@@ -36,6 +36,7 @@ import {
   references,
   publicationLabel,
 } from "./definition";
+import { actionBindings, followupOperations } from "./template-bindings";
 import { outline } from "../actions/flow-branches";
 import { useOperationCatalog } from "../actions/operation-catalog";
 import ActionFlowEditor from "../actions/ActionFlowEditor.vue";
@@ -110,6 +111,27 @@ const selection = ref(
   props.selection ?? template.value?.components[0]?.id ?? "",
 );
 const directory = computed(() => references(props.items));
+const bindings = computed(() => actionBindings(props.items));
+const linked = computed(() => bindings.value.linked(record.value?.id));
+const controls = computed(() => flow.value && bindings.value.controls(record.value?.id, flow.value));
+const actionOperations = computed(() => {
+  const items = ops.result.value?.items ?? [];
+  return linked.value.some(link => link.template.purpose === "customer_followup")
+    ? followupOperations(items)
+    : items;
+});
+const needsTemplate = computed(() =>
+  flow.value?.kind === "action" && !linked.value.length && record.value?.canManage &&
+  outline(flow.value).some(({step}) =>
+    step.kind === "operation" && step.type === "uia_locate" &&
+    step.input_mapping.control?.kind === "literal" &&
+    !Object.hasOwn(controls.value ?? {},String(step.input_mapping.control.value)),
+  ),
+);
+const templateAction = computed(() => bindings.value.mainActions.find(
+  action => action.id === template.value?.mainAction?.id,
+));
+
 const formal = computed(() => record.value && published(record.value));
 const preset = computed(() =>
   record.value?.system ? record.value.preset : undefined,
@@ -322,7 +344,9 @@ async function send<T>(run: (token: string) => Promise<T>, write = true) {
         note.value =
           "草稿、已发布内容或影响范围已变化，本次更改未提交。请返回列表重新读取后再确认。";
       } else
-        note.value = "名称、授权或内容有变化，请检查名称并重新读取。";
+        note.value = template.value?.mainAction
+          ? "模板内容或主动作绑定已变化，请重新读取并确认主动作未被其他模板占用。"
+          : "名称、授权或内容有变化，请检查名称并重新读取。";
     } else if (status >= 400 && status < 500) {
       note.value = "无法提交，请核对名称、组件及引用内容。";
     } else if (write) {
@@ -574,6 +598,11 @@ function restore() {
               {{
                 flow.environment === "windows" ? "Windows 通用" : "企业微信"
               }}</small>
+            <small v-if="linked.length">
+              · {{ flow.kind === "sub_action" ? "引用模板" : "绑定模板" }} ·
+              {{ linked.map(link => link.template.name + (link.draft ? "（草稿）" : "")).join("、") }}
+            </small>
+            <small v-else-if="!flow.builtin && flow.environment === 'wecom'"> · 未关联执行模板</small>
           </div>
           <InlineName
             v-if="flow"
@@ -625,7 +654,7 @@ function restore() {
               type="checkbox"
               true-value="sub_action"
               false-value="action"
-              :disabled="!editable || locked"
+              :disabled="!editable || locked || (flow.kind === 'action' && !!linked.length)"
             >
               仅作为子动作</label>
             <button
@@ -707,6 +736,16 @@ function restore() {
         </template>
       </InfoCard>
       <p
+        v-if="needsTemplate"
+        role="status"
+      >
+        此动作含页面控件，请先新建模板，选择此动作并保存模板草稿，再返回编辑。
+        也可从原模板另存，系统会自动复制主动作及其依赖。
+      </p>
+      <p v-if="flow?.kind === 'sub_action' && linked.length && controls && !Object.keys(controls).length">
+        引用方没有共同可定位的控件。需要操作页面时，请将定位步骤放在对应的主动作中。
+      </p>
+      <p
         v-if="busy"
         role="status"
       >
@@ -757,7 +796,9 @@ function restore() {
       :failed="!!catalog.failure.value"
       :read-only="!editable || locked"
       :can-open="!!record && !locked"
-      :actions="directory.actions"
+      :actions="bindings.mainActions"
+      :occupied="bindings.occupied"
+      :template-id="record?.id"
       @reload="refreshCatalog"
       @update:model-value="draft=$event"
       @open="openAction"
@@ -787,7 +828,8 @@ function restore() {
         ref="actionEditor"
         v-model="flow"
         :preset="!!preset"
-        :operations="ops.result.value.items"
+        :operations="actionOperations"
+        :controls="controls"
         :fragments="directory.actions.filter((a) => a.id !== record?.id)"
         :dirty="dirty"
         :fragment-disabled="locked || !record"
@@ -876,7 +918,7 @@ function restore() {
             收到正式提交回执后进入下一位。
           </p>
           <p v-if="template?.mainAction">
-            主动作 {{ template.mainAction.id }}，{{ template.components.length }}
+            主动作 {{ templateAction?.definition.name ?? "已由模板关联" }}，{{ template.components.length }}
             个组件。{{ template.purpose === "customer_followup" ? "" : systemOnly ? "首次绑定与重新核验使用同一页面。" : "确认正文交接后完成当前项。" }}
           </p>
           <p v-if="actionDependencies.length">

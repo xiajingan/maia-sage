@@ -11,6 +11,7 @@ import {
   resolveOperation,
 } from "./followup";
 import type { Template, Operation } from "../../api/automation";
+import { acceptsTemplate, type TemplateLink } from "./template-bindings";
 import type { Action } from "../actions/action-flow";
 import TemplateDevice from "./TemplateDevice.vue";
 import TemplateSample from "./TemplateSample.vue";
@@ -22,6 +23,8 @@ const model = defineModel<Template>({ required: true });
 const selection = defineModel<string>("selection", { required: true });
 const props = defineProps<{
   actions: Action[];
+  occupied?: Map<string, TemplateLink>;
+  templateId?: string;
   operations: Operation[];
   loading: boolean;
   failed: boolean;
@@ -156,16 +159,13 @@ const missing = computed(() =>
   ),
 );
 const candidates = computed(() =>
-  props.actions.filter(
-    (a) =>
-      a.definition.environment === "wecom" &&
-      a.definition.kind === "action" &&
-      (followup.value
-        ? !a.definition.builtin && a.definition.inputs.notes?.type === "string"
-        : binding.value ? a.definition.builtin === "bind"
-        : !a.definition.builtin || a.definition.builtin === "send"),
-  ),
+  props.actions.filter(a => acceptsTemplate(model.value,a.definition)),
 );
+function owner(id: string) {
+  const link = props.occupied?.get(id);
+  return link?.id === props.templateId ? undefined : link;
+}
+const busyActions = computed(() => candidates.value.filter(a => owner(a.id)));
 const main = computed(() =>
   candidates.value.find((a) => a.id === model.value.mainAction?.id),
 );
@@ -175,9 +175,13 @@ const compatible = computed(() => {
     ? main.value.definition.builtin === "send"
     : !!model.value.mainAction;
 });
-const problem = computed(() =>
-  templateIssue(model.value, compatible.value, props.operations),
-);
+const problem = computed(() => {
+  if (model.value.mainAction && !main.value && props.actions.some(a => a.id === model.value.mainAction?.id))
+    return "主动作与当前模板不兼容，请重新选择。";
+  if (main.value && owner(main.value.id)) return "该主动作已绑定其他模板，请重新选择。";
+  if (main.value && !main.value.published) return "请先保存模板草稿并发布关联的执行动作，再发布模板。";
+  return templateIssue(model.value, compatible.value, props.operations);
+});
 const preview = ref(false);
 const screen = globalThis.matchMedia?.("(max-width: 68rem)");
 const narrow = ref(!!screen?.matches);
@@ -482,23 +486,27 @@ defineExpose({
           :disabled="readOnly || binding"
         >
           <option :value="null">
-            选择已发布的主动作
+            选择主动作
           </option>
           <option
             v-if="model.mainAction && !main"
             :value="model.mainAction"
           >
-            主动作 {{ model.mainAction.id }}（未列出）
+            已关联主动作（详情不可见）
           </option>
           <option
             v-for="a in candidates"
             :key="a.id"
             :value="{ id: a.id }"
+            :disabled="!!owner(a.id)"
           >
-            {{ a.definition.name }}
+            {{ a.definition.name }}{{ !a.published ? "（草稿）" : "" }}{{ owner(a.id) ? " · 已绑定「" + owner(a.id)?.template.name + "」" : "" }}
           </option>
         </select>
-        <small v-if="!readOnly && !binding && !candidates.length">暂无可选主动作，请先发布或取得使用权。</small>
+        <small v-if="!readOnly && !binding && !candidates.length">暂无兼容主动作，请先保存动作草稿或另存同类模板。</small>
+        <small v-else-if="!readOnly && !binding && busyActions.length">
+          每个主动作仅可绑定一个模板。如需复用，请将原模板另存为自己的副本。
+        </small>
       </template>
       <p
         :class="problem ? 'warning' : 'match'"

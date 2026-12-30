@@ -74,6 +74,12 @@ const template = computed(() =>
     ? definition.value
     : undefined,
 );
+const mainName = computed(() => {
+  const id = template.value?.mainAction?.id;
+  if (!id) return "";
+  const item = choices.result.value?.items.find(a => a.id === id && a.kind === "action");
+  return (item && published(item)?.name) || "已随模板关联（详情不可见）";
+});
 const followup = computed(() => template.value?.purpose === "customer_followup");
 const followupMode = ref<NonNullable<TaskSubmission["followupMode"]>>("manual");
 const automatic = computed(() => followup.value && template.value?.mode === "automatic" && followupMode.value === "automatic");
@@ -251,6 +257,58 @@ onMounted(() => {
       class="asset-panel"
       :disabled="locked"
     >
+      <label>执行模板
+        <select
+          v-model="selectedId"
+          aria-label="执行模板"
+        >
+          <option value="">选择已发布模板</option>
+          <option
+            v-for="option in options"
+            :key="option.id"
+            :value="option.id"
+            :disabled="!taskAvailable(option)"
+          >
+            {{ published(option)?.name }}{{ taskAvailable(option) ? "" : " · 尚不可交付" }}
+          </option>
+        </select>
+      </label>
+      <p
+        v-if="choices.busy.value"
+        role="status"
+      >
+        正在读取已发布模板…
+      </p>
+      <p
+        v-else-if="choices.failure.value"
+        role="alert"
+      >
+        暂时无法读取资产。<button @click="loadAssets">
+          重试读取资产
+        </button>
+      </p>
+      <p v-else-if="!options.length">
+        没有可用的模板，请先发布或取得使用权。
+      </p>
+      <p
+        v-else-if="selectedId && (!asset || !taskAvailable(asset))"
+        role="alert"
+      >
+        原模板已不可用，请重新选择。
+      </p>
+      <p
+        v-if="template"
+        role="status"
+        aria-label="关联执行动作"
+      >
+        <template v-if="mainName">
+          执行动作 · <strong>{{ mainName }}</strong>
+          <small v-if="followup && !automatic">（本人填写时不运行）</small>
+        </template>
+        <template v-else>
+          仅本人填写，无需执行动作。
+        </template>
+      </p>
       <fieldset
         ref="accountChoices"
         class="asset-panel"
@@ -303,45 +361,6 @@ onMounted(() => {
           {{ accounts.failure.value ? "重试读取账号" : "加载更多账号" }}
         </button>
       </fieldset>
-      <label>执行模板
-        <select
-          v-model="selectedId"
-          aria-label="执行模板"
-        >
-          <option value="">选择已发布模板</option>
-          <option
-            v-for="option in options"
-            :key="option.id"
-            :value="option.id"
-            :disabled="!taskAvailable(option)"
-          >
-            {{ published(option)?.name }}{{ taskAvailable(option) ? "" : " · 尚不可交付" }}
-          </option>
-        </select>
-      </label>
-      <p
-        v-if="choices.busy.value"
-        role="status"
-      >
-        正在读取已发布模板…
-      </p>
-      <p
-        v-else-if="choices.failure.value"
-        role="alert"
-      >
-        暂时无法读取资产。<button @click="loadAssets">
-          重试读取资产
-        </button>
-      </p>
-      <p v-else-if="!options.length">
-        没有可用的模板，请先发布或取得使用权。
-      </p>
-      <p
-        v-else-if="selectedId && (!asset || !taskAvailable(asset))"
-        role="alert"
-      >
-        原模板已不可用，请重新选择。
-      </p>
       <WecomRecipientPicker
         v-model="recipients"
         :workspace-id="workspaceId"
@@ -434,8 +453,7 @@ onMounted(() => {
           }}
         </p>
         <p v-else>
-          执行账号 {{ preview.accountId }} · 主动作
-          {{ template.mainAction?.id }}
+          执行账号 {{ preview.accountId }} · 执行动作 {{ mainName }}
         </p>
         <p>每项执行开始时使用最新发布的模板。</p>
         <p>共 {{ preview.targetIds.length }} 位目标，按选择顺序逐位执行。</p>
@@ -490,7 +508,7 @@ onMounted(() => {
           </TemplateFields>
         </section>
         <p v-if="followup">
-          <span v-if="automatic">主动作 {{ template.mainAction?.id }} 将为每位客户写入一条示例记录。</span>
+          <span v-if="automatic">执行动作「{{ mainName }}」将为每位客户写入一条示例记录。</span>
           每位客户提交后进入下一位。仅展示本人有权查看的正式记录。
         </p>
         <p v-else>

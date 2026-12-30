@@ -70,7 +70,10 @@ const outputs = computed(() => Object.entries(props.op.outputs));
           <p v-if="op.inputDescriptions?.[key]">
             {{ op.inputDescriptions[key] }}
           </p>
-          <p v-if="field.enum?.length">
+          <p v-if="op.id === 'uia_locate' && key === 'control'">
+            编排时仅列出绑定模板提供的控件。共用子动作只能选择各调用方都可定位的控件，桌面控件按执行环境和用途提供。
+          </p>
+          <p v-else-if="field.enum?.length">
             可选值
             <code>{{
               field.enum.map((value) => optionLabel(key, value)).join(" / ")

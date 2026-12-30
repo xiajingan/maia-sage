@@ -1,3 +1,4 @@
+import { followupOperations } from "../src/features/automation/template-bindings";
 import { operationGroups } from "../src/features/actions/work-labels";
 import { expect, test } from "vitest";
 import { ref, h } from "vue";
@@ -434,4 +435,13 @@ test("通用的打开应用仍按授权环境与适用入口筛选", async () =>
   delete flow.value.builtin;
   flow.value.environment = "windows";
   expect(ids()).toEqual([]);
+});
+
+// TC-SAGE-017
+test("自动跟进只允许终端能执行的操作及左键单击，其他目录保持原样",()=>{
+ const narrowed=followupOperations(ops);
+ const {flow}=draft([]);
+ expect(operationGroups(narrowed,flow.value).flatMap(g=>g.items.map(item=>item.id))).toEqual(["cv_locate","click"]);
+ expect(narrowed.find(op=>op.id==="click")?.inputs.gesture?.enum).toEqual(["left"]);
+ expect(click.inputs.gesture?.enum).toEqual(["left","right","double"]);
 });

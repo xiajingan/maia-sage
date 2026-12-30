@@ -124,7 +124,7 @@ try {
   const presetTemplate = {
     ...preset, id:"25", name:"客户单聊文本", kind:"template", delivery:"ready",
     preset:{ ...preset.preset, impacts:[] },
-    definition:{name:"客户单聊文本",environment:"wecom",mainAction:{id:"12"},components:[
+    definition:{name:"客户单聊文本",environment:"wecom",mainAction:{id:"14"},components:[
       {id:"target",type:"contact",label:"打开会话"},
       {id:"body",type:"text",label:"填入草稿"},
     ]}
@@ -133,7 +133,10 @@ try {
     ...preset, id:"2", name:"扫码后完成绑定",
     preset:{ ...preset.preset, impacts:[] },
     definition:{...send.definition, builtin:"bind", name:"扫码后完成绑定",
-      steps: [{ id:"workbench", name:"打开工作台", kind:"action_ref", action_ref:{action_id:"19"}, input_mapping:{} }],
+      steps: [
+        { id:"workbench", name:"打开工作台", kind:"action_ref", action_ref:{action_id:"19"}, input_mapping:{} },
+        { id:"code", name:"定位本轮绑定码", kind:"operation", type:"uia_locate", input_mapping:{control:{kind:"literal",value:"code"}} },
+      ],
     },
   };
   const bindingTemplate = {
@@ -149,7 +152,12 @@ try {
     definition: { ...send.definition, builtin: undefined, name: "自动填写跟进",
       inputs: { notes: { type: "string", required: true } } },
   };
-  const assets = [autoAction, send, protectedAction, preset, presetTemplate, verify, bindingTemplate];
+  const greeting = { ...send, id:"14", name:"发送节日问候", definition:{...send.definition,name:"发送节日问候"} };
+  const missingNotes = {...autoAction,id:"56",definition:{...autoAction.definition,name:"缺少必填内容",
+    inputs:{notes:{type:"string",required:false}}}};
+  const missingOther = {...autoAction,id:"57",definition:{...autoAction.definition,name:"还需其他必填字段",
+    inputs:{...autoAction.definition.inputs,extra:{type:"string",required:true}}}};
+  const assets = [autoAction, missingNotes, missingOther, send, greeting, protectedAction, preset, presetTemplate, verify, bindingTemplate];
   assets.push({...base,id:"46",kind:"resource",name:"登录标记",delivery:"none",definition:{name:"登录标记",content:{type:"image",png:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhakAAAAASUVORK5CYII="}}});
   let stalePublish = false;
   let slowSave;
@@ -157,6 +165,8 @@ try {
   const directory = process.env.SAGE_OPERATION_REGISTRY
     ? JSON.parse(await readFile(process.env.SAGE_OPERATION_REGISTRY, "utf8"))
     : null;
+  // Match the HTTP authoring projection. Runtime registry entries carry internal versions.
+  if (directory) for (const entry of directory.items) delete entry.version;
   const operation = {
     id: "activate_window",
     scope: "common",
@@ -230,6 +240,11 @@ try {
       return reply(directory ?? {
         items: [
           operation,
+          {
+            ...operation, id:"uia_locate", name:"控件定位", retry:"read_only", risk:"read", evidence:"verified_control",
+            inputs:{control:{type:"string",required:true,enum:["code","chat","relogin","home","reauth","followup_notes","followup_submit"]}},
+            outputs:{found:"boolean"},
+          },
           {
             ...operation,
             id: "cv_locate",
@@ -443,6 +458,7 @@ try {
 
   await page.getByLabel("模板名称").fill("节日问候");
   await expect(page.getByLabel("主动作")).not.toContainText("系统绑定");
+  await expect(page.getByLabel("主动作").locator("option").filter({hasText:"发送节日问候"})).toBeDisabled();
   await page.getByLabel("主动作").selectOption({ label: "企微单聊" });
   await button("联系人 ＋ 工作台").click();
   await button("文本内容 ＋ 聊天侧栏").click();
@@ -520,6 +536,7 @@ try {
     /模板任务|历史记录|Windows|桌面动作|执行方式/,
   );
   await expect(page.locator("main")).not.toContainText("绑定企微账号");
+  await expect(page.getByLabel("关联执行动作")).toContainText("已随模板关联（详情不可见）");
   await page.getByLabel("测试号 · 125").check();
   await button("搜索客户").click();
 
@@ -571,6 +588,12 @@ try {
   await expect(button("共享动作")).toHaveCount(0);
   await expect(button("修改动作名称")).toHaveCount(0);
   await expect(page.getByRole("textbox",{name:"动作名称"})).toHaveCount(0);
+  await expect(page.locator(".asset-heading")).toContainText("绑定模板 · 绑定企微账号");
+  await page.locator("[data-node=code]").click();
+  const controls = page.locator('[data-field="control"] select');
+  await expect(controls.locator("option:not([value=''])")).toHaveText(["绑定码"]);
+  await expect(controls).toHaveValue("code");
+  await page.keyboard.press("Escape");
   await page.locator("[data-node=workbench]").click();
   await button("修改步骤名称").click();
   await page.getByLabel("步骤名称", { exact:true }).fill("调试核验入口");
@@ -579,6 +602,7 @@ try {
   await button("定位搜索结果点击步骤").click();
   await expect(page.getByRole("combobox", { name: "工作环境" })).toHaveCount(0);
   await expect(page.locator(".asset-heading")).toContainText("工作环境 · 企业微信");
+  await expect(page.locator(".asset-heading")).toContainText("引用模板 · 绑定企微账号");
   await button("修改步骤名称").click();
   await page.getByLabel("步骤名称", { exact:true }).fill("进入应用");
   await page.keyboard.press("Enter");
@@ -859,9 +883,14 @@ try {
   ).toBeVisible();
   if (directory) {
     await expect(page.locator(".operation-band")).toHaveCount(2);
-    await expect(page.locator(".operation-band").first()).toContainText("23 项");
+    await expect(page.locator(".operation-band").first()).toContainText(directory.items.filter(op=>op.scope==="common").length+" 项");
     await expect(page.locator(".operation-band").last()).toContainText("2 项");
   }
+  await button("查看控件定位详情").click();
+  const controlDetail = page.getByRole("dialog",{name:"控件定位"});
+  await expect(controlDetail).toContainText("编排时仅列出绑定模板提供的控件");
+  await expect(controlDetail).not.toContainText("重新登录验证");
+  await page.keyboard.press("Escape");
   const detailName = directory ? "读取业务状态" : "激活窗口";
   await button("查看" + detailName + "详情").click();
   const opDetail = page.getByRole("dialog", { name: detailName });
@@ -931,7 +960,7 @@ try {
   await button("客户跟进记录").click();
   await page.getByLabel("允许自动填写").check();
   const main = page.getByLabel("主动作",{exact:true});
-  await expect(main).not.toContainText(/企微单聊|系统绑定/);
+  await expect(main).not.toContainText(/企微单聊|系统绑定|缺少必填内容|还需其他必填字段/);
   await expect(button("预览")).toBeDisabled();
   await main.selectOption({label:"自动填写跟进"});
   await button("预览").click();
@@ -945,7 +974,10 @@ try {
   await button("创建任务").click();
   await expect(page.getByRole("radio",{name:"本人填写"})).toBeChecked();
   await expect(page.getByText("上次交付失败，创建任务时将重新核对主动作。")).toBeVisible();
+  await expect(page.getByLabel("关联执行动作")).toContainText("自动填写跟进");
+  await expect(page.getByLabel("关联执行动作")).toContainText("本人填写时不运行");
   await page.getByRole("radio",{name:"自动填写"}).check();
+  await expect(page.getByLabel("关联执行动作")).not.toContainText("本人填写时不运行");
   await page.getByLabel("测试号 · 125").check();
   await button("搜索客户").click();
   await page.getByLabel("目标甲 · 126").check();
