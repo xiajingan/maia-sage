@@ -71,6 +71,7 @@ const guidance = computed(() => {
       </header>
       <article
         v-if="form"
+        :data-followup-mode="form.mode"
         class="mobile-card mobile-task"
         aria-label="客户跟进记录"
       >

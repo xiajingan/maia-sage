@@ -182,6 +182,34 @@ function setup(sidebar = false) {
   return { page, read, invoke, inspect, state: page.followup };
 }
 // TC-SAGE-010
+test("工作台自动从空闲恢复到跟进模板，稳定填写时减频，切换执行项时清除旧输入", async () => {
+  const { page, state, read, invoke } = setup();
+  read.mockResolvedValueOnce({ account, currentTask: null })
+    .mockRejectedValueOnce(new ApiFailure(503))
+    .mockRejectedValueOnce(new ApiFailure(503));
+  await page.refresh();
+  expect(page.phase.value).toBe("idle");
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(page.phase.value).toBe("unavailable");
+  await vi.advanceTimersByTimeAsync(3999);
+  expect(read).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(page.phase.value).toBe("form");
+  state.fields.value.set("notes", "未提交内容");
+  read.mockResolvedValueOnce({ account, currentTask: null, currentForm: { ...form, mode: "automatic", executionId: "102" } });
+  await vi.advanceTimersByTimeAsync(5999);
+  expect(read).toHaveBeenCalledTimes(4);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(state.form.value?.executionId).toBe("102");
+  expect(state.automaticNotes.value).toBe("");
+  expect(state.locked.value).toBe(false);
+  read.mockResolvedValueOnce({ account, currentTask: null });
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(page.phase.value).toBe("idle");
+  expect(invoke).not.toHaveBeenCalled();
+  page.dispose();
+});
+
 test("任务与最新模板不兼容时清除表单并提示重建，普通冲突仍保留工作台输入", async () => {
   const { page, state, read } = setup();
   await page.refresh();

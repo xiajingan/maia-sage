@@ -175,7 +175,8 @@ try {
             const sidebar=executionPages.at(-1)==="/account/exec/";
             const verified=!sidebar||body.sidebarRecipient===currentForm.recipientRef;
             const scoped=sidebar?{...currentForm,components:currentForm.components.toReversed()}:currentForm;
-            return route.fulfill({json:{account,currentTask:null,hostConfig,currentForm:verified?scoped:{...scoped,enabled:false,values:{},waitingReason:"wrong_host"}}});
+            if (scoped.executionId === "903") await new Promise(resolve => globalThis.setTimeout(resolve, 1850));
+            return route.fulfill({headers:observe?{"X-Maia-H5-Observe":"1"}:{},json:{account,currentTask:null,hostConfig,currentForm:verified?scoped:{...scoped,enabled:false,values:{},waitingReason:"wrong_host"}}});
           }
           if (reloginPending) {
             verificationReads++;
@@ -694,18 +695,20 @@ try {
   for(const doc of docs)await expect(idle(doc)).toBeVisible({timeout:6500});
   assert.deepEqual(formCalls.map(call=>call.buttonId),["save","save","submit"]);
   assert.equal(new Set(formCalls.map(call=>call.requestId)).size,3);
+  // Both idle documents should pick up the automatic form by polling alone.
+  rendered.clear();
   currentForm = automaticForm;
-  await button("刷新当前任务").click();
   const automaticGroup = page.getByRole("group",{name:"自动跟进执行 903",exact:true});
   const automaticSubmit = automaticGroup.getByRole("button",{name:"自动提交跟进记录",exact:true});
-  await expect(automaticSubmit).toBeDisabled();
+  await expect(automaticSubmit).toBeDisabled({timeout:7500});
   await expect(automaticGroup.getByRole("button",{name:/保存草稿/})).toBeDisabled();
   await expect(page.getByRole("checkbox")).toBeDisabled();
   await expect(automaticGroup.getByText("您好，方便聊两句吗？")).toBeVisible();
   await expect(automaticGroup.locator("button:enabled")).toHaveCount(0);
-  await peer.getByRole("button",{name:"刷新当前任务"}).click();
   await expect(peer.getByText("由 Celt 在工作台处理，请等待任务更新。")).toBeVisible();
   await expect(notes(peer)).toHaveCount(0);
+  await expect.poll(() => rendered.has("/account:followup.editable")).toBe(true);
+  await expect.poll(() => rendered.has("/account/exec/:followup.waiting")).toBe(true);
   await automaticGroup.getByRole("textbox",{name:"自动跟进内容",exact:true}).fill("【自动测试】客户甲示例");
   await automaticSubmit.click();
   for(const doc of docs) await expect(idle(doc)).toBeVisible({timeout:6500});

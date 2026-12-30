@@ -100,17 +100,19 @@ export function createTaskExecutionPage(
     return `${current.taskId}/${current.executionId}/${current.stage}`;
   }
 
+  let failures = 0;
+  function pollInterval() {
+    if (failures) return 2000 * 2 ** (failures - 1);
+    // Each manual refresh includes live customer authorization, twice on a
+    // matching sidebar. Action transitions need faster feedback than typing.
+    if (phase.value === "form" && followup.form.value?.mode === "manual") return 6000;
+    if (binding.value || (task.value?.step === "none" && !busy.value)) return 1000;
+    return task.value ? 4000 : 2000;
+  }
   function schedule() {
     clearTimeout(timer);
     if (foreground && !stopped && phase.value !== "unauthorized")
-      timer = setTimeout(
-        () => void refresh(false),
-        binding.value || (task.value?.step === "none" && !busy.value)
-          ? 1000
-          : task.value
-            ? 4000
-            : 2000,
-      );
+      timer = setTimeout(() => void refresh(false), pollInterval());
   }
   function clearWork() {
     operation?.abort();
@@ -137,6 +139,7 @@ export function createTaskExecutionPage(
     const request = new AbortController();
     const { signal } = request;
     read = request;
+    let transientFailure = false;
     if (force) {
       ready.value = false;
       if (!dispatched && !draftConfirmed.value) clearWork();
@@ -316,6 +319,7 @@ export function createTaskExecutionPage(
       if (signal.aborted) return;
       if (error instanceof ApiFailure && [401, 403, 410].includes(error.status))
         return deny();
+      transientFailure = !(error instanceof ApiFailure) || !error.status || error.status === 429 || error.status >= 500;
       clearWork();
       task.value = undefined;
       binding.value = undefined;
@@ -326,6 +330,7 @@ export function createTaskExecutionPage(
     } finally {
       if (read === request) {
         read = undefined;
+        if (!signal.aborted) failures = transientFailure ? Math.min(3, failures + 1) : 0;
         schedule();
       }
     }

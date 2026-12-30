@@ -172,6 +172,9 @@ import {
 // Carries only the validated transport distinction needed for legacy route discovery.
 export class MudNotFound extends ApiFailure {}
 const REQUEST_TIMEOUT_MS = 10_000;
+// Stem can spend 12s on customer scope. Allow the 14s service call plus
+// session and form reads without extending unrelated account operations.
+const CURRENT_EXECUTION_TIMEOUT_MS = 18_000;
 const INSTALLER_STALL_MS = 20_000;
 const MAX_INSTALLER_BYTES = 129 * 1024 * 1024;
 const bindingPreparationHeaders = { "x-maia-wecom-login": "1" } as const;
@@ -206,12 +209,17 @@ function renderedH5() {
     if (field) return (field.hasAttribute("disabled") ? "entry." : "form.") + stage;
   }
   if (visible("#mobile-terminal-title")) return "account";
+  const form = visible("[data-followup-mode]");
+  if (form) {
+    const editable = visible("[data-followup-mode] textarea:enabled, [data-followup-mode] input[type=text]:enabled");
+    return editable ? "followup.editable" : "followup.waiting";
+  }
   if (visible(".mobile-task-head")) return "task";
   return "other";
 }
 
-function requestSignal(signal: AbortSignal) {
-  return AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+function requestSignal(signal: AbortSignal, timeoutMs = REQUEST_TIMEOUT_MS) {
+  return AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
 }
 
 function createInstallerDeadline(signal: AbortSignal) {
@@ -1091,7 +1099,7 @@ export function createMudApi(
         client, body, headers: {
           ...wecomPageHeader(true).headers,
           ...(Date.now() < observeUntil ? { "X-Maia-H5-Rendered": renderedH5() } : {}),
-        }, credentials: "include", cache: "no-store", signal: requestSignal(signal),
+        }, credentials: "include", cache: "no-store", signal: requestSignal(signal, CURRENT_EXECUTION_TIMEOUT_MS),
       });
       observeUntil = result.response?.headers.get("X-Maia-H5-Observe") === "1" ? Date.now() + 30000 : 0;
       const value = read<GetWecomTaskExecutionResponse>(result, WecomTaskExecutionViewSchema);
