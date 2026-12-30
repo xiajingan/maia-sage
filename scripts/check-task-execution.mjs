@@ -50,6 +50,8 @@ try {
   let bindingState = "bound";
   let reloginPending = false;
   let fresh = false;
+  let operation = 900;
+  let holdAuthorization;
   let verificationStage = "queued";
   let verificationReads = 0;
   const formCalls=[];
@@ -63,7 +65,8 @@ try {
   ]};
   let profileAvailable = true;
   let reported = true;
-  let returnTo = "/account";
+  const callbacks = new Map();
+  const returnedPaths = new Set();
   const authorizations = [];
   const capture = async name => {
     const directory = process.env.SAGE_SCREENSHOTS;
@@ -81,8 +84,12 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   await browserContext.route("**/*", async route => {
     const url = new URL(route.request().url());
-    if (url.href === provider) return route.fulfill({ contentType: "text/html", body:
+    if (callbacks.has(url.href)) {
+      const { returnTo, state } = callbacks.get(url.href);
+      callbacks.delete(url.href);
+      return route.fulfill({ contentType: "text/html", body:
       `<script>location.replace(${JSON.stringify(`${origin}${returnTo}?code=synthetic&state=${state}`)})</script>` });
+    }
     if (url.origin === "https://res.wx.qq.com") return route.fulfill({ contentType: "application/javascript", body: `
       window.entry=${JSON.stringify(entry)};
       window.wx={config(){}, ready(done){done()}, error(){}, agentConfig({success}){success()},
@@ -118,11 +125,16 @@ try {
       const body = route.request().postDataJSON();
       assert.equal(route.request().headers().authorization, undefined);
       switch (url.pathname.replace("/api/mud/v1/wecom/account/", "").replace("/api/stem/v2/h5/","")) {
-        case "authorize":
-          returnTo = body.returnTo ?? "/account";
+        case "authorize": {
+          const returnTo = body.returnTo ?? "/account";
           assert(["/account", "/account/exec/", "/task-execution"].includes(returnTo));
           authorizations.push(returnTo);
-          return route.fulfill({ json: { authorizationUrl: provider } });
+          const key = authorizations.length.toString(16).padStart(64, "a");
+          const authorizationUrl = provider.replace(state, key);
+          callbacks.set(authorizationUrl, {returnTo, state: key});
+          await holdAuthorization;
+          return route.fulfill({ json: { authorizationUrl } });
+        }
         case "bind":
           assert(fresh && reloginPending);
           assert.deepEqual(body,{context,bindingCode:"1".repeat(32)});
@@ -140,7 +152,9 @@ try {
               name: "运营工作站", connection: "online", celtVersion: reported ? "0.3.7" : null,
               windowsVersion: reported ? "Windows 11 24H2" : null, resolution: reported ? { width: 1920, height: 1080, observedAt: "2026-12-10T08:00:00.000Z" } : null
             } : null } });
-        case "complete": return route.fulfill({ headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "c".repeat(64) }, json: { context, account } });
+        case "complete":
+          returnedPaths.add(new URL(route.request().frame().url()).pathname);
+          return route.fulfill({ headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "c".repeat(64) }, json: { context, account } });
         case "execution": {
           assert.equal(body.context, context);
           assert.equal(body.includeInternal,true);
@@ -167,7 +181,7 @@ try {
             const authorization = fresh ? "form" : "entry";
             const validUntil = Date.now()+30000;
             return route.fulfill({headers:{...(observe && {"X-Maia-H5-Observe":"1"}),"X-Maia-Workbench-Context":authorization+"."+validUntil+"."+"a".repeat(64)},
-              json:{account,currentTask:null,currentBinding:{operationId:"900",stage:verificationStage,template:bindingTemplate,authorization,validUntil}}});
+              json:{account,currentTask:null,currentBinding:{operationId:String(operation),stage:verificationStage,template:bindingTemplate,authorization,validUntil}}});
           }
           assert.match(route.request().headers()["x-maia-workbench-view"], /^[0-9a-f]{16}$/);
           if (task?.executionId === "702" && task.stage === "running" && !body.sidebarRecipient) {
@@ -296,12 +310,14 @@ try {
   await expect(button("打开任务会话：林晓（执行 799）")).toBeVisible();
   await expect(page.getByPlaceholder("填写备注")).toHaveValue("");
   task = null;
+  fresh = true;
   reloginPending = true;
   await focus();
   await expect(page).toHaveURL(origin + "/account");
-  await expect(page).toHaveTitle("企微账号");
-  await expect(button("重新登录验证")).toBeVisible();
-  const marker = page.getByRole("group", { name: /^本轮页面 entry\.[0-9]{13}\.[0-9a-f]{64}$/ });
+  await expect(page).toHaveTitle("账号绑定");
+  await expect(page.getByRole("textbox", {name:"绑定码",exact:true})).toBeEnabled();
+  await expect(button("重新登录验证")).toHaveCount(0);
+  const marker = page.getByRole("group", { name: /^本轮页面 form\.[0-9]{13}\.[0-9a-f]{64}$/ });
   await expect(marker).toBeVisible();
   await expect(taskMarker).toHaveCount(0);
   reloginPending = false;
@@ -559,6 +575,10 @@ try {
   observe = true;
   for (const doc of docs) {
     rendered.clear();
+    operation++;
+    let finishAuthorization;
+    holdAuthorization = new Promise(resolve => { finishAuthorization = resolve; });
+    const before = authorizations.length;
     fresh = false;
     verificationStage = "queued";
     reloginPending = true;
@@ -566,13 +586,21 @@ try {
       await expect(view.getByRole("heading",{name:"账号核验"})).toBeVisible({timeout:6500});
       await expect(view.getByText("核验当前账号", {exact:true})).toBeVisible();
       await expect(idle(view)).toHaveCount(0);
-      await expect(code(view)).toHaveCount(0);
+      await expect(view.getByRole("heading", {name:"已绑定",exact:true})).toHaveCount(0);
+      await expect(code(view)).toBeDisabled();
+      await expect(view.getByRole("button",{name:"提交",exact:true})).toBeDisabled();
+      await expect(view.getByRole("button",{name:"重新登录验证"})).toHaveCount(0);
+      await expect(view.getByRole("group",{name:/^本轮页面/})).toHaveCount(0);
     }
     for (const path of paths) await expect.poll(() => rendered.has(path + ":entry.queued")).toBe(true);
+    assert.deepEqual(authorizations.slice(before).sort(),[...paths].sort());
     const readsBefore = verificationReads;
     verificationStage = "login_completed";
     fresh = true;
-    for (const view of docs) await expect(code(view)).toBeVisible({timeout:6500});
+    for (const view of docs) await expect(view.getByRole("group", {name:/^本轮页面 form/})).toBeVisible({timeout:6500});
+    finishAuthorization();
+    holdAuthorization = undefined;
+    for (const view of docs) await expect(code(view)).toBeEnabled({timeout:6500});
     assert(verificationReads >= readsBefore + 2);
     verificationStage = "ready_for_member";
     for (const view of docs) await expect(view.getByText("等待提交核验码")).toBeVisible();
@@ -642,10 +670,36 @@ try {
   for(const doc of docs) await expect(idle(doc)).toBeVisible({timeout:6500});
   assert.deepEqual(formCalls.at(-1).values,{notes:{value:"【自动测试】客户甲示例"},follow:{checked:false}});
   assert.equal(bundleRequests,scriptCount);
+  // Both hosts complete distinct, simultaneous provider round trips.
+  returnedPaths.clear();
+  const initial = authorizations.length;
+  let resumeBoth;
+  holdAuthorization = new Promise(resolve => { resumeBoth = resolve; });
+  operation++;
   fresh = false;
   reloginPending = true;
-  await peer.getByRole("button",{name:"重新登录验证"}).click({timeout:6500});
-  await expect.poll(()=>authorizations.at(-1)).toBe("/account/exec/");
+  await expect.poll(() => authorizations.length, {timeout:6500}).toBe(initial + 2);
+  fresh = true;
+  holdAuthorization = undefined;
+  resumeBoth();
+  await expect.poll(() => [...returnedPaths].sort()).toEqual(paths);
+  for (const [i, doc] of docs.entries()) {
+    await expect(doc).toHaveURL(origin + paths[i]);
+    await expect(code(doc)).toBeEnabled({timeout:6500});
+  }
+  assert.equal(authorizations.length, initial + 2);
+  await page.close();
+  fresh = false;
+  operation++;
+  const automatic = authorizations.length;
+  await expect.poll(()=>authorizations.length,{timeout:6500}).toBe(automatic + 1);
+  assert.equal(authorizations.at(-1),"/account/exec/");
+  await expect(code(peer)).toBeDisabled({timeout:6500});
+  const beforeRetry = verificationReads;
+  await expect.poll(()=>verificationReads,{timeout:7500}).toBeGreaterThan(beforeRetry + 1);
+  assert.equal(authorizations.length,automatic+1);
+  fresh = true;
+  await expect(code(peer)).toBeEnabled({timeout:6500});
   await expect(peer).toHaveURL(origin + "/account/exec/");
   await peer.close();
   assert(reads >= 7);

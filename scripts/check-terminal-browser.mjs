@@ -256,13 +256,24 @@ try {
     corporationName: "青禾科技", connection: "online",
   };
   const unboundAccount = { state: "unbound", corporationName: "江苏微盛武汉分公司" };
+  let operationId = "800";
+  let interruptExecution = false;
+  let executionReads = 0;
   await page.route("**/api/stem/v2/h5/execution", route => {
+    executionReads++;
+    if (interruptExecution) return route.fulfill({ status: 503 });
     const authorization = freshRelogin ? "form" : "entry";
     const validUntil = Date.now()+30000;
     return route.fulfill({
       headers: reloginPending ? { "X-Maia-Workbench-Context": authorization+"."+validUntil+"."+"d".repeat(64) } : {},
       json: { account: currentAccount, currentTask: null, ...(reloginPending && {
-        currentBinding:{operationId:"800",stage:"login_completed",authorization,validUntil,template:bindingTemplate}
+        currentBinding: {
+          operationId, stage: "login_completed", authorization, validUntil,
+          template: { ...bindingTemplate, templateVersion: 3, components: [
+            { ...bindingTemplate.components[0], reloginLabel: "终端核验码" },
+            { ...bindingTemplate.components[1], label: "提交本轮核验" },
+          ] },
+        }
       }) },
     });
   });
@@ -274,6 +285,7 @@ try {
   let accountCompletionError;
   let releaseAccount;
   const accountReturned = new Promise((resolve) => { releaseAccount = resolve; });
+  let denyAuthorizationStart = false;
   let reloginAuthorizationStart;
   let reloginAuthorization;
   await page.route(`${accountApi}/authorize`, async (route) => {
@@ -281,6 +293,7 @@ try {
     assert.deepEqual(route.request().postDataJSON(), {});
     accountAuthorizations++;
     await reloginAuthorizationStart;
+    if (denyAuthorizationStart) return route.fulfill({ status: 503 });
     return route.fulfill({ json: { authorizationUrl: workbenchProviderUrl } });
   });
   await page.route(`${accountApi}/complete`, async (route) => {
@@ -356,7 +369,7 @@ try {
         recovery: "扫码账号与终端原绑定账号不一致，请在 Sage 核对当前登录会话后重试。",
       } });
       if (reloginOutcome === 503) return route.fulfill({ status: 503 });
-      reloginPending = false;
+      // Hold Stem at the current round until the test advances it.
       return route.fulfill({ json: { phase: "completed" } });
     }
     assert.deepEqual(input, { context: authorizedContext, bindingCode: "1".repeat(32) });
@@ -437,29 +450,54 @@ try {
   await expect(bindingCode).toHaveCount(0);
   await expect(page.getByText("离线", { exact: true })).toBeVisible();
   await expect(button("重新登录验证")).toHaveCount(0);
-  reloginPending = true;
-  await expect(button("重新登录验证")).toBeVisible({ timeout: 8000 });
+  // A pre-existing /account tab gets an entry proof. Render the actual Stem
+  // template immediately, but never expose an actionable field to Celt yet.
+  const formMarker = page.getByRole("group", { name: /^本轮页面 form\.[0-9]{13}\.d{64}$/ });
+  const activeTitle = page.getByText("终端核验码", { exact: true });
+  const checkNoTransfer = async () => {
+    await expect(button("重新登录验证")).toHaveCount(0);
+    await expect(button("返回企微账号")).toHaveCount(0);
+  };
+  const checkDisabled = async () => {
+    await expect(activeTitle).toBeVisible();
+    await expect(bindingCode).toBeDisabled();
+    await expect(button("提交")).toBeDisabled();
+    await expect(button("提交")).toHaveText("提交本轮核验");
+    await expect(page.getByRole("group", { name: /^本轮页面 / })).toHaveCount(0);
+    await checkNoTransfer();
+  };
+  const pollCurrent = async () => {
+    const before = executionReads;
+    await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+    await expect.poll(() => executionReads).toBeGreaterThan(before);
+  };
+  let releaseReloginStart;
   let releaseRelogin;
+  reloginAuthorizationStart = new Promise((resolve) => { releaseReloginStart = resolve; });
   reloginAuthorization = new Promise((resolve) => { releaseRelogin = resolve; });
-  await button("重新登录验证").click();
+  reloginPending = true;
+  await expect(activeTitle).toBeVisible({ timeout: 8000 });
+  await checkDisabled();
+  await expect.poll(() => accountAuthorizations).toBe(5);
+  assert.equal(accountBinds, 5);
+  releaseReloginStart();
   await expect.poll(() => accountCompletions).toBe(5);
   await expect(bindingCode).toHaveCount(0);
   freshRelogin = true;
   releaseRelogin();
   await expect(page).toHaveTitle("账号绑定");
   await expect(bindingCode).toBeFocused();
-  const formMarker = page.getByRole("group", { name: /^本轮页面 form\.[0-9]{13}\.d{64}$/ });
   await expect(formMarker).toBeVisible();
-  await expect(page.getByText("重新核验绑定码", {exact:true})).toBeVisible();
+  await expect(activeTitle).toBeVisible();
+  await checkNoTransfer();
   await bindingCode.fill("6".repeat(32));
   await expect(formMarker).toHaveCount(0);
-  let releaseReloginStart;
   reloginAuthorizationStart = new Promise((resolve) => { releaseReloginStart = resolve; });
   reloginAuthorization = new Promise((resolve) => { releaseRelogin = resolve; });
   await button("重新认证").click();
   await expect.poll(() => accountAuthorizations).toBe(6);
-  await expect(page).toHaveTitle("企微账号");
-  await expect(bindingCode).toHaveCount(0);
+  await checkDisabled();
+  await expect(bindingCode).toHaveValue("");
   releaseReloginStart();
   await expect.poll(() => accountCompletions).toBe(6);
   await expect(bindingCode).toHaveCount(0);
@@ -477,29 +515,36 @@ try {
   await expect(bindingCode).toHaveValue("");
 
   reloginOutcome = 503;
-  freshRelogin = false;
+  const beforeUnknown = accountBinds;
   await bindingCode.fill("6".repeat(32));
   await button("提交").click();
   await expect(page.getByText("本轮重新登录结果待核实，请在 Sage 查看进度。", { exact: true })).toBeVisible();
   await expect(page.getByText("企微重新登录已核验。", { exact: true })).toHaveCount(0);
-  await expect(button("重新登录验证")).toBeFocused();
+  // Same-round polls may still expose form credentials after a write.
+  await pollCurrent();
+  await checkDisabled();
+  assert.equal(accountBinds, beforeUnknown + 1);
 
   reloginOutcome = 200;
-  freshRelogin = true;
-  await button("重新登录验证").click();
+  operationId = "801";
+  await pollCurrent();
+  await expect(formMarker).toBeVisible();
+  await expect(bindingCode).toHaveValue("");
   await bindingCode.fill("6".repeat(32));
   await button("提交").click();
+  await expect.poll(() => accountBinds).toBe(beforeUnknown + 2);
+  await pollCurrent();
+  await checkDisabled();
+  reloginPending = false;
+  await pollCurrent();
   await expect(page).toHaveTitle("企微账号");
   const lastSubmission = page.getByText("上次提交已通过核验，当前账号状态请在 Sage 查看。", { exact: true });
   await expect(lastSubmission).toBeVisible();
-  await expect(button("重新登录验证")).toHaveCount(0);
+  await checkNoTransfer();
+  operationId = "802";
   reloginPending = true;
-  freshRelogin = false;
-  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
-  await expect(lastSubmission).toHaveCount(0, { timeout: 1000 });
-  await expect(button("重新登录验证")).toBeVisible({ timeout: 1500 });
-  freshRelogin = true;
-  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+  await pollCurrent();
+  await expect(lastSubmission).toHaveCount(0);
   await expect(formMarker).toBeVisible();
   await expect(bindingCode).toHaveValue("");
   await expect(page).toHaveTitle("账号绑定");
@@ -509,6 +554,10 @@ try {
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
   await updated;
   await expect(bindingCode).toHaveValue("6".repeat(32));
+  operationId = "803";
+  await pollCurrent();
+  await expect(bindingCode).toHaveValue("");
+  await expect(formMarker).toBeVisible();
   freshRelogin = false;
   reloginPending = false;
   await page.evaluate(() => globalThis.document.dispatchEvent(new globalThis.Event("visibilitychange")));
@@ -522,34 +571,85 @@ try {
   await expect(page.getByRole("alert")).toContainText("未能核验当前企微身份");
   await expect(button("重新认证")).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
-  assert.equal(accountAuthorizations, 8);
-  assert.equal(accountCompletions, 8);
+  assert.equal(accountAuthorizations, 7);
+  assert.equal(accountCompletions, 7);
 
+  operationId = "804";
+  freshRelogin = true;
   reloginPending = true;
   await page.goto(`${origin}/account`);
-  await expect(button("重新登录验证")).toBeVisible();
+  await expect(formMarker).toBeVisible();
   const viewMarker = page.getByRole("group", { name: /^应用视图 [0-9a-f]{16}$/ });
   await expect(viewMarker).toHaveCount(1);
   const previousView = await viewMarker.getAttribute("aria-label");
   await page.reload();
-  await expect(button("重新登录验证")).toBeVisible();
+  await expect(formMarker).toBeVisible();
   await expect(viewMarker).toHaveCount(1);
   assert.notEqual(await viewMarker.getAttribute("aria-label"), previousView);
   const submittedBeforeRefresh = accountBinds;
+  const beforeAutomatic = accountCompletions;
+  freshRelogin = false;
+  operationId = "805";
   reloginAuthorization = new Promise((resolve) => { releaseRelogin = resolve; });
-  await button("重新登录验证").click();
-  await expect.poll(() => accountCompletions).toBe(11);
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+  await expect.poll(() => accountCompletions).toBe(beforeAutomatic + 1);
   reloginPending = false;
   releaseRelogin();
   await expect(page.getByText("当前没有待核验的请求，请在 Sage 查看进度。", { exact: true })).toBeVisible();
   await expect(bindingCode).toHaveCount(0);
   assert.equal(accountBinds, submittedBeforeRefresh);
 
+  // A failed OAuth start keeps the template visible and retryable. Polling
+  // must not initiate another request for this same round.
+  operationId = "806";
+  denyAuthorizationStart = true;
   reloginPending = true;
-  await page.goto(`${origin}/account`);
-  await expect(button("重新登录验证")).toBeVisible();
+  const beforeRefused = accountAuthorizations;
+  await pollCurrent();
+  await expect(page.getByRole("alert")).toContainText("暂时无法发起企微认证");
+  await checkDisabled();
+  await expect(button("重新认证")).toBeEnabled();
+  await pollCurrent();
+  await checkDisabled();
+  assert.equal(accountAuthorizations, beforeRefused + 1);
+  assert.equal(accountBinds, submittedBeforeRefresh);
+  denyAuthorizationStart = false;
+
+  // Stale proof after returning from OAuth must not cause a redirect loop.
+  operationId = "807";
+  const beforeStale = accountAuthorizations;
+  const beforeReturn = accountCompletions;
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+  await expect.poll(() => accountCompletions).toBe(beforeReturn + 1);
+  await checkDisabled();
+  await pollCurrent();
+  await pollCurrent();
+  await checkDisabled();
+  assert.equal(accountAuthorizations, beforeStale + 1);
+  // A fresh WebView without an intent also stops on the first stale callback.
+  await page.goto(origin + "/account?state=" + providerState + "&code=provider-code");
+  await checkDisabled();
+  await pollCurrent();
+  assert.equal(accountAuthorizations, beforeStale + 1);
+
+  // If polling interrupts a pending request, resume this round once available.
+  operationId = "808";
+  reloginAuthorizationStart = new Promise(resolve => { releaseReloginStart = resolve; });
+  await pollCurrent();
+  await expect.poll(() => accountAuthorizations).toBe(beforeStale + 2);
+  interruptExecution = true;
+  await pollCurrent();
+  await expect(activeTitle).toHaveCount(0);
+  interruptExecution = false;
+  await pollCurrent();
+  await expect.poll(() => accountAuthorizations).toBe(beforeStale + 3);
+  const completions = accountCompletions;
+  releaseReloginStart();
+  await expect.poll(() => accountCompletions).toBe(completions + 1);
+  await checkDisabled();
+  await expect(button("重新认证")).toBeEnabled();
   accountCompletionError = 403;
-  await button("重新登录验证").click();
+  await button("重新认证").click();
   await expect(page.getByRole("alert")).toContainText("请联系管理员核对应用可见范围");
   await expect(bindingCode).toHaveCount(0);
 
@@ -569,6 +669,20 @@ try {
   await page.goto(`${origin}/account?state=${providerState}&code=provider-code`);
   await expect(page.getByRole("alert")).toContainText("暂时无法完成企微认证");
   await expect(button("重新认证")).toBeVisible();
+
+  // Another page finishes the first binding. Its old code cannot seed a fresh round.
+  reloginPending = false;
+  boundAccount = false;
+  accountCompletionError = undefined;
+  await page.goto(origin + "/account");
+  await bindingCode.fill("1234");
+  boundAccount = true;
+  operationId = "809";
+  freshRelogin = true;
+  reloginPending = true;
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
+  await expect(formMarker).toBeVisible();
+  await expect(bindingCode).toHaveValue("");
 
   // TC-SAGE-002: workbench identity verification and name rendering fail independently.
   reloginPending = false;

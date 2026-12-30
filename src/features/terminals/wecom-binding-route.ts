@@ -17,24 +17,25 @@ export function wecomAuthorizationDestination(value: string) {
   return url.href;
 }
 
-export function rememberReloginAuthorization(destination: string, intent: "relogin" | "rebind" = "relogin") {
+export function rememberReloginAuthorization(destination: string, intent: "relogin" | "rebind" = "relogin", round?: string) {
   const states = new URL(destination).searchParams.getAll("state");
   if (states.length !== 1 || !Check(WecomAccountCompleteInputSchema.properties.state, states[0]))
     throw new Error("Invalid WeCom relogin authorization state");
-  globalThis.sessionStorage.setItem(reloginAuthorizationKey, `${states[0]}:${Date.now() + reloginAuthorizationTtl}:${intent}`);
+  globalThis.sessionStorage.setItem(reloginAuthorizationKey, `${states[0]}:${Date.now() + reloginAuthorizationTtl}:${intent}:${round ?? ""}`);
 }
 
 export function consumeReloginAuthorization(state: string) {
-  return consumeAccountAuthorizationIntent(state) === "relogin";
+  return consumeAccountAuthorizationIntent(state)?.intent === "relogin";
 }
 
 export function consumeAccountAuthorizationIntent(state: string) {
   try {
-    const [expected, expiresAt, intent = "relogin"] = (globalThis.sessionStorage.getItem(reloginAuthorizationKey) ?? "").split(":");
+    const [expected, expiresAt, intent = "relogin", round] = (globalThis.sessionStorage.getItem(reloginAuthorizationKey) ?? "").split(":");
     if (state !== expected) return;
     globalThis.sessionStorage.removeItem(reloginAuthorizationKey);
     const remaining = Number(expiresAt) - Date.now();
-    if (remaining > 0 && remaining <= reloginAuthorizationTtl && (intent === "relogin" || intent === "rebind")) return intent;
+    if (remaining > 0 && remaining <= reloginAuthorizationTtl && (intent === "relogin" || intent === "rebind"))
+      return { intent, round: round || undefined };
   } catch { return undefined; }
 }
 

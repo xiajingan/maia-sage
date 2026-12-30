@@ -202,8 +202,8 @@ function renderedH5() {
   };
   const stage = visible(".verification-progress")?.dataset.stage;
   if (stage && ["queued","login_completed","ready_for_member"].includes(stage)) {
-    if (visible("#binding-code")) return "form." + stage;
-    if (visible(".verification-entry button")) return "entry." + stage;
+    const field = visible("#binding-code");
+    if (field) return (field.hasAttribute("disabled") ? "entry." : "form.") + stage;
   }
   if (visible("#mobile-terminal-title")) return "account";
   if (visible(".mobile-task-head")) return "task";

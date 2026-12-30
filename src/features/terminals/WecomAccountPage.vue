@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useWorkbenchMarker } from "./workbench-marker";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, watchEffect } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from "vue";
 import { Check } from "typebox/value";
 import { WecomAccountBindInputSchema } from "maia-mud-client/schemas";
 import type { TaskExecutionApi, WecomAccountApi } from "../../api/mud";
@@ -42,7 +42,7 @@ const pending = ref(false);
 const message = ref("");
 const accessDenied = ref(false);
 const bindingCode = ref("");
-const relogin = ref(false);
+const submittedRound = ref<string>();
 const reloginReturn = ref(false);
 const bindingMismatch = ref(false);
 const reloginNotice = ref("");
@@ -59,7 +59,6 @@ function showNotice(notice: string) {
   reloginNotice.value = notice;
   if (notice) noticeTimer = globalThis.setTimeout(clearNotice, 30000);
 }
-const reloginTrigger = useTemplateRef("reloginTrigger");
 const lifetime = new globalThis.AbortController();
 const connectionLabel = { online: "在线", offline: "离线", unknown: "状态未知" };
 const bindingLabels = { bound: "已绑定", unbound: "未绑定", identity_conflict: "身份错误" };
@@ -74,15 +73,20 @@ const execution = useWecomExecution(
 );
 const { task, page, phase } = execution;
 const verification = computed(() => page.value?.binding.value);
-const canVerifyRelogin = computed(() => !!verification.value);
+const round = computed(() => verification.value?.operationId);
 const currentRelogin = () => verification.value;
 const entryMarker = useWorkbenchMarker(currentRelogin, "entry");
 const formMarker = useWorkbenchMarker(currentRelogin, "form");
 const formReady = computed(() => verification.value?.authorization === "form" && !!formMarker.value);
-const verificationActive = computed(() => canVerifyRelogin.value &&
-  !pending.value && !bindingMismatch.value);
-const showCodeForm = computed(() => !pending.value && !reauthorizing.value && !bindingMismatch.value &&
-  ((relogin.value && formReady.value) || (!profileFailed.value && !reloginReturn.value && !verificationActive.value && profile.value?.bindingState === "unbound")));
+const verificationActive = computed(() => !!round.value && !pending.value && !bindingMismatch.value);
+const relogin = verificationActive;
+const submitted = computed(() => !!round.value && submittedRound.value === round.value);
+// Stem chooses the page. A short-lived proof enables its inputs, never its visibility.
+const showCodeForm = computed(() => verificationActive.value ||
+  (!pending.value && !bindingMismatch.value && !profileFailed.value && !reloginReturn.value &&
+    profile.value?.bindingState === "unbound"));
+const canSubmit = computed(() => showCodeForm.value && !reauthorizing.value &&
+  (!relogin.value || (formReady.value && !submitted.value)));
 type PublishedForm = NonNullable<NonNullable<typeof profile.value>["bindingTemplate"]>;
 const personalForm = shallowRef<PublishedForm>();
 const bindingForm = computed(() => verification.value?.template ?? personalForm.value ?? profile.value?.bindingTemplate);
@@ -95,8 +99,11 @@ const progress = computed(() => {
   }
 });
 watch(() => verification.value?.operationId, (id, previous) => {
-  if (previous && id !== previous) bindingCode.value = "";
-  if (id) clearNotice();
+  bindingCode.value = "";
+  if (id) {
+    message.value = "";
+    if (id !== submittedRound.value) clearNotice();
+  }
   else if (previous && phase.value === "idle" && !busy.value && !reloginNotice.value) showNotice(roundEnded);
 });
 let templateLoad: Promise<void> | undefined;
@@ -121,19 +128,41 @@ watch([bindingCode, showCodeForm], ([value, visible], _, onCleanup) => {
 }, { flush: "sync" });
 const bindingMarker = computed(() => {
   if (!account.value || busy.value || pending.value || accessDenied.value || message.value) return;
-  if (relogin.value) return showCodeForm.value && formReady.value && !bindingCode.value ? formMarker.value : undefined;
-  return entryMarker.value;
+  return relogin.value && canSubmit.value && !bindingCode.value ? formMarker.value : undefined;
 });
-// A new form proof lets the current document show the template directly.
-// Refreshing the proof must not re-open a dismissed form or replace typed values.
-watch([formReady, busy], ([ready, working], [wasReady, wasWorking]) => {
-  if (ready && !working && !relogin.value && (!wasReady || (wasWorking && !reloginNotice.value))) showRelogin();
-});
-watch([formReady, busy], ([ready, working]) => {
-  if (!ready && relogin.value && !working) {
-    relogin.value = false;
-    bindingCode.value = "";
-    if (!bindingMismatch.value) message.value = "";
+
+// Remember the attempted round across the one-use OAuth return only.
+let attempted: string | undefined;
+let renewal: globalThis.AbortController | undefined;
+// A provider return may open a separate WebView without sessionStorage.
+// Never redirect again for its first resolved round without a known intent.
+let untrackedReturn = false;
+watch([round, entryMarker, formReady, busy, submitted, phase], ([id, entry, ready, working, done, state]) => {
+  if (untrackedReturn && state && !["loading", "unavailable"].includes(state)) {
+    untrackedReturn = false;
+    attempted = id;
+  }
+  if (renewal && (id !== attempted || ready || done || !entry)) {
+    renewal.abort();
+    attempted = undefined;
+    renewal = undefined;
+    reauthorizing.value = false;
+  }
+  if (!id || working || done || !verificationActive.value) return;
+  if (ready) return;
+  bindingCode.value = "";
+  if (!entry || verification.value?.authorization !== "entry" || attempted === id) return;
+  attempted = id;
+  const controller = new globalThis.AbortController();
+  renewal = controller;
+  void authorize(true, "relogin", controller.signal).finally(() => {
+    if (renewal === controller) renewal = undefined;
+  });
+}, { flush: "post" });
+watch([round, formReady], ([id, ready]) => {
+  if (id && ready && !submitted.value) {
+    message.value = "";
+    void nextTick(() => globalThis.document.getElementById("binding-code")?.focus());
   }
 });
 const checking = computed(() =>
@@ -174,20 +203,20 @@ function loseAccountSession() {
   context = undefined;
   pending.value = false;
   bindingCode.value = "";
-  relogin.value = false;
   bindingMismatch.value = false;
   clearNotice();
 
   message.value = "企微认证已失效，请重新认证。";
 }
 
-async function authorize(forRelogin = false, intent: "relogin" | "rebind" = "relogin") {
+async function authorize(forRelogin = false, intent: "relogin" | "rebind" = "relogin", automatic?: globalThis.AbortSignal) {
   if (busy.value || lifetime.signal.aborted) return;
   if (!props.api) {
     message.value = "暂时无法连接企微服务，请稍后重新打开应用。";
     return;
   }
-  busy.value = true;
+  const signal = automatic ? globalThis.AbortSignal.any([automatic, lifetime.signal]) : lifetime.signal;
+  if (!automatic) busy.value = true;
   message.value = "";
   if (forRelogin) {
     reauthorizing.value = true;
@@ -195,15 +224,15 @@ async function authorize(forRelogin = false, intent: "relogin" | "rebind" = "rel
   }
   try {
     const { authorizationUrl } = await props.api.startWecomAccountAuthorization(
-      lifetime.signal, props.path !== wecomAccountPath ? { returnTo: props.path } : {},
+      signal, props.path !== wecomAccountPath ? { returnTo: props.path } : {},
     );
-    if (lifetime.signal.aborted) return;
+    if (signal.aborted) return;
     const destination = wecomAuthorizationDestination(authorizationUrl);
-    if (forRelogin) rememberReloginAuthorization(destination, intent);
+    if (forRelogin) rememberReloginAuthorization(destination, intent, round.value);
     globalThis.location.replace(destination);
   } catch {
-    if (lifetime.signal.aborted) return;
-    busy.value = false;
+    if (signal.aborted) return;
+    if (!automatic) busy.value = false;
     reauthorizing.value = false;
     message.value = "暂时无法发起企微认证，请在企业微信中重试。";
   }
@@ -258,7 +287,10 @@ async function completeAuthorization() {
   }
   busy.value = true;
   const authorization = props.entry.authorization;
-  const intent = consumeAccountAuthorizationIntent(authorization.state);
+  const returning = consumeAccountAuthorizationIntent(authorization.state);
+  const intent = returning?.intent;
+  attempted = returning?.round;
+  untrackedReturn = !returning;
   reloginReturn.value = intent === "relogin";
   try {
     const result = await props.api.completeWecomAccountAuthorization(authorization, lifetime.signal);
@@ -268,7 +300,6 @@ async function completeAuthorization() {
     await beginSession(result);
     if (lifetime.signal.aborted || !context) return;
 
-    relogin.value = formReady.value;
     if (reloginReturn.value && !profileFailed.value && bindingState.value !== "bound") bindingMismatch.value = true;
   } catch (error) {
     if (lifetime.signal.aborted) return;
@@ -323,7 +354,8 @@ async function readStatus(remaining = 0) {
 }
 
 async function submit() {
-  if (!props.api || !context || busy.value || !showCodeForm.value || !bindingForm.value) return;
+  if (!props.api || !context || busy.value || !canSubmit.value || !bindingForm.value) return;
+  const operation = round.value;
   const verifyingRelogin = relogin.value;
   const invalidCode = verifyingRelogin ? invalidRelogin : invalidBinding;
   const input = { context, bindingCode: bindingCode.value.trim() };
@@ -335,19 +367,19 @@ async function submit() {
   message.value = "";
   try {
     await templateLoad;
-    if (lifetime.signal.aborted || input.context !== context || !showCodeForm.value ||
+    if (lifetime.signal.aborted || input.context !== context || !canSubmit.value || operation !== round.value ||
         input.bindingCode !== bindingCode.value.trim()) return;
     const result = await props.api.bindWecomAccount(input.context, input.bindingCode, lifetime.signal);
-    if (lifetime.signal.aborted || input.context !== context) return;
+    if (lifetime.signal.aborted || input.context !== context || (round.value && operation !== round.value)) return;
     bindingCode.value = "";
     if (verifyingRelogin) {
-      closeRelogin(result.phase === "completed" ? lastSubmission : "已提交核验，请在 Sage 查看本轮重新登录结果。");
+      finishRelogin(operation, result.phase === "completed" ? lastSubmission : "已提交核验，请在 Sage 查看本轮重新登录结果。");
       return;
     }
     pending.value = true;
     await readStatus(5);
   } catch (error) {
-    if (lifetime.signal.aborted || input.context !== context) return;
+    if (lifetime.signal.aborted || input.context !== context || (round.value && operation !== round.value)) return;
     if (error instanceof ApiFailure && [400, 403, 404, 409, 410].includes(error.status)) {
       const recovery = error.recovery;
       if (error.status === 409 && error.code === "CONFLICT" &&
@@ -362,7 +394,7 @@ async function submit() {
         message.value = recovery;
       } else message.value = invalidCode;
     } else if (verifyingRelogin) {
-      closeRelogin("本轮重新登录结果待核实，请在 Sage 查看进度。");
+      finishRelogin(operation, "本轮重新登录结果待核实，请在 Sage 查看进度。");
     } else {
       bindingCode.value = "";
       pending.value = true;
@@ -373,28 +405,13 @@ async function submit() {
   }
 }
 
-function showRelogin() {
-  clearNotice();
-  relogin.value = true;
-  void nextTick(() => globalThis.document.getElementById("binding-code")?.focus());
-}
-
-function openRelogin() {
-  if (busy.value || !canVerifyRelogin.value) return;
-  if (formReady.value) return showRelogin();
-  clearNotice();
-  void authorize(true);
-}
-
-function closeRelogin(notice = "") {
-  relogin.value = false;
+function finishRelogin(operation: string | undefined, notice: string) {
+  submittedRound.value = operation;
   bindingCode.value = "";
   message.value = "";
   showNotice(notice);
-
   if (context) void refreshProfile(context, false);
-  if (notice) void page.value?.refresh();
-  void nextTick(() => reloginTrigger.value?.focus());
+  void page.value?.refresh();
 }
 
 function checkStatus() {
@@ -483,9 +500,12 @@ onBeforeUnmount(() => {
       <section
         v-else
         class="mobile-card mobile-binding"
-        aria-label="企微绑定状态"
+        :aria-label="verificationActive ? '账号核验' : '企微绑定状态'"
       >
-        <div class="mobile-between">
+        <div
+          v-if="!verificationActive"
+          class="mobile-between"
+        >
           <div>
             <p class="mobile-label">
               企微绑定状态
@@ -563,48 +583,42 @@ onBeforeUnmount(() => {
             重新认证
           </button>
         </template>
-        <template v-else-if="verificationActive && !showCodeForm">
-          <h2>账号核验</h2>
-          <p role="status">
-            {{ reauthorizing ? "正在确认当前企微身份…" : "已收到本轮核验请求，请确认当前企微身份后填写。" }}
-          </p>
-          <p
-            v-if="reloginNotice && reloginNotice !== lastSubmission"
-            role="status"
-          >
-            {{ reloginNotice }}
-          </p>
-          <div class="verification-entry">
-            <strong>{{ bindingForm?.components[0]?.reloginLabel || "重新核验绑定码" }}</strong>
-            <button
-              ref="reloginTrigger"
-              type="button"
-              class="primary"
-              :disabled="busy || reauthorizing"
-              @click="openRelogin"
-            >
-              重新登录验证
-            </button>
-          </div>
-        </template>
         <template v-else-if="showCodeForm">
           <h2>{{ relogin ? "账号核验" : "账号绑定" }}</h2>
           <p v-if="account?.corporationName">
             当前企微企业「{{ account.corporationName }}」
           </p>
-          <p>{{ relogin ? "请填写本轮核验码，也可由 Celt 自动填写。" : "请在终端管理发起绑定，并提交绑定码。" }}</p>
+          <p
+            v-if="submitted"
+            role="status"
+          >
+            {{ reloginNotice || "已提交，正在等待核验结果。" }}
+          </p>
+          <p
+            v-else-if="relogin && !canSubmit"
+            role="status"
+          >
+            {{ reauthorizing ? "正在确认当前企微身份…" : "请重新认证后提交本轮核验码。" }}
+          </p>
+          <p v-else>
+            {{ relogin ? "请填写本轮核验码，也可由 Celt 自动填写。" : "请在终端管理发起绑定，并提交绑定码。" }}
+          </p>
           <BindingCodeForm
             v-if="bindingForm"
+            :key="round"
             v-model="bindingCode"
             :components="bindingForm.components"
             :relogin="relogin"
-            :busy="busy"
+            :busy="busy || !canSubmit"
             @submit="submit"
           >
-            <template #actions>
+            <template
+              v-if="!submitted && !reauthorizing"
+              #actions
+            >
               <button
                 type="button"
-                :disabled="busy"
+                :disabled="busy || reauthorizing"
                 @click="authorize(true, relogin ? 'relogin' : 'rebind')"
               >
                 重新认证
@@ -629,14 +643,6 @@ onBeforeUnmount(() => {
           >
             正在提交绑定码…
           </p>
-          <button
-            v-if="relogin"
-            type="button"
-            :disabled="busy"
-            @click="closeRelogin()"
-          >
-            返回企微账号
-          </button>
         </template>
         <button
           v-if="!account && !pending && message && !accessDenied"
@@ -691,7 +697,7 @@ onBeforeUnmount(() => {
             刷新状态
           </button>
           <p
-            v-if="reloginNotice && (reloginNotice !== lastSubmission || !canVerifyRelogin)"
+            v-if="reloginNotice && (reloginNotice !== lastSubmission || !verificationActive)"
             role="status"
           >
             {{ reloginNotice }}
@@ -730,13 +736,5 @@ onBeforeUnmount(() => {
 }
 .verification-progress span {
   font-size: .875rem;
-}
-.verification-entry {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  background: var(--color-surface);
-  border: var(--line-thin) solid var(--color-line);
-  border-radius: var(--radius-control);
 }
 </style>
