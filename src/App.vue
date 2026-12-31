@@ -84,7 +84,7 @@ function rememberList(position: ListPosition) {
   const key = listEntry.value && positions.get(listEntry.value)?.path === path.value
     ? listEntry.value : globalThis.crypto.randomUUID();
   const parent = key === listEntry.value ? positions.get(key)?.parent : listEntry.value;
-  positions.set(key, { path: path.value, ...position, parent });
+  positions.set(key, { path: path.value, scrollY: globalThis.scrollY, ...position, parent });
   globalThis.history.replaceState({ ...globalThis.history.state, sageListEntry: key }, "");
   return key;
 }
@@ -114,6 +114,12 @@ function followWorkspace(event: globalThis.MouseEvent, target: string) {
   event.preventDefault();
   if (path.value === target) return;
   const proceed=()=>{
+    const source = listEntry.value && positions.get(listEntry.value);
+    if (source && source.path === target &&
+      (tasksRoute.value || automation.value?.kind === "template")) {
+      backToList(target);
+      return;
+    }
     navigate(target);
     void nextTick(focusMain);
   }
@@ -428,7 +434,7 @@ watch(
         <AutomationWorkspace
           v-else-if="automation && api?.work && api.assets && controller.state.session"
           ref="editor"
-          :key="path"
+          :key="automation.kind === 'template' ? assetPath(automation.workspaceId, 'template') : path"
           :api="api.work"
           :assets="api.assets"
           :position="returningList"
@@ -449,7 +455,7 @@ watch(
         />
         <ExecutionTasks
           v-else-if="tasksRoute && api?.execution && api.assets && controller.state.session"
-          :key="path"
+          :key="tasksRoute.workspaceId"
           :controller="controller"
           :workspace-id="tasksRoute.workspaceId"
           :assets="api.assets"

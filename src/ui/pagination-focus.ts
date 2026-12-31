@@ -1,6 +1,5 @@
 import { nextTick } from "vue";
 
-
 export type ListPosition = {
   itemId: string;
   scrollY?: number;
@@ -9,6 +8,25 @@ export type ListPosition = {
   attentionOnly?: boolean;
   objectName?: string;
 };
+
+function findAction(list: HTMLElement, id?: string) {
+  return id
+    ? list.querySelector<HTMLElement>(`[data-list-action="${CSS.escape(id)}"]`)
+    : null;
+}
+
+/** Restore the row from the previous visit without waiting for a background refresh. */
+export async function restoreListPosition(
+  getList: () => HTMLElement | null,
+  position: ListPosition,
+) {
+  await nextTick();
+  const list = getList();
+  if (!list?.isConnected) return;
+  const action = findAction(list, position.itemId);
+  (action ?? list).focus({ preventScroll: true });
+  if (position.scrollY !== undefined) globalThis.scrollTo(0, position.scrollY);
+}
 
 /** Restore keyboard navigation if the page request removed or disabled the focused control. */
 export async function withPaginationFocus(
@@ -19,11 +37,14 @@ export async function withPaginationFocus(
   await readPage();
   await nextTick();
   const list = getList();
-  if (list?.isConnected && list.ownerDocument.activeElement === list.ownerDocument.body) {
-    const originalAction = returnItemId
-      ? list.querySelector<HTMLElement>(`[data-list-action="${CSS.escape(returnItemId)}"]`)
-      : null;
-    const pageAction = list.querySelector<HTMLButtonElement>(".pagination button:enabled");
+  if (
+    list?.isConnected &&
+    list.ownerDocument.activeElement === list.ownerDocument.body
+  ) {
+    const originalAction = findAction(list, returnItemId);
+    const pageAction = list.querySelector<HTMLButtonElement>(
+      ".pagination button:enabled",
+    );
     (originalAction ?? pageAction ?? list).focus();
   }
 }

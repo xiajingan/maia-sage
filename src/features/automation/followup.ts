@@ -11,7 +11,6 @@ export function followupTemplate(name: string): Template {
     environment: "wecom",
     mainAction: null,
     purpose: "customer_followup",
-    mode: "manual",
     workbenchOrder: ["contact"],
     components: [
       { id: "contact", type: "contact", label: "打开会话" },
@@ -48,7 +47,6 @@ export function followupTemplate(name: string): Template {
         inputs: { notes: "notes.value", needsFollowUp: "follow.checked" },
       },
     ],
-    completion: { button: "submit", receipt: "followup.submitted" },
   };
 }
 type Input = Operation["inputs"][number];
@@ -59,7 +57,7 @@ export function usable(op: Operation, template: Template, action?: string) {
   if (op.purpose !== template.purpose) return "需要客户跟进任务";
   if (!op.modes.includes("manual")) return "不支持本人填写";
   if (
-    template.mode === "automatic" &&
+    !!template.mainAction &&
     op.eligibleForCompletion &&
     !op.modes.includes("automatic")
   )
@@ -86,7 +84,7 @@ export function sources(
         (output) =>
           output.type === type &&
           (output.key !== "content" || !!c.content?.trim()) &&
-          (template.mode !== "automatic" ||
+          (!template.mainAction ||
             output.key === "value" ||
             output.key === "checked"),
       )
@@ -101,7 +99,7 @@ export function sources(
 }
 
 export function required(template: Template, input: Input) {
-  return input.required || template.mode === "automatic";
+  return input.required || !!template.mainAction;
 }
 
 export function followupIssue(
@@ -110,12 +108,8 @@ export function followupIssue(
   compatible: boolean,
   catalog: TemplateComponent[],
 ) {
-  if (template.mode === "automatic") {
-    if (!template.mainAction || !compatible)
-      return "请选择支持填写跟进内容的企微主动作。";
-  } else if (template.mainAction || template.mode !== "manual") {
-    return "仅本人填写时无需主动作。";
-  }
+  if (template.mainAction && !compatible)
+    return "请选择支持填写跟进内容的企微主动作。";
   const bindings = template.bindings ?? [];
   const buttons = template.components.filter(
     (item) => item.type === "button" && item.action === "invoke",
@@ -153,7 +147,7 @@ export function followupIssue(
           input.name +
           " 需要" +
           (input.type === "string"
-            ? template.mode === "automatic"
+            ? template.mainAction
               ? "输入框的值"
               : "输入框的值或组件内容"
             : "复选框的勾选状态") +
@@ -175,12 +169,10 @@ export function followupIssue(
   if (bindings.length !== buttons.length)
     return "存在未关联按钮的接口，请重新选择。";
   if (submit.length !== 1) return "需且仅需一个提交并完成按钮。";
-  if (
-    template.completion?.button !== submit[0] ||
-    template.completion?.receipt !== "followup.submitted"
-  )
-    return "请选择提交并完成作为完成条件，保存仅保留草稿。";
   return "";
+}
+export function submissionButton(template: Template) {
+  return template.bindings?.find(b => b.operation.id === "mint.followup.submit")?.button;
 }
 export function referencesTo(template: Template, id: string) {
   const affected =
@@ -196,7 +188,6 @@ export function referencesTo(template: Template, id: string) {
 }
 export function unbind(template: Template, id: string) {
   template.bindings = template.bindings?.filter((b) => b.button !== id) ?? [];
-  if (template.completion?.button === id) delete template.completion;
 }
 export function removeReferences(template: Template, id: string) {
   unbind(template, id);

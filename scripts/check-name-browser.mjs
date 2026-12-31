@@ -1224,7 +1224,7 @@ try {
   await taskAccountsPage.route("**/api/mint/v1/execution-tasks/recipients", route => route.fulfill({json:{items:[]}}));
   await taskAccountsPage.route("**/api/mud/v1/automation-assets*",route=>route.fulfill({json:{items:[]}}));
   await taskAccountsPage.route("**/api/mint/v1/execution-tasks/options{,?*}", (route) => route.fulfill({ json: {
-    accounts: [{ accountId: "125", label: "合成备用名称" }],
+    accounts: [{ accountId: "125", label: "合成备用名称", hasTerminal:true }],
   } }));
   await taskAccountsPage.route("**/api/mud/v1/work-account-name-config", (route) => {
     const input = route.request().postDataJSON();
@@ -1239,10 +1239,18 @@ try {
     } });
   });
   await taskAccountsPage.goto(origin + "/workspaces/1/tasks");
+  await taskAccountsPage.evaluate(() => { globalThis.__syntheticSessionEnded = true; });
   await taskAccountsPage.getByRole("button", { name: "创建任务" }).click();
   const publishAccount = taskAccountsPage.getByRole("group", { name: "执行账号" });
-  await publishAccount.getByRole("radio", { name: /合成成员甲/ }).check();
-  assert.ok(taskAccountRequests.length >= 1);
+  await expect(taskAccountsPage.getByText(/当前浏览器的企微姓名展示会话未通过核验/)).toBeVisible();
+  await publishAccount.getByRole("radio", { name: /企微账号 1/ }).check();
+  await expect(publishAccount).not.toContainText(/合成备用名称|synthetic-userid|125/);
+  await taskAccountsPage.evaluate(() => { globalThis.__syntheticSessionEnded = false; });
+  await taskAccountsPage.getByRole("button", { name: "重试姓名", exact: true }).click();
+  await expect(publishAccount.getByRole("radio", { name: /合成成员甲/ })).toBeChecked();
+  await expect(publishAccount).not.toContainText(/合成备用名称|synthetic-userid|125/);
+  await expect(publishAccount).toContainText("已绑定终端");
+  assert.equal(taskAccountRequests.length, 2);
   assert.ok(taskAccountRequests.every(({ pageKey, accountIds, pathSuffix }) =>
     pageKey === "tasks" && pathSuffix === "/create" && accountIds.join(",") === "125"));
   await taskAccountsPage.getByRole("button", { name: "返回任务列表" }).click();

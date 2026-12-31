@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { submissionButton } from "../automation/followup";
 import AutomaticFollowup from "../automation/AutomaticFollowup.vue";
 import { pageComponents } from "../automation/template-pages";
 import TemplateFields from "../automation/TemplateFields.vue";
@@ -25,7 +26,8 @@ import {
   isBindingTemplate,
   published,
 } from "../automation/definition";
-import { useTaskAccountNames, accountLabel } from "./task-account-names";
+import { useTaskAccountNames } from "./task-account-names";
+import TaskAccountNameStatus from "./TaskAccountNameStatus.vue";
 import TaskAccountName from "./TaskAccountName.vue";
 import AccountPicker from "../../ui/AccountPicker.vue";
 import InfoCard from "../../ui/InfoCard.vue";
@@ -102,7 +104,7 @@ const previewPages = computed(() => {
     {
       name: "工作台",
       items: followup.value
-        ? workbench.filter((c) => c.type === "contact")
+        ? workbench.filter((c) => c.type === "contact" || c.type === "info")
         : workbench,
     },
     { name: "客户侧栏", items: pageComponents(components, sidebarOrder) },
@@ -114,7 +116,7 @@ const selectedAccount = computed(() =>
 const automatic = computed(
   () =>
     !!selectedAccount.value?.hasTerminal &&
-    (!followup.value || template.value?.mode === "automatic"),
+    !!template.value?.mainAction,
 );
 const guidance = computed(() => {
   if (!selectedAccount.value) return "选定执行账号后，可核对处理方式。";
@@ -133,10 +135,7 @@ const expiresAt = computed(() =>
 const accountCursor = ref<string>();
 const pinnedAccount = shallowRef<Options["accounts"][number]>();
 const accountList = computed(() => {
-  const accountsOnPage = (accounts.result.value?.accounts ?? []).map((a) => ({
-    ...a,
-    label: accountLabel(a.accountId, a.label),
-  }));
+  const accountsOnPage = [...(accounts.result.value?.accounts ?? [])];
   const selected = pinnedAccount.value;
   if (
     selected &&
@@ -187,8 +186,7 @@ const ready = computed(() => {
   return (
     (followup.value
       ? !deadline.value || Number.isFinite(expiresAt.value)
-      : !!template.value?.mainAction &&
-        !!text.value.trim() &&
+      : !!text.value.trim() &&
         text.value.length <= 1000) &&
     !!selectedAccount.value &&
     !accounts.busy.value &&
@@ -393,16 +391,13 @@ onMounted(() => {
               <TaskAccountName
                 :names="names"
                 :account-id="account.accountId"
-                :label="account.label"
               />
-              <small
-                v-if="
-                  account.hasTerminal === false &&
-                    account.label !== '未绑定终端'
-                "
-              >未绑定终端</small>
+              <small v-if="account.hasTerminal !== undefined">
+                {{ account.hasTerminal ? "已绑定终端" : "未绑定终端" }}
+              </small>
             </template>
           </AccountPicker>
+          <TaskAccountNameStatus :names="names" />
         </div>
         <WecomRecipientPicker
           v-model="recipients"
@@ -454,7 +449,7 @@ onMounted(() => {
                 执行动作 · <strong>{{ mainName }}</strong>
               </template>
               <template v-else>
-                仅本人填写，无需执行动作。
+                由本人执行
               </template>
             </p>
             <small>{{ guidance }}</small>
@@ -508,9 +503,9 @@ onMounted(() => {
           <TaskAccountName
             :names="names"
             :account-id="preview.accountId"
-            :label="selectedAccount?.label"
           />
         </div>
+        <TaskAccountNameStatus :names="names" />
         <p v-if="mainName">
           执行动作 {{ mainName }}
         </p>
@@ -556,18 +551,18 @@ onMounted(() => {
               :items="part.items"
               :input="
                 template.bindings
-                  ?.find((b) => b.button === template?.completion?.button)
+                  ?.find((b) => b.button === (template && submissionButton(template)))
                   ?.inputs.notes.split('.')[0]
               "
-              :completion="template.completion?.button"
-              model-value="【自动测试】示例回访"
+              :completion="submissionButton(template)"
+              model-value="【自动测试】示例跟进"
               disabled
             />
             <TemplateFields
               v-else
               :items="part.items"
               :manual="followup"
-              :completion="template.completion?.button"
+              :completion="submissionButton(template)"
               disabled
             >
               <template #contact="{ item }">

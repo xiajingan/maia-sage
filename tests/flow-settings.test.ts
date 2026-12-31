@@ -123,7 +123,8 @@ test("动作输入贯穿操作、判断与输出，回填保留原路径且不�
     }),
   );
   expect(html).toContain("$input.query");
-
+  expect(html).toContain("管理动作输入");
+  expect(html).not.toContain("只列出类型匹配");
   expect(html).toContain("待比对文字");
   expect(html).not.toContain("来源不可用");
   delete flow.value.inputs.enabled!.default;
@@ -653,6 +654,21 @@ test("实体接口只接受授权目录中的常量，不能改填地址、密�
   expect(editor.issues.value).toContainEqual(
     expect.objectContaining({ field: "anchor" }),
   );
+});
+
+// TC-SAGE-014
+test("动作画布直接提供添加和按位置插入的入口", async () => {
+  const html = await renderToString(h(ActionFlowEditor, {
+    modelValue: {
+      name: "检查窗口", kind: "action", environment: "wecom",
+      inputs: {}, outputs: {}, steps: [],
+    },
+    resources: [],
+    operations: [read],
+  }));
+  expect(html).toContain("添加步骤");
+  expect(html).toContain('aria-label="在第 1 步插入"');
+  expect(html).not.toContain("点击连线上的加号");
 });
 
 // TC-SAGE-017

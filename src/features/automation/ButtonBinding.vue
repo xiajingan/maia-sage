@@ -61,7 +61,7 @@ function changeAction(select: globalThis.HTMLSelectElement) {
     if (
       binding.value &&
       !globalThis.confirm(
-        "切换为本地操作将解除接口映射及相关完成条件。确定切换？",
+        "切换为本地操作将解除接口映射。确定切换？",
       )
     )
       return;
@@ -82,7 +82,7 @@ function changeAction(select: globalThis.HTMLSelectElement) {
   if (
     binding.value &&
     !globalThis.confirm(
-      "改为「" + op.name + "」？保留同类型映射，清除原完成条件。",
+      "改为「" + op.name + "」？仅保留同类型的映射。",
     )
   )
     return;

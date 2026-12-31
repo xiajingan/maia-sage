@@ -26,8 +26,10 @@ US-014 AC-12。
 
 - 失败后可在目录重试。展开 Operation 展示执行上下文、场景及输入输出，不发送执行请求。窄屏可查看所有文字，无横向溢出。
 - 目录按当前空间读取，空目录与失权有不同说明。离开时请求取消，迟到响应丢弃。
+- 缺少场景、说明和分类时，使用说明列显示「—」，详情按钮仍标明操作名称。
 
 ## 测试代码
 
 - `scripts/check-automation-browser.mjs` — TC-SAGE-012 浏览器路径
 - `tests/operation-catalog.test.ts` — TC-SAGE-012 请求隔离
+- [操作行与详情入口](../../tests/action-editor.test.ts)

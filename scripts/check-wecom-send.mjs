@@ -127,7 +127,7 @@ export async function checkWecomSend(browser, origin) {
   await button("创建任务").click();
   await expect(page).toHaveURL(origin + "/workspaces/1/tasks/create");
   await expect(button("刷新进度")).toHaveCount(0);
-  await page.getByRole("radio", { name: /工作账号甲/ }).check();
+  await page.getByRole("radio", { name: /企微账号 1/ }).check();
   const choice = page.getByRole("combobox", { name: "执行模板" });
   await choice.selectOption("79");
   await expect(choice).not.toContainText("个人草稿");
@@ -145,15 +145,14 @@ export async function checkWecomSend(browser, origin) {
   await expect(send).toBeDisabled();
   await text.fill("回访消息");
   await button("下一页账号").click();
-  await expect(page.getByRole("radio", {name:/研发部电脑/})).toBeVisible();
-  await expect(page.getByRole("radio", {name:/工作账号甲/})).toBeChecked();
+  await expect(page.getByRole("radio", {name:/企微账号 3/})).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("研发部电脑");
+  await expect(page.getByRole("radio", {name:/企微账号 1/})).toBeChecked();
   await expect(west).toBeChecked();
   await button("返回账号首页").click();
-  const accountFilter = page.getByRole("searchbox",{name:/终端名称/});
-  await accountFilter.fill("不存在");
-  await expect(page.getByText(/没有匹配的终端/)).toBeVisible();
-  await expect(page.getByRole("radio", {name:/工作账号甲/})).toBeChecked();
-  await accountFilter.clear();
+  await expect(page.getByRole("searchbox", {name:/终端名称/})).toHaveCount(0);
+  await expect(page.getByRole("radio", {name:/企微账号 1/})).toBeChecked();
+  await expect(page.getByRole("main")).not.toContainText(/工作账号甲|工作账号乙/);
   await expect(send).toBeEnabled();
   await button("下一页客户").click();
   await expect(page.getByText(/中区/)).toBeVisible();
@@ -193,7 +192,7 @@ export async function checkWecomSend(browser, origin) {
   await search.fill("延迟");
   await lookup.click();
   await expect.poll(() => searches.at(-1).q).toBe("延迟");
-  await page.getByRole("radio", { name: /工作账号乙/ }).check();
+  await page.getByRole("radio", { name: /企微账号 2/ }).check();
   release.resolve();
   await expect(search).toHaveValue("");
   await expect(send).toBeDisabled();
@@ -219,7 +218,8 @@ export async function checkWecomSend(browser, origin) {
   await text.fill("首行\n 第二行 ");
   await send.click();
   await expect(page.getByRole("dialog")).toContainText("北区");
-  await expect(page.getByRole("dialog")).not.toContainText(/126|702/);
+  await expect(page.getByRole("dialog")).not.toContainText(/126|702|工作账号乙/);
+  await expect(page.getByRole("dialog")).toContainText("企微账号 2");
   assert.equal(sent.length, 0);
   await button("确认创建").evaluate((button) => {
     button.click();

@@ -3,7 +3,7 @@ import { computed } from "vue";
 import type { GetWecomAccountProfileResponse } from "maia-mud-client";
 import AutomaticFollowup from "../automation/AutomaticFollowup.vue";
 import TemplateFields from "../automation/TemplateFields.vue";
-import MemberProfileName from "../contacts/MemberProfileName.vue";
+import TaskInfo from "./TaskInfo.vue";
 import { taskAnchor } from "./task-anchors";
 import type { createTaskExecutionPage } from "./task-execution-page";
 
@@ -19,7 +19,9 @@ const props = defineProps<{
 }>();
 const followup = computed(() => props.page.followup);
 const form = computed(() => followup.value.form.value);
-const contact = computed(() => followup.value.contact.value);
+const navigationItems = computed(() =>
+  form.value?.components.filter((item) => item.type === "contact" || item.type === "info") ?? [],
+);
 const automatic = computed(() => form.value?.mode === "automatic");
 function latest(id: string) {
   const value = form.value?.values[id];
@@ -76,49 +78,49 @@ const guidance = computed(() => {
         class="mobile-card mobile-task"
         aria-label="客户跟进记录"
       >
-        <div class="mobile-between">
-          <h2>{{ form.name }}</h2>
-          <span class="mobile-stage">{{ automatic ? "自动填写" : "本人填写" }}</span>
-        </div>
-        <p class="mobile-label">
-          执行账号 · <MemberProfileName :grant="name" />
-        </p>
         <p
           v-if="followup.paused.value"
           role="status"
         >
           正在核对当前客户…
         </p>
-        <button
-          v-else-if="contact && followup.navigation.value"
-          :key="form.executionId + '/' + contact.id"
-          type="button"
-          class="mobile-target"
-          data-anchor="open_chat"
-          :data-component-id="contact.id"
-          :aria-label="'打开任务会话：' + form.recipient + '（执行 ' + form.executionId + '）'"
-          :disabled="followup.busy.value || !!followup.guidance(contact.id)"
-          @click="followup.useChat(contact.id)"
-        >
-          <strong>{{ form.recipient }}</strong><span>{{ contact.label }} ›</span>
-        </button>
-        <p
-          v-else-if="!form.enabled"
-          role="status"
-        >
-          {{
-            form.waitingReason === "wrong_host"
-              ? "请进入对应客户的聊天侧栏。"
-              : "当前记录正在核对，请等待任务更新。"
-          }}
-        </p>
-        <template v-else>
+        <template v-else-if="!form.enabled">
+          <TemplateFields :items="navigationItems">
+            <template #info="{ item }">
+              <TaskInfo
+                :item="item"
+                :source="form"
+                :grant="name"
+              />
+            </template>
+            <template #contact="{ item }">
+              <button
+                v-if="followup.navigation.value"
+                :key="form.executionId + '/' + item.id"
+                type="button"
+                class="mobile-target"
+                data-anchor="open_chat"
+                :data-component-id="item.id"
+                :aria-label="'打开任务会话：' + form.recipient + '（执行 ' + form.executionId + '）'"
+                :disabled="followup.busy.value || !!followup.guidance(item.id)"
+                @click="followup.useChat(item.id)"
+              >
+                <strong>{{ form.recipient }}</strong><span>{{ item.label }} ›</span>
+              </button>
+            </template>
+          </TemplateFields>
           <p
-            v-if="automatic || !form.components.some(c => c.type === 'contact')"
-            class="mobile-target"
+            v-if="!followup.navigation.value"
+            role="status"
           >
-            当前客户 · <strong>{{ form.recipient }}</strong>
+            {{
+              form.waitingReason === "wrong_host"
+                ? "请进入对应客户的聊天侧栏。"
+                : "当前记录正在核对，请等待任务更新。"
+            }}
           </p>
+        </template>
+        <template v-else>
           <div
             v-if="automatic && followup.automaticInput.value && followup.completion.value"
             :key="form.executionId"
@@ -133,6 +135,13 @@ const guidance = computed(() => {
               :disabled="followup.locked.value"
               @submit="followup.submit(followup.completion.value)"
             >
+              <template #info="{ item }">
+                <TaskInfo
+                  :item="item"
+                  :source="form"
+                  :grant="name"
+                />
+              </template>
               <template #contact="{ item }">
                 <button
                   type="button"
@@ -158,6 +167,13 @@ const guidance = computed(() => {
             @edit="followup.edit"
             @invoke="followup.submit($event)"
           >
+            <template #info="{ item }">
+              <TaskInfo
+                :item="item"
+                :source="form"
+                :grant="name"
+              />
+            </template>
             <template #contact="{ item }">
               <button
                 type="button"
@@ -243,24 +259,19 @@ const guidance = computed(() => {
         class="mobile-card mobile-task"
         aria-label="当前执行"
       >
-        <div class="mobile-between">
-          <h2>{{ task.name }}</h2>
-          <span class="mobile-stage">{{
-            task.stage === "preparing" ? "准备执行" : "执行中"
-          }}</span>
-        </div>
-        <p class="mobile-label">
-          执行账号 · <MemberProfileName :grant="name" />
-        </p>
         <TemplateFields
           :key="task.taskId + '/' + task.executionId"
           :items="task.components ?? legacyLayout"
           :disabled="page.busy.value"
         >
+          <template #info="{ item }">
+            <TaskInfo
+              :item="item"
+              :source="task"
+              :grant="name"
+            />
+          </template>
           <template #contact>
-            <p class="mobile-label mobile-field-title">
-              目标联系人
-            </p>
             <button
               v-if="action === 'open_chat'"
               :key="task.componentId"

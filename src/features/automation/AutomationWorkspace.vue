@@ -3,7 +3,7 @@ import { RecordPreview } from "../../ui";
 import RecordTable from "../../ui/RecordTable.vue";
 import RecordRow from "../../ui/RecordRow.vue";
 import Dialog from "../../ui/Dialog.vue";
-import { computed, onMounted, ref, useTemplateRef } from "vue";
+import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import type { createSessionController } from "../../auth/session";
 import type { AutomationCatalogApi } from "../../api/automation-catalog";
 import type { AutomationApi, Asset } from "../../api/automation";
@@ -16,6 +16,7 @@ import ListToolbar from "../../ui/ListToolbar.vue";
 import StatusText from "../../ui/StatusText.vue";
 import { useWorkspaceRead } from "../../auth/workspace-read";
 import {
+  restoreListPosition,
   withPaginationFocus,
   type ListPosition,
 } from "../../ui/pagination-focus";
@@ -37,17 +38,21 @@ const emit = defineEmits<{
   back: [path: string];
   task: [id: string];
 }>();
-const { workspaceId, kind, id } = props.route;
+const { workspaceId, kind } = props.route;
+const id = computed(() => props.route.id);
 const ops = useOperationCatalog(
   props.session,
   props.api.operations,
   workspaceId,
 );
-const directory = useWorkspaceRead<{ items: Asset[] }>(
-  props.session,
-  workspaceId,
-);
-const { busy, failure } = kind === "operation" ? ops : directory;
+// The editor always starts from a fresh read. Returning can reuse the last list
+// for this workspace while authorization and any saved changes are rechecked.
+const listing = useWorkspaceRead<{ items: Asset[] }>(props.session, workspaceId);
+const editing = useWorkspaceRead<{ items: Asset[] }>(props.session, workspaceId);
+const directory = computed(() => id.value ? editing : listing);
+const current = computed(() => kind === "operation" ? ops : directory.value);
+const busy = computed(() => current.value.busy.value);
+const failure = computed(() => current.value.failure.value);
 const title = kind === "operation" ? "可用操作" : assetNames[kind];
 const listPath =
   kind === "operation"
@@ -58,9 +63,9 @@ defineExpose({
   guard: (resume: () => void) => editor.value?.guard(resume) ?? false,
 });
 const list = useTemplateRef("list");
-const search = ref(!id ? (props.position?.search ?? "") : "");
+const search = ref(props.position?.search ?? "");
 const items = computed(() =>
-  (directory.result.value?.items ?? []).filter(
+  (directory.value.result.value?.items ?? []).filter(
     (asset) =>
       asset.kind === kind &&
       [asset.name, presetPurpose(asset)]
@@ -69,12 +74,16 @@ const items = computed(() =>
         .includes(search.value.toLowerCase().trim()),
   ),
 );
-const selected = computed(() => items.value.find((item) => item.id === id));
+const selected = computed(() =>
+  directory.value.result.value?.items.find(
+    (item) => item.kind === kind && item.id === id.value,
+  ),
+);
 const choosingEnvironment = ref(false);
-const creating = id?.startsWith("new");
+const creating = computed(() => id.value?.startsWith("new"));
 function load() {
   if (kind === "operation") return ops.refresh();
-  return directory.read(
+  return directory.value.read(
     (token, signal) => props.assets.list(token, workspaceId, signal),
     true,
   );
@@ -88,13 +97,12 @@ function open(target: string) {
 function describe(item: Asset) {
   const d = item.definition;
   if ("mainAction" in d) {
-    if (d.purpose === "customer_followup") return d.mode === "automatic" ? "客户跟进 · 本人或自动填写" : "客户跟进 · 本人填写";
     const ref = d.mainAction;
-    if (!ref) return "尚未指定主动作";
-    const action = directory.result.value?.items.find(
+    if (!ref) return "本人执行";
+    const action = directory.value.result.value?.items.find(
       (x) => x.id === ref.id,
     );
-    return (action && published(action)?.name) ?? "主动作 " + ref.id;
+    return (action && published(action)?.name) ?? "已关联主动作";
   }
   if ("steps" in d)
     return (
@@ -108,11 +116,21 @@ function describe(item: Asset) {
     );
   return d.content.type === "image" ? "PNG 图片" : "定位区域";
 }
-onMounted(() =>
-  props.position
-    ? withPaginationFocus(load, () => list.value, props.position?.itemId)
-    : load(),
-);
+function visit() {
+  editing.clear();
+  if (id.value) listing.cancel();
+  if (id.value || !props.position) return load();
+  if (listing.result.value) {
+    void restoreListPosition(() => list.value, props.position);
+    return load();
+  }
+  return withPaginationFocus(load, () => list.value, props.position.itemId);
+}
+onMounted(visit);
+watch(id, visit);
+watch(editing.failure, (reason) => {
+  if (reason === "denied") listing.clear();
+});
 </script>
 <template>
   <PageHeader
@@ -120,7 +138,7 @@ onMounted(() =>
     compact
   />
   <p
-    v-if="busy"
+    v-if="busy && !current.result.value"
     role="status"
   >
     正在读取{{ title }}…
@@ -183,6 +201,7 @@ onMounted(() =>
           </template>
           <button
             v-else
+            data-list-action="new"
             class="primary"
             @click="
               kind === 'action' ? (choosingEnvironment = true) : open('new')
@@ -221,7 +240,7 @@ onMounted(() =>
         v-if="items.length"
         :columns="{
           identity: '名称',
-          type: kind === 'template' ? '企业微信 · 执行方式' : '类型',
+          type: kind === 'template' ? '主动作' : '类型',
           publication: '发布状态',
           sharing: '使用范围',
         }"
@@ -336,6 +355,7 @@ onMounted(() =>
     <AssetEditor
       v-else
       ref="editor"
+      :key="id"
       :initial="selected"
       :items="directory.result.value.items"
       :kind="kind"

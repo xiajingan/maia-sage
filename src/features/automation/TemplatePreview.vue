@@ -2,6 +2,7 @@
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
 import { computed, ref } from "vue";
+import { submissionButton } from "./followup";
 import TemplateDevice from "./TemplateDevice.vue";
 import { pageComponents } from "./template-pages";
 import { isBindingTemplate } from "./definition";
@@ -37,7 +38,7 @@ const items = computed(() =>
 const automaticInput = computed(
   () =>
     props.template.bindings
-      ?.find((b) => b.button === props.template.completion?.button)
+      ?.find((b) => b.button === submissionButton(props.template))
       ?.inputs.notes.split(".")[0],
 );
 const output = ref("");
@@ -59,7 +60,7 @@ function simulate(button: string, values: Map<string, string | boolean>) {
       : key === "content"
         ? item?.content
         : (values.get(id!) ?? "");
-  const done = props.template.completion?.button === button;
+  const done = submissionButton(props.template) === button;
   const checked =
     !!binding.inputs.needsFollowUp &&
     values.get(binding.inputs.needsFollowUp.split(".")[0]!) === true;
@@ -172,7 +173,7 @@ function advance() {
       <small>仅使用示例客户。不会写入真实记录。</small>
       <div class="actions">
         <button
-          v-for="mode in ['工作台', '侧边栏', '客户不符', '失去权限', 'Celt']"
+          v-for="mode in ['工作台', '侧边栏', '客户不符', '失去权限', ...(template.mainAction ? ['Celt'] : [])]"
           :key="mode"
           :aria-pressed="scenario === mode"
           @click="resetFollowup(mode)"
@@ -190,17 +191,24 @@ function advance() {
           :host="scenario"
         >
           <p v-if="scenario === '客户不符'">
+            <button
+              v-for="entry in sidebar.filter(item => item.type === 'contact')"
+              :key="entry.id"
+              @click="scenario = '侧边栏'"
+            >
+              {{ entry.label }} · 林晓
+            </button>
             请进入对应客户的侧边栏。
           </p>
           <p v-else-if="scenario === '失去权限'">
             请重新验证账号权限。
           </p>
           <AutomaticFollowup
-            v-else-if="scenario === 'Celt' && template.mode === 'automatic'"
+            v-else-if="scenario === 'Celt' && template.mainAction"
             model-value="【自动测试】示例跟进"
             :items="sidebar"
             :input="automaticInput"
-            :completion="template.completion?.button"
+            :completion="submissionButton(template)"
             disabled
           />
           <p v-else-if="scenario === 'Celt'">
@@ -210,12 +218,11 @@ function advance() {
             所有客户已提交。
           </p>
           <template v-else>
-            <strong>当前客户 · {{ index ? "周宁" : "林晓" }}</strong>
             <TemplateFields
               :key="run + '-' + index"
               :items="items"
               manual
-              :completion="template.completion?.button"
+              :completion="submissionButton(template)"
               @invoke="simulate"
             >
               <template #contact="{ item }">
@@ -261,7 +268,7 @@ function advance() {
       <small>仅模拟两个目标的页面切换，不访问客户或发送消息。</small>
       <div class="actions">
         <button
-          v-for="mode in ['本人', 'Celt']"
+          v-for="mode in template.mainAction ? ['本人', 'Celt'] : ['本人']"
           :key="mode"
           :aria-pressed="actor === mode"
           @click="start(mode)"

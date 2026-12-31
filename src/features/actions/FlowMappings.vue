@@ -152,13 +152,14 @@ function choose(name: string, event: globalThis.Event) {
   <small
     v-else-if="step.kind === 'operation' && terminalRequirement(step.type)"
   >{{ terminalRequirement(step.type) }}</small>
-  <small v-else-if="fields.length">只列出类型匹配的动作输入和可用的前序结果。<button
+  <button
+    v-else-if="fields.length"
     type="button"
     class="text-action"
     @click="emit('select', 'inputs')"
   >
     管理动作输入 ↗
-  </button></small>
+  </button>
   <p
     v-else
     class="muted"

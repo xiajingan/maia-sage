@@ -13,12 +13,16 @@ export function useWorkspaceRead<T>(
   const failure = ref<"denied" | "unavailable">();
   let pending: AbortController | undefined;
 
-  function clear() {
+  function cancel() {
     pending?.abort();
     pending = undefined;
+    busy.value = false;
+  }
+
+  function clear() {
+    cancel();
     result.value = undefined;
     failure.value = undefined;
-    busy.value = false;
   }
 
   watch(() => controller.state.session, clear, { flush: "sync" });
@@ -67,5 +71,5 @@ export function useWorkspaceRead<T>(
     }
   }
 
-  return { result, busy, failure, read, clear };
+  return { result, busy, failure, read, cancel, clear };
 }

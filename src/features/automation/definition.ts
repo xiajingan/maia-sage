@@ -56,14 +56,13 @@ export function templateIssue(
   catalog: TemplateComponent[] = [],
 ) {
   if (!template.name.trim()) return "请填写模板名称。";
-  if (!template.mainAction && template.purpose !== "customer_followup")
-    return "请选择已发布的主动作。";
   if (template.components.length > 12) return "每页最多添加 12 个组件。";
   if (
     new Set(template.components.map((c) => c.id)).size !==
     template.components.length
   )
     return "组件标识不能重复。";
+  if (template.components.some(c => (c.type === "info") !== !!c.field)) return "请选择要展示的信息。";
   const sidebar = pageComponents(template.components, template.sidebarOrder);
   const workbench = pageComponents(template.components, template.workbenchOrder);
   if (template.sidebarOrder && (sidebar === template.components || !sidebar.length))
@@ -73,15 +72,16 @@ export function templateIssue(
   if (new Set([...workbench, ...sidebar]).size !== template.components.length)
     return "请将每个组件放入工作台或侧边栏。";
   if (template.purpose === "customer_followup") {
-    if (workbench.length !== 1 || workbench[0]?.type !== "contact" ||
+    if (!workbench.some(c => c.type === "contact") || workbench.some(c => c.type !== "info" && c.type !== "contact") ||
         template.components.filter(c => c.type === "contact").length !== 1 ||
-        sidebar.length !== template.components.length)
-      return "跟进工作台仅放联系人，侧边栏需包含联系人和完整表单。";
+        template.components.some(c => c.type !== "info" && !sidebar.includes(c)))
+      return "工作台需保留联系人，表单请放在侧边栏。";
     return followupIssue(template, operations, compatible, catalog);
   }
-  if (isBindingTemplate(template) && sidebar.length !== template.components.length)
+  if (isBindingTemplate(template) && template.components.some(c => c.type !== "info" && !sidebar.includes(c)))
     return "绑定侧边栏应保留表单组件。";
   const binding = isBindingTemplate(template);
+  if (binding && template.components.some(c => c.type === "info")) return "绑定页面无法展示任务信息。";
   for (const item of template.components) {
     if (item.type === "contact" || item.type === "text") {
       if (binding) return "绑定页面不能使用任务组件。";
@@ -116,7 +116,7 @@ export function templateIssue(
       return "请保留首位绑定码和末位提交按钮。";
     return first.reloginLabel?.trim() ? "" : "请填写重新核验时的标题。";
   }
-  if (!compatible)
+  if (template.mainAction && !compatible)
     return "当前主动作缺少所需锚点，请选择支持打开会话和填入正文的企微动作。";
   for (const [kind, label] of [
     ["contact", "联系人"],
@@ -169,13 +169,8 @@ export function taskAvailable(asset: Asset) {
     isBindingTemplate(template)
   )
     return false;
-  if (template.purpose === "customer_followup")
-    return template.mode === "automatic"
-      ? !!template.mainAction
-      : template.mode === "manual" &&
-          template.mainAction === null &&
-          asset.delivery === "none";
-  return !!template.mainAction && asset.delivery === "ready";
+  if (!template.mainAction) return asset.delivery === "none";
+  return template.purpose === "customer_followup" || asset.delivery === "ready";
 }
 export function references(items: Asset[]) {
   const actions: Action[] = [],

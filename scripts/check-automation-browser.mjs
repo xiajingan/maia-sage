@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
-import { checkWorkspaceNavigation, checkPhone } from "./workspace-browser.mjs";
+import { checkWorkspaceNavigation, checkPhone, checkListReturns } from "./workspace-browser.mjs";
 const outDir = await mkdtemp(join(tmpdir(), "sage-automation-browser-"));
 const server = createServer(async (request, response) => {
   const path = request.url;
@@ -353,6 +353,13 @@ try {
       return reply(record);
     }
     if (path.endsWith("/fork-preview") || path.endsWith("/fork")) assert(!("version" in data));
+    if (data?.id === "35" && path.endsWith("/fork-preview"))
+      return reply({digest,items:[{id:"35",name:autoAction.name,kind:"action",newName:data.name}]});
+    if (data?.id === "35" && path.endsWith("/fork")) {
+      const item={...autoAction,id:"581",name:data.name,definition:{...autoAction.definition,name:data.name},hasDraft:true,published:false,delivery:"none"};
+      assets.push(item);
+      return reply(item);
+    }
     if (path.endsWith("/fork-preview"))
       return reply({
         digest,
@@ -461,6 +468,7 @@ try {
   });
   const initial = origin + "/workspaces/1/automation/templates";
   await checkWorkspaceNavigation(page, origin);
+  await checkListReturns(page, origin, presetTemplate, task);
 
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });
@@ -570,7 +578,7 @@ try {
   );
   await expect(page.locator("main")).not.toContainText("绑定企微账号");
   await expect(page.getByLabel("关联执行动作")).toContainText("已随模板关联（详情不可见）");
-  await page.getByRole("radio", {name:/前台电脑/}).check();
+  await page.getByRole("radio", {name:/已绑定终端/}).check();
   await button("搜索客户").click();
 
   await page.getByLabel("目标甲").check();
@@ -603,7 +611,8 @@ try {
   await expect(page).toHaveURL(origin + "/workspaces/1/tasks/41");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const taskMain = page.getByRole("main");
-  await expect(taskMain).toContainText("前台电脑");
+  await expect(taskMain).toContainText("企微账号 1");
+  await expect(taskMain).not.toContainText("前台电脑");
   await expect(taskMain).toContainText("终端离线");
   await expect(taskMain).not.toContainText(/125|126|127|排队中/);
   await expect(taskRows).toContainText("未开始");
@@ -613,7 +622,8 @@ try {
   await expect(taskRows).toContainText("目标甲");
   await button("返回任务列表").click();
   const records = page.getByRole("table", {name:"任务清单"});
-  await expect(records).toContainText("前台电脑");
+  await expect(records).toContainText("企微账号 1");
+  await expect(records).not.toContainText("前台电脑");
   await expect(records).not.toContainText(/125|126|127|41/);
   const title = records.getByRole("link", {name:"节日问候"});
   await title.click();
@@ -996,7 +1006,9 @@ try {
   await expect(layout.locator(".sample")).toContainText("打开会话");
   await button("侧边栏").click();
   await layout.locator(".sample").filter({hasText:"提交并完成"}).click();
-  await expect(page.getByLabel("主动作")).toHaveCount(0);
+  await expect(page.getByLabel("主动作",{exact:true})).toBeEnabled();
+  await expect(page.getByText("完成条件",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("允许自动填写",{exact:true})).toHaveCount(0);
   await expect(page.getByLabel("跟进内容来源",{exact:true})).toHaveValue("notes.value");
   await page.getByLabel("跟进内容来源",{exact:true}).selectOption("");
   await expect(button("预览")).toBeDisabled();
@@ -1056,7 +1068,7 @@ try {
   await button("发布模板").click();
   await button("确认发布").click();
   await button("创建任务").click();
-  await page.getByRole("radio", {name:/前台电脑/}).check();
+  await page.getByRole("radio", {name:/已绑定终端/}).check();
   await button("搜索客户").click();
   await page.getByLabel("目标甲").check();
   await page.getByLabel("目标乙").check();
@@ -1074,17 +1086,37 @@ try {
   assert.ok(!("followupMode" in submitted.at(-1)));
   await page.goto(initial + "/new");
   await button("客户跟进记录").click();
-  await page.getByLabel("允许自动填写").check();
+  await expect(layout).not.toContainText(/执行账号 · 陈晨|当前客户 · 林晓|准备执行/);
+  await button("信息展示 · 添加").click();
+  await page.getByLabel("展示字段").selectOption("task_status");
+  await page.getByLabel("组件标题",{exact:true}).fill("跟进状态");
+  await expect(layout.locator(".sample").filter({hasText:"跟进状态"})).toContainText("进行中");
+  await button("侧边栏").click();
+  await expect(layout.locator(".sample")).not.toContainText(["跟进状态"]);
+  await button("工作台").click();
+  await expect(page.getByRole("button",{name:/新建动作/})).toBeVisible();
   const main = page.getByLabel("主动作",{exact:true});
   await expect(main).not.toContainText(/企微单聊|系统绑定|缺少必填内容|还需其他必填字段/);
-  await expect(button("预览")).toBeDisabled();
+  await expect(button("预览")).toBeEnabled();
   await main.selectOption({label:"自动填写跟进"});
+  await main.selectOption({index:0});
+  await expect(button("预览")).toBeEnabled();
+  await main.selectOption({label:"自动填写跟进"});
+  await layout.locator(".sample").filter({hasText:"跟进状态"}).click();
+  await expect(page.getByLabel("组件标题",{exact:true})).toBeEditable();
   await button("预览").click();
   await previewDialog.getByRole("button",{name:"Celt"}).click();
   await expect(previewDialog.getByLabel("自动跟进内容")).toBeDisabled();
   await page.keyboard.press("Escape");
+  await page.getByRole("button",{name:/新建动作/}).click();
+  await page.getByLabel("新名称").fill("客户跟进动作副本");
+  await button("预览复制范围").click();
+  await button("创建并关联").click();
+  await expect(main.locator("option:checked")).toContainText("客户跟进动作副本");
+  await expect(page.getByLabel("组件标题",{exact:true})).toBeEditable();
+  await main.selectOption({index:0});
   const manual = assets.find(item=>item.id==="71");
-  const automatic = {...manual.definition,name:"自动跟进",mode:"automatic",mainAction:{id:"35"}};
+  const automatic = {...manual.definition,name:"自动跟进",mainAction:{id:"35"}};
   assets.push({...manual,id:"84",delivery:"failed",name:"自动跟进",definition:automatic,publishedDefinition:automatic});
   await page.goto(initial+"/84");
   await button("创建任务").click();
@@ -1093,7 +1125,7 @@ try {
   await page.getByRole("radio",{name:/未绑定终端/}).check();
   await expect(page.getByRole("main")).toContainText("执行账号本人在企微逐位填写");
   await expect(page.getByRole("main")).not.toContainText("自动填写示例内容");
-  await page.getByRole("radio", {name:/前台电脑/}).check();
+  await page.getByRole("radio", {name:/已绑定终端/}).check();
   await expect(page.getByText("上次交付失败，创建任务时将重新核对主动作。")).toBeVisible();
   await button("搜索客户").click();
   await page.getByLabel("目标甲").check();

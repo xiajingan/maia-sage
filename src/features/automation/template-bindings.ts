@@ -142,17 +142,8 @@ function pageControls(template: Template) {
     );
     if (code) labels.code = code.label;
   } else if (template.purpose === "customer_followup") {
-    const submit = template.bindings?.find(
-      (b) =>
-        b.operation.id === "mint.followup.submit" &&
-        b.button === template.completion?.button,
-    );
-    if (
-      template.mode !== "automatic" ||
-      !submit ||
-      template.completion?.receipt !== "followup.submitted"
-    )
-      return labels;
+    const submit = template.bindings?.find(b => b.operation.id === "mint.followup.submit");
+    if (!template.mainAction || !submit) return labels;
     const button = fields.find(
       (c) =>
         c.id === submit.button && c.type === "button" && c.action === "invoke",

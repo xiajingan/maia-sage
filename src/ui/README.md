@@ -30,7 +30,7 @@ import { InfoCard, DetailGroup, StatusText } from "../../ui";
 
 候选为 id、title 和可选 description、detail、disabled。InlineName 的只读态不创建输入框。InspectorDrawer 用于有主页面上下文的检查器，调用方负责关闭后恢复焦点。真实用法见[动作画布](../features/actions/ActionFlowEditor.vue)和[选择步骤](../features/actions/StepPicker.vue)。
 
-[AccountPicker](AccountPicker.vue) 用 `v-model` 单选账号，传入 `accounts`（accountId、label），可用默认插槽补充企微姓名。筛选仅匹配本页终端名，当前选择保留可见。调用方传入跨页已选项并响应 first、next 和 retry。
+[AccountPicker](AccountPicker.vue) 用 `v-model` 单选账号，传入带 accountId 的 `accounts`，默认插槽负责展示受保护的企微姓名与绑定状态。调用方传入跨页已选项并响应 first、next 和 retry。
 
 [CustomerPicker](CustomerPicker.vue) 用 `v-model` 保存按选择顺序排列的客户，`v-model:query` 保存关键词。传入 customers（targetId、label、可选 remark）、limit、分页与读取状态。调用方处理 search、first、next 和 retry，切换账号或失权时清除原选择。两种选择器不发请求，业务用法见[创建任务](../features/tasks/CreateExecutionTask.vue)和[客户查询](../features/tasks/WecomRecipientPicker.vue)。
 

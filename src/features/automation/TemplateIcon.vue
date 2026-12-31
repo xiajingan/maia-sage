@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const paths = {
+  info: "M4 4h16v16H4zM8 9h8M8 13h5M8 16h4",
   contact:
     "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
   text: "M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2ZM8 9h9M8 13h6",

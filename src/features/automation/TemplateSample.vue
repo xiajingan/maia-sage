@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Template } from "../../api/automation";
+import TemplateInfo from "./TemplateInfo.vue";
 import TemplateIcon from "./TemplateIcon.vue";
 defineProps<{
   item: Template["components"][number];
@@ -25,7 +26,11 @@ defineProps<{
     ><TemplateIcon :name="item.type" />{{
       item.type === "contact" ? "目标联系人" : fixedText ? "固定文本" : "待发送正文"
     }}</span>
-    <template v-if="item.type === 'input'">
+    <TemplateInfo
+      v-if="item.type === 'info'"
+      :item="item"
+    />
+    <template v-else-if="item.type === 'input'">
       <span>{{ relogin && item.reloginLabel ? item.reloginLabel : item.label
       }}{{ item.required && !item.reloginLabel ? "（必填）" : "" }}</span>
       <span

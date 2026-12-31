@@ -139,6 +139,21 @@ export function followupPage(
   function receive(next: Form, hostConfig?: View["hostConfig"]) {
     paused.value = false;
     const previous = form.value;
+    // A contact-only view is disabled for form writes. Polling it while
+    // the SDK is opening a chat must not abort that same navigation.
+    if (
+      previous && navigation.value && chatBusy.value &&
+      !next.enabled && next.waitingReason === "wrong_host" &&
+      sameForm(previous, next) && next.viewRevision === previous.viewRevision &&
+      hostConfig && hostConfig.expiresAt > Date.now() &&
+      hostConfig.corpId === signature.value?.corpId &&
+      hostConfig.agentId === signature.value?.agentId &&
+      next.components.some(item => item.type === "contact" && item.id === contact.value?.id)
+    ) {
+      signature.value = hostConfig;
+      form.value = next;
+      return;
+    }
     if (
       previous?.enabled &&
       sameForm(previous, next) &&

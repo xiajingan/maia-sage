@@ -7,6 +7,13 @@ const label = {
 } as const;
 export const components: TemplateComponent[] = [
   {
+    type: "info",
+    name: "信息展示",
+    description: "展示当前任务、执行账号或客户的信息。",
+    environment: "wecom",
+    outputs: [],
+  },
+  {
     type: "contact",
     name: "联系人",
     description: "在工作台打开客户会话。",

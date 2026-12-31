@@ -11,6 +11,7 @@ import {
 } from "../src/features/automation/definition";
 import {
   followupTemplate,
+  submissionButton,
   removeReferences,
   sources,
   referencesTo,
@@ -39,10 +40,10 @@ test("已发布的本人填写模板无需签名，草稿与未签名的单聊�
     modifiedAt: "2026-12-28T08:00:00.000Z",
   } as const;
   expect(taskAvailable({ ...asset, sharedUserIds: [] })).toBe(true);
-  const automatic = { ...template, mode: "automatic" as const, mainAction: { id: "35" } };
+  const automatic = { ...template, mainAction: { id: "35" } };
   expect(templateIssue(automatic, true, operations, components)).toBe("");
   expect(templateIssue(automatic, false, operations, components)).toContain("主动作");
-  expect(templateIssue({ ...automatic, mainAction: null }, true, operations, components)).toContain("主动作");
+  expect(templateIssue({ ...automatic, mainAction: null }, false, operations, components)).toBe("");
   expect(taskAvailable({ ...asset, definition: automatic, delivery: "ready", sharedUserIds: [] })).toBe(true);
   expect(taskAvailable({ ...asset, definition: automatic, sharedUserIds: [] })).toBe(true);
   expect(taskAvailable({ ...asset, hasDraft: true, sharedUserIds: [] })).toBe(false);
@@ -73,6 +74,8 @@ test("TC-SAGE-017 按 ID 引用已授权的接口，保存与提交共享同一�
     { id: "mint.followup.save" },
     { id: "mint.followup.submit" },
   ]);
+  expect(template).not.toHaveProperty("mode");
+  expect(template).not.toHaveProperty("completion");
   for (const component of template.components) expect(component).not.toHaveProperty("version");
   const check = () => templateIssue(template, false, operations, components);
   template.components.reverse();
@@ -83,20 +86,27 @@ test("TC-SAGE-017 按 ID 引用已授权的接口，保存与提交共享同一�
   expect(sources(template, "boolean", components).map((s) => s.path)).toEqual([
     "follow.checked",
   ]);
-  template.completion!.button = "save";
-  expect(check()).toContain("完成条件");
-  template.completion!.button = "submit";
+  expect(submissionButton(template)).toBe("submit");
+  template.bindings![1]!.operation.id = "mint.followup.save";
+  expect(submissionButton(template)).toBeUndefined();
+  expect(check()).toContain("一个提交");
+  template.bindings![0]!.operation.id = "mint.followup.submit";
+  expect(submissionButton(template)).toBe("save");
+  expect(check()).toBe("");
+  template.bindings![0]!.operation.id = "mint.followup.save";
+  template.bindings![1]!.operation.id = "mint.followup.submit";
   template.bindings![1]!.inputs.notes = "follow.checked";
   expect(check()).toContain("notes.value");
   template.bindings![1]!.inputs.notes = "notes.value";
   template.bindings![0]!.operation.id = "mint.followup.submit";
   expect(check()).toContain("一个提交");
+  template.bindings![0]!.operation.id = "mint.followup.save";
   expect(referencesTo(template, "notes")).toEqual(["保存草稿", "提交并完成"]);
   removeReferences(template, "notes");
   expect(template.bindings?.map((b) => b.inputs.notes)).toEqual(["", ""]);
   expect(check()).toContain("输入框");
   removeReferences(template, "submit");
-  expect(template.completion).toBeUndefined();
+  expect(submissionButton(template)).toBeUndefined();
 });
 test("人工模板可映射固定内容、组件名和不映射选填参数。自动模板仅接受真实输入和勾选状态", () => {
   const template = followupTemplate("客户跟进记录");
@@ -113,7 +123,6 @@ test("人工模板可映射固定内容、组件名和不映射选填参数。�
   for (const b of template.bindings!) b.inputs.notes = "contact.label";
   expect(check()).toBe("");
   expect(referencesTo(template, "contact")).toEqual(["保存草稿","提交并完成"]);
-  template.mode = "automatic";
   template.mainAction = { id: "35" };
   expect(check()).toContain("输入框");
   for (const b of template.bindings!) b.inputs.notes = "notes.value";
@@ -121,6 +130,29 @@ test("人工模板可映射固定内容、组件名和不映射选填参数。�
   for (const b of template.bindings!) b.inputs.needsFollowUp = "follow.checked";
   expect(check()).toBe("");
   expect(sources(template, "string", components).map(s => s.path)).toEqual(["notes.value"]);
+  template.mainAction = null;
+  expect(sources(template, "string", components).map(s => s.path)).toContain("contact.label");
+  expect(check()).toBe("");
+});
+
+// TC-SAGE-017
+test("信息可按页放置，没有输入值，不改变提交按钮及可写参数", () => {
+  const template = followupTemplate("回访");
+  const check = () => templateIssue(template, false, operations, components);
+  const before = sources(template, "string", components);
+  template.sidebarOrder = template.components.map(c => c.id);
+  template.components.push({ id: "info", type: "info", field: "task_name", label: "回访主题" });
+  expect(check()).toContain("每个组件");
+  template.workbenchOrder!.unshift("info");
+  expect(check()).toBe("");
+  expect(sources(template, "string", components)).toEqual(before);
+  expect(submissionButton(template)).toBe("submit");
+  template.sidebarOrder.push("info");
+  expect(check()).toBe("");
+  template.workbenchOrder!.push("notes");
+  expect(check()).toContain("侧边栏");
+  template.workbenchOrder = ["info"];
+  expect(check()).toContain("联系人");
 });
 
 type Read = TaskExecutionApi["getWecomTaskExecution"];

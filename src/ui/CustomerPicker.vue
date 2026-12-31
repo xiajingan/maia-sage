@@ -57,7 +57,7 @@ function onEnter(event: globalThis.KeyboardEvent) {
     class="people-picker"
     :disabled="disabled"
   >
-    <legend>外部客户</legend>
+    <legend>任务目标</legend>
     <div
       ref="search"
       class="picker-search"

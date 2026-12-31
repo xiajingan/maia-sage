@@ -20,6 +20,7 @@ import RecordTable from "../../ui/RecordTable.vue";
 import RecordRow from "../../ui/RecordRow.vue";
 import CancelFollowup from "./CancelFollowup.vue";
 import TaskAccountName from "./TaskAccountName.vue";
+import TaskAccountNameStatus from "./TaskAccountNameStatus.vue";
 import { useTaskAccountNames } from "./task-account-names";
 import { active, phaseLabel, phaseTones } from "./task-status";
 
@@ -154,8 +155,8 @@ onMounted(() => void refresh());
                 <TaskAccountName
                   :names="names"
                   :account-id="task.accountId"
-                  :label="task.accountLabel"
                 />
+                <TaskAccountNameStatus :names="names" />
               </dd>
             </div>
             <div>

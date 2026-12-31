@@ -8,7 +8,7 @@ import {
   followupTemplate,
   referencesTo,
   removeReferences,
-  resolveOperation,
+  submissionButton,
 } from "./followup";
 import {
   moveComponent,
@@ -42,9 +42,10 @@ const props = defineProps<{
   readOnly: boolean;
   canOpen: boolean;
 }>();
-const emit = defineEmits<{ reload: []; open: [id: string] }>();
+const emit = defineEmits<{ reload: []; open: [id: string]; create: [source?: string] }>();
 type Kind = Template["components"][number]["type"];
 const defaults = {
+  info: { label: "任务名称", hook: "" },
   contact: { label: "打开会话", hook: "open_chat" },
   text: { label: "填入聊天输入框", hook: "sidebar_draft" },
   input: { label: "备注", hook: "" },
@@ -54,25 +55,18 @@ const defaults = {
 type Item = Template["components"][number];
 const binding = computed(() => isBindingTemplate(model.value));
 const followup = computed(() => model.value.purpose === "customer_followup");
-const automatic = computed(
-  () => followup.value && model.value.mode === "automatic",
-);
-function changeMode(enabled: boolean) {
-  if (props.readOnly || !followup.value) return;
-  model.value.mode = enabled ? "automatic" : "manual";
-  model.value.mainAction = null;
+const infoFields = {
+  task_name: "任务名称",
+  task_status: "任务状态",
+  account: "执行账号",
+  customer: "当前客户",
+};
+function changeField(item: Item, value: NonNullable<Item["field"]>) {
+  if (props.readOnly || item.type !== "info") return;
+  if (!item.label.trim() || (item.field && item.label === infoFields[item.field]))
+    item.label = infoFields[value];
+  item.field = value;
 }
-const submitButtons = computed(() =>
-  model.value.components.filter((c) => {
-    const b = model.value.bindings?.find((b) => b.button === c.id);
-    return (
-      c.type === "button" &&
-      c.action === "invoke" &&
-      b &&
-      resolveOperation(b, props.operations)?.eligibleForCompletion
-    );
-  }),
-);
 function switchPurpose() {
   if (!props.canChoosePurpose || props.readOnly || binding.value) return;
   if (
@@ -94,12 +88,6 @@ function switchPurpose() {
   selection.value = next.components[0]?.id ?? "";
   host.value = "工作台";
 }
-function complete(id: string) {
-  if (props.readOnly) return;
-  if (id)
-    model.value.completion = { button: id, receipt: "followup.submitted" };
-  else delete model.value.completion;
-}
 const library = computed(() =>
   props.components.filter((c) => c.environment === model.value.environment),
 );
@@ -108,7 +96,8 @@ const added = (type: Kind) =>
   (type === "contact" || (type === "text" && !followup.value) || props.readOnly) &&
   model.value.components.some((c) => c.type === type);
 function blocked(type: Kind) {
-  if (followup.value && !sidebar.value && type !== "contact") return "请切换到侧边栏编排";
+  if (binding.value && type === "info") return "需要客户任务";
+  if (followup.value && !sidebar.value && type !== "contact" && type !== "info") return "请切换到侧边栏编排";
   if (binding.value && defaults[type].hook) return "需要客户任务";
   if (props.readOnly)
     return model.value.components.some((c) => c.type === type) ? "" : "只读";
@@ -148,7 +137,7 @@ function owner(id: string) {
   const link = props.occupied?.get(id);
   return link?.id === props.templateId ? undefined : link;
 }
-const busyActions = computed(() => candidates.value.filter((a) => owner(a.id)));
+const source = computed(() => (main.value?.published ? main.value : candidates.value.find(a => a.published))?.id);
 const main = computed(() =>
   candidates.value.find((a) => a.id === model.value.mainAction?.id),
 );
@@ -201,6 +190,11 @@ function choose(type: Kind) {
   for (let i = 2; model.value.components.some((c) => c.id === id); i++)
     id = type + i;
   const item: Item = { id, type, label: defaults[type].label };
+  if (type === "info") {
+    const field = (Object.keys(infoFields) as Array<keyof typeof infoFields>)
+      .find(value => !visible.value.some(part => part.field === value)) ?? "task_name";
+    changeField(item, field);
+  }
   if (type === "button") item.action = "validate";
   if (type === "input") item.placeholder = "请输入备注";
   const items = model.value.components;
@@ -233,7 +227,7 @@ async function locate(id: string) {
 }
 function movable(index: number) {
   const item = visible.value[index];
-  return !props.readOnly && !!item && !fixed(item);
+  return !props.readOnly && !!item && (!binding.value || !fixed(item));
 }
 function move(id: string, to: number) {
   const items = visible.value;
@@ -247,8 +241,8 @@ function setOptionalText(key: "content" | "placeholder", value: string) {
   if (value) active.value[key] = value;
   else delete active.value[key];
 }
-const availableHere = computed(() => binding.value || followup.value || props.readOnly ? [] :
-  model.value.components.filter(c => !visible.value.includes(c)));
+const availableHere = computed(() => binding.value || props.readOnly ? [] :
+  model.value.components.filter(c => !visible.value.includes(c) && (!followup.value || c.type === "info")));
 function addExisting(item: Item) {
   if (props.readOnly || visible.value.includes(item)) return;
   const key = sidebar.value ? "sidebarOrder" : "workbenchOrder";
@@ -273,7 +267,7 @@ function remove() {
       !globalThis.confirm(
         "移除后将解除「" +
           refs.join("、") +
-          "」的相关映射或完成条件。确定移除？",
+          "」的相关映射。确定移除？",
       )
     )
       return;
@@ -324,27 +318,16 @@ defineExpose({
           </button>
         </div>
       </div>
-      <div
-        v-if="followup"
-        class="field"
-      >
-        执行方式
-        <label>
-          <input
-            type="checkbox"
-            :checked="automatic"
-            :disabled="readOnly"
-            @change="changeMode(($event.target as HTMLInputElement).checked)"
-          >
-          允许自动填写
-        </label>
-      </div>
-      <div
-        v-if="!followup || automatic"
-        class="field main-action"
-      >
+      <div class="field main-action">
         <div class="pair">
           <label for="template-action">主动作</label>
+          <button
+            v-if="!binding && !readOnly"
+            class="text-action"
+            @click="emit('create', source)"
+          >
+            ＋ 新建动作
+          </button>
           <button
             v-if="main"
             class="text-action"
@@ -360,7 +343,7 @@ defineExpose({
           :disabled="readOnly || binding"
         >
           <option :value="null">
-            选择主动作
+            不关联主动作（本人执行）
           </option>
           <option
             v-if="model.mainAction && !main"
@@ -383,49 +366,14 @@ defineExpose({
           </option>
         </select>
       </div>
-      <label
-        v-if="followup"
-        class="field"
-      >完成条件
-        <select
-          :value="model.completion?.button ?? ''"
-          :disabled="readOnly"
-          @change="complete(($event.target as HTMLSelectElement).value)"
-        >
-          <option value="">选择提交按钮</option>
-          <option
-            v-for="item in submitButtons"
-            :key="item.id"
-            :value="item.id"
-          >
-            {{ item.label }} · 提交成功
-          </option>
-        </select>
-      </label>
       <p
-        :class="problem ? 'warning' : 'match'"
+        v-if="problem && !loading"
+        class="warning"
         role="status"
       >
-        {{
-          problem ||
-            (followup
-              ? "映射与完成条件已匹配"
-              : binding
-                ? "绑定表单已匹配"
-                : "两个锚点已匹配")
-        }}
+        {{ problem }}
       </p>
     </div>
-    <small v-if="followup">
-      {{
-        automatic
-          ? "已关联终端的账号可由 Celt 在目标会话侧栏填写并提交。"
-          : "仅本人填写，无需主动作。"
-      }}
-      保存草稿保留当前客户，正式提交成功后进入下一位。
-    </small>
-    <small v-else-if="!readOnly && !binding && !candidates.length">暂无兼容主动作，请先保存动作草稿或另存同类模板。</small>
-    <small v-else-if="!readOnly && !binding && busyActions.length">主动作只能绑定一个模板。若需复用，请将原模板另存为自己的副本。</small>
   </section>
   <div class="template-grid">
     <aside class="panel asset-panel">
@@ -492,7 +440,6 @@ defineExpose({
       </RecordList>
       <div class="order asset-panel">
         <h2>{{ host }}顺序</h2>
-        <small v-if="!readOnly">拖动组件或在属性中调整</small>
         <RecordList
           spaced
           class="component-list"
@@ -528,11 +475,10 @@ defineExpose({
           {{ tab }}
         </button>
       </div>
-      <div class="stage-hint">
-        <small>{{
-          followup ? (sidebar ? "在客户会话内填写并提交" : "点击联系人，进入客户会话") :
-          (binding ? "两端使用同一份绑定表单" : "在当前页面添加、移除和排序")
-        }}</small>
+      <div
+        v-if="availableHere.length || (sidebar && binding && model.sidebarOrder && !readOnly)"
+        class="stage-hint"
+      >
         <button
           v-if="sidebar && binding && model.sidebarOrder && !readOnly"
           class="text-action"
@@ -571,19 +517,16 @@ defineExpose({
         :name="model.name"
         :host="host"
       >
-        <p v-if="followup">
-          当前客户 · 林晓
-        </p>
         <TemplateSample
           v-for="c in visible"
           :key="c.id"
           :item="c"
           :multiline="followup"
           :fixed-text="followup"
-          :primary="model.completion?.button === c.id"
+          :primary="submissionButton(model) === c.id"
           :relogin="binding && relogin"
           :active="active?.id === c.id"
-          :draggable="!readOnly && !fixed(c)"
+          :draggable="!readOnly && (!binding || !fixed(c))"
           @click="select(c)"
           @dragstart="$event.dataTransfer?.setData('text/plain', c.id)"
           @dragover.prevent
@@ -603,9 +546,6 @@ defineExpose({
         </button>
         <small v-else-if="!visible.length">此处尚无组件。</small>
       </TemplateDevice>
-      <small v-if="binding">首次绑定与重新核验共用此页。绑定码固定在首位，提交按钮固定在末位。</small>
-      <small v-else-if="followup">本人可在工作台和匹配客户的聊天侧栏填写。自动填写仅在工作台进行。</small>
-      <small v-else>示例数据，仅预览布局。运行时先开聊，再填入正文。</small>
     </section>
     <aside
       :class="{ panel: !narrow }"
@@ -613,7 +553,6 @@ defineExpose({
     >
       <template v-if="!active && !narrow">
         <h2>组件属性</h2>
-        <small>从组件库添加或在页面中选择一个组件。</small>
       </template>
       <button
         v-if="narrow && active"
@@ -644,9 +583,25 @@ defineExpose({
           >
             {{ meta?.name ?? "组件" }}配置<TemplateIcon :name="active.type" />
           </h2>
-          <small v-if="meta && !fixed(active) && active.type !== 'button'">{{ meta.description }}</small>
+          <label
+            v-if="active.type === 'info'"
+            class="field"
+          >
+            展示字段
+            <select
+              :value="active.field"
+              :disabled="readOnly"
+              @change="changeField(active, ($event.target as HTMLSelectElement).value as keyof typeof infoFields)"
+            >
+              <option
+                v-for="(label, field) in infoFields"
+                :key="field"
+                :value="field"
+              >{{ label }}</option>
+            </select>
+          </label>
           <label class="field">{{
-            active.type === "input" || active.type === "checkbox"
+            active.type === "info" || active.type === "input" || active.type === "checkbox"
               ? fixed(active)
                 ? "首次绑定时的标题"
                 : "组件标题"
@@ -708,12 +663,11 @@ defineExpose({
             @locate="locate"
           />
           <div
-            v-if="(!followup && defaults[active.type].hook) || fixed(active)"
+            v-if="(!followup && defaults[active.type].hook) || (binding && fixed(active))"
             class="field"
           >
             锚点标识<code>{{ defaults[active.type].hook || active.id }}</code>
           </div>
-          <small v-if="fixed(active)">本轮绑定码由当前会话核验。</small>
           <small v-else-if="binding && active.type !== 'button'">附加字段仅供本页使用，保持选填。</small>
           <small v-else-if="followup && active.type !== 'button'">
             组件标识 · {{ active.id }}
@@ -722,7 +676,7 @@ defineExpose({
             </template>
           </small>
           <div
-            v-if="!readOnly && !fixed(active)"
+            v-if="!readOnly && (!binding || !fixed(active))"
             class="actions"
           >
             <button
@@ -738,6 +692,7 @@ defineExpose({
               下移
             </button>
             <button
+              v-if="!fixed(active)"
               class="text-action remove"
               @click="remove"
             >

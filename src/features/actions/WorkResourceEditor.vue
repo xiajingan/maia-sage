@@ -456,7 +456,7 @@ function apply() {
         :disabled="busy"
         @change="read"
       ></label>
-      <small>在窗口样图上拖动框选，或输入数值微调。{{
+      <small>{{
         resource.content.type === "region"
           ? "仅保存区域比例。"
           : "仅保存应用的选区，单张最多 2 MiB。"

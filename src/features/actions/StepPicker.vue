@@ -264,16 +264,14 @@ function choose(type: string) {
             {{ item[1] }}
           </button>
         </div>
-        <template v-if="kind === 'condition'">
-          <p>根据动作输入或前序结果，分别设置条件满足和不满足时的去向。</p>
-          <button
-            type="button"
-            :disabled="replacing?.kind === 'condition'"
-            @click="choose('condition')"
-          >
-            添加条件判断
-          </button>
-        </template>
+        <button
+          v-if="kind === 'condition'"
+          type="button"
+          :disabled="replacing?.kind === 'condition'"
+          @click="choose('condition')"
+        >
+          添加条件判断
+        </button>
         <section
           v-else-if="kind === 'action_ref'"
           class="picker-group"
@@ -284,7 +282,7 @@ function choose(type: string) {
             aria-label="搜索子动作"
             placeholder="搜索子动作名称"
           >
-          <small>可选择同一工作环境的子动作，使用最新发布的内容。</small>
+          <small>仅限同一工作环境的子动作，引用最新发布版。</small>
           <p
             v-if="!pieces.length"
             role="status"

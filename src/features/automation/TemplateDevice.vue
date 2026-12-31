@@ -51,24 +51,6 @@ const binding = computed(() => !!props.binding);
         class="mobile-card"
         :class="binding ? 'mobile-binding' : 'mobile-task'"
       >
-        <div
-          v-if="!binding"
-          class="mobile-between"
-        >
-          <strong>{{ name || "未命名模板" }}</strong><span class="mobile-stage">{{
-            host === "工作台"
-              ? "准备执行"
-              : host === "侧边栏"
-                ? "执行中"
-                : "布局预览"
-          }}</span>
-        </div>
-        <p
-          v-if="!binding"
-          class="mobile-label"
-        >
-          执行账号 · 陈晨
-        </p>
         <slot />
       </div>
     </div>

@@ -108,7 +108,10 @@ const selection = ref(
   props.selection ?? template.value?.components[0]?.id ?? "",
 );
 const directory = computed(() => references(props.items));
-const bindings = computed(() => actionBindings(props.items));
+const createdActions = ref<Asset[]>([]);
+const bindings = computed(() => actionBindings([
+  ...props.items, ...createdActions.value.filter(row => !props.items.some(item => item.id === row.id)),
+]));
 const linked = computed(() => bindings.value.linked(record.value?.id));
 const controls = computed(() => flow.value && bindings.value.controls(record.value?.id, flow.value));
 const actionOperations = computed(() => {
@@ -169,12 +172,29 @@ const dialog = ref<"publish" | "share" | "fork" | "leave" | "restore">();
 const name = ref("");
 const shared = ref<string[]>([]);
 const preview = shallowRef<ForkPreview>();
+const actionSource = shallowRef<Asset>();
+async function createAction(source?: string) {
+  if (!editable.value || locked.value || !template.value || systemOnly.value) return;
+  const base = props.items.find(a => a.id === source && a.kind === "action" && a.published);
+  if (!base) {
+    if (saving.value || dirty.value || !record.value) {
+      if (!(await (preset.value ? flushPreset() : save()))) return;
+    }
+    emit("open", assetPath(workspaceId, "action", "new"), { itemId: "new", objectName: selection.value });
+    return;
+  }
+  if (pending && !await pending) return;
+  actionSource.value = base;
+  preview.value = undefined;
+  name.value = "";
+  dialog.value = "fork";
+}
 const copyError = computed(() =>
   copyIssue(
-    formal.value?.name ?? "",
+    actionSource.value?.name ?? formal.value?.name ?? "",
     name.value,
     props.items
-      .filter((i) => i.kind === kind && i.canManage)
+      .filter((i) => i.kind === (actionSource.value ? "action" : kind) && i.canManage)
       .map((i) => i.name),
   ),
 );
@@ -283,7 +303,8 @@ function back() {
 }
 function close() {
   if (!busy.value) {
-    const restoreCancelled = dialog.value === "restore";
+    const restoreCancelled = dialog.value === "restore" || !!actionSource.value;
+    actionSource.value = undefined;
     dialog.value = undefined;
     resume = undefined;
     if (restoreCancelled && dirty.value) void flushPreset(true);
@@ -335,7 +356,7 @@ async function send<T>(run: (token: string) => Promise<T>, write = true) {
       note.value = "当前资产或依赖已不可访问，请返回列表重新核对。";
     } else if (status === 409) {
       preview.value = undefined;
-      if (preset.value) {
+      if (preset.value && (!template.value || dialog.value === "publish" || dialog.value === "restore")) {
         dialog.value = undefined;
         blocked.value = true;
         note.value =
@@ -540,8 +561,8 @@ async function share() {
   if (result) accept(result, "共享范围已更新。");
 }
 async function fork() {
-  const current = record.value;
-  if (!current?.published || copyError.value || dirty.value) return;
+  const current = actionSource.value ?? record.value;
+  if (!current?.published || copyError.value || (!actionSource.value && dirty.value)) return;
   const body = {
     workspaceId,
     id: current.id,
@@ -559,7 +580,12 @@ async function fork() {
   const result = await send((token) =>
     assets.fork(token, { ...body, digest: plan.digest, commandId }, signal),
   );
-  if (result) emit("replace", assetPath(workspaceId, kind, result.id));
+  if (result && actionSource.value && template.value) {
+    createdActions.value.push(result);
+    actionSource.value = undefined;
+    dialog.value = undefined;
+    template.value.mainAction = { id: result.id };
+  } else if (result) emit("replace", assetPath(workspaceId, kind, result.id));
 }
 function restore() {
   if (!formal.value || !editable.value) return;
@@ -749,13 +775,12 @@ function restore() {
         v-if="record?.delivery === 'failed'"
         role="alert"
       >
-        {{ template?.purpose === "customer_followup" && template.mode === "automatic"
+        {{ template?.purpose === "customer_followup" && template.mainAction
           ? "上次交付失败，创建任务时将重新核对主动作。"
           : "已发布内容交付失败，暂时不可用于任务。" }}
       </p>
-      <p v-if="preset && record">
+      <p v-if="preset && record && !template">
         <strong v-if="presetPurpose(record)">{{ presetPurpose(record) }}。</strong>
-        更改自动保存到我的草稿，发布后仅对本人后续操作生效。
         <span v-if="systemOnly">此{{ single }}仅供系统调用，不能共享、复制或用作任务入口。</span>
         <button
           v-if="searchClick"
@@ -766,7 +791,7 @@ function restore() {
           定位搜索结果点击步骤
         </button>
       </p>
-      <p v-else-if="systemOnly">
+      <p v-else-if="systemOnly && !template">
         此{{ single }}仅供绑定或退出企微时使用，不能由其他动作调用。
       </p>
       <p v-else-if="!editable">
@@ -790,6 +815,7 @@ function restore() {
       :template-id="record?.id"
       @reload="refreshCatalog"
       @update:model-value="draft=$event"
+      @create="createAction"
       @open="openAction"
     />
     <template v-if="flow">
@@ -852,7 +878,7 @@ function restore() {
           : dialog === 'share'
             ? '共享' + single
             : dialog === 'fork'
-              ? '另存为我的' + single
+              ? actionSource ? '新建动作' : '另存为我的' + single
               : dialog === 'leave'
                 ? '放弃未保存的更改？'
                 : resign
@@ -903,7 +929,7 @@ function restore() {
             发布「{{ draft.name }}」的草稿。尚未开始的执行项使用最新发布的内容。
           </p>
           <p v-if="template?.purpose==='customer_followup'">
-            {{ template.mode === "automatic" ? "本人可填写，也可由 Celt 自动填写示例内容并提交，不读取聊天记录。" : "仅本人填写。" }}
+            {{ template.mainAction ? "本人可填写，也可由 Celt 自动填写示例内容并提交，不读取聊天记录。" : "仅本人填写。" }}
             收到正式提交回执后进入下一位。
           </p>
           <p v-if="template?.mainAction">
@@ -975,7 +1001,10 @@ function restore() {
           </button>
         </template>
         <template v-else-if="dialog === 'fork'">
-          <p>
+          <p v-if="actionSource">
+            以「{{ actionSource.name }}」为基础新建个人动作草稿，创建后关联到当前模板。
+          </p>
+          <p v-else>
             从「{{ formal?.name }}」复制最新发布的内容，个人草稿和原共享名单不会复制。
           </p>
           <label>新名称 <input
@@ -987,7 +1016,7 @@ function restore() {
           <template v-if="preview">
             <p>
               共 {{ preview.items.length }} 项，归我所有。{{
-                single
+                actionSource ? "动作" : single
               }}保存为私有草稿，依赖复制为独立的个人资产。
             </p>
             <RecordList
@@ -1056,7 +1085,7 @@ function restore() {
           :disabled="busy || !!copyError"
           @click="fork"
         >
-          {{ preview ? "确认完整复制" : "预览复制范围" }}
+          {{ preview ? (actionSource ? "创建并关联" : "确认完整复制") : "预览复制范围" }}
         </button>
       </template>
     </Dialog>

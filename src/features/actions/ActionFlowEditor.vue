@@ -607,10 +607,7 @@ defineExpose({ focusIssue, select });
       aria-label="步骤流程"
     >
       <div class="flow-bar">
-        <div>
-          <h2>步骤流程</h2>
-          <small v-if="!readOnly && rows.length < 64">点击连线上的加号，在当前位置插入步骤。</small>
-        </div>
+        <h2>步骤流程</h2>
         <button
           v-if="!readOnly"
           type="button"
@@ -753,8 +750,8 @@ defineExpose({ focusIssue, select });
         data-field="子动作"
       >
         <strong>子动作 · {{ operationName(step) }}</strong>
-        <small v-if="preset">打开子动作及我的草稿。发布预置子动作时，会列出随之更新的本人流程。</small>
-        <small v-else>引用子动作最新发布的内容。可以打开详情查看和编辑草稿。</small>
+        <small v-if="preset">发布预置子动作前，可核对我的哪些流程会同步更新。</small>
+        <small v-else>引用子动作最新发布的内容。</small>
         <button
           type="button"
           :disabled="fragmentDisabled"
@@ -865,7 +862,7 @@ defineExpose({ focusIssue, select });
           >
             移除不可达的主流程赋值
           </button>
-          <small>按字段为各成功出口赋值，只能引用该路径可用的结果。未赋值的布尔字段返回
+          <small>每个出口只能引用该路径可用的结果。未赋值的布尔字段返回
             false，其他字段返回 null。</small>
           <label
             v-if="flow.kind === 'sub_action' || flow.lookup_output"
@@ -978,7 +975,7 @@ defineExpose({ focusIssue, select });
                   {{ title(s) }}
                 </RecordItem>
               </RecordList>
-              <small>仅接收下方映射的输入。更换子动作前，请核对声明差异。</small>
+              <small>子动作仅接收已映射的输入。</small>
             </details>
           </StepSettings>
           <DetailGroup

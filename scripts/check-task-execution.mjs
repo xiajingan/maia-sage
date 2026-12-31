@@ -20,11 +20,14 @@ function grantIds(n) {
 const provider = "https://open.weixin.qq.com/connect/oauth2/authorize?state=" + state;
 const account = { state: "bound", accountId: "125", memberId: "合成成员甲", connection: "online" };
 let task = { ...contact, components: [
+  {id:"name", type:"info", field:"task_name", label:"工作内容", version:1},
+  {id:"status", type:"info", field:"task_status", label:"处理进度", version:1},
+  {id:"member", type:"info", field:"account", label:"负责人", version:1},
   {id:"contact", type:"contact", label:contact.buttonLabel, version:1},
   {id:"draft", type:"text", label:message.buttonLabel, version:1},
   {id:"note", type:"input", required:true, label:"本地备注", placeholder:"填写备注", version:1},
   {id:"check", type:"button", action:"validate", label:"检查填写", version:1},
-], viewRevision: 1, taskId: "501", executionId: "701", name: "发送客户消息", type: "send_message",
+], taskStatus: "not_started", viewRevision: 1, taskId: "501", executionId: "701", name: "发送客户消息", type: "send_message",
   actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat", recipient: "林晓",
   recipientKind: "external", recipientRef: "customer-a", text: "你好，祝你工作顺利。" };
 const hostConfig = { corpId: "corp", agentId: "agent", nonceStr: "nonce", timestamp: 1,
@@ -185,7 +188,7 @@ try {
               ? { ...currentForm, components: currentForm.components.toReversed() }
               : {
                   ...currentForm, enabled: false, waitingReason: "wrong_host",
-                  components: currentForm.components.filter(c => c.type === "contact"),
+                  components: currentForm.components.filter(c => c.type === "contact" || c.type === "info"),
                   buttons: [], recordRevision: 0, values: {},
                 };
             if (scoped.executionId === "903") await new Promise(resolve => globalThis.setTimeout(resolve, 1850));
@@ -300,6 +303,9 @@ try {
   await expect(open).toHaveAttribute("data-component-id", contact.componentId);
   assert.equal(await page.evaluate(() => typeof globalThis.wx), "undefined", "open button precedes JSSDK");
   await expect(open).toBeInViewport();
+  await expect(page.getByText("发送客户消息", {exact:true})).toHaveCount(1);
+  await expect(page.getByText("未开始", {exact:true})).toHaveCount(1);
+  await expect(page.getByText("负责人", {exact:true})).toBeVisible();
   await expect(page.getByText("进入目标客户的聊天侧栏后可填入。")).toBeVisible();
   assert.deepEqual(executionPages.slice(2).sort(), ["/account", "/account/exec/"]);
   task = null;
@@ -318,7 +324,7 @@ try {
   assert.equal(launches.length, 0);
   const focus = () => page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
   const previousReads = reads;
-  task = { ...task, stage: "running", step: "none", text: "", viewRevision: 2 };
+  task = { ...task, stage: "running", taskStatus: "running", step: "none", text: "", viewRevision: 2 };
   await page.evaluate(() => {
     globalThis.document.dispatchEvent(new globalThis.Event("visibilitychange"));
     globalThis.dispatchEvent(new globalThis.Event("focus"));
@@ -415,7 +421,7 @@ try {
   await expect(fill).toHaveCount(0);
   assert.equal(launches.length, 1);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), []);
-  task = { ...task, ...message, viewRevision: task.viewRevision + 1, stage: "running", step: "sidebar_draft" };
+  task = { ...task, ...message, viewRevision: task.viewRevision + 1, stage: "running", taskStatus: "running", step: "sidebar_draft" };
   profileAvailable = false;
   await page.goto(origin+"/task-execution");
   await expect(page.getByText("执行中", { exact: true })).toBeVisible();
@@ -488,7 +494,8 @@ try {
   task = { ...contact, viewRevision: 4, taskId: "502", executionId: "702", name: "新任务", type: "send_message",
     actionType: "wecom.send_message", actionVersion: 2, stage: "preparing", step: "open_chat",
     recipient: "周宁", recipientKind: "external", recipientRef: "customer-a", text: "新任务正文" };
-  await expect(page.getByRole("heading", { name: "新任务" })).toBeVisible({timeout: 9000});
+  await expect(button("打开任务会话：周宁（执行 702）")).toBeVisible({timeout: 9000});
+  await expect(page.getByRole("article", {name:"当前执行"})).not.toContainText(/新任务|林禾|执行账号|准备执行/);
   await expect(completed).toHaveCount(0);
   assert.equal(confirmations.length, 2);
   // The sidebar is still showing a different customer when the new task arrives.
@@ -650,9 +657,11 @@ try {
   entry="single_chat_tools";
   currentForm={
     mode:"manual",taskId:"901",executionId:"902",viewRevision:1,recordRevision:0,recipient:"客户甲",recipientRef:"customer-a",
-    name:"填写回访",values:{},enabled:true,csrfToken:"a".repeat(64),
+    name:"填写回访",taskStatus:"running",values:{},enabled:true,csrfToken:"a".repeat(64),
     components:[
+      {id:"title",type:"info",version:1,field:"task_name",label:"本轮计划"},
       {id:"target",type:"contact",version:1,label:"打开客户会话"},
+      {id:"progress",type:"info",version:1,field:"task_status",label:"核对进度"},
       {id:"message",type:"text",version:1,label:"填入问候",content:"您好，方便聊两句吗？"},
       {id:"notes",type:"input",version:1,label:"跟进内容",required:true},
       {id:"follow",type:"checkbox",version:1,label:"后续跟进"},
@@ -681,6 +690,8 @@ try {
     const card = doc.getByRole("article", {name:"客户跟进记录"});
     await expect(openContact(doc, who, id)).toBeEnabled({timeout: 9000});
     await expect(card.getByRole("button")).toHaveCount(1);
+    await expect(card).toContainText(/本轮计划.*填写回访.*打开客户会话.*核对进度.*执行中/s);
+    await expect(card).not.toContainText(/任务示例|执行账号|当前客户|自动填写|本人填写/);
     await expect(card.getByRole("textbox")).toHaveCount(0);
     await expect(card.getByRole("checkbox")).toHaveCount(0);
     await expect(card).not.toContainText("您好，方便聊两句吗？");
@@ -699,6 +710,7 @@ try {
   assert.equal(formCalls.length, 0);
   await showSidebar("customer-a");
   await expect(peer.getByText("您好，方便聊两句吗？")).toBeVisible();
+  await expect(peer.getByRole("article", {name:"客户跟进记录"})).toContainText(/核对进度.*执行中.*本轮计划.*填写回访/s);
   await expect(peer.locator("article[aria-label='客户跟进记录'] button").first()).toHaveText("提交并完成");
   await expect(peer.getByRole("button",{name:/打开客户会话/})).toBeDisabled();
   await notes.fill("下周回访");

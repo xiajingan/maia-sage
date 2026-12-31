@@ -9,7 +9,9 @@ import type { taskRoute } from "./route";
 import { active, phaseLabel, phaseTones } from "./task-status";
 import { useTaskAccountNames } from "./task-account-names";
 import TaskAccountName from "./TaskAccountName.vue";
+import TaskAccountNameStatus from "./TaskAccountNameStatus.vue";
 import {
+  restoreListPosition,
   withPaginationFocus,
   type ListPosition,
 } from "../../ui/pagination-focus";
@@ -46,7 +48,10 @@ const cursor = ref<string>();
 const base = "/workspaces/" + props.workspaceId + "/tasks";
 const names = useTaskAccountNames(
   props,
-  () => tasks.result.value?.items.map((task) => task.accountId) ?? [],
+  () =>
+    props.route.page === "list"
+      ? (tasks.result.value?.items.map((task) => task.accountId) ?? [])
+      : [],
   () => root.value,
 );
 function open(event: globalThis.MouseEvent, id: string) {
@@ -70,17 +75,17 @@ function load(next?: string, retain = false) {
   );
 }
 
-function page(next?: string, restore?: string) {
+function page(next?: string) {
   return withPaginationFocus(
     () => load(next),
     () => root.value,
-    restore,
   );
 }
 let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
-watch([tasks.busy, tasks.result], () => {
+watch([tasks.busy, tasks.result, () => props.route.page], () => {
   globalThis.clearTimeout(timer);
   if (
+    props.route.page === "list" &&
     !tasks.busy.value &&
     !tasks.failure.value &&
     tasks.result.value?.items.some(
@@ -91,15 +96,21 @@ watch([tasks.busy, tasks.result], () => {
   }
 });
 onScopeDispose(() => globalThis.clearTimeout(timer));
-onMounted(() => {
-  if (props.route.page !== "list") return;
-  if (props.position) void page(props.position.cursor, props.position.itemId);
-  else void load();
-});
+function visit() {
+  if (props.route.page !== "list") return tasks.cancel();
+  const position = props.position;
+  const samePage = cursor.value === position?.cursor;
+  if (position && samePage)
+    void restoreListPosition(() => root.value, position);
+  void load(position?.cursor, samePage);
+}
+onMounted(visit);
+watch(() => props.route.page, visit);
 </script>
 <template>
   <CreateExecutionTask
     v-if="route.page === 'create'"
+    :key="route.templateId"
     :execution="execution"
     :assets="assets"
     :controller="controller"
@@ -111,6 +122,7 @@ onMounted(() => {
   />
   <ExecutionTaskDetail
     v-else-if="route.taskId"
+    :key="route.taskId"
     :task-id="route.taskId"
     :execution="execution"
     :controller="controller"
@@ -169,6 +181,7 @@ onMounted(() => {
           : "读取任务失败，请刷新进度。"
       }}
     </p>
+    <TaskAccountNameStatus :names="names" />
     <template v-if="tasks.result.value">
       <RecordTable
         v-if="tasks.result.value.items.length"
@@ -201,7 +214,6 @@ onMounted(() => {
             <TaskAccountName
               :names="names"
               :account-id="task.accountId"
-              :label="task.accountLabel"
             />
             <small v-if="task.terminalOffline">终端离线</small>
           </template>

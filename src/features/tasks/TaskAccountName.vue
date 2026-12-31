@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import WecomName from "../contacts/WecomName.vue";
-import { accountLabel, type useTaskAccountNames } from "./task-account-names";
+import type { useTaskAccountNames } from "./task-account-names";
 
+defineOptions({ inheritAttrs: false });
 defineProps<{
   names: ReturnType<typeof useTaskAccountNames>;
   accountId: string;
-  label?: string;
 }>();
 </script>
 <template>
@@ -15,9 +15,6 @@ defineProps<{
       :corp-id="names.config.value?.corpId"
       :reference="names.reference(accountId)"
     />
-    <small v-if="label && label !== accountId">{{
-      accountLabel(accountId, label)
-    }}</small>
   </template>
-  <bdi v-else>{{ accountLabel(accountId, label) }}</bdi>
+  <bdi v-else>{{ names.fallback(accountId) }}</bdi>
 </template>

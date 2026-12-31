@@ -33,7 +33,6 @@ function asset(id: string, definition: Flow | Template, draft = false): Asset {
 }
 const follow: Template = {
   ...followupTemplate("跟进表"),
-  mode: "automatic",
   mainAction: { id: "35" },
 };
 const bind: Template = {
@@ -90,6 +89,25 @@ test("主动作不可重复分配，已发布模板优先，已保存的本人�
   expect(directory.linked("35")[0]?.draft).toBe(false);
   expect(directory.linked("36")[0]?.draft).toBe(true);
 });
+test("跟进解绑后释放原主动作，重新选择仅开放新主动作对应的页面控件", () => {
+  const template = structuredClone(follow);
+  const directory = () => actionBindings([
+    asset("34", template),
+    asset("35", flow()),
+    asset("36", flow()),
+  ]);
+  expect(directory().controls("35", flow()).followup_submit).toBe("提交并完成");
+  template.mainAction = null;
+  expect(directory().occupied.has("35")).toBe(false);
+  expect(directory().controls("35", flow()).followup_submit).toBeUndefined();
+  expect(acceptsTemplate(template, flow())).toBe(true);
+  template.mainAction = { id: "36" };
+  expect([...directory().occupied.keys()]).toEqual(["36"]);
+  expect(directory().controls("35", flow()).followup_notes).toBeUndefined();
+  expect(directory().controls("36", flow()).followup_notes).toBe("跟进内容");
+  expect(directory().controls("36", flow()).followup_submit).toBe("提交并完成");
+});
+
 test("同一子动作取各模板可定位控件交集，间接引用与草稿也生效", () => {
   const child = { ...flow(), kind: "sub_action" as const };
   const directory = actionBindings([

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Template } from "../../api/automation";
 import TemplateFields from "./TemplateFields.vue";
+import TemplateInfo from "./TemplateInfo.vue";
 
 defineProps<{
   items: Readonly<Template["components"]>;
@@ -43,6 +44,13 @@ const notes = defineModel<string>({ default: "" });
     >
       {{ item.label }}
     </button>
+    <slot
+      v-else-if="item.type === 'info'"
+      name="info"
+      :item="item"
+    >
+      <TemplateInfo :item="item" />
+    </slot>
     <slot
       v-else-if="item.type === 'contact'"
       name="contact"

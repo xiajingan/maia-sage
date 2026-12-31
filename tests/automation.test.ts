@@ -26,6 +26,10 @@ test("模板检查区分缺组件、锚点不匹配和可发布，重排不改�
   });
   expect(templateIssue(template, false)).toContain("锚点");
   expect(templateIssue(template, true)).toBe("");
+  template.mainAction = null;
+  expect(templateIssue(template, false)).toBe("");
+  template.mainAction = { id: "6" };
+  expect(templateIssue(template, false)).toContain("锚点");
   template.components.reverse();
   expect(templateIssue(template, true)).toBe("");
   template.components[1]!.label = " ";
@@ -116,6 +120,11 @@ test("绑定模板保留首尾锚点和两种标题，只能附加本地选填�
     ],
   };
   expect(templateIssue(template, false)).toBe("");
+  template.components.splice(1, 0, {
+    id: "extra-task-info", type: "info", field: "task_name", label: "任务名称",
+  });
+  expect(templateIssue(template, false)).toContain("绑定");
+  template.components.splice(1, 1);
   template.components[1]!.required = true;
   expect(templateIssue(template, false)).toContain("选填");
   delete template.components[1]!.required;
@@ -124,6 +133,29 @@ test("绑定模板保留首尾锚点和两种标题，只能附加本地选填�
   template.components.reverse();
   template.components[0]!.reloginLabel = " ";
   expect(templateIssue(template, false)).toContain("重新核验");
+});
+
+test("信息项必须明确字段，工作台与侧栏可分别设置位置，其他组件不可使用字段", () => {
+  const template: Template = {
+    name: "问候",
+    environment: "wecom",
+    mainAction: null,
+    workbenchOrder: ["summary", "contact"],
+    sidebarOrder: ["contact", "text", "summary"],
+    components: [
+      { id: "contact", type: "contact", label: "打开" },
+      { id: "text", type: "text", label: "填入" },
+      { id: "summary", type: "info", label: "任务说明" },
+    ],
+  };
+  const check = () => templateIssue(template, false);
+  expect(check()).toContain("信息");
+  template.components[2]!.field = "task_status";
+  expect(check()).toBe("");
+  expect(pageComponents(template.components, template.workbenchOrder)[0]?.label).toBe("任务说明");
+  expect(pageComponents(template.components, template.sidebarOrder).at(-1)?.field).toBe("task_status");
+  template.components[0]!.field = "customer";
+  expect(check()).toContain("信息");
 });
 
 test("普通模板允许多个独立本地按钮，拒绝绑定操作、重复标识和超过 12 项", () => {

@@ -246,6 +246,7 @@ const published = {
 };
 
 import WorkResourceEditor from "../src/features/actions/WorkResourceEditor.vue";
+// TC-SAGE-015
 test("图片模板主图、变体可预览并替换，区域使用窗口比例", async () => {
   const content = { type: "image" as const, png: "YWJj", variants: ["ZGVm"] };
   const html = await renderToString(
@@ -254,6 +255,8 @@ test("图片模板主图、变体可预览并替换，区域使用窗口比例",
   expect(html).toContain("data:image/png;base64,YWJj");
   expect(html).toContain("data:image/png;base64,ZGVm");
   expect(html).toContain("替换");
+  expect(html).toContain("单张最多 2 MiB");
+  expect(html).not.toContain("拖动框选");
   const region = await renderToString(
     h(WorkResourceEditor, {
       modelValue: {
@@ -275,6 +278,8 @@ test("图片模板主图、变体可预览并替换，区域使用窗口比例",
   expect(region).toContain('value="45"');
   expect(region).toContain('value="100"');
   expect(region).toContain("窗口样图");
+  expect(region).toContain("仅保存区域比例");
+  expect(region).not.toContain("拖动框选");
   expect(region).toContain("企微预制区域");
   expect(region).toContain("会话列表");
   expect(region).not.toContain("通讯录");
@@ -290,6 +295,17 @@ test("图片模板主图、变体可预览并替换，区域使用窗口比例",
   expect(html).not.toContain("企微预制区域");
 });
 import WorkOperations from "../src/features/actions/WorkOperations.vue";
+// TC-SAGE-012
+test("操作缺少用途说明时保留详情入口，不用操作教程填空", async () => {
+  const op = operations[1]!;
+  const html = await renderToString(h(WorkOperations, {
+    items: [{ ...op, contract: { ...op.contract, scenario: "" } }],
+  }));
+  expect(html).toContain('aria-label="查看模板定位详情"');
+  expect(html).toContain("—");
+  expect(html).not.toContain("查看操作详情了解参数与执行要求");
+});
+
 test("企业微信操作目录按通用和企微专属分组，只依赖当前操作目录", async () => {
   const html = await renderToString(
     h(WorkOperations, {

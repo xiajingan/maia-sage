@@ -34,7 +34,7 @@ function groupName(op: Operation) {
     : (op.environment ?? "工作环境") + "专属";
 }
 function help(op: Operation) {
-  return op.contract.scenario || op.description || op.category || "查看操作详情了解参数与执行要求。";
+  return op.contract.scenario || op.description || op.category;
 }
 function fields(op: Operation, side: "inputs" | "outputs") {
   return Object.keys(op[side]).map((k) =>
@@ -143,7 +143,7 @@ const groups = computed(() => {
             }}</small>
           </template>
           <template #description>
-            {{ help(op) }}
+            {{ help(op) || "—" }}
             <small v-if="op.available && terminalRequirement(op.id)">{{
               terminalRequirement(op.id)
             }}</small>

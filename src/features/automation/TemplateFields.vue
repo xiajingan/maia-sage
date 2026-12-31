@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import TemplateInfo from "./TemplateInfo.vue";
 import type { Template } from "../../api/automation";
 const props = defineProps<{
   items: Readonly<Template["components"]>;
@@ -64,7 +65,14 @@ function reset() {
     :key="item.id"
   >
     <slot
-      v-if="item.type === 'contact'"
+      v-if="item.type === 'info' && !binding"
+      name="info"
+      :item="item"
+    >
+      <TemplateInfo :item="item" />
+    </slot>
+    <slot
+      v-else-if="item.type === 'contact'"
       name="contact"
       :item="item"
     />
