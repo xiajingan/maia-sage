@@ -71,7 +71,7 @@ const outputs = computed(() => Object.entries(props.op.outputs));
             {{ op.inputDescriptions[key] }}
           </p>
           <p v-if="op.id === 'uia_locate' && key === 'control'">
-            编排时仅列出绑定模板提供的控件。共用子动作只能选择各调用方都可定位的控件，桌面控件按执行环境和用途提供。
+            模板控件由关联页面和组件提供，应用原生控件由当前环境和用途提供。共用子动作只显示各调用方都可用的控件。
           </p>
           <p v-else-if="field.enum?.length">
             可选值

@@ -1,3 +1,4 @@
+export { default as WorkspaceNavGroup } from "./WorkspaceNavGroup.vue";
 export { default as AccountPicker } from "./AccountPicker.vue";
 export { default as CustomerPicker } from "./CustomerPicker.vue";
 export { default as ActionTextValue } from "./ActionTextValue.vue";

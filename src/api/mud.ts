@@ -909,6 +909,9 @@ export function createMudApi(
         await getSession({
           client,
           auth: token,
+          redirect: "error",
+          mode: "same-origin",
+          cache: "no-store",
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         }),
         SessionViewSchema,

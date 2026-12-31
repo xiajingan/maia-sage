@@ -6,10 +6,19 @@ const tokens = readFileSync(new URL("src/styles/tokens.css", root), "utf8");
 const css = readFileSync(new URL("src/styles/workspace.css", root), "utf8") +
   readFileSync(new URL("src/ui/work-table.css", root), "utf8");
 const brand = '<span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span>';
-const sidebar = (active) => '<aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间">' +
-  [["personal-workspace.html", "空间概览"], ["terminals.html", "终端"], ["accounts.html", "账号"], ["wecom-onboarding.html", "工作环境"], ["tasks.html", "任务"], ["action-editor.html", "执行动作"]]
-    .map(([href, label], index) => '<a href="' + href + '"' + (index === active ? ' aria-current="page"' : '') + '>' + label + '</a>')
-    .join("") + '</nav></aside>';
+const sidebar = (active) => {
+  const entry = (index, href, label) =>
+    '<li><a href="' + href + '"' + (index === active ? ' aria-current="page"' : '') + '>' + label + '</a></li>';
+  const group = (title, items) =>
+    '<li class="workspace-group"><div class="workspace-group-heading">' + title + '</div><ul>' +
+    items.map(item => item.startsWith('<li>') ? item : '<li><span>' + item + '</span></li>').join('') + '</ul></li>';
+  return '<aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><ul>' +
+    entry(0, "personal-workspace.html", "空间概览") + entry(1, "terminals.html", "终端") +
+    entry(2, "accounts.html", "账号") + entry(4, "tasks.html", "任务") +
+    group("执行编排", ["执行模板", entry(5, "action-editor.html", "执行动作"), "执行资源"]) +
+    group("工作环境", [entry(3, "wecom-onboarding.html", "应用授权"), "可用组件", "可用接口", "可用操作"]) +
+    '</ul></nav></aside>';
+};
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maia 个人工作空间 · 交互原型</title><style>/* Generated from src/styles: pnpm prototype */\n${tokens}\n${css}</style></head><body>
 <a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner">${brand}<button id="logout">退出登录</button></div></header>
 <main id="main" tabindex="-1"><label>预览状态 <select id="state"><option value="ready">正常</option><option value="empty">空</option><option value="loading">加载</option><option value="error">错误</option><option value="degraded">降级</option><option value="forbidden">无权</option><option value="signed-out">未登录</option><option value="connecting">连接中</option><option value="logout-pending">退出核实中</option><option value="logout-unknown">退出待核实</option></select></label><p class="footnote">原型使用示例账号，仅预览界面；真实登录请打开 Sage。</p><div id="view"></div></main>

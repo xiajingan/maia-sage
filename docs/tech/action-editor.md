@@ -1,6 +1,6 @@
 # 执行动作、资源与操作目录
 
-从[工作环境](workspace-ui.md#工作环境与任务创建)分别管理执行动作、执行资源。绑定、退出预览和退出动作支持本人调试，保留系统用途，不可共享、另存或由普通动作调用。系统发送预设可在获权后改名另存。操作目录从 `/workspaces/:workspaceId/automation/operations` 按当前工作空间读取 `/api/mud/v1/automation-assets/operations`。
+从[执行编排](workspace-ui.md#工作环境与任务创建)分别管理执行动作、执行资源。绑定、退出预览和退出动作支持本人调试，保留系统用途，不可共享、另存或由普通动作调用。系统发送预设可在获权后改名另存。操作目录从 `/workspaces/:workspaceId/automation/operations` 按当前工作空间读取 `/api/mud/v1/automation-assets/operations`。
 
 [核验对话框](../../src/features/terminals/TerminalBindingDialog.vue)列出扫码后完成绑定和打开工作台应用的入口。执行动作列表搜索“核验”可找到再次核验共用的绑定动作及其打开工作台子动作。在子动作中选择“定位搜索结果点击步骤”可以直接检查 `click_result`。查看或编辑动作不触发核验。
 

@@ -87,14 +87,12 @@ test("完整另存前必须改名且不能使用本人的现有同类名称", ()
   expect(copyIssue("问候", "节日问候", ["每月问候"])).toBe("");
 });
 
-test("可用操作按空间直达，不依赖应用实例", () => {
-  expect(automationRoute("/workspaces/1/automation/operations")).toEqual({
-    workspaceId: "1",
-    kind: "operation",
-  });
-  expect(
-    automationRoute("/workspaces/1/automation/operations/2"),
-  ).toBeUndefined();
+test.each(["component", "api", "operation"])("%s 目录按空间直达，拒绝创建和详情路径", (kind) => {
+  const path = `/workspaces/1/automation/${kind}s`;
+  expect(automationRoute(path)).toEqual({ workspaceId: "1", kind });
+  for (const suffix of ["/2", "/new", "/new-windows", "/new-region"])
+    expect(automationRoute(path + suffix)).toBeUndefined();
+  expect(automationRoute(path.replace("/1/", "/0/"))).toBeUndefined();
 });
 
 test("绑定模板保留首尾锚点和两种标题，只能附加本地选填组件", () => {

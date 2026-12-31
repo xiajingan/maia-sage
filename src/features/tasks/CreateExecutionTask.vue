@@ -260,11 +260,11 @@ async function submit() {
   )
     return;
   busy.value = true;
-  markPending(body.requestId);
   try {
-    const result = await controller.withAccess(signal, (token) =>
-      props.execution.publish(token, body, signal),
-    );
+    const result = await controller.withAccess(signal, (token) => {
+      markPending(body.requestId);
+      return props.execution.publish(token, body, signal);
+    });
     if (signal.aborted) return;
     if (!result) throw new ApiFailure(0);
     markPending("");

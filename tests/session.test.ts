@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import {
   ApiFailure,
+  RenewalUnavailable,
   createSessionController,
   type Api,
 } from "../src/auth/session";
@@ -25,10 +26,16 @@ const credentials = {
   accessToken: "access",
   idToken: "id",
   subject: "2",
+  sid: "original",
   expiresAt: Date.now() + 300_000,
 };
 const oidc = () => ({
   signIn: vi.fn(async () => {}),
+  renew: vi.fn(async () => ({
+    ...credentials,
+    accessToken: "renewed",
+    expiresAt: credentials.expiresAt + 300_000,
+  })),
   callback: vi.fn(async () => credentials),
   clear: vi.fn(),
 });
@@ -49,9 +56,15 @@ const api = () => ({
 test("后台读取被拒绝或凭据临近到期时不会触发登录恢复", async () => {
   const o = oidc();
   let currentTime = credentials.expiresAt - 60_000;
-  const c = createSessionController({ oidc: o, api: api(), now: () => currentTime });
+  const c = createSessionController({
+    oidc: o,
+    api: api(),
+    now: () => currentTime,
+  });
   await c.callback("callback");
-  const denied = vi.fn(async () => { throw new ApiFailure(401); });
+  const denied = vi.fn(async () => {
+    throw new ApiFailure(401);
+  });
   await expect(c.withBackgroundAccess(denied)).resolves.toBeUndefined();
   currentTime = credentials.expiresAt - 4_000;
   await expect(c.withBackgroundAccess(denied)).resolves.toBeUndefined();
@@ -320,7 +333,7 @@ test("同窗口恢复选项传递给既有OIDC，失败不会留下可用会话"
 
 // TC-SAGE-001 — known short-token expiry must stop before dispatch.
 test.each([0, 4_999, 5_000])(
-  "token剩余%s毫秒时并发动作只启动一次无交互恢复且不发送业务",
+  "token剩余%s毫秒时并发动作共用原地续期，核验通过才各执行一次",
   async (remaining) => {
     let now = 1_000_000;
     const o = oidc();
@@ -333,14 +346,139 @@ test.each([0, 4_999, 5_000])(
       c.withAccess(new AbortController().signal, request),
       c.withAccess(new AbortController().signal, request),
     ]);
-    expect(o.signIn).toHaveBeenCalledTimes(1);
-    expect(o.signIn).toHaveBeenCalledWith(true, { sameSessionOnly: true });
-    expect(request).not.toHaveBeenCalled();
-    expect(c.state.phase).toBe("authenticating");
+    expect(o.signIn).not.toHaveBeenCalled();
+    expect(o.renew).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenNthCalledWith(1, "renewed");
+    expect(request).toHaveBeenNthCalledWith(2, "renewed");
+    expect(c.state.phase).toBe("ready");
+    expect(c.state.session).toBe(facts);
   },
 );
 
 // TC-SAGE-001
+test.each([
+  "login_required",
+  "sid",
+  "sub",
+  "workspace",
+  "context",
+  "role",
+  "forbidden",
+  "expiry",
+])(
+  "静默续期发现%s变化，清除授权数据、保留当前位置、无业务提交",
+  async (reason) => {
+    const o = oidc();
+    const a = api();
+    let now = credentials.expiresAt - 60_000;
+    const c = createSessionController({ oidc: o, api: a, now: () => now });
+    await c.callback("first");
+    now = credentials.expiresAt;
+    if (reason === "login_required")
+      o.renew.mockRejectedValueOnce(new Error(reason));
+    if (["sid", "sub", "expiry"].includes(reason))
+      o.renew.mockResolvedValueOnce({
+        ...credentials,
+        sid: reason === "sid" ? "other" : credentials.sid,
+        subject: reason === "sub" ? "3" : credentials.subject,
+        expiresAt: reason === "expiry" ? now : now + 300_000,
+      });
+    if (reason === "forbidden")
+      a.session.mockRejectedValueOnce(new ApiFailure(403));
+    if (reason === "role")
+      a.session.mockResolvedValueOnce({
+        ...facts,
+        membership: { role: "member" },
+      });
+    if (reason === "context")
+      a.session.mockResolvedValueOnce({ ...facts, accessContextVersion: "v2" });
+    if (reason === "workspace")
+      a.session.mockResolvedValueOnce({
+        ...facts,
+        rootWorkspace: { ...facts.rootWorkspace, id: "3" },
+      });
+    const request = vi.fn();
+    await c.withAccess(new AbortController().signal, request);
+    expect(o.signIn).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+    expect(c.state.session).toBeUndefined();
+    expect(c.state.members).toBeUndefined();
+    expect(c.state.phase).toBe(
+      reason === "forbidden" ? "forbidden" : "signed-out",
+    );
+    expect(localStorage.getItem("sage.auth.recovery-blocked")).toBe("true");
+  },
+);
+
+test.each(["token", "session"])(
+  "续期时%s短时断网，保留编辑上下文，手动重试只校验登录",
+  async (at) => {
+    const o = oidc();
+    const a = api();
+    let now = credentials.expiresAt - 60_000;
+    const c = createSessionController({ oidc: o, api: a, now: () => now });
+    await c.callback("first");
+    now = credentials.expiresAt;
+    if (at === "token") o.renew.mockRejectedValueOnce(new RenewalUnavailable());
+    else a.session.mockRejectedValueOnce(new ApiFailure(503));
+    const request = vi.fn(async () => "sent");
+    await c.withAccess(new AbortController().signal, request);
+    expect(c.state.session).toBe(facts);
+    expect(c.state.renewalFailed).toBe(true);
+    expect(c.state.canLogout).toBe(true);
+    expect(o.signIn).not.toHaveBeenCalled();
+    await c.retryRenewal();
+    expect(request).not.toHaveBeenCalled();
+    expect(c.state.renewalFailed).toBeFalsy();
+    expect(c.state.session).toBe(facts);
+    expect(await c.withAccess(new AbortController().signal, request)).toBe(
+      "sent",
+    );
+    expect(request).toHaveBeenCalledExactlyOnceWith("renewed");
+  },
+);
+
+test("核权期间取消原操作不会发送，保持原会话引用", async () => {
+  const o = oidc();
+  const a = api();
+  let now = credentials.expiresAt - 60_000;
+  const c = createSessionController({ oidc: o, api: a, now: () => now });
+  await c.callback("first");
+  now = credentials.expiresAt;
+  const delayed = deferred<typeof facts>();
+  a.session.mockReturnValueOnce(delayed.promise);
+  const abort = new AbortController();
+  const request = vi.fn();
+  const pending = c.withAccess(abort.signal, request);
+  await vi.waitFor(() => expect(a.session).toHaveBeenCalledTimes(2));
+  abort.abort();
+  delayed.resolve(structuredClone(facts));
+  await pending;
+  expect(request).not.toHaveBeenCalled();
+  expect(c.state.session).toBe(facts);
+});
+
+test("业务请求已完成续期时，较早发出的会话读取不再发起第二轮授权", async () => {
+  const o = oidc();
+  const a = api();
+  let now = credentials.expiresAt - 60_000;
+  const c = createSessionController({ oidc: o, api: a, now: () => now });
+  await c.callback("first");
+  const slow = deferred<typeof facts>();
+  a.session.mockReturnValueOnce(slow.promise);
+  const reload = c.load();
+  now = credentials.expiresAt;
+  expect(
+    await c.withAccess(new AbortController().signal, async (token) => token),
+  ).toBe("renewed");
+  slow.resolve(structuredClone(facts));
+  await reload;
+  expect(o.renew).toHaveBeenCalledTimes(1);
+  expect(a.members).toHaveBeenLastCalledWith("renewed", "1");
+  expect(c.state.session).toBe(facts);
+});
+
 test.each([undefined, NaN, Infinity, 0])(
   "无效expiresAt %s不能请求业务或发起循环恢复",
   async (expiresAt) => {
@@ -368,17 +506,18 @@ test("正常到期先恢复，session与members之间到期也不发送旧bearer
   await c.callback("initial");
   now += 300_000;
   await c.load();
-  expect(a.session).toHaveBeenCalledTimes(1);
-  expect(o.signIn).toHaveBeenCalledTimes(1);
+  expect(a.session).toHaveBeenCalledTimes(2);
+  expect(a.members).toHaveBeenLastCalledWith("renewed", "1");
+  expect(o.renew).toHaveBeenCalledTimes(1);
   o.callback.mockResolvedValue({ ...credentials, expiresAt: now + 300_000 });
   a.session.mockImplementationOnce(async () => {
     now += 300_000;
     return facts;
   });
   await c.callback("new");
-  expect(a.members).toHaveBeenCalledTimes(1);
+  expect(a.members).toHaveBeenCalledTimes(2);
   // An unusable callback is rejected rather than starting another authorize loop.
-  expect(o.signIn).toHaveBeenCalledTimes(1);
+  expect(o.signIn).not.toHaveBeenCalled();
   expect(c.state.phase).toBe("error");
 });
 test("未到期动作正常发送，已发送未知副作用与资源拒绝不会重放或重新认证", async () => {
@@ -430,8 +569,8 @@ test("正常到期恢复途中退出仍撤销原会话，迟到授权不能恢�
   const a = api();
   const c = createSessionController({ oidc: o, api: a, now: () => now });
   await c.callback("initial");
-  const late = deferred<void>();
-  o.signIn.mockReturnValue(late.promise);
+  const late = deferred<typeof credentials>();
+  o.renew.mockReturnValue(late.promise);
   now += 300_000;
   const recovery = c.withAccess(
     new AbortController().signal,
@@ -439,14 +578,15 @@ test("正常到期恢复途中退出仍撤销原会话，迟到授权不能恢�
   );
   expect(c.state.canLogout).toBe(true);
   await c.logout();
-  late.resolve();
+  late.resolve(credentials);
   await recovery;
   expect(a.logout).toHaveBeenCalledTimes(1);
   expect(c.state.phase).toBe("signed-out");
   // A new controller models another tab, with the same origin storage.
   const reopened = createSessionController({ oidc: o, api: a });
   await reopened.signIn(true, { sameSessionOnly: true });
-  expect(o.signIn).toHaveBeenCalledTimes(1);
+  expect(o.signIn).not.toHaveBeenCalled();
+  expect(o.renew).toHaveBeenCalledTimes(1);
 });
 test("退出未知后重开阻止恢复，显式登录清除抑制且仍使用prompt login", async () => {
   const o = oidc();
@@ -605,10 +745,9 @@ test.each(["business", "session", "members"] as const)(
       await c.load();
     }
     expect(request).toHaveBeenCalledTimes(1);
-    expect(o.signIn).toHaveBeenCalledExactlyOnceWith(true, {
-      sameSessionOnly: true,
-    });
-    expect(c.state.phase).toBe("authenticating");
+    expect(o.signIn).not.toHaveBeenCalled();
+    expect(o.renew).toHaveBeenCalledTimes(1);
+    expect(c.state.phase).toBe("ready");
     expect(localStorage.getItem("sage.auth.recovery-blocked")).toBeNull();
   },
 );
@@ -647,6 +786,7 @@ test.each(["business", "session", "members"] as const)(
       } else {
         a[endpoint].mockImplementationOnce(request);
         await c.load();
+        if (endpoint === "session") expect(c.state.session).toBeUndefined();
         expect(c.state.phase).toBe(
           error instanceof ApiFailure && [401, 403, 404].includes(error.status)
             ? error.status === 401
@@ -717,11 +857,8 @@ test.each(["concurrent", "abort", "logout", "switch", "dispose"])(
     release.resolve();
     await Promise.all([first, second]);
     expect(request).toHaveBeenCalledTimes(outcome === "concurrent" ? 2 : 1);
-    expect(o.signIn).toHaveBeenCalledTimes(
-      ["concurrent", "switch"].includes(outcome) ? 1 : 0,
-    );
-    if (outcome === "concurrent")
-      expect(o.signIn).toHaveBeenCalledWith(true, { sameSessionOnly: true });
+    expect(o.signIn).toHaveBeenCalledTimes(outcome === "switch" ? 1 : 0);
+    expect(o.renew).toHaveBeenCalledTimes(outcome === "concurrent" ? 1 : 0);
     expect(localStorage.getItem("sage.auth.recovery-blocked")).toBe(
       outcome === "logout" ? "true" : null,
     );
@@ -739,6 +876,9 @@ test("成员登录后保持可读取当前工作空间，跳过需要管理权�
   expect(c.state.phase).toBe("ready");
   expect(c.state.session?.membership.role).toBe("member");
   expect(a.members).not.toHaveBeenCalled();
-  const result = await c.withAccess(new AbortController().signal, async token => token);
+  const result = await c.withAccess(
+    new AbortController().signal,
+    async (token) => token,
+  );
   expect(result).toBe(credentials.accessToken);
 });

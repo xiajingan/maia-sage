@@ -24,8 +24,9 @@ import type { ExecutionApi } from "./api/execution-tasks";
 import { taskRoute } from "./features/tasks/route";
 import ExecutionTasks from "./features/tasks/ExecutionTasks.vue";
 import type { AutomationApi } from "./api/automation";
-import { automationRoute,assetPath,assetNames, operationsPath } from "./features/automation/route";
+import { automationRoute, assetPath, assetNames, catalogPath, catalogNames } from "./features/automation/route";
 import AutomationWorkspace from "./features/automation/AutomationWorkspace.vue";
+import WorkspaceNavGroup from "./ui/WorkspaceNavGroup.vue";
 import WorkspaceIcon from "./ui/WorkspaceIcon.vue";
 import BrandMark from "./ui/BrandMark.vue";
 import PageHeader from "./ui/PageHeader.vue";
@@ -217,17 +218,16 @@ function openAccount(accountId: string, cursor?: string, filters?: Omit<ListPosi
 const wecomRoute = computed(
   () => installRoute.value || wecomInstanceRoute.value,
 );
-const environmentOpen = ref(true);
-const inEnvironment = computed(() => Boolean(wecomRoute.value || contactsRoute.value || automation.value));
-watch(path, () => {
-  if (inEnvironment.value) environmentOpen.value = true;
-});
+const inEnvironment = computed(() => Boolean(
+  wecomRoute.value || contactsRoute.value || (automation.value && automation.value.kind in catalogNames),
+));
+const inAuthoring = computed(() => Boolean(automation.value && automation.value.kind in assetNames));
 watch(
   () => props.controller?.state.session,
   (value, previous) => {
     if (previous && value !== previous) {
       positions.clear();
-      navigate("/");
+      if (!props.controller?.state.loginRequired) navigate("/");
     }
   },
   { flush: "sync" },
@@ -314,72 +314,69 @@ watch(
               <li><span aria-current="page">{{ tasksRoute.page === "create" ? "创建任务" : "任务详情" }}</span></li>
             </ul>
           </li>
-          <li
-            v-if="api"
-            class="environment-nav"
+          <WorkspaceNavGroup
+            v-if="api?.work && api.assets"
+            id="authoring-options"
+            label="执行编排"
+            icon="flow"
+            :href="assetPath(controller.state.session.rootWorkspace.id, 'template')"
+            :path="path"
+            :current="inAuthoring"
+            @follow="followWorkspace($event, assetPath(controller.state.session.rootWorkspace.id, 'template'))"
           >
-            <div class="environment-heading">
+            <li
+              v-for="(name, kind) in assetNames"
+              :key="kind"
+            >
+              <a
+                :href="assetPath(controller.state.session.rootWorkspace.id, kind)"
+                :aria-current="automation?.kind === kind ? automation.id ? 'location' : 'page' : undefined"
+                @click="followWorkspace($event, assetPath(controller.state.session.rootWorkspace.id, kind))"
+              >{{ name }}</a>
+            </li>
+          </WorkspaceNavGroup>
+          <WorkspaceNavGroup
+            v-if="api"
+            id="environment-options"
+            label="工作环境"
+            icon="settings"
+            :href="wecomPath()"
+            :path="path"
+            :current="inEnvironment"
+            @follow="followWorkspace($event, wecomPath())"
+          >
+            <li>
               <a
                 :href="wecomPath()"
-                :aria-current="inEnvironment ? 'location' : undefined"
-                @click="followWorkspace($event, wecomPath()); environmentOpen = true"
+                :aria-current="installRoute && !installRoute[2] ? 'page' : wecomRoute || contactsRoute ? 'location' : undefined"
+                @click="followWorkspace($event, wecomPath())"
+              >应用授权</a>
+              <ul v-if="contactsRoute || wecomInstanceRoute || installRoute?.[2]">
+                <li v-if="contactsRoute">
+                  <a
+                    :href="wecomPath() + '/instances/' + contactsRoute[2]"
+                    @click="followWorkspace($event, wecomPath() + '/instances/' + contactsRoute[2])"
+                  >企业实例</a>
+                  <ul><li><span aria-current="page">内部联系人</span></li></ul>
+                </li>
+                <li v-else>
+                  <span aria-current="page">{{ wecomInstanceRoute ? "企业实例" : "本次接入" }}</span>
+                </li>
+              </ul>
+            </li>
+            <template v-if="api.work && api.assets">
+              <li
+                v-for="(name, kind) in catalogNames"
+                :key="kind"
               >
-                <WorkspaceIcon name="settings" />工作环境
-              </a>
-              <button
-                type="button"
-                aria-controls="environment-options"
-                :aria-expanded="environmentOpen"
-                :aria-label="environmentOpen ? '收起工作环境' : '展开工作环境'"
-                @click="environmentOpen = !environmentOpen"
-              >
-                <WorkspaceIcon name="chevron" />
-              </button>
-            </div>
-            <ul
-              v-show="environmentOpen"
-              id="environment-options"
-            >
-              <li>
                 <a
-                  :href="wecomPath()"
-                  :aria-current="installRoute && !installRoute[2] ? 'page' : wecomRoute || contactsRoute ? 'location' : undefined"
-                  @click="followWorkspace($event, wecomPath())"
-                >应用授权</a>
-                <ul v-if="contactsRoute || wecomInstanceRoute || installRoute?.[2]">
-                  <li v-if="contactsRoute">
-                    <a
-                      :href="wecomPath() + '/instances/' + contactsRoute[2]"
-                      @click="followWorkspace($event, wecomPath() + '/instances/' + contactsRoute[2])"
-                    >企业实例</a>
-                    <ul><li><span aria-current="page">内部联系人</span></li></ul>
-                  </li>
-                  <li v-else>
-                    <span aria-current="page">{{ wecomInstanceRoute ? "企业实例" : "本次接入" }}</span>
-                  </li>
-                </ul>
+                  :href="catalogPath(controller.state.session.rootWorkspace.id, kind)"
+                  :aria-current="automation?.kind === kind ? 'page' : undefined"
+                  @click="followWorkspace($event, catalogPath(controller.state.session.rootWorkspace.id, kind))"
+                >{{ name }}</a>
               </li>
-              <template v-if="api.work">
-                <li>
-                  <a
-                    :href="operationsPath(controller.state.session.rootWorkspace.id)"
-                    :aria-current="automation?.kind==='operation'?'page':undefined"
-                    @click="followWorkspace($event,operationsPath(controller.state.session.rootWorkspace.id))"
-                  >可用操作</a>
-                </li>
-                <li
-                  v-for="(name,kind) in assetNames"
-                  :key="kind"
-                >
-                  <a
-                    :href="assetPath(controller.state.session.rootWorkspace.id,kind)"
-                    :aria-current="automation?.kind===kind ? automation.id?'location':'page':undefined"
-                    @click="followWorkspace($event,assetPath(controller.state.session.rootWorkspace.id,kind))"
-                  >{{ name }}</a>
-                </li>
-              </template>
-            </ul>
-          </li>
+            </template>
+          </WorkspaceNavGroup>
         </ul>
       </nav>
     </aside>
@@ -397,6 +394,16 @@ watch(
         <p>运行配置缺失或无效，请联系管理员核对后重新打开。</p>
       </section>
       <template v-else-if="controller">
+        <div
+          v-if="controller.state.session && controller.state.renewalFailed"
+          class="panel actions"
+          role="alert"
+        >
+          暂时无法验证登录状态。请检查网络后重试。
+          <button @click="controller.retryRenewal()">
+            重试验证
+          </button>
+        </div>
         <ContactWorkspace
           v-if="contactsRoute && api && controller.state.session"
           :key="path"
@@ -538,6 +545,18 @@ watch(
                 重新登录
               </button>
             </div>
+          </template>
+          <template v-else-if="controller.state.phase === 'signed-out' && controller.state.loginRequired">
+            <PageHeader title="登录已失效" />
+            <p role="alert">
+              请重新登录后继续。未发送的操作不会自动提交。
+            </p>
+            <button
+              class="primary"
+              @click="signIn"
+            >
+              重新登录
+            </button>
           </template>
           <template v-else-if="controller.state.phase === 'forbidden'">
             <PageHeader title="无法访问此工作空间" />

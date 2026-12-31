@@ -4,7 +4,7 @@
 
 ## 结构与依赖
 
-- `src/auth/session.ts` 的公开接口 `createSessionController({oidc,api,now?})` 提供 signIn/callback/load/logout/retryLogout/dispose 及带 epoch/signal 校验的 withAccess。组件只提交意图、显示状态，不请求服务。
+- `src/auth/session.ts` 的 `createSessionController({oidc,api,now?})` 提供 signIn、callback、load、retryRenewal、logout、retryLogout、dispose 和带 epoch、signal 检查的 withAccess。业务组件只提交操作意图和展示状态。
 - `src/auth/oidc.ts` 使用 oidc-client-ts 的无 UserStore `OidcClient` 完成授权码 + S256 PKCE。响应只返回 controller 的内存，不使用会保存令牌的 UserManager；API仅接受 access token。
 - `src/api/mud.ts` 消费 Mud 的生成方法，并用对应的运行时 Schema 校验 API 响应。恢复来源、恢复操作和旧安装使用各自的 Schema。
 - [依赖清单](../../package.json)指定 Mud 生成客户端的本地制品。[客户端校验](../../scripts/check-client.mjs)通过 `pnpm check:client` 核对制品摘要、锁文件和运行时契约导出。
@@ -13,15 +13,25 @@
 
 公开运行配置允许 issuer/clientId/redirectUri/apiBaseUrl/version 及可选布尔值 wecomNamesEnabled（省略为 false）；client固定sage，所有URL须为页面同源HTTPS精确入口。缺失或非法配置拒绝业务就绪。每进程从 `SAGE_PUBLIC_CONFIG` 指定文件读取并校验，`/runtime-config.json` 返回 no-store；构建产物不包含部署配置，16443可复用同一dist并使用独立公开文件。私钥/证书路径通过进程参数读取，不进入public或构建。
 
-登录入口显式 `prompt:login`；普通启动、刷新、重新打开及姓名页面往返均调用既有 `signIn(true, {sameSessionOnly:true})`，只尝试一次顶层 `prompt:none` 恢复，仍使用授权码 + S256 PKCE。没有原 issuer 会话时显示登录入口，callback 分支不会再次进入启动恢复。OIDC 发现/换码请求使用库的10秒超时，不无限等待或重放code。实际 sid 是否仍为原操作会话由 Mud 每次查询/完成核对，Sage 不自报 sid。使用scope=openid、随机nonce/state、`sid` essential claim、loadUserInfo:false，无refresh token、认证iframe或silent renew。oidc-client-ts校验原state和nonce；jose通过发现的同源JWKS实际验证RS256签名、iss/aud/exp/sub/sid和原nonce，业务session.user.id必须与已验证sub一致。回调URL捕获后立即replaceState去掉code/query，不记录原URL；换码结果未知不重放code。
+登录入口显式使用 `prompt=login`。普通启动、刷新、重新打开及姓名页面往返只尝试一次顶层 `prompt=none` 恢复，回调不重复授权。oidc-client-ts 生成授权码请求、随机 state、nonce 与 S256 PKCE，使用 openid 作用域和必需的 sid 声明。回调捕获 URL 后立即用 replaceState 去掉 code 和查询串。jose 验证 RS256 签名、issuer、audience、exp、sub、sid 及本次 nonce。Mud 的 session.user.id 必须与已验证的 sub 一致。没有 refresh token、认证 iframe 或本地令牌缓存。
 
-access/ID token及 `Credentials.expiresAt` 仅在controller闭包内存。`expiresAt` 为实际 token 响应经 OidcClient 换算的 Unix 毫秒，必须为有效安全整数且在当前时间5秒之后；缺失、非法或回调期间已过期的凭据直接停止，不触发回调→授权循环。正常已登录请求在剩余5秒内或到期后，先协调一次现有顶层恢复，原业务 callback 不发送；`location.assign` 返回也不会继续执行原动作。每次实际 HTTP dispatch（包括姓名查询后的 complete/config）都重新检查到期、epoch 与 signal。当前未取消请求返回401时，只有该次真实 expiresAt 已到才协调一次恢复并结束旧调用；未过期401（包括剩余1～5秒）、资源403/404、网络/DB错误不通过重认证掩盖。session/members 的正常读取沿同一规则，callback读取始终停止而不循环授权。已发送请求不通用重发，安装的未知结果仍沿原clientRequestId、operationId与rowVersion核对。24小时绝对边界由Mud执行，Sage不延长短token或自行判断sid等价。
+## 已打开页面的静默续期
+
+access token、ID token、sid 和真实到期时间只保存在控制器内存。令牌有效期 300 秒，Mud 的登录会话以登录时刻起 24 小时为绝对上限。无业务请求时不定时授权。剩余时间不超过 5 秒时，业务请求和页面轮询共用一次静默续期。可选的姓名后台预热直接停止。
+
+静默续期使用 SDK 创建授权请求，立即移除临时存储中的本次 state，保留内存里的 PKCE verifier。仅接受同源 Mud issuer 的 `/auth`、`/token`、`/jwks`。通过同源 fetch 发起 `prompt=none`，只读取重定向后的 URL，不加载新的文档或执行其中的脚本。检查回调地址、唯一 state、code 和可选 iss。一次换码禁止跟随重定向，不附带 Cookie，不重放换码请求。授权、换码与签名校验共用 10 秒期限。
+
+新凭据需与当前签名主体和 sid 一致，再调用禁止重定向的 Mud 会话接口，核对用户、根空间、角色和 accessContextVersion。核验通过只替换内存凭据，保留 Vue 会话引用、当前路由、表单、焦点和列表位置。每次发送前重新检查 epoch、signal 和到期时间。仍有效且尚未发送的当次操作只执行一次。已发送请求在真实到期后返回 401 只触发续期，不重放原请求。安装、姓名等未知结果沿原操作核对。
+
+原登录失效、切换身份或提前返回 401 时，清除业务资料并在原路由显示「重新登录」。整体失权显示无权提示，资源级 403、404 只交由对应页面处理。暂时断网或服务不可用保留编辑内容，点击「重试验证」只核验身份，用户需重新发起操作。任务发布只在实际提交前写入待核对标记。资产保存未发送时允许继续编辑。
+
+## 会话隔离与返回路径
 
 短期state/verifier/nonce只在当前标签页 `sage.oidc.` 前缀sessionStorage，600秒过期，回调成功/失败删除原操作；清理不碰其他前缀。离页立即丢弃内存会话与退出操作，但保留短期PKCE，以支持导航到认证页后返回。再次主动登录先清旧协议状态。OidcClient没有UserStore或令牌缓存，代次过期的底层完成结果不能恢复身份，也不能清除新授权的协议状态。
 
-认证返回路径允许 `/`、`/home`、`/terminals`、`/workspaces/{id}/wecom`、安装操作稳定页、企业接入详情和实例联系人页。所有路径需同源且无 query/hash，ID 经生成 Schema 校验。路径在首次异步等待及同步 session watcher 改变路由前捕获，随本次 OIDC state.data 保存并消费。企微接入时序见[企微接入恢复](wecom-onboarding.md#接入与原操作恢复)。callback 在当前 epoch 且工作空间读取成功后返回可选导航路径，主入口再次校验后导航。
+认证返回路径允许首页、终端、账号和就绪页、企微接入与成员目录、执行任务及创建和详情页、自动化资产和可用组件、接口、操作目录。所有路径须同源且无 query 或 hash，ID 经生成 Schema 校验。路径在首次异步等待前捕获，随本次顶层 OIDC state.data 保存并消费。企微接入时序见[企微接入恢复](wecom-onboarding.md#接入与原操作恢复)。callback 在当前 epoch 且工作空间读取成功后返回可选导航路径，主入口再次校验后导航。
 
-每次登录/回调/退出/失权推进epoch。正常恢复开始时phase为authenticating，load/withAccess禁止新业务；原只读session/members暂留至pagehide，以让既有姓名导航准备保留非秘密原操作或 pending-create 的原幂等 key。姓名controller同时同步suspend，令已在途query/complete/config链的epoch与signal失效，不能拿闭包中的旧token继续下一项动作。pagehide仍按prepareNameNavigation→dispose清内存；恢复失败、显式换账号及退出立即清资料/原引用。
+每次登录、顶层回调、退出和失权推进 epoch。顶层恢复期间 phase 为 authenticating，暂停业务和姓名请求链。pagehide 先准备姓名导航再销毁控制器。切换账号、退出或失权会取消静默续期，迟到响应不能写回新会话。
 
 origin级localStorage只额外保存固定布尔意图 `sage.auth.recovery-blocked=true`，不含账号、sid、令牌或路径，不是认证/权限事实。主动退出在撤销发送前置位，整体失权/失败恢复同样置位，避免注销未知后刷新/新标签页复活；资源级拒绝不置位。显式密码登录清除意图；正常到期不置位。storage不可用时停止自动恢复，但不阻止显式登录或实际撤销。迟到失败必须先通过epoch校验，不得重新污染新登录已清除的标记；跨标签标记不会自动删除其他页面的内存会话。
 
@@ -39,7 +49,7 @@ origin级localStorage只额外保存固定布尔意图 `sage.auth.recovery-block
 
 ## 验证边界
 
-TC-SAGE-001关联controller竞态、真实库/JWS、运行配置、owner契约测试及真实Chrome脚本。`pnpm check:browser` 会在指定本地应用注册自己的新账号，走真实Mud主路径、无cookie启动一次停止、刷新/新标签稳定页prompt=none恢复、退出撤销及同根重登；不重置数据库。短expires_in元数据、UI空/加载/503/403和退出未知等使用显式浏览器route故障注入，仅证明呈现与恢复，不能作为真实服务故障或授权验收；真实300秒旧Bearer拒绝、24小时边界及同sid/Grant完整组合由总仓后续验证。脚本不保存trace/HAR/token/密码，只输出状态摘要和安全UI截图。
+TC-SAGE-001 包含控制器竞态、真实库与 JWS、配置和接口契约测试。`pnpm check:name-recovery-browser` 使用隔离的本地 HTTPS 服务、Chrome、合成 issuer 和真实 302，核对断网重试、任务表单和登录失效后的原地提示。`pnpm check:browser` 连接指定的本地 Mud，注册独立新账号验证登录、顶层启动恢复、退出撤销和同根重登。短 expires_in、空列表、加载、503、403 和退出未知为浏览器故障注入，不能作为真实 300 秒旧令牌拒绝或 24 小时时限验收。脚本不保存 trace、HAR、令牌或密码。
 
 本地HTTPS代理保留原Host并发送X-Forwarded-Proto:https和X-Forwarded-Host。认证文档的Referrer-Policy必须允许同源表单提交可信Origin，否则Chrome导航POST可能产生Origin:null而被Mud拒绝；不放宽Origin校验。共享Test/生产发布、真实终端隔离及完整US-001验收不属于本片完成声明。
 

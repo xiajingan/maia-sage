@@ -342,8 +342,17 @@ async function send<T>(run: (token: string) => Promise<T>, write = true) {
   busy.value = true;
   note.value = "";
   problems.value = [];
+  let dispatched = false;
   try {
-    const response = await session.withAccess(signal, run);
+    const response = await session.withAccess(signal, (token) => {
+      dispatched = true;
+      return run(token);
+    });
+    if (!signal.aborted && !dispatched) {
+      dialog.value = undefined;
+      note.value = "本次操作未发送，验证登录状态后请重试。";
+      return;
+    }
     if (response !== undefined && !signal.aborted) return response;
     if (!signal.aborted) throw new ApiFailure(0);
   } catch (error) {

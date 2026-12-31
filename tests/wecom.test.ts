@@ -4,6 +4,7 @@ import { createSSRApp } from "vue";
 import { renderToString } from "vue/server-renderer";
 import WecomWorkspace from "../src/features/wecom/WecomWorkspace.vue";
 import { createWecomPage } from "../src/features/wecom/wecom-page";
+import { RenewalUnavailable } from "../src/auth/session";
 import {
   harness as fixtureHarness,
   install,
@@ -355,8 +356,9 @@ test("短token到期恢复后只沿原clientRequestId及operationId核对，不�
   await page.start("member");
   const original = await h.requests[0]!.json();
   vi.setSystemTime(Date.now() + 300_000);
+  h.renew.mockRejectedValue(new RenewalUnavailable());
   await page.retryStart();
-  expect(h.session.state.phase).toBe("authenticating");
+  expect(h.session.state.renewalFailed).toBe(true);
   expect(h.requests).toHaveLength(1);
   expect(storage.getItem("sage.wecom.install")).toContain(
     original.clientRequestId,
@@ -770,7 +772,7 @@ test("complete保存待核对标记失败时不能发请求，避免留下旧fal
 });
 
 // TC-SAGE-003
-test("token到期在complete发送前恢复，不写假已发送标志", async () => {
+test("token到期在complete发送前续期断网，不写假已发送标志", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("localStorage", memoryStorage());
   const h = await harness(() =>
@@ -780,8 +782,9 @@ test("token到期在complete发送前恢复，不写假已发送标志", async (
   const page = createWecomPage({ ...h, storage });
   await page.start("admin");
   vi.setSystemTime(Date.now() + 300_000);
+  h.renew.mockRejectedValueOnce(new RenewalUnavailable());
   await page.complete();
-  expect(h.session.state.phase).toBe("authenticating");
+  expect(h.session.state.renewalFailed).toBe(true);
   expect(h.requests).toHaveLength(1);
   expect(JSON.parse(storage.getItem("sage.wecom.install")!).mustQuery).toBe(
     false,
@@ -1302,7 +1305,7 @@ test("recovery_query_of_unknown_intent_never_resends_create", async () => {
   page.dispose();
 });
 
-test("recovery_short_token_navigation_hides_old_launch_before_pagehide", async () => {
+test("recovery_short_token_loss_clears_old_launch_in_place", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("localStorage", memoryStorage());
   const h = await fixtureHarness(() => Response.json(recovered));
@@ -1317,8 +1320,9 @@ test("recovery_short_token_navigation_hides_old_launch_before_pagehide", async (
   await page.copyIdentityLink();
   expect(page.state.handoffFallback).toBe(true);
   vi.setSystemTime(Date.now() + 296_000);
+  h.renew.mockRejectedValueOnce(new Error("login_required"));
   await page.query();
-  expect(h.session.state.phase).toBe("authenticating");
+  expect(h.session.state.phase).toBe("signed-out");
   expect(h.requests).toHaveLength(1);
   expect(page.authorizationUrl()).toBeUndefined();
   expect(page.state.handoffFallback).toBe(false);
@@ -1407,8 +1411,9 @@ test("recovery_legacy_fallback_dispatch_rechecks_short_token", async () => {
   });
   const page = createWecomPage({ ...h, storage: memoryStorage() });
   await page.resume("10");
-  expect(h.requests).toHaveLength(1);
-  expect(h.session.state.phase).toBe("authenticating");
+  expect(h.requests).toHaveLength(2);
+  expect(h.requests[1]?.headers.get("Authorization")).toBe("Bearer renewed");
+  expect(h.session.state.phase).toBe("ready");
   expect(page.state.operation).toBeUndefined();
   page.dispose();
 });

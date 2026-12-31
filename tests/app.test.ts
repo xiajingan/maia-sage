@@ -69,7 +69,7 @@ test("退出待响应页允许重新登录并使旧退出结果失效", async ()
 });
 
 // TC-SAGE-011
-test("工作环境下展示授权和独立资产，不提供旧包入口", async () => {
+test("执行编排与工作环境分组，系统目录和个人资产独立导航", async () => {
   const api = createMudApi("https://localhost");
   const controller = createSessionController({
     oidc: {
@@ -95,7 +95,11 @@ test("工作环境下展示授权和独立资产，不提供旧包入口", async
   });
   await controller.callback("callback");
   const html = await renderToString(createSSRApp(App, { controller, api }));
-  expect(html).toMatch(/工作环境.*应用授权.*可用操作.*执行模板.*执行动作.*执行资源/s);
+  expect(html).toMatch(/执行编排.*执行模板.*执行动作.*执行资源.*工作环境.*应用授权.*可用组件.*可用接口.*可用操作/s);
+  expect(html).toContain('aria-controls="authoring-options"');
+  expect(html).toContain('id="authoring-options"');
+  expect(html).toContain('href="/workspaces/1/automation/components"');
+  expect(html).toContain('href="/workspaces/1/automation/apis"');
   expect(html).toContain('aria-controls="environment-options"');
   expect(html).toContain('aria-expanded="true"');
   expect(html).toContain('id="environment-options"');

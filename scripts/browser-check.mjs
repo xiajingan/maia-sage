@@ -165,12 +165,14 @@ try {
   ).toBeVisible();
   await expect.poll(() => Date.now() >= expiresSoonAt).toBe(true);
   const beforeExpiry = prompts.length;
+  await page.evaluate(() => { globalThis.expiryDocument = true; });
   await page.getByRole("button", { name: "刷新成员" }).click();
   await expect.poll(() => prompts.length).toBe(beforeExpiry + 1);
   await expect(
     page.getByRole("cell", { name: "管理者", exact: true }),
   ).toBeVisible();
   assert.equal(prompts.at(-1), "none");
+  assert.equal(await page.evaluate(() => globalThis.expiryDocument), true);
   // 明确的浏览器UI故障注入：不计为真实后端验收。
   let release;
   const hold = new Promise((r) => {

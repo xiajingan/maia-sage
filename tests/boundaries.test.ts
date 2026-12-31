@@ -41,7 +41,7 @@ test("实际JWS验签并拒绝错误nonce/issuer/audience/过期/缺sid/篡改",
       .setExpirationTime(exp)
       .sign(key.privateKey);
   const good = await mint(claims);
-  expect(await verifyIdentity(good, config, "nonce", keys)).toBe("2");
+  expect(await verifyIdentity(good, config, "nonce", keys)).toMatchObject({ subject: "2", sid: expect.any(String) });
   for (const bad of [
     await mint({ ...claims, nonce: "wrong" }),
     await mint(claims, "evil"),

@@ -6,7 +6,7 @@ import {
   handleNameResult,
   prepareNameNavigation,
 } from "../src/features/contacts/name-context";
-import { createSessionController } from "../src/auth/session";
+import { createSessionController, RenewalUnavailable } from "../src/auth/session";
 import type { CreateNameContextResponse } from "maia-mud-client";
 const pageLocation = {
   origin: "https://localhost",
@@ -747,7 +747,7 @@ test.each([
   ["complete", 4_000],
   ["complete401", 0],
 ] as const)(
-  "%s响应跨到剩余%s毫秒时下一步零发送，恢复后只核对原操作",
+  "%s响应跨到剩余%s毫秒且续期断网时下一步零发送，恢复后只核对原操作",
   async (boundary, remaining) => {
     let now = Date.now();
     vi.spyOn(Date, "now").mockImplementation(() => now);
@@ -803,9 +803,11 @@ test.each([
       now: () => now,
       oidc: {
         signIn,
+        renew: h.renew.mockRejectedValueOnce(new RenewalUnavailable()),
         clear: () => {},
         callback: async () => ({
           subject: "2",
+          sid: "synthetic-session",
           expiresAt: now + 300_000,
           accessToken: "synthetic-access",
           idToken: "synthetic-id",
@@ -819,9 +821,9 @@ test.each([
       now += 294_000;
       await c.start("web");
       await c.query();
-      expect(signIn).toHaveBeenCalledExactlyOnceWith(true, {
-        sameSessionOnly: true,
-      });
+      expect(signIn).not.toHaveBeenCalled();
+      expect(h.renew).toHaveBeenCalledTimes(1);
+      expect(session.state.renewalFailed).toBe(true);
       expect(
         h.requests.filter((r) => r.url.endsWith("/complete")),
       ).toHaveLength(boundary === "query" ? 0 : 1);
@@ -844,7 +846,7 @@ test.each([
       expect(h.requests.filter((r) => r.method === "POST")).toHaveLength(
         boundary === "query" ? 1 : 2,
       );
-      expect(signIn).toHaveBeenCalledTimes(1);
+      expect(signIn).not.toHaveBeenCalled();
     } finally {
       c.dispose();
       session.dispose();
@@ -905,9 +907,11 @@ test.each([
         now: () => now,
         oidc: {
           signIn,
+          renew: h.renew,
           clear: () => {},
           callback: async () => ({
             subject: "2",
+            sid: "synthetic-session",
             expiresAt: now + 300_000,
             accessToken: "synthetic-access",
             idToken: "synthetic-id",
@@ -930,9 +934,13 @@ test.each([
       environment: "member",
     });
     const initialDeadline = readNameReturn()!.expiresAt;
-    if (boundary === "before-dispatch") now += 6_000;
+    if (boundary === "before-dispatch") {
+      now += 6_000;
+      h.renew.mockRejectedValueOnce(new RenewalUnavailable());
+    }
     await c.start("web");
-    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(h.renew).toHaveBeenCalledTimes(1);
+    expect(signIn).not.toHaveBeenCalled();
     const sent = h.requests.length;
     prepareNameNavigation();
     session.dispose();
@@ -1074,7 +1082,8 @@ test("原操作恢复查询在途到期401仍保留已知引用", async () => {
   await c.start("web");
   const saved = readNameReturn()!;
   await c.resume(saved);
-  expect(h.session.state.phase).toBe("authenticating");
+  expect(h.session.state.phase).toBe("ready");
+  expect(h.renew).toHaveBeenCalledTimes(1);
   expect(readNameReturn()).toEqual(saved);
   expect(h.requests).toHaveLength(2);
   prepareNameNavigation();

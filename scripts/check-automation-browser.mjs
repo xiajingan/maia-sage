@@ -669,7 +669,9 @@ try {
   await expect(page.locator(".asset-heading")).toContainText("绑定模板 · 绑定企微账号");
   await page.locator("[data-node=code]").click();
   const controls = page.locator('[data-field="control"] select');
-  await expect(controls.locator("option:not([value=''])")).toHaveText(["绑定码"]);
+  await expect(controls.locator("optgroup")).toHaveCount(1);
+  await expect(controls.locator("optgroup")).toHaveAttribute("label","模板控件");
+  await expect(controls.locator("option:not([value=''])")).toHaveText(["工作台 · 绑定码"]);
   await expect(controls).toHaveValue("code");
   await page.keyboard.press("Escape");
   await page.locator("[data-node=workbench]").click();
@@ -976,7 +978,7 @@ try {
   }
   await button("查看控件定位详情").click();
   const controlDetail = page.getByRole("dialog",{name:"控件定位"});
-  await expect(controlDetail).toContainText("编排时仅列出绑定模板提供的控件");
+  await expect(controlDetail).toContainText("模板控件由关联页面和组件提供");
   await expect(controlDetail).not.toContainText("重新登录验证");
   await page.keyboard.press("Escape");
   const detailName = directory ? "读取业务状态" : "激活窗口";

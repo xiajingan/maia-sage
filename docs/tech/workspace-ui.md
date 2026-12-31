@@ -8,7 +8,7 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 
 已登录时侧栏展示当前工作空间及同级导航，当前页带可读 `aria-current`。企业实例与通讯录、终端与账号或任务视图提供相应上级入口。企微内嵌首页继续使用原生「配置」折叠入口，独立绑定表单保留原生控件、标志和提交规则。身份、授权、资源读取、审核与保存以现有服务契约为准。
 
-已登录工作台使用暖白顶栏、浅色导航和叶绿主操作。一级菜单以线性图标标识，工作环境标题链接到应用授权，箭头按钮独立控制子菜单展开并提供 `aria-expanded`。桌面子页使用缩进、细侧线和标记点，窄屏分行显示。直接打开子页或使用浏览器前进后退进入工作环境时，自动展开对应菜单。平级列表页保留供读屏定位的一级标题，主要操作与查询工具紧邻。桌面侧栏贴近视口左边，随实际顶栏高度填满剩余视口，正文区域独立限宽。窄屏导航紧贴顶栏排列，随可用宽度换行，正文与导航之间保留分隔线。
+已登录工作台使用暖白顶栏、浅色导航和叶绿主操作。一级菜单以线性图标标识，执行编排和工作环境标题分别链接到执行模板和应用授权，箭头按钮独立控制各自的子菜单并提供 `aria-expanded`。桌面子页使用缩进、细侧线和标记点，窄屏分行显示。直接打开子页或使用浏览器前进后退进入对应分组时，自动展开对应菜单。平级列表页保留供读屏定位的一级标题，主要操作与查询工具紧邻。桌面侧栏贴近视口左边，随实际顶栏高度填满剩余视口，正文区域独立限宽。窄屏导航紧贴顶栏排列，随可用宽度换行，正文与导航之间保留分隔线。
 
 [工作台入口](../../src/App.vue)首次加载即引入执行资产编辑器，工作空间菜单使用 History API 切换页面。当前空间的核验动作链接也进入同一导航流程，继续尊重编辑器离开保护。普通站内点击只读取页面数据，保留外部授权、新标签页、下载及地址栏刷新等浏览器行为。企微 H5、绑定页和宿主 SDK 仍按各自入口与授权条件加载。
 
@@ -42,6 +42,7 @@ Sage 以 PrimeVue Aura 和 `src/styles/tokens.css` 的语义变量实现麦芽�
 | 组件 | 公开接口与职责 | 消费者与核验 |
 |---|---|---|
 | BrandMark、StandaloneHeader | BrandMark 渲染双叶芽标和 Maia 字标；StandaloneHeader 提供品牌顶栏和跳至正文链接。 | App、企微账号页、绑定页和姓名授权独立返回页。 |
+| [WorkspaceNavGroup](../../src/ui/WorkspaceNavGroup.vue) | 标题链接、图标、受控菜单标识、当前路径和分组状态。标题触发 follow，箭头可独立收展。 | 执行编排、工作环境。 |
 | PageNavigation | label、disabled，触发 back。 | 执行模板、动作、资源详情。 |
 | PageHeader、ResourceHeading | PageHeader 接收 title、description、focusTitle、titleId、compact 及 title、actions 插槽，breadcrumb 仅兼容历史页面；ResourceHeading 接收对象 title 和展示状态的默认插槽。 | 账号和企微实例详情的页面标题与对象状态。 |
 | StatusText、ResourceMenu | StatusText 接收 label、tone。ResourceMenu 接收 items 和可选 describedby，各菜单项包含 label、可选 disabled、danger，以及 select(trigger)。 | 终端行、账号行与详情。打开 Dialog 后用原触发点恢复焦点。 |
@@ -78,13 +79,15 @@ Test 网关仅在 Sage HTML 响应生成一次随机样式 nonce，将同值写�
 
 ## 工作环境与任务创建
 
-侧栏在工作环境下列出应用授权、可用操作、执行模板、执行动作和执行资源。可用操作按工作空间直达，独立于授权页面。登录恢复按有效工作空间路由校验。见 [TC-SAGE-011](../test-cases/TC-SAGE-011.md)。
+侧栏将执行模板、执行动作、执行资源归入“执行编排”。模板关联主动作，动作引用子动作和资源。任务列表保持独立入口。工作环境列出应用授权、可用组件、可用接口、可用操作。登录恢复按有效工作空间[路由](../../src/features/automation/route.ts)校验。
+
+工作空间的 `/automation/components` 和 `/automation/apis` 通过[只读目录](../../src/features/automation/TemplateCatalog.vue)展示 Mint 授权的组件及业务接口。目录与模板编辑器共用 `listTemplateOperations`，可查组件用途与输出、接口适用场景、执行方、调用效果和输入要求。展示绑定接口不授予调用权限。`/automation/operations` 沿用桌面操作目录。失权时清除目录。见 [TC-SAGE-011](../test-cases/TC-SAGE-011.md)。
 
 [资产目录](../../src/features/automation/AutomationWorkspace.vue)与[编辑器](../../src/features/automation/AssetEditor.vue)共用 Mud 生成的资产接口、个人草稿和发布状态。主动作、子动作、资源、模板和业务接口均按稳定 ID 关联。任务、子动作和资源选择器只使用最新发布内容。模板编排可先关联本人未发布的主动作草稿，任务仍以发布结果为准。编辑器沿用多步动作与图片区域控件。个人草稿保存、发布确认、共享及另存均由 Mud 核权。共享选择成员即允许使用和完整复制，另存要求改名，先预览再按摘要确认。已撤回的共享不影响个人副本。
 
-[模板编排](../../src/features/automation/TemplateCanvas.vue)复用 [InlineName](../../src/ui/InlineName.vue) 点击编辑自有模板标题，回车或离焦提交，Esc 撤销。预置及共享原件沿用名称保护。顶部集中配置用途、执行方式、主动作和完成条件。左栏按当前环境展示 Mint 受权组件目录，系统绑定缺少客户时保留企微组件并禁用，显示原因。中间使用[手机画布](../../src/features/automation/TemplateDevice.vue)，右侧配置选中组件，窄屏在全屏弹层配置。见 [TC-SAGE-017](../test-cases/TC-SAGE-017.md)。
+[模板编排](../../src/features/automation/TemplateCanvas.vue)复用 [InlineName](../../src/ui/InlineName.vue) 点击编辑自有模板标题，回车或离焦提交，Esc 撤销。预置及共享原件沿用名称保护。左栏按当前环境展示 Mint 受权组件目录，系统绑定缺少客户时保留企微组件并禁用，显示原因。中间使用[手机画布](../../src/features/automation/TemplateDevice.vue)，右栏上方“模板配置”面板提供适用的用途、主动作选择、新建动作与查看关联动作，下方独立配置选中组件。窄屏时模板配置位于组件库和画布前，选中组件后通过全屏弹层编辑。见 [TC-SAGE-017](../test-cases/TC-SAGE-017.md)。
 
-工作台与侧边栏[共用组件](../../src/features/automation/template-pages.ts)，内容和属性同步。两端分别编排可见组件及顺序，按组件 ID 关联同一份属性。跟进在工作台只保留联系人跳转，侧栏包含同一联系人、输入和提交。账号绑定模板要求绑定码固定最前，提交固定最后。首次绑定和重新核验仅决定绑定输入框标题。模拟预览复用实际表单组件，使用合成数据，无写入、开聊或发送副作用。单聊的实际阶段决定开聊和填入的可用性，正式任务的交接和发送结果分别展示。
+工作台与侧边栏[共用组件](../../src/features/automation/template-pages.ts)，内容和属性同步。两端分别编排可见组件及顺序，按组件 ID 关联同一份属性。跟进在工作台提供联系人跳转，侧栏包含同一联系人、输入和提交。两页可分别放置只读信息。账号绑定模板要求绑定码固定最前，提交固定最后。首次绑定和重新核验仅决定绑定输入框标题。模拟预览复用实际表单组件，使用合成数据，无写入、开聊或发送副作用。单聊的实际阶段决定开聊和填入的可用性，正式任务的交接和发送结果分别展示。
 
 [模板与动作](../../src/features/automation/template-bindings.ts)以模板的 mainAction 为唯一关联。一个主动作只能绑定一个模板，已占用候选禁用并注明可见的模板名。复用可另存模板及依赖。建立新关联时，先保存主动作草稿，再将其选入模板并保存。动作编排可据此选择模板控件。先发布主动作，再发布模板，草稿不替换已发布关联。绑定与单聊仅提供各自用途的兼容动作。
 

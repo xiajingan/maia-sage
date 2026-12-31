@@ -5,6 +5,7 @@ import ActionTextValue from "../../ui/ActionTextValue.vue";
 import StructuredValue from "../../ui/StructuredValue.vue";
 import { composite, initial, shapeMatches } from "../../ui/action-values";
 import { computed } from "vue";
+import { controlGroups } from "../automation/template-bindings";
 import FlowSourceOptions from "./FlowSourceOptions.vue";
 import { compatible } from "./action-flow";
 import {
@@ -217,13 +218,30 @@ function choose(name: string, event: globalThis.Event) {
         >
           {{ param.required ? "请选择" : "使用默认值" }}
         </option>
-        <option
-          v-for="option in param.enum"
-          :key="option"
-          :value="option"
-        >
-          {{ name === "control" && controlLabels?.[String(option)] || optionLabel(name, option) }}
-        </option>
+        <template v-if="name === 'control'">
+          <optgroup
+            v-for="group in controlGroups(param.enum, controlLabels ?? {})"
+            :key="group.label"
+            :label="group.label"
+          >
+            <option
+              v-for="entry in group.items"
+              :key="entry.value"
+              :value="entry.value"
+            >
+              {{ entry.label }}
+            </option>
+          </optgroup>
+        </template>
+        <template v-else>
+          <option
+            v-for="option in param.enum"
+            :key="option"
+            :value="option"
+          >
+            {{ optionLabel(name, option) }}
+          </option>
+        </template>
       </select>
       <small v-if="op.inputDescriptions?.[name]">{{
         op.inputDescriptions[name]

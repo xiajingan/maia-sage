@@ -135,41 +135,35 @@ export function actionBindings(items: Asset[]) {
 
 function pageControls(template: Template) {
   const labels: Record<string, string> = {};
-  const fields = template.components;
+  const onPage = (order?: string[]) =>
+    template.components.filter(item => !order || order.includes(item.id));
+  const workbench = onPage(template.workbenchOrder);
+  const sidebar = onPage(template.sidebarOrder);
   if (isBindingTemplate(template)) {
-    const code = fields.find(
-      (c) => c.id === "code" && c.type === "input" && c.required,
-    );
+    const code = workbench.find(c => c.id === "code" && c.type === "input" && c.required);
     if (code) labels.code = code.label;
-  } else if (template.purpose === "customer_followup") {
+    return labels;
+  }
+  if (template.purpose === "customer_followup") {
     const submit = template.bindings?.find(b => b.operation.id === "mint.followup.submit");
     if (!template.mainAction || !submit) return labels;
-    const button = fields.find(
-      (c) =>
-        c.id === submit.button && c.type === "button" && c.action === "invoke",
+    const button = sidebar.find(
+      c => c.id === submit.button && c.type === "button" && c.action === "invoke",
     );
     if (!button) return labels;
-    const contact = fields.find(c => c.type === "contact");
-    if (contact) {
-      labels.chat = contact.label + "（工作台）";
-      labels.sidebar_chat = contact.label + "（侧栏）";
-      labels.sidebar_app = optionLabel("control", "sidebar_app");
-    }
     labels.followup_submit = button.label;
-    const input = fields.find(
-      (c) => c.type === "input" && c.id + ".value" === submit.inputs.notes,
-    );
+    const input = sidebar.find(c => c.type === "input" && c.id + ".value" === submit.inputs.notes);
     if (input) labels.followup_notes = input.label;
   } else {
-    const contact = fields.find((c) => c.type === "contact");
-    const text = fields.find((c) => c.type === "text");
-    if (contact) {
-      labels.chat = contact.label + "（工作台）";
-      labels.sidebar_chat = contact.label + "（侧栏）";
-    }
+    const text = sidebar.find(c => c.type === "text");
     if (text) labels.fill = text.label;
-    labels.sidebar_app = optionLabel("control", "sidebar_app");
   }
+  const contact = workbench.find(c => c.type === "contact");
+  const sideContact = sidebar.find(c => c.type === "contact");
+  if (contact) labels.chat = contact.label + "（工作台）";
+  if (sideContact) labels.sidebar_chat = sideContact.label + "（侧栏）";
+  if (template.purpose !== "customer_followup" || sideContact)
+    labels.sidebar_app = optionLabel("control", "sidebar_app");
   return labels;
 }
 export function controlLabels(
@@ -209,4 +203,31 @@ function nativeControls(flow: Flow) {
   return Object.fromEntries(
     native.map((id) => [id, optionLabel("control", id)]),
   );
+}
+
+// Group only controls that survived the host and shared-caller intersection.
+const pageByControl = new Map([
+  ["code", "工作台"], ["chat", "工作台"], ["sidebar_chat", "侧栏"],
+  ["followup_notes", "侧栏"], ["followup_submit", "侧栏"], ["fill", "侧栏"],
+]);
+export function controlGroups(options: readonly string[], labels: Record<string, string>) {
+  const template = [];
+  const native = [];
+  for (const value of options) {
+    if (!Object.hasOwn(labels, value)) continue;
+    const page = pageByControl.get(value);
+    if (!page) {
+      native.push({ value, label: value === "sidebar_app" ? "企微侧栏 · 智能待办应用入口" : labels[value]! });
+      continue;
+    }
+    const component = value === "chat" || value === "sidebar_chat"
+      ? (labels[value] === optionLabel("control", value)
+          ? "联系人 · 打开会话" : labels[value]!.replace(/（(?:工作台|侧栏)）$/u, ""))
+      : labels[value]!;
+    template.push({ value, label: page + " · " + component });
+  }
+  return [
+    { label: "模板控件", items: template },
+    { label: "应用原生控件", items: native },
+  ].filter(group => group.items.length);
 }

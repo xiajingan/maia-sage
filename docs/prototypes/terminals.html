@@ -462,12 +462,12 @@ tbody tr:last-child td {
   inline-size: 1.125rem;
   block-size: 1.125rem;
 }
-.environment-heading {
+.workspace-group-heading {
   display: flex;
   align-items: center;
 }
-.environment-heading a { flex: 1; }
-.environment-heading button:not(.p-button) {
+.workspace-group-heading a { flex: 1; }
+.workspace-group-heading button:not(.p-button) {
   display: grid;
   place-items: center;
   inline-size: var(--control-height);
@@ -475,7 +475,7 @@ tbody tr:last-child td {
   background: transparent;
   color: var(--color-muted);
 }
-.environment-heading button[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.workspace-group-heading button[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .workspace-nav a:hover {
   background: var(--color-chrome-hover);
   color: var(--color-action);
@@ -537,17 +537,17 @@ tbody tr:last-child td {
     gap: var(--space-1);
     font-size: 0.875rem;
   }
-  .workspace-nav .environment-nav { flex-basis: 100%; }
-  .environment-heading a { justify-content: start; }
-  .workspace-nav .environment-nav > ul {
+  .workspace-nav .workspace-group { flex-basis: 100%; }
+  .workspace-group-heading a { justify-content: start; }
+  .workspace-nav .workspace-group > ul {
     display: flex;
     flex-wrap: wrap;
     margin: 0;
     padding: 0;
     border: 0;
   }
-  .workspace-nav .environment-nav > ul > li { flex: auto; }
-  .workspace-nav .environment-nav > ul > li > [aria-current]::before { content: none; }
+  .workspace-nav .workspace-group > ul > li { flex: auto; }
+  .workspace-nav .workspace-group > ul > li > [aria-current]::before { content: none; }
 }
 .page-header { margin-block-end: var(--space-5); }
 .landing > .page-header { margin-block-end: 0; }
@@ -1187,7 +1187,7 @@ tbody a { color: var(--color-ink); text-underline-offset: .2em; }
 .preview-menu button { display: block; inline-size: 100%; text-align: start; }
 .preview-menu button + button { margin-block-start: var(--space-1); }</style></head><body>
 <a class="skip" href="#main">跳到主要内容</a><header class="topbar"><div class="topbar-inner"><span class="brand" lang="en"><i class="brand-mark" aria-hidden="true"></i>Maia</span><button id="logout">退出登录</button></div></header>
-<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><a href="personal-workspace.html">空间概览</a><a href="terminals.html" aria-current="page">终端</a><a href="accounts.html">账号</a><a href="wecom-onboarding.html">工作环境</a><a href="tasks.html">任务</a><a href="action-editor.html">执行动作</a></nav></aside><main id="main" tabindex="-1">
+<div class="workspace-layout"><aside class="workspace-sidebar"><div class="workspace-context">林青的个人空间</div><nav class="workspace-nav" aria-label="工作空间"><ul><li><a href="personal-workspace.html">空间概览</a></li><li><a href="terminals.html" aria-current="page">终端</a></li><li><a href="accounts.html">账号</a></li><li><a href="tasks.html">任务</a></li><li class="workspace-group"><div class="workspace-group-heading">执行编排</div><ul><li><span>执行模板</span></li><li><a href="action-editor.html">执行动作</a></li><li><span>执行资源</span></li></ul></li><li class="workspace-group"><div class="workspace-group-heading">工作环境</div><ul><li><a href="wecom-onboarding.html">应用授权</a></li><li><span>可用组件</span></li><li><span>可用接口</span></li><li><span>可用操作</span></li></ul></li></ul></nav></aside><main id="main" tabindex="-1">
 <div id="terminal-overview">
 <header class="page-header"><div class="page-header-row"><h1 class="accessible-heading" id="terminal-page-title">终端</h1><div class="page-actions"><button class="primary" id="add">添加终端</button></div></div></header>
 <section class="panel terminal-collection" aria-labelledby="terminal-page-title">

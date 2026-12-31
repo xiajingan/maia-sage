@@ -293,90 +293,94 @@ defineExpose({
 });
 </script>
 <template>
-  <section
-    class="template-summary panel asset-panel"
-    aria-label="模板配置"
-  >
-    <div class="properties">
-      <div
-        v-if="canChoosePurpose && !binding && !readOnly"
-        class="field"
-      >
-        模板用途
-        <div class="actions segments">
-          <button
-            :aria-pressed="!followup"
-            @click="followup && switchPurpose()"
-          >
-            企微单聊
-          </button>
-          <button
-            :aria-pressed="followup"
-            @click="!followup && switchPurpose()"
-          >
-            客户跟进记录
-          </button>
-        </div>
-      </div>
-      <div class="field main-action">
-        <div class="pair">
-          <label for="template-action">主动作</label>
-          <button
-            v-if="!binding && !readOnly"
-            class="text-action"
-            @click="emit('create', source)"
-          >
-            ＋ 新建动作
-          </button>
-          <button
-            v-if="main"
-            class="text-action"
-            :disabled="!canOpen"
-            @click="emit('open', main.id)"
-          >
-            查看关联动作
-          </button>
-        </div>
-        <select
-          id="template-action"
-          v-model="model.mainAction"
-          :disabled="readOnly || binding"
-        >
-          <option :value="null">
-            不关联主动作（本人执行）
-          </option>
-          <option
-            v-if="model.mainAction && !main"
-            :value="model.mainAction"
-          >
-            已关联主动作（详情不可见）
-          </option>
-          <option
-            v-for="a in candidates"
-            :key="a.id"
-            :value="{ id: a.id }"
-            :disabled="!!owner(a.id)"
-          >
-            {{ a.definition.name }}{{ !a.published ? "（草稿）" : ""
-            }}{{
-              owner(a.id)
-                ? " · 已绑定「" + owner(a.id)?.template.name + "」"
-                : ""
-            }}
-          </option>
-        </select>
-      </div>
-      <p
-        v-if="problem && !loading"
-        class="warning"
-        role="status"
-      >
-        {{ problem }}
-      </p>
-    </div>
-  </section>
   <div class="template-grid">
-    <aside class="panel asset-panel">
+    <section
+      class="template-summary panel asset-panel"
+      aria-label="模板配置"
+    >
+      <h2>模板配置</h2>
+      <div class="properties">
+        <div
+          v-if="canChoosePurpose && !binding && !readOnly"
+          class="field"
+        >
+          模板用途
+          <div class="actions segments">
+            <button
+              :aria-pressed="!followup"
+              @click="followup && switchPurpose()"
+            >
+              企微单聊
+            </button>
+            <button
+              :aria-pressed="followup"
+              @click="!followup && switchPurpose()"
+            >
+              客户跟进记录
+            </button>
+          </div>
+        </div>
+        <div class="field main-action">
+          <label for="template-action">主动作</label>
+          <select
+            id="template-action"
+            v-model="model.mainAction"
+            :disabled="readOnly || binding"
+          >
+            <option :value="null">
+              不关联主动作（本人执行）
+            </option>
+            <option
+              v-if="model.mainAction && !main"
+              :value="model.mainAction"
+            >
+              已关联主动作（详情不可见）
+            </option>
+            <option
+              v-for="a in candidates"
+              :key="a.id"
+              :value="{ id: a.id }"
+              :disabled="!!owner(a.id)"
+            >
+              {{ a.definition.name }}{{ !a.published ? "（草稿）" : ""
+              }}{{
+                owner(a.id)
+                  ? " · 已绑定「" + owner(a.id)?.template.name + "」"
+                  : ""
+              }}
+            </option>
+          </select>
+          <div
+            v-if="(!binding && !readOnly) || main"
+            class="actions"
+          >
+            <button
+              v-if="!binding && !readOnly"
+              class="text-action"
+              @click="emit('create', source)"
+            >
+              ＋ 新建动作
+            </button>
+            <button
+              v-if="main"
+              class="text-action"
+              :disabled="!canOpen"
+              @click="emit('open', main.id)"
+            >
+              查看关联动作
+            </button>
+          </div>
+        </div>
+        <p
+          v-if="problem && !loading"
+          class="warning"
+          role="status"
+        >
+          {{ problem }}
+        </p>
+      </div>
+    </section>
+    <aside class="component-library panel asset-panel">
       <div class="pair">
         <h2>组件库</h2>
         <button
@@ -718,44 +722,34 @@ defineExpose({
 </template>
 <style scoped>
 .template-summary {
-  padding: var(--space-3) var(--space-4);
+  grid-area: summary;
+}
+.component-library {
+  grid-area: library;
+}
+.stage {
+  grid-area: stage;
+}
+.properties-panel {
+  grid-area: settings;
 }
 .properties {
-  display: flex;
-  gap: var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.properties .actions {
   flex-wrap: wrap;
-  align-items: end;
 }
-.properties .field {
-  flex: 1 1 auto;
+.properties .main-action .actions {
+  justify-content: space-between;
 }
-.properties .main-action {
-  flex: 2 1 15rem;
-  max-inline-size: min(100%, var(--reading-width));
-}
-.properties .text-action,
-.properties .segments button,
 .template-grid .text-action {
   padding-block: 0;
   min-block-size: 0;
 }
 .properties .segments button {
   min-block-size: var(--control-height);
-}
-.properties .pair {
-  flex-wrap: wrap;
-}
-.properties .field > label {
-  display: flex;
-  align-items: center;
-  min-block-size: var(--control-height);
-  gap: var(--space-2);
-}
-.properties .field input[type="checkbox"] {
-  width: auto;
-}
-.properties .warning {
-  flex: 1 1 13rem;
 }
 .stage-hint {
   display: flex;
@@ -765,7 +759,11 @@ defineExpose({
 }
 .template-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.28fr);
+  grid-template-areas:
+    "library stage summary"
+    "library stage settings";
+  grid-template-rows: min-content 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.35fr);
   gap: var(--space-3);
   align-items: start;
 }
@@ -921,11 +919,9 @@ button.empty {
 }
 @media (max-width: 68rem) {
   .template-grid {
+    grid-template-areas: "summary" "library" "stage" "settings";
+    grid-template-rows: auto;
     grid-template-columns: minmax(0, 1fr);
-  }
-  .properties > * {
-    max-inline-size: 100%;
-    flex-basis: 100%;
   }
   .order {
     display: none;

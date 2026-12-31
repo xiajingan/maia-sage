@@ -7,6 +7,7 @@ import {
   actionBindings,
   acceptsTemplate,
   controlLabels,
+  controlGroups,
 } from "../src/features/automation/template-bindings";
 import {
   type Flow,
@@ -254,4 +255,34 @@ test("跟进仅接受必填字符串 notes，不能依赖运行时无法提供�
   expect(
     acceptsTemplate(bind, { ...flow(), builtin: "bind", inputs: {} }),
   ).toBe(true);
+});
+
+test("共享打开会话区分模板实际页面和企微原生入口，未授权候选不回流", () => {
+  const chat: Template = {
+    name: "单聊", environment: "wecom", mainAction: { id: "26" },
+    components: [
+      { id: "who", type: "contact", label: "拜访对象" },
+      { id: "text", type: "text", label: "正文" },
+    ],
+  };
+  const child = { ...flow(), kind: "sub_action" as const };
+  const labels = () => actionBindings([
+    asset("25", chat), asset("26", { ...flow("42"), builtin: "send" }),
+    asset("34", follow), asset("35", flow("42")), asset("42", child),
+  ]).controls("42", child);
+  const candidates = ["chat", "sidebar_chat", "code", "sidebar_app", "fill", "followup_notes"];
+  expect(controlGroups(candidates, labels())).toEqual([
+    { label: "模板控件", items: [
+      { value: "chat", label: "工作台 · 联系人 · 打开会话" },
+      { value: "sidebar_chat", label: "侧栏 · 联系人 · 打开会话" },
+    ] },
+    { label: "应用原生控件", items: [
+      { value: "sidebar_app", label: "企微侧栏 · 智能待办应用入口" },
+    ] },
+  ]);
+  chat.sidebarOrder = ["text"];
+  expect(labels()).not.toHaveProperty("sidebar_chat");
+  expect(labels()).toHaveProperty("chat");
+  chat.workbenchOrder = [];
+  expect(labels()).not.toHaveProperty("chat");
 });

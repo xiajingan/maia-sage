@@ -8,6 +8,7 @@ export type Credentials = {
   accessToken: string;
   idToken: string;
   subject: string;
+  sid?: string;
   expiresAt: number;
   returnPath?: string;
 };
@@ -17,6 +18,7 @@ export interface Oidc {
     options?: { sameSessionOnly: boolean },
   ): Promise<void>;
   callback(url: string): Promise<Credentials>;
+  renew?(): Promise<Credentials>;
   clear(preserveAuthorizationState?: boolean): void;
 }
 const recoveryBlockedKey = "sage.auth.recovery-blocked";
@@ -64,7 +66,10 @@ export type SessionState = {
   requestId?: string;
   canReload?: boolean;
   canLogout: boolean;
+  loginRequired?: boolean;
+  renewalFailed?: boolean;
 };
+export class RenewalUnavailable extends Error {}
 export class ApiFailure extends Error {
   constructor(
     public status: number,
@@ -112,10 +117,16 @@ export function createSessionController({
   let epoch = 0;
   let credentials: Credentials | undefined;
   const backgroundReads = new Set<AbortController>();
-  const reset = (phase: Phase, preserveReadOnly = false) => {
+  const reset = (
+    phase: Phase,
+    preserveReadOnly = false,
+    loginRequired = false,
+  ) => {
     for (const read of backgroundReads) read.abort();
     backgroundReads.clear();
     state.phase = phase;
+    state.loginRequired = loginRequired;
+    state.renewalFailed = false;
     if (!preserveReadOnly) {
       state.session = undefined;
       state.members = undefined;
@@ -160,33 +171,115 @@ export function createSessionController({
   function load() {
     return readSession(true);
   }
+  // A successful renewal keeps the original reactive session, editor and route alive.
+  // A new identity or a different access context must never inherit their data.
+  async function verifyRenewal(auth: Credentials) {
+    const current = epoch;
+    const previous = state.session;
+    const stale = () =>
+      current !== epoch || credentials !== auth || previous !== state.session;
+    try {
+      if (isRecoveryBlocked() || !auth.sid || !oidc.renew)
+        throw new ApiFailure(401);
+      const next = await oidc.renew();
+      if (stale()) return;
+      if (
+        !next.sid ||
+        next.sid !== auth.sid ||
+        next.subject !== auth.subject ||
+        !Number.isSafeInteger(next.expiresAt) ||
+        next.expiresAt <= now() + 5_000 ||
+        isRecoveryBlocked()
+      )
+        throw new ApiFailure(401);
+      const fresh = await api.session(next.accessToken);
+      if (stale()) return;
+      if (
+        fresh.user.id !== auth.subject ||
+        isRecoveryBlocked() ||
+        next.expiresAt <= now() + 5_000 ||
+        (previous &&
+          (previous.rootWorkspace.id !== fresh.rootWorkspace.id ||
+            previous.membership.role !== fresh.membership.role ||
+            previous.accessContextVersion !== fresh.accessContextVersion))
+      )
+        throw new ApiFailure(401);
+      credentials = next;
+      state.renewalFailed = false;
+      return fresh;
+    } catch (error) {
+      if (stale()) return;
+      if (
+        error instanceof RenewalUnavailable ||
+        (error instanceof ApiFailure &&
+          (error.status === 0 || error.status >= 500 || error.status === 429))
+      ) {
+        if (previous) state.renewalFailed = true;
+        else fail(error, false);
+      } else
+        fail(
+          error instanceof ApiFailure && [401, 403, 404].includes(error.status)
+            ? error
+            : new ApiFailure(401),
+          false,
+        );
+    }
+  }
+
+  let renewal:
+    | { auth: Credentials; result: Promise<GetSessionResponse | undefined> }
+    | undefined;
+  function renew(auth: Credentials) {
+    // Another request may already have completed renewal while this call was in flight.
+    if (auth !== credentials) return Promise.resolve(state.session);
+    if (renewal?.auth === auth) return renewal.result;
+    const result = verifyRenewal(auth).finally(() => {
+      if (renewal?.auth === auth) renewal = undefined;
+    });
+    renewal = { auth, result };
+    return result;
+  }
+  async function retryRenewal() {
+    if (credentials && state.session && state.renewalFailed)
+      await renew(credentials);
+  }
   async function readSession(allowRecovery: boolean) {
+    const loading = () => state.phase === "loading";
     if (
       !credentials ||
-      state.phase === "loading" ||
+      loading() ||
       (allowRecovery && state.phase === "authenticating")
     )
       return;
     const current = epoch;
-    const auth = credentials;
-    if (auth.expiresAt <= now() + 5_000) {
-      await expired(allowRecovery);
-      return;
-    }
-    reset("loading");
+    const original = credentials;
+    let auth = original;
+    const previousPhase = state.phase;
+    reset("loading", allowRecovery);
     try {
-      const session = await api.session(auth.accessToken);
+      let session: GetSessionResponse | undefined;
+      if (auth.expiresAt > now() + 5_000) {
+        try {
+          session = await api.session(auth.accessToken);
+        } catch (error) {
+          // The mandatory permission check during renewal supplies the fresh session.
+          if (!expiredUnauthorized(error, auth)) throw error;
+        }
+      }
       if (current !== epoch) return;
-      if (session.user.id !== auth.subject) {
+      if (session && session.user.id !== auth.subject) {
         fail(new ApiFailure(401), false);
         return;
       }
-      if (auth.expiresAt <= now() + 5_000) {
-        await expired(allowRecovery);
-        return;
+      if (!session || auth.expiresAt <= now() + 5_000) {
+        if (!allowRecovery) return rejectCallback();
+        session = await renew(auth);
+        if (current !== epoch || !session || !credentials) return;
+        auth = credentials;
       }
-      state.session = session;
+      if (!state.session || auth === original) state.session = session;
       if (session.membership.role !== "manager") {
+        state.members = undefined;
         state.phase = "ready";
         return;
       }
@@ -200,13 +293,17 @@ export function createSessionController({
         state.phase = "ready";
       } catch (error) {
         if (current !== epoch) return;
-        if (expiredUnauthorized(error, auth)) await expired(allowRecovery);
-        else fail(error, true);
+        if (auth === original && expiredUnauthorized(error, auth)) {
+          if (!allowRecovery) return rejectCallback();
+          await renew(auth);
+        } else fail(error, true);
       }
     } catch (error) {
       if (current !== epoch) return;
-      if (expiredUnauthorized(error, auth)) await expired(allowRecovery);
-      else fail(error, false);
+      fail(error, false);
+    } finally {
+      if (current === epoch && loading() && state.session)
+        state.phase = previousPhase === "degraded" ? "degraded" : "ready";
     }
   }
   function expiredUnauthorized(error: unknown, auth: Credentials) {
@@ -217,15 +314,12 @@ export function createSessionController({
       now() >= auth.expiresAt
     );
   }
-  async function expired(allowRecovery: boolean) {
-    if (allowRecovery) await signIn(true, { sameSessionOnly: true });
-    else {
-      credentials = undefined;
-      blockRecovery(true);
-      oidc.clear();
-      reset("error");
-      state.message = "登录未完成，请重新登录。";
-    }
+  function rejectCallback() {
+    credentials = undefined;
+    blockRecovery(true);
+    oidc.clear();
+    reset("error");
+    state.message = "登录未完成，请重新登录。";
   }
   function fail(error: unknown, partial: boolean) {
     const status = error instanceof ApiFailure ? error.status : 0;
@@ -235,12 +329,13 @@ export function createSessionController({
       ++epoch;
       credentials = undefined;
       oidc.clear();
-      reset(status === 401 ? "signed-out" : "forbidden");
+      reset(status === 401 ? "signed-out" : "forbidden", false, true);
       state.message =
         status === 401
           ? "登录已失效，请重新登录。"
           : "当前账号已无权访问此工作空间。";
     } else {
+      if (!partial) state.session = undefined;
       state.members = undefined;
       state.phase = partial ? "degraded" : "error";
       state.message = partial
@@ -252,7 +347,8 @@ export function createSessionController({
   function currentRequest(signal: AbortSignal) {
     const current = epoch;
     const session = state.session;
-    return () => !signal.aborted && current === epoch && state.session === session;
+    return () =>
+      !signal.aborted && current === epoch && state.session === session;
   }
 
   async function withAccess<T>(
@@ -260,13 +356,24 @@ export function createSessionController({
     request: (token: string) => Promise<T>,
     invalidateForbidden = false,
   ): Promise<T | undefined> {
-    const auth = credentials;
+    let auth = credentials;
     const isCurrent = currentRequest(signal);
-    if (!auth || !state.session || !isCurrent() || state.phase === "authenticating")
+    if (
+      !auth ||
+      !state.session ||
+      !isCurrent() ||
+      state.phase === "authenticating"
+    )
       return;
     if (auth.expiresAt <= now() + 5_000) {
-      await signIn(true, { sameSessionOnly: true });
-      return; // A top-level navigation must never dispatch the original action.
+      if (
+        !(await renew(auth)) ||
+        !isCurrent() ||
+        !credentials ||
+        credentials.expiresAt <= now() + 5_000
+      )
+        return;
+      auth = credentials;
     }
     try {
       const result = await request(auth.accessToken);
@@ -274,7 +381,7 @@ export function createSessionController({
     } catch (error) {
       if (!isCurrent()) return;
       if (expiredUnauthorized(error, auth)) {
-        await expired(true);
+        await renew(auth);
         return; // The already sent request may have committed. Never replay it.
       }
       if (
@@ -289,14 +396,21 @@ export function createSessionController({
     request: (token: string, signal: AbortSignal) => Promise<T>,
   ): Promise<T | undefined> {
     const auth = credentials;
-    if (!auth || !state.session || (state.phase !== "ready" && state.phase !== "degraded"))
+    if (
+      !auth ||
+      !state.session ||
+      (state.phase !== "ready" && state.phase !== "degraded")
+    )
       return;
     const remaining = auth.expiresAt - now() - 5_000;
     if (remaining <= 0) return;
     const abort = new AbortController();
     const isCurrent = currentRequest(abort.signal);
     backgroundReads.add(abort);
-    const timeout = setTimeout(() => abort.abort(), Math.min(BACKGROUND_TIMEOUT_MS, remaining));
+    const timeout = setTimeout(
+      () => abort.abort(),
+      Math.min(BACKGROUND_TIMEOUT_MS, remaining),
+    );
     try {
       const result = await request(auth.accessToken, abort.signal);
       if (isCurrent() && auth.expiresAt > now() + 5_000) return result;
@@ -314,9 +428,10 @@ export function createSessionController({
     const isCurrent = currentRequest(signal);
     return withAccess(
       signal,
-      (token) => api.downloadTerminalInstaller(token, signal, (percent) => {
-        if (isCurrent()) onProgress?.(percent);
-      }),
+      (token) =>
+        api.downloadTerminalInstaller(token, signal, (percent) => {
+          if (isCurrent()) onProgress?.(percent);
+        }),
       true,
     );
   }
@@ -450,6 +565,7 @@ export function createSessionController({
     listTerminals,
     downloadTerminalInstaller,
     withAccess,
+    retryRenewal,
     withBackgroundAccess,
   };
 }

@@ -8,7 +8,8 @@ import type { createSessionController } from "../../auth/session";
 import type { AutomationCatalogApi } from "../../api/automation-catalog";
 import type { AutomationApi, Asset } from "../../api/automation";
 import type { automationRoute } from "./route";
-import { assetPath, assetNames, operationsPath } from "./route";
+import { assetPath, assetNames, catalogNames, catalogPath } from "./route";
+import TemplateCatalog from "./TemplateCatalog.vue";
 import { useOperationCatalog } from "../actions/operation-catalog";
 import WorkOperations from "../actions/WorkOperations.vue";
 import PageHeader from "../../ui/PageHeader.vue";
@@ -50,13 +51,15 @@ const ops = useOperationCatalog(
 const listing = useWorkspaceRead<{ items: Asset[] }>(props.session, workspaceId);
 const editing = useWorkspaceRead<{ items: Asset[] }>(props.session, workspaceId);
 const directory = computed(() => id.value ? editing : listing);
-const current = computed(() => kind === "operation" ? ops : directory.value);
+const catalog = useWorkspaceRead<Awaited<ReturnType<AutomationApi["operations"]>>>(props.session, workspaceId);
+const current = computed(() => kind === "operation" ? ops :
+  kind === "component" || kind === "api" ? catalog : directory.value);
 const busy = computed(() => current.value.busy.value);
 const failure = computed(() => current.value.failure.value);
-const title = kind === "operation" ? "可用操作" : assetNames[kind];
+const title = { ...assetNames, ...catalogNames }[kind];
 const listPath =
-  kind === "operation"
-    ? operationsPath(workspaceId)
+  kind === "operation" || kind === "component" || kind === "api"
+    ? catalogPath(workspaceId, kind)
     : assetPath(workspaceId, kind);
 const editor = useTemplateRef("editor");
 defineExpose({
@@ -83,6 +86,8 @@ const choosingEnvironment = ref(false);
 const creating = computed(() => id.value?.startsWith("new"));
 function load() {
   if (kind === "operation") return ops.refresh();
+  if (kind === "component" || kind === "api")
+    return catalog.read((token, signal) => props.assets.operations(token, workspaceId, signal), true);
   return directory.value.read(
     (token, signal) => props.assets.list(token, workspaceId, signal),
     true,
@@ -168,6 +173,15 @@ watch(editing.failure, (reason) => {
       </button>
     </WorkOperations>
   </section>
+  <template v-else-if="kind === 'component' || kind === 'api'">
+    <TemplateCatalog
+      v-if="catalog.result.value"
+      :kind="kind"
+      :catalog="catalog.result.value"
+      :busy="busy"
+      @refresh="load"
+    />
+  </template>
   <template v-else-if="kind !== 'operation' && directory.result.value">
     <section
       v-if="!id"

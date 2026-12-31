@@ -68,21 +68,25 @@ export async function harness(
     return handle(request);
   });
   const api = createMudApi("https://localhost");
+  const credentials = async () => ({
+    subject: "2",
+    sid: "synthetic-session",
+    expiresAt: Date.now() + 300_000,
+    accessToken: "synthetic-access",
+    idToken: "synthetic-id",
+  });
+  const renew = vi.fn(async () => ({ ...await credentials(), accessToken: "renewed" }));
   const session = createSessionController({
     api,
     oidc: {
       signIn: async () => {},
-      callback: async () => ({
-        subject: "2",
-        expiresAt: Date.now() + 300_000,
-        accessToken: "synthetic-access",
-        idToken: "synthetic-id",
-      }),
+      callback: credentials,
+      renew,
       clear: () => {},
     },
   });
   await session.callback("synthetic-callback");
-  return { api, session, requests };
+  return { api, session, requests, renew };
 }
 export function memoryStorage() {
   const values = new Map<string, string>();

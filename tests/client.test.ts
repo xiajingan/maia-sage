@@ -19,6 +19,12 @@ test("真实生成client消费owner schema，拒绝错误role与未知响应且�
     await expect(
       createMudApi("https://localhost").session("access"),
     ).rejects.toThrow();
+    expect(fetch.mock.calls[0]![0]).toMatchObject({
+      url: "https://localhost/api/mud/v1/session",
+      mode: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+    });
     fetch.mockResolvedValueOnce(Response.json({ status: "revoked" }));
     await expect(
       createMudApi("https://localhost").logout({

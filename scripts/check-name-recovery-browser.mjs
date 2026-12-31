@@ -11,6 +11,7 @@ import { build } from "vite";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
 const temp = await mkdtemp(join(tmpdir(), "sage-name-recovery-"));
 let server, browser;
+let silent = "unavailable", attempts = 0;
 try {
   execFileSync(
     "openssl",
@@ -38,7 +39,24 @@ try {
       cert: await readFile(join(temp, "cert")),
     },
     async (req, res) => {
-      const path = new URL(req.url, "https://localhost").pathname;
+      const url = new URL(req.url, "https://localhost");
+      const path = url.pathname;
+      res.setHeader("Cache-Control", "no-store");
+      if (path === "/api/mud/auth/auth") {
+        attempts++;
+        assert.equal(req.headers.cookie, "mud_session=synthetic");
+        assert.equal(req.headers.authorization, undefined);
+        assert.equal(url.searchParams.get("prompt"), "none");
+        assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+        if (silent === "unavailable") {
+          res.writeHead(503);
+        } else {
+          const response = silent === "login" ? "error=login_required" : "code=synthetic";
+          res.writeHead(302, { Location: "/auth/callback?" + response + "&state=" + url.searchParams.get("state") });
+        }
+        return res.end();
+      }
+      if (path === "/auth/callback") assert.equal(req.headers.cookie, undefined);
       const asset = path.startsWith("/assets/") ? path : "/index.html";
       res.setHeader(
         "Content-Type",
@@ -63,6 +81,8 @@ try {
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   });
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  await context.addCookies([{ name: "mud_session", value: "synthetic", domain: "localhost",
+    path: "/api/mud/auth", secure: true, httpOnly: true, sameSite: "Lax" }]);
   let authorization,
     mode = "success",
     configReads = 0,
@@ -73,6 +93,7 @@ try {
     accountPreparations = 0;
   const errors = [];
   const pendingPosts = [];
+  const taskPosts = [];
   await context.route("**/*", async (route) => {
     const request = route.request(),
       url = new URL(request.url());
@@ -100,7 +121,7 @@ try {
           redirectUri: origin + "/auth/callback",
           apiBaseUrl: origin,
           version: "synthetic",
-          wecomNamesEnabled: true,
+          wecomNamesEnabled: mode !== "create-task",
         },
       });
     if (!path.startsWith("/api/")) return route.continue();
@@ -108,13 +129,14 @@ try {
       return route.fulfill({
         json: {
           issuer,
-          authorization_endpoint: issuer + "/authorize",
+          authorization_endpoint: issuer + "/auth",
           token_endpoint: issuer + "/token",
           jwks_uri: issuer + "/jwks",
         },
       });
-    if (path.endsWith("/authorize")) {
+    if (path === "/api/mud/auth/auth") {
       authorization = url;
+      if (!request.isNavigationRequest()) return route.continue();
       return route.fulfill({
         contentType: "text/html",
         body: "<p>Synthetic issuer: no credential entry.</p>",
@@ -154,11 +176,32 @@ try {
           id_token: id,
           token_type: "Bearer",
           expires_in:
-            mode === "pending-create" && pendingPosts.length === 0 ? 6 : 300,
+            (mode === "pending-create" && pendingPosts.length === 0) || mode === "login-expired"
+              ? 7 : mode === "create-task" && silent === "unavailable" ? 8 : 300,
         },
       });
     }
     assert.equal(request.headers().authorization, "Bearer synthetic-bearer");
+    if (mode === "create-task") {
+      if (path.endsWith("/automation-assets"))
+        return route.fulfill({ json: { items: [{
+          id: "21", name: "客户单聊文本", kind: "template", published: true,
+          editRevision: 1, hasDraft: false, canManage: true, system: false,
+          ownerUserId: "2", sharedUserIds: [], delivery: "ready", modifiedAt: "2026-12-23T02:00:00.000Z",
+          definition: {
+            name: "客户单聊文本", environment: "wecom", mainAction: { id: "14" },
+            components: [{ id: "target", type: "contact", label: "打开会话" }, { id: "body", type: "text", label: "填入草稿" }],
+          },
+        }] } });
+      if (path.endsWith("/execution-tasks/options"))
+        return route.fulfill({ json: { accounts: [{ accountId: "125", label: "设备", hasTerminal: true }] } });
+      if (path.endsWith("/execution-tasks/recipients"))
+        return route.fulfill({ json: { items: [{ targetId: "126", label: "目标甲" }] } });
+      if (path.endsWith("/execution-tasks") && request.method() === "POST") {
+        taskPosts.push(request.postDataJSON());
+        return route.fulfill({ status: 422, json: {} });
+      }
+    }
     if (path.endsWith("/session"))
       return route.fulfill({
         json: {
@@ -319,7 +362,7 @@ try {
       errors.push("console-error");
   });
   await page.goto(origin);
-  await page.waitForURL((url) => url.pathname.endsWith("/authorize"));
+  await page.waitForURL((url) => url.pathname === "/api/mud/auth/auth");
   await page.evaluate(
     (path) =>
       sessionStorage.setItem(
@@ -334,7 +377,7 @@ try {
     contactPath,
   );
   async function finish(error = false) {
-    await page.waitForURL((url) => url.pathname.endsWith("/authorize"));
+    await page.waitForURL((url) => url.pathname === "/api/mud/auth/auth");
     assert.equal(authorization.searchParams.get("prompt"), "none");
     assert.equal(
       authorization.searchParams.get("code_challenge_method"),
@@ -433,11 +476,19 @@ try {
     page.getByRole("button", { name: "核对原姓名发起请求", exact: true }),
   ).toBeEnabled();
   assert.equal(pendingPosts.length, 1);
-  await page.waitForTimeout(1200);
+  await page.evaluate(() => { globalThis.sameDocument = true; });
+  await page.waitForTimeout(2200);
   await page
     .getByRole("button", { name: "核对原姓名发起请求", exact: true })
     .click();
-  await finish();
+  await expect(page.getByRole("button", { name: "重试验证" })).toBeVisible();
+  assert.equal(attempts, 1);
+  assert.equal(pendingPosts.length, 1);
+  silent = "success";
+  await page.getByRole("button", { name: "重试验证" }).click();
+  await expect(page.getByRole("button", { name: "重试验证" })).toHaveCount(0);
+  assert.equal(attempts, 2);
+  assert.equal(await page.evaluate(() => globalThis.sameDocument), true);
   await expect(
     page.getByRole("button", { name: "核对原姓名发起请求", exact: true }),
   ).toBeEnabled();
@@ -453,6 +504,55 @@ try {
   ).toBeVisible();
   assert.equal(pendingPosts.length, 2);
   assert.deepEqual(pendingPosts[1], pendingPosts[0]);
+  // TC-SAGE-001 TC-SAGE-016. No unknown-write marker before the actual publication.
+  mode = "create-task";
+  silent = "unavailable";
+  const createPath = "/workspaces/1/tasks/create/21";
+  await page.goto(origin + createPath);
+  await finish();
+  await page.getByRole("radio", { name: /已绑定终端/ }).check();
+  await page.getByRole("button", { name: "搜索客户" }).click();
+  await page.getByLabel("目标甲").check();
+  const text = page.getByLabel("消息正文");
+  await text.fill("未提交的内容");
+  await page.getByRole("button", { name: "预览并核对" }).click();
+  await page.evaluate(() => { globalThis.sameDocument = true; });
+  await page.waitForTimeout(3200);
+  await page.getByRole("button", { name: "确认创建", exact: true }).click();
+  const retry = page.getByRole("button", { name: "重试验证" });
+  await expect(retry).toBeVisible();
+  assert.equal(taskPosts.length, 0);
+  assert.equal(await page.evaluate(() => Object.keys(sessionStorage).some((key) =>
+    key.startsWith("sage.execution.pending."))), false);
+  silent = "success";
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(text).toHaveValue("未提交的内容");
+  await expect(page.getByRole("checkbox", { name: "目标甲" })).toBeChecked();
+  assert.equal(await page.evaluate(() => globalThis.sameDocument), true);
+  assert.equal(page.url(), origin + createPath);
+  assert.equal(taskPosts.length, 0);
+  await page.getByRole("button", { name: "预览并核对" }).click();
+  await page.getByRole("button", { name: "确认创建", exact: true }).click();
+  await expect(page.getByText("当前模板、授权或输入无法提交，请重新核对可用选项。")).toBeVisible();
+  assert.equal(taskPosts.length, 1);
+  assert.equal(taskPosts[0].text, "未提交的内容");
+  mode = "login-expired";
+  silent = "login";
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto(origin + contactPath);
+  await finish();
+  await expect(page.getByRole("button", { name: "授权姓名展示", exact: true })).toBeEnabled();
+  await page.evaluate(() => { globalThis.sameDocument = true; });
+  await page.waitForTimeout(2200);
+  await page.getByRole("button", { name: "授权姓名展示", exact: true }).click();
+  await expect(page.getByRole("button", { name: "重新登录", exact: true })).toBeVisible();
+  await expect(page.getByText("合成个人空间", { exact: true })).toHaveCount(0);
+  assert.equal(page.url(), origin + contactPath);
+  assert.equal(attempts, 5);
+  assert.equal(await page.evaluate(() => globalThis.sameDocument), true);
+  assert.equal(pendingPosts.length, 2);
+  await page.evaluate(() => localStorage.clear());
   mode = "success";
   await page.addInitScript(() => {
     Object.defineProperty(globalThis.navigator, "userAgent", {
@@ -545,7 +645,7 @@ try {
   mode = "account-login-warmup";
   const login = await context.newPage();
   await login.goto(origin);
-  await login.waitForURL((url) => url.pathname.endsWith("/authorize"));
+  await login.waitForURL((url) => url.pathname === "/api/mud/auth/auth");
   const configuration = login.waitForResponse((response) =>
     response.url().endsWith("/work-account-name-config") && response.status() === 204,
   { timeout: 7000 });
@@ -568,7 +668,7 @@ try {
       result: "passed",
       syntheticOnly: true,
       cases:
-        "real main/PKCE/prompt=none/JWS/original-operation/member SDK sequence/reload/sid denial/login_required/state consumed/pending unknown navigation no replay explicit same-key query/official Android SDK app signature and rejection/login pre-signing for exact work account page",
+        "real main/PKCE/prompt=none/JWS/original-operation/member SDK sequence/reload/sid denial/login_required/state consumed/same-origin HTTPS 302/503 retry without side effects/in-place login expiry/explicit same-key query/official Android SDK app signature and rejection/login pre-signing for exact work account page",
     }),
   );
 } finally {
