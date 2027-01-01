@@ -9,6 +9,7 @@ const props = defineProps<{
   passive?: boolean;
   manual?: boolean;
   completion?: string;
+  requireFilled?: readonly string[];
 }>();
 const emit = defineEmits<{
   invoke: [button: string, values: Map<string, string | boolean>];
@@ -25,7 +26,15 @@ function change(id: string, value: string | boolean) {
   values.value.set(id, value);
   emit("edit");
 }
+function waiting(button: string) {
+  return props.requireFilled?.includes(button) && props.items.some(item => {
+    if (!item.required) return false;
+    const value = values.value.get(item.id);
+    return item.type === "checkbox" ? value !== true : typeof value !== "string" || !value.trim();
+  });
+}
 function validate(button?: string) {
+  if (props.disabled || (button && waiting(button))) return;
   if (props.manual && button && button !== props.completion) {
     missing.value = [];
     feedback.value = "";
@@ -135,7 +144,7 @@ function reset() {
       type="button"
       class="local-action"
       :class="{ 'primary mobile-primary': item.id === completion }"
-      :disabled="disabled"
+      :disabled="disabled || waiting(item.id)"
       :aria-label="passive ? '仅人工操作 · ' + item.label : undefined"
       @click="validate(item.id)"
     >

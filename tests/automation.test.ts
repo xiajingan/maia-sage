@@ -27,7 +27,7 @@ test("模板检查区分缺组件、锚点不匹配和可发布，重排不改�
   expect(templateIssue(template, false)).toContain("锚点");
   expect(templateIssue(template, true)).toBe("");
   template.mainAction = null;
-  expect(templateIssue(template, false)).toBe("");
+  expect(templateIssue(template, false)).toContain("主动作");
   template.mainAction = { id: "6" };
   expect(templateIssue(template, false)).toContain("锚点");
   template.components.reverse();
@@ -36,7 +36,7 @@ test("模板检查区分缺组件、锚点不匹配和可发布，重排不改�
   expect(templateIssue(template, true)).toContain("按钮");
 });
 
-test("侧边栏只覆盖完整顺序，不能缺少、重复、增加或调换绑定首尾组件", () => {
+test("两端共用完整顺序，不能缺少、重复、增加绑定组件", () => {
   const template: Template = {
     name: "账号绑定", environment: "wecom", mainAction: { id: "2" },
     components: [
@@ -47,19 +47,19 @@ test("侧边栏只覆盖完整顺序，不能缺少、重复、增加或调换�
     ],
   };
   const check = () => templateIssue(template, true);
-  moveComponent(template, true, 1, 2);
-  expect(template.sidebarOrder).toEqual(["code","y","x","submit"]);
+  moveComponent(template, 1, 2);
+  expect(template.components.map(c => c.id)).toEqual(["code","y","x","submit"]);
   expect(check()).toBe("");
   const sorted = pageComponents(template.components, template.sidebarOrder);
-  expect(sorted[1]).toBe(template.components[2]);
-  moveComponent(template, true, 2, 1);
+  expect(sorted[1]).toBe(template.components[1]);
+  moveComponent(template, 2, 1);
   expect(template.sidebarOrder).toBeUndefined();
   for (const ids of [["code", "submit"], ["code","y","y","submit"], ["code","x","z","submit"]]) {
     template.sidebarOrder = ids;
     expect(check()).toContain("侧边栏");
   }
   template.sidebarOrder = ["x","code","y","submit"];
-  expect(check()).toContain("首位");
+  expect(check()).toBe("");
 });
 
 // TC-SAGE-017
@@ -133,11 +133,11 @@ test("绑定模板保留首尾锚点和两种标题，只能附加本地选填�
   expect(templateIssue(template, false)).toContain("重新核验");
 });
 
-test("信息项必须明确字段，工作台与侧栏可分别设置位置，其他组件不可使用字段", () => {
+test("信息项必须明确字段，工作台与侧栏按共同顺序筛选，其他组件不可使用字段", () => {
   const template: Template = {
     name: "问候",
     environment: "wecom",
-    mainAction: null,
+    mainAction: { id:"4" },
     workbenchOrder: ["summary", "contact"],
     sidebarOrder: ["contact", "text", "summary"],
     components: [
@@ -146,11 +146,11 @@ test("信息项必须明确字段，工作台与侧栏可分别设置位置，�
       { id: "summary", type: "info", label: "任务说明" },
     ],
   };
-  const check = () => templateIssue(template, false);
+  const check = () => templateIssue(template, true);
   expect(check()).toContain("信息");
   template.components[2]!.field = "task_status";
   expect(check()).toBe("");
-  expect(pageComponents(template.components, template.workbenchOrder)[0]?.label).toBe("任务说明");
+  expect(pageComponents(template.components, template.workbenchOrder)[1]?.label).toBe("任务说明");
   expect(pageComponents(template.components, template.sidebarOrder).at(-1)?.field).toBe("task_status");
   template.components[0]!.field = "customer";
   expect(check()).toContain("信息");

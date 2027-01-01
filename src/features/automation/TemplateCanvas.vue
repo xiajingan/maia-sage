@@ -13,14 +13,14 @@ import {
 import {
   moveComponent,
   pageComponents,
-  setSidebarOrder,
+  membership,
 } from "./template-pages";
 import type {
   Template,
   TemplateComponent,
   Operation,
 } from "../../api/automation";
-import { acceptsTemplate, type TemplateLink } from "./template-bindings";
+import { acceptsTemplate } from "./template-bindings";
 import type { Action } from "../actions/action-flow";
 import TemplateDevice from "./TemplateDevice.vue";
 import TemplateSample from "./TemplateSample.vue";
@@ -33,8 +33,6 @@ const selection = defineModel<string>("selection", { required: true });
 const props = defineProps<{
   components: TemplateComponent[];
   actions: Action[];
-  occupied?: Map<string, TemplateLink>;
-  templateId?: string;
   operations: Operation[];
   loading: boolean;
   failed: boolean;
@@ -86,7 +84,7 @@ function switchPurpose() {
     : followupTemplate(model.value.name);
   model.value = next;
   selection.value = next.components[0]?.id ?? "";
-  host.value = "工作台";
+  host.value = "全部组件";
 }
 const library = computed(() =>
   props.components.filter((c) => c.environment === model.value.environment),
@@ -97,22 +95,27 @@ const added = (type: Kind) =>
   model.value.components.some((c) => c.type === type);
 function blocked(type: Kind) {
   if (binding.value && type === "info") return "需要客户任务";
-  if (followup.value && !sidebar.value && type !== "contact" && type !== "info") return "请切换到侧边栏编排";
   if (binding.value && defaults[type].hook) return "需要客户任务";
   if (props.readOnly)
     return model.value.components.some((c) => c.type === type) ? "" : "只读";
   return atLimit.value && !added(type) ? "组件已满" : "";
 }
-const tabs = ["工作台", "侧边栏"];
-const host = ref("工作台");
+const tabs = ["全部组件", "工作台", "侧边栏"];
+const host = ref("全部组件");
 const relogin = ref(false);
-const sidebar = computed(() => host.value === "侧边栏");
-const visible = computed(() =>
-  pageComponents(
-    model.value.components,
-    sidebar.value ? model.value.sidebarOrder : model.value.workbenchOrder,
-  ),
-);
+const visible = computed(() => model.value.components);
+const samples = computed(() => pageComponents(visible.value, host.value === "工作台"
+  ? model.value.workbenchOrder : host.value === "侧边栏" ? model.value.sidebarOrder : undefined));
+const location = computed({
+  get: () => model.value.workbenchOrder && !model.value.workbenchOrder.includes(selection.value)
+    ? "侧边栏" : model.value.sidebarOrder && !model.value.sidebarOrder.includes(selection.value) ? "工作台" : "两端",
+  set: (value: string) => {
+    membership(model.value, "workbenchOrder", selection.value, value !== "侧边栏");
+    membership(model.value, "sidebarOrder", selection.value, value !== "工作台");
+    if (value !== "侧边栏") membership(model.value, "targetOnly", selection.value, false);
+    host.value = "全部组件";
+  },
+});
 const active = computed(() =>
   visible.value.find((c) => c.id === selection.value),
 );
@@ -124,7 +127,7 @@ const activeIndex = computed(() =>
 );
 const fixed = (item: Item) =>
   (binding.value && (item.id === "code" || item.id === "submit")) ||
-  (followup.value && item.type === "contact" && !sidebar.value);
+  (followup.value && item.type === "contact");
 const missing = computed(() =>
   library.value.find(
     (c) => defaults[c.type].hook && !added(c.type) && !blocked(c.type),
@@ -133,10 +136,6 @@ const missing = computed(() =>
 const candidates = computed(() =>
   props.actions.filter((a) => acceptsTemplate(model.value, a.definition)),
 );
-function owner(id: string) {
-  const link = props.occupied?.get(id);
-  return link?.id === props.templateId ? undefined : link;
-}
 const source = computed(() => (main.value?.published ? main.value : candidates.value.find(a => a.published))?.id);
 const main = computed(() =>
   candidates.value.find((a) => a.id === model.value.mainAction?.id),
@@ -154,8 +153,6 @@ const problem = computed(() => {
     props.actions.some((a) => a.id === model.value.mainAction?.id)
   )
     return "主动作与当前模板不兼容，请重新选择。";
-  if (main.value && owner(main.value.id))
-    return "该主动作已绑定其他模板，请重新选择。";
   if (main.value && !main.value.published)
     return "请先保存模板草稿并发布关联的执行动作，再发布模板。";
   if (props.failed || (!props.loading && !library.value.length))
@@ -182,7 +179,6 @@ function choose(type: Kind) {
   const current = model.value.components.find((c) => c.type === type);
   if (blocked(type)) return;
   if (current && added(type)) {
-    if (!props.readOnly && !visible.value.includes(current)) addExisting(current);
     return select(current);
   }
   if (props.readOnly || atLimit.value) return;
@@ -199,18 +195,14 @@ function choose(type: Kind) {
   if (type === "input") item.placeholder = "请输入备注";
   const items = model.value.components;
   const index = items.length - (binding.value ? 1 : 0);
-  if (!binding.value && type !== "contact") {
-    if (sidebar.value) model.value.workbenchOrder ??= items.map(c => c.id);
-    else model.value.sidebarOrder ??= items.map(c => c.id);
-  }
   items.splice(index, 0, item);
-  if (sidebar.value || binding.value || type === "contact")
-    model.value.sidebarOrder?.splice(index, 0, item.id);
-  if (!sidebar.value || binding.value || type === "contact")
-    model.value.workbenchOrder?.splice(index, 0, item.id);
+  const sidebarOnly = (followup.value && type !== "info" && type !== "contact") || type === "text";
+  membership(model.value, "workbenchOrder", id, !sidebarOnly);
+  membership(model.value, "sidebarOrder", id, true);
   select(item);
 }
 function select(item: Item) {
+  if (!samples.value.includes(item)) host.value = "全部组件";
   selection.value = item.id;
   if (narrow.value) drawer.value = true;
 }
@@ -233,7 +225,7 @@ function move(id: string, to: number) {
   const items = visible.value;
   const from = items.findIndex((c) => c.id === id);
   if (!movable(from) || !movable(to) || from === to) return;
-  moveComponent(model.value, sidebar.value, from, to);
+  moveComponent(model.value, from, to);
   selection.value = id;
 }
 function setOptionalText(key: "content" | "placeholder", value: string) {
@@ -241,25 +233,8 @@ function setOptionalText(key: "content" | "placeholder", value: string) {
   if (value) active.value[key] = value;
   else delete active.value[key];
 }
-const availableHere = computed(() => binding.value || props.readOnly ? [] :
-  model.value.components.filter(c => !visible.value.includes(c) && (!followup.value || c.type === "info")));
-function addExisting(item: Item) {
-  if (props.readOnly || visible.value.includes(item)) return;
-  const key = sidebar.value ? "sidebarOrder" : "workbenchOrder";
-  model.value[key]?.push(item.id);
-  select(item);
-}
 function remove() {
-  if (!movable(activeIndex.value)) return;
-  const other = pageComponents(model.value.components,
-    sidebar.value ? model.value.workbenchOrder : model.value.sidebarOrder);
-  if (!binding.value && other.some(c => c.id === selection.value)) {
-    const key = sidebar.value ? "sidebarOrder" : "workbenchOrder";
-    model.value[key] = visible.value.filter(c => c.id !== selection.value).map(c => c.id);
-    selection.value = visible.value[0]?.id ?? "";
-    drawer.value = false;
-    return;
-  }
+  if (!movable(activeIndex.value) || fixed(active.value!)) return;
   if (followup.value) {
     const refs = referencesTo(model.value, selection.value);
     if (
@@ -273,15 +248,10 @@ function remove() {
       return;
     removeReferences(model.value, selection.value);
   }
-  const items = pageComponents(
-    model.value.components,
-    model.value.sidebarOrder,
-  );
-  const keep = (c: Item) => c.id !== selection.value;
-  model.value.components = model.value.components.filter(keep);
-  setSidebarOrder(model.value, items.filter(keep));
-  if (model.value.workbenchOrder)
-    model.value.workbenchOrder = model.value.workbenchOrder.filter(id => id !== selection.value);
+  const id = selection.value;
+  model.value.components = visible.value.filter(c => c.id !== id);
+  for (const key of ["workbenchOrder","sidebarOrder","requireFilled","targetOnly"] as const)
+    membership(model.value, key, id, false);
   selection.value = visible.value[0]?.id ?? "";
   drawer.value = false;
 }
@@ -328,7 +298,7 @@ defineExpose({
             :disabled="readOnly || binding"
           >
             <option :value="null">
-              不关联主动作（本人执行）
+              请选择主动作
             </option>
             <option
               v-if="model.mainAction && !main"
@@ -340,13 +310,8 @@ defineExpose({
               v-for="a in candidates"
               :key="a.id"
               :value="{ id: a.id }"
-              :disabled="!!owner(a.id)"
             >
               {{ a.definition.name }}{{ !a.published ? "（草稿）" : ""
-              }}{{
-                owner(a.id)
-                  ? " · 已绑定「" + owner(a.id)?.template.name + "」"
-                  : ""
               }}
             </option>
           </select>
@@ -443,7 +408,7 @@ defineExpose({
         </RecordItem>
       </RecordList>
       <div class="order asset-panel">
-        <h2>{{ host }}顺序</h2>
+        <h2>组件顺序</h2>
         <RecordList
           spaced
           class="component-list"
@@ -474,29 +439,9 @@ defineExpose({
           v-for="tab in tabs"
           :key="tab"
           :aria-pressed="host === tab"
-          @click="host = tab; selection = visible[0]?.id ?? ''"
+          @click="host = tab; selection = samples[0]?.id ?? ''"
         >
           {{ tab }}
-        </button>
-      </div>
-      <div
-        v-if="availableHere.length || (sidebar && binding && model.sidebarOrder && !readOnly)"
-        class="stage-hint"
-      >
-        <button
-          v-if="sidebar && binding && model.sidebarOrder && !readOnly"
-          class="text-action"
-          @click="delete model.sidebarOrder"
-        >
-          恢复跟随工作台
-        </button>
-        <button
-          v-for="item in availableHere"
-          :key="item.id"
-          class="text-action"
-          @click="addExisting(item)"
-        >
-          + 复用{{ item.label }}
         </button>
       </div>
       <div
@@ -522,7 +467,7 @@ defineExpose({
         :host="host"
       >
         <TemplateSample
-          v-for="c in visible"
+          v-for="c in samples"
           :key="c.id"
           :item="c"
           :multiline="followup"
@@ -542,7 +487,7 @@ defineExpose({
           "
         />
         <button
-          v-if="!followup && !readOnly && missing && !atLimit"
+          v-if="host === '全部组件' && !followup && !readOnly && missing && !atLimit"
           class="empty"
           @click="choose(missing.type)"
         >
@@ -615,6 +560,45 @@ defineExpose({
             :readonly="readOnly"
             maxlength="128"
           ></label>
+          <label class="field">
+            显示位置
+            <select
+              v-model="location"
+              :disabled="readOnly || binding || fixed(active) || (followup && active.type !== 'info') || active.type === 'text' || active.type === 'contact'"
+            >
+              <option>两端</option>
+              <option>工作台</option>
+              <option>侧边栏</option>
+            </select>
+          </label>
+          <label
+            v-if="followup && location === '侧边栏'"
+            class="field"
+          >
+            显示条件
+            <select
+              :value="model.targetOnly?.includes(active.id) ? 'target' : 'always'"
+              :disabled="readOnly"
+              @change="membership(model, 'targetOnly', active.id, ($event.target as HTMLSelectElement).value === 'target')"
+            >
+              <option value="always">始终显示</option>
+              <option value="target">当前会话匹配客户</option>
+            </select>
+          </label>
+          <label
+            v-if="followup && active.action === 'invoke'"
+            class="field"
+          >
+            启用条件
+            <select
+              :value="model.requireFilled?.includes(active.id) ? 'filled' : 'ready'"
+              :disabled="readOnly"
+              @change="membership(model, 'requireFilled', active.id, ($event.target as HTMLSelectElement).value === 'filled')"
+            >
+              <option value="ready">当前客户可填写</option>
+              <option value="filled">当前客户必填项已填</option>
+            </select>
+          </label>
           <label
             v-if="followup && active.type === 'text'"
             class="field"

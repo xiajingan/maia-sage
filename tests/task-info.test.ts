@@ -136,6 +136,13 @@ test.each(["manual", "automatic"] as const)(
         /未取得姓名展示授权|华东客户|售后回访|未开始|执行账号/,
       );
       expect(minimal).toContain("核对内容");
+      page.followup.fields.value.set("notes", "A 的私有草稿");
+      page.followup.receive({ ...followup, mode, executionId: "99", recipientRef: "B",
+        components: components.slice(4), enabled: false, waitingReason: "wrong_host", buttons: [], values: {} });
+      const next = await renderToString(h(TaskExecutionPage, { page }));
+      expect(next).not.toContain("A 的私有草稿");
+      expect(next).toMatch(/核对内容.*textarea[^>]*disabled.*button[^>]*disabled.*完成填写/s);
+      expect(next).not.toContain("刷新当前任务");
     } finally {
       page.dispose();
     }

@@ -22,7 +22,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-test("已发布的本人填写模板无需签名，草稿与未签名的单聊不可执行", () => {
+test("发布及创建任务必须有主动作，未绑定终端时仍可由本人执行", () => {
   const template = followupTemplate("客户跟进记录");
   const asset = {
     id: "34",
@@ -39,11 +39,14 @@ test("已发布的本人填写模板无需签名，草稿与未签名的单聊�
     sharedUserIds: [],
     modifiedAt: "2026-12-28T08:00:00.000Z",
   } as const;
-  expect(taskAvailable({ ...asset, sharedUserIds: [] })).toBe(true);
+  expect(taskAvailable({ ...asset, sharedUserIds: [] })).toBe(false);
   const automatic = { ...template, mainAction: { id: "35" } };
   expect(templateIssue(automatic, true, operations, components)).toBe("");
   expect(templateIssue(automatic, false, operations, components)).toContain("主动作");
-  expect(templateIssue({ ...automatic, mainAction: null }, false, operations, components)).toBe("");
+  const impossible = structuredClone(automatic);
+  impossible.components.find(c => c.type === "checkbox")!.required = true;
+  expect(templateIssue(impossible, true, operations, components)).toContain("选填");
+  expect(templateIssue({ ...automatic, mainAction: null }, false, operations, components)).toContain("主动作");
   expect(taskAvailable({ ...asset, definition: automatic, delivery: "ready", sharedUserIds: [] })).toBe(true);
   expect(taskAvailable({ ...asset, definition: automatic, sharedUserIds: [] })).toBe(true);
   expect(taskAvailable({ ...asset, hasDraft: true, sharedUserIds: [] })).toBe(false);
@@ -77,10 +80,11 @@ test("TC-SAGE-017 按 ID 引用已授权的接口，保存与提交共享同一�
   expect(template).not.toHaveProperty("mode");
   expect(template).not.toHaveProperty("completion");
   for (const component of template.components) expect(component).not.toHaveProperty("version");
-  const check = () => templateIssue(template, false, operations, components);
+  template.mainAction = { id: "35" };
+  const check = () => templateIssue(template, true, operations, components);
   template.components.reverse();
   expect(check()).toBe("");
-  expect(templateIssue(template, false, operations.slice(1),components)).toContain(
+  expect(templateIssue(template, true, operations.slice(1),components)).toContain(
     "不可用",
   );
   expect(sources(template, "boolean", components).map((s) => s.path)).toEqual([
@@ -106,9 +110,10 @@ test("TC-SAGE-017 按 ID 引用已授权的接口，保存与提交共享同一�
   expect(template.bindings?.map((b) => b.inputs.notes)).toEqual(["", ""]);
   expect(check()).toContain("输入框");
   removeReferences(template, "submit");
+  expect(template.requireFilled).toBeUndefined();
   expect(submissionButton(template)).toBeUndefined();
 });
-test("人工模板可映射固定内容、组件名和不映射选填参数。自动模板仅接受真实输入和勾选状态", () => {
+test("未关联草稿可映射固定内容、组件名和不映射选填参数。自动模板仅接受真实输入和勾选状态", () => {
   const template = followupTemplate("客户跟进记录");
   template.components.push(
     { id: "text", type: "text", label: "问候", content: "下周再联系" },
@@ -119,9 +124,9 @@ test("人工模板可映射固定内容、组件名和不映射选填参数。�
     b.inputs.notes = "text2.content";
     delete b.inputs.needsFollowUp;
   }
-  expect(check()).toBe("");
+  expect(check()).toContain("主动作");
   for (const b of template.bindings!) b.inputs.notes = "contact.label";
-  expect(check()).toBe("");
+  expect(check()).toContain("主动作");
   expect(referencesTo(template, "contact")).toEqual(["保存草稿","提交并完成"]);
   template.mainAction = { id: "35" };
   expect(check()).toContain("输入框");
@@ -132,13 +137,14 @@ test("人工模板可映射固定内容、组件名和不映射选填参数。�
   expect(sources(template, "string", components).map(s => s.path)).toEqual(["notes.value"]);
   template.mainAction = null;
   expect(sources(template, "string", components).map(s => s.path)).toContain("contact.label");
-  expect(check()).toBe("");
+  expect(check()).toContain("主动作");
 });
 
 // TC-SAGE-017
 test("信息可按页放置，没有输入值，不改变提交按钮及可写参数", () => {
   const template = followupTemplate("回访");
-  const check = () => templateIssue(template, false, operations, components);
+  template.mainAction = { id: "35" };
+  const check = () => templateIssue(template, true, operations, components);
   const before = sources(template, "string", components);
   template.sidebarOrder = template.components.map(c => c.id);
   template.components.push({ id: "info", type: "info", field: "task_name", label: "回访主题" });

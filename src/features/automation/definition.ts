@@ -56,6 +56,7 @@ export function templateIssue(
   catalog: TemplateComponent[] = [],
 ) {
   if (!template.name.trim()) return "请填写模板名称。";
+  if (!template.mainAction) return "发布前请选择主动作。";
   if (template.components.length > 12) return "每页最多添加 12 个组件。";
   if (
     new Set(template.components.map((c) => c.id)).size !==
@@ -169,7 +170,7 @@ export function taskAvailable(asset: Asset) {
     isBindingTemplate(template)
   )
     return false;
-  if (!template.mainAction) return asset.delivery === "none";
+  if (!template.mainAction) return false;
   return template.purpose === "customer_followup" || asset.delivery === "ready";
 }
 export function references(items: Asset[]) {

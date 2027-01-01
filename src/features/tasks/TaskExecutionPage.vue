@@ -19,9 +19,6 @@ const props = defineProps<{
 }>();
 const followup = computed(() => props.page.followup);
 const form = computed(() => followup.value.form.value);
-const navigationItems = computed(() =>
-  form.value?.components.filter((item) => item.type === "contact" || item.type === "info") ?? [],
-);
 const automatic = computed(() => form.value?.mode === "automatic");
 function latest(id: string) {
   const value = form.value?.values[id];
@@ -62,16 +59,6 @@ const guidance = computed(() => {
       tabindex="-1"
       class="wecom-mobile-main"
     >
-      <header class="mobile-between mobile-task-head">
-        <h1>当前任务</h1>
-        <button
-          type="button"
-          class="text-action"
-          @click="page.refresh()"
-        >
-          刷新当前任务
-        </button>
-      </header>
       <article
         v-if="form"
         :data-followup-mode="form.mode"
@@ -85,7 +72,12 @@ const guidance = computed(() => {
           正在核对当前客户…
         </p>
         <template v-else-if="!form.enabled">
-          <TemplateFields :items="navigationItems">
+          <TemplateFields
+            :key="form.executionId"
+            :items="form.components"
+            disabled
+            manual
+          >
             <template #info="{ item }">
               <TaskInfo
                 :item="item"
@@ -93,16 +85,23 @@ const guidance = computed(() => {
                 :grant="name"
               />
             </template>
+            <template #text="{ item }">
+              <button
+                disabled
+                class="mobile-target"
+              >
+                {{ item.label }}
+              </button>
+            </template>
             <template #contact="{ item }">
               <button
-                v-if="followup.navigation.value"
                 :key="form.executionId + '/' + item.id"
                 type="button"
                 class="mobile-target"
                 data-anchor="open_chat"
                 :data-component-id="item.id"
                 :aria-label="'打开任务会话：' + form.recipient + '（执行 ' + form.executionId + '）'"
-                :disabled="followup.busy.value || !!followup.guidance(item.id)"
+                :disabled="!followup.navigation.value || followup.busy.value || !!followup.guidance(item.id)"
                 @click="followup.useChat(item.id)"
               >
                 <strong>{{ form.recipient }}</strong><span>{{ item.label }} ›</span>
@@ -163,6 +162,7 @@ const guidance = computed(() => {
             manual
             :items="form.components"
             :completion="followup.completion.value"
+            :require-filled="form.buttons.filter(button => button.requireFilled).map(button => button.button)"
             :disabled="followup.locked.value"
             @edit="followup.edit"
             @invoke="followup.submit($event)"

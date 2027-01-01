@@ -71,7 +71,7 @@ const outputs = computed(() => Object.entries(props.op.outputs));
             {{ op.inputDescriptions[key] }}
           </p>
           <p v-if="op.id === 'uia_locate' && key === 'control'">
-            模板控件由关联页面和组件提供，应用原生控件由当前环境和用途提供。共用子动作只显示各调用方都可用的控件。
+            按页面、组件类型和用途定位。发布时，每份关联模板都必须能唯一匹配所需控件。
           </p>
           <p v-else-if="field.enum?.length">
             可选值

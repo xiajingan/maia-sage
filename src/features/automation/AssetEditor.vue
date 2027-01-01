@@ -120,14 +120,6 @@ const actionOperations = computed(() => {
     ? followupOperations(items)
     : items;
 });
-const needsTemplate = computed(() =>
-  flow.value?.kind === "action" && !linked.value.length && record.value?.canManage &&
-  outline(flow.value).some(({step}) =>
-    step.kind === "operation" && step.type === "uia_locate" &&
-    step.input_mapping.control?.kind === "literal" &&
-    !Object.hasOwn(controls.value ?? {},String(step.input_mapping.control.value)),
-  ),
-);
 const templateAction = computed(() => bindings.value.mainActions.find(
   action => action.id === template.value?.mainAction?.id,
 ));
@@ -372,7 +364,7 @@ async function send<T>(run: (token: string) => Promise<T>, write = true) {
           "草稿、已发布内容或影响范围已变化，本次更改未提交。请返回列表重新读取后再确认。";
       } else
         note.value = template.value?.mainAction
-          ? "模板内容或主动作绑定已变化，请重新读取并确认主动作未被其他模板占用。"
+          ? "模板或主动作已更新，请重新读取并核对控件映射。"
           : "名称、授权或内容有变化，请检查名称并重新读取。";
     } else if (status >= 400 && status < 500) {
       note.value = "无法提交，请核对名称、组件及引用内容。";
@@ -759,16 +751,6 @@ function restore() {
         </template>
       </InfoCard>
       <p
-        v-if="needsTemplate"
-        role="status"
-      >
-        此动作含页面控件，请先新建模板，选择此动作并保存模板草稿，再返回编辑。
-        也可从原模板另存，系统会自动复制主动作及其依赖。
-      </p>
-      <p v-if="flow?.kind === 'sub_action' && linked.length && controls && !Object.keys(controls).length">
-        引用方没有共同可定位的控件。需要操作页面时，请将定位步骤放在对应的主动作中。
-      </p>
-      <p
         v-if="busy"
         role="status"
       >
@@ -820,8 +802,6 @@ function restore() {
       :read-only="!editable || locked"
       :can-open="!!record && !locked"
       :actions="bindings.mainActions"
-      :occupied="bindings.occupied"
-      :template-id="record?.id"
       @reload="refreshCatalog"
       @update:model-value="draft=$event"
       @create="createAction"

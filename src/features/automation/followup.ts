@@ -12,6 +12,7 @@ export function followupTemplate(name: string): Template {
     mainAction: null,
     purpose: "customer_followup",
     workbenchOrder: ["contact"],
+    requireFilled: ["submit"],
     components: [
       { id: "contact", type: "contact", label: "打开会话" },
       {
@@ -169,6 +170,9 @@ export function followupIssue(
   if (bindings.length !== buttons.length)
     return "存在未关联按钮的接口，请重新选择。";
   if (submit.length !== 1) return "需且仅需一个提交并完成按钮。";
+  const notes = bindings.find(b => b.button === submit[0])?.inputs.notes;
+  if (template.mainAction && template.components.some(c => c.required && c.id + ".value" !== notes))
+    return "当前主动作只能填写跟进内容，请将其他字段设为选填。";
   return "";
 }
 export function submissionButton(template: Template) {
@@ -187,6 +191,10 @@ export function referencesTo(template: Template, id: string) {
   );
 }
 export function unbind(template: Template, id: string) {
+  if (template.requireFilled) {
+    template.requireFilled = template.requireFilled.filter(key => key !== id);
+    if (!template.requireFilled.length) delete template.requireFilled;
+  }
   template.bindings = template.bindings?.filter((b) => b.button !== id) ?? [];
 }
 export function removeReferences(template: Template, id: string) {

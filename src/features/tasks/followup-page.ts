@@ -36,6 +36,7 @@ function collect(form: Form, buttonId: string, fields: Fields) {
   const button = form.buttons.find((b) => b.button === buttonId);
   const automatic = form.mode === "automatic";
   if (!button || (automatic && !button.completes)) return;
+  if (automatic && form.components.some(item => item.required && !button.sources.includes(item.id + ".value"))) return;
   const values: Command["values"] = Object.create(null);
   for (const source of button.sources) {
     const dot = source.lastIndexOf(".");

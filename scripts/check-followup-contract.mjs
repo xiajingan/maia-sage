@@ -42,9 +42,9 @@ app.setErrorHandler((error, req, reply) => {
 const origin = "https://ui.invalid";
 const definition = { ...followupTemplate(), mode: "manual", mainAction: null };
 definition.components.push(
-  { id: "customer", type: "contact", version: 1, label: "联系客户" },
   { id: "reply", type: "text", version: 1, label: "填入问候", content: "您好，方便通话吗？" },
 );
+definition.requireFilled = ["submit"];
 definition.sidebarOrder = definition.components.map(c => c.id).reverse();
 const item = {
   taskId: "901",
@@ -57,6 +57,7 @@ const item = {
   recipientRef: "customer-a",
   enabled: true,
   template: {
+    completion: { button:"submit", receipt:"followup.submitted" },
     templateId: "34",
     templateVersion: 1,
     manifestDigest: "b".repeat(64),
@@ -169,7 +170,8 @@ const account = createWecomAccountService({
   device: { context: async () => ({ connection: "offline" }) },
   takeIngress: async () => true,
   authorizationUrl: (state) => origin + "/?state=" + state,
-  executions: async () => ({ displayItem: item }),
+  executions: async (_,scope) => ({ displayItem: scope.recipientRef === item.recipientRef ? item :
+    { ...item, enabled:false, reason:"wrong_host" } }),
   followups: {
     read: async () => draft,
     invoke: async (scope, body, expiresAt) => {
@@ -289,15 +291,17 @@ try {
   const firstView = await desk.current();
   assert(firstView.hostConfig);
   const first = firstView.currentForm;
-  assert.deepEqual(first.components, definition.components);
-  assert(first.enabled);
+  assert.deepEqual(first.components.map(c => c.type), ["contact"]);
+  assert(!first.enabled);
   assert.equal(first.mode, "manual");
   const values = {
     notes: { value: "本次沟通后续安排" },
     follow: { checked: false },
   };
   const save = { buttonId: "save", values };
-  const saved = await desk.invoke(first, save);
+  const matched = (await side.current(item.recipientRef)).currentForm;
+  assert(matched.buttons.find(b => b.completes).requireFilled);
+  const saved = await side.invoke(matched, {...save, sidebarRecipient:item.recipientRef});
   assert(Check(InvocationResultSchema, saved.data));
   const pending = await side.current();
   assert(pending.hostConfig);
@@ -306,9 +310,15 @@ try {
   const wrong = await side.current("customer-b");
   assert(!wrong.currentForm.enabled);
   assert.deepEqual(wrong.currentForm.values, {});
+  assert.deepEqual(wrong.currentForm.buttons, []);
+  assert.deepEqual(wrong.currentForm.components.map(c => c.id),definition.components.map(c => c.id));
+  assert(!wrong.currentForm.components.some(c => c.content));
+  item.template.targetOnly = ["follow"];
+  assert(!(await side.current("customer-b")).currentForm.components.some(c => c.id === "follow"));
+  delete item.template.targetOnly;
   const next = (await side.current(item.recipientRef)).currentForm;
   assert(next.enabled);
-  assert.deepEqual(next.components, definition.components.toReversed());
+  assert.deepEqual(next.components, definition.components);
   assert.deepEqual(next.values, values);
   const submit = {
     buttonId: "submit",
@@ -339,7 +349,7 @@ try {
   const ok = await side.invoke(next, submit);
   assert(Check(InvocationResultSchema, ok.data));
   assert.equal(ok.data.receipt, "followup.submitted");
-  assert.deepEqual(writes, ["workbench", "sidebar"]);
+  assert.deepEqual(writes, ["sidebar", "sidebar"]);
   const malformed = await desk.invoke((await desk.current()).currentForm, {
     ...save,
     values: { notes: values.notes, follow: { checked: "false" } },
@@ -349,10 +359,10 @@ try {
   for (const source of ["content", "label"]) {
     for (const binding of definition.bindings)
       binding.inputs = { notes: "reply." + source };
-    const fixed = (await desk.current()).currentForm;
+    const fixed = (await side.current(item.recipientRef)).currentForm;
     assert.deepEqual(fixed.values, {});
     assert.deepEqual(fixed.buttons.map(button => button.sources), [[], []]);
-    const response = await desk.invoke(fixed, { buttonId: "submit", values: {} });
+    const response = await side.invoke(fixed, { sidebarRecipient:item.recipientRef, buttonId: "submit", values: {} });
     assert.equal(response.data?.receipt, "followup.submitted");
     assert.equal(draft.notes, definition.components.at(-1)[source]);
     assert.equal(draft.needsFollowUp, false);

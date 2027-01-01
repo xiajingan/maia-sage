@@ -86,7 +86,7 @@ function changeAction(select: globalThis.HTMLSelectElement) {
     )
   )
     return;
-  unbind(template, item.id);
+  template.bindings = template.bindings?.filter(b => b.button !== item.id) ?? [];
   item.action = "invoke";
   template.bindings?.push({
     button: item.id,

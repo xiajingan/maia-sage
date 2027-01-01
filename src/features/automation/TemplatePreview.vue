@@ -33,7 +33,8 @@ const workbench = computed(() =>
   pageComponents(props.template.components, props.template.workbenchOrder),
 );
 const items = computed(() =>
-  scenario.value === "工作台" ? workbench.value : sidebar.value,
+  scenario.value === "工作台" ? workbench.value :
+    scenario.value === "客户不符" ? sidebar.value.filter(c => !props.template.targetOnly?.includes(c.id)) : sidebar.value,
 );
 const automaticInput = computed(
   () =>
@@ -76,7 +77,10 @@ function simulate(button: string, values: Map<string, string | boolean>) {
     (done ? value.trim() : value || "空白草稿") +
     " · 需要后续跟进 " +
     checked;
-  if (done) index.value++;
+  if (done) {
+    index.value++;
+    if (index.value < 2) scenario.value = "客户不符";
+  }
 }
 const actor = ref("本人");
 const phase = ref<"contact" | "text" | "report" | "timeout">("contact");
@@ -190,17 +194,7 @@ function advance() {
           :name="template.name"
           :host="scenario"
         >
-          <p v-if="scenario === '客户不符'">
-            <button
-              v-for="entry in sidebar.filter(item => item.type === 'contact')"
-              :key="entry.id"
-              @click="scenario = '侧边栏'"
-            >
-              {{ entry.label }} · 林晓
-            </button>
-            请进入对应客户的侧边栏。
-          </p>
-          <p v-else-if="scenario === '失去权限'">
+          <p v-if="scenario === '失去权限'">
             请重新验证账号权限。
           </p>
           <AutomaticFollowup
@@ -223,13 +217,15 @@ function advance() {
               :items="items"
               manual
               :completion="submissionButton(template)"
+              :require-filled="template.requireFilled"
+              :disabled="scenario === '客户不符'"
               @invoke="simulate"
             >
               <template #contact="{ item }">
                 <button
                   type="button"
                   class="mobile-target"
-                  :disabled="scenario !== '工作台'"
+                  :disabled="scenario === '侧边栏'"
                   @click="scenario = '侧边栏'; output = '已进入目标会话'"
                 >
                   <strong>{{ index ? "周宁" : "林晓" }}</strong><span>{{ item.label }}</span>
@@ -237,7 +233,7 @@ function advance() {
               </template>
               <template #text="{ item }">
                 <p class="mobile-message">
-                  {{ item.content }}
+                  {{ scenario === "客户不符" ? "" : item.content }}
                 </p>
                 <button
                   type="button"

@@ -27,6 +27,10 @@ async function primeVueOptions() {
   return { primeVue, options: { theme: maiaTheme, csp: styleCsp } };
 }
 async function boot() {
+  // The WeCom SDK signs the exact sidebar document path. Normalize in place
+  // before creating a page session, including OAuth returns.
+  if (location.pathname === "/account/exec")
+    history.replaceState(history.state, "", taskExecutionPath + location.search + location.hash);
   const taskPath = location.pathname === taskExecutionPath ? taskExecutionPath :
     location.pathname === legacyTaskExecutionPath ? legacyTaskExecutionPath : undefined;
   const mobile = location.pathname === wecomAccountPath || taskPath !== undefined;

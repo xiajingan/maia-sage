@@ -13,7 +13,6 @@ defineEmits<{ submit: [] }>();
 const notes = defineModel<string>({ default: "" });
 </script>
 <template>
-  <p>Celt 自动填写示例内容并提交，不读取聊天记录。</p>
   <template
     v-for="item in items"
     :key="item.id"
@@ -39,7 +38,7 @@ const notes = defineModel<string>({ default: "" });
       class="local-action primary mobile-primary"
       type="button"
       aria-label="自动提交跟进记录"
-      :disabled="disabled || !input || !notes.startsWith('【自动测试】')"
+      :disabled="disabled || !input || !notes.startsWith('【自动测试】') || items.some(c => c.required && c.id !== input)"
       @click="$emit('submit')"
     >
       {{ item.label }}

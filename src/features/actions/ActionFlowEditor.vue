@@ -67,7 +67,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ fragment: [id: string] }>();
 const flow = defineModel<Flow>({ required: true });
-const labels = computed(() => props.controls ?? controlLabels(flow.value, []));
+const labels = computed(() => props.controls ?? controlLabels(flow.value));
 const catalog = computed(() => publicOperations(props.operations));
 const narrowScreen = globalThis.matchMedia?.("(max-width: 68rem)");
 const narrow = ref(!!narrowScreen?.matches);

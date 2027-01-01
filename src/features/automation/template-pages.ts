@@ -1,46 +1,26 @@
 import type { Template } from "../../api/automation";
 
-// Components are shared. Only a deliberate sidebar reordering overrides workbench order.
-export function pageComponents<T extends { id: string }>(
-  components: T[],
-  sidebarOrder?: string[],
-): T[] {
-  if (!sidebarOrder) return components;
-  const byId = new Map(components.map((item) => [item.id, item]));
-  const sorted: T[] = [];
-  for (const id of sidebarOrder) {
-    const item = byId.get(id);
-    if (!item) return components;
-    sorted.push(item);
-    byId.delete(id);
-  }
-  return sorted;
+// Host membership never changes the relative order of the page.
+export function pageComponents<T extends { id: string }>(components: T[], ids?: string[]): T[] {
+  if (!ids) return components;
+  const selected = new Set(ids);
+  const items = components.filter(item => selected.has(item.id));
+  return selected.size === ids.length && items.length === ids.length ? items : components;
 }
-
-export function setSidebarOrder(
-  template: Template,
-  items: Template["components"],
-) {
-  if (items.length === template.components.length && items.every((item, i) => item.id === template.components[i]?.id)) {
-    delete template.sidebarOrder;
-  } else {
-    template.sidebarOrder = items.map((item) => item.id);
-  }
-}
-
-export function moveComponent(
-  template: Template,
-  sidebar: boolean,
-  from: number,
-  to: number,
-) {
-  const items = sidebar
-    ? pageComponents(template.components, template.sidebarOrder).slice()
-    : pageComponents(template.components, template.workbenchOrder);
+export function moveComponent(template: Template, from: number, to: number) {
+  const items = template.components;
   const item = items[from];
   if (!item || !items[to] || from === to) return;
   items.splice(from, 1);
   items.splice(to, 0, item);
-  if (sidebar) setSidebarOrder(template, items);
-  else if (template.workbenchOrder) template.workbenchOrder = items.map(c => c.id);
+  for (const key of ["workbenchOrder", "sidebarOrder"] as const)
+    if (template[key]) template[key] = pageComponents(items, template[key]).map(c => c.id);
+}
+type Rule = "workbenchOrder" | "sidebarOrder" | "targetOnly" | "requireFilled";
+export function membership(template: Template, key: Rule, id: string, include: boolean) {
+  const host = key === "workbenchOrder" || key === "sidebarOrder";
+  const values = template.components.map(c => c.id)
+    .filter(item => item === id ? include : (template[key]?.includes(item) ?? host));
+  if (values.length === (host ? template.components.length : 0)) delete template[key];
+  else template[key] = values;
 }

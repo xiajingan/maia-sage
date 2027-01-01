@@ -78,7 +78,7 @@ export function useActionFlow(
   operations: () => Operation[],
   resources: () => Resource[],
   fragments: () => Action[] = () => [],
-  controls: () => Record<string, string> = () => controlLabels(flow.value, []),
+  controls: () => Record<string, string> = () => controlLabels(flow.value),
 ) {
   function operation(type: string) {
     const op = operations().find(

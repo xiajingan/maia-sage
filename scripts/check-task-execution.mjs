@@ -188,7 +188,8 @@ try {
               ? { ...currentForm, components: currentForm.components.toReversed() }
               : {
                   ...currentForm, enabled: false, waitingReason: "wrong_host",
-                  components: currentForm.components.filter(c => c.type === "contact" || c.type === "info"),
+                  components: sidebar ? currentForm.components.map(item => ({ ...item, content:undefined }))
+                    : currentForm.components.filter(c => c.type === "contact" || c.type === "info"),
                   buttons: [], recordRevision: 0, values: {},
                 };
             if (scoped.executionId === "903") await new Promise(resolve => globalThis.setTimeout(resolve, 1850));
@@ -242,7 +243,7 @@ try {
         default: throw new Error("Unexpected API " + url.pathname);
       }
     }
-    const asset = assets.get(["/account", "/task-execution", "/account/exec/"].includes(url.pathname) ? "/index.html" : url.pathname);
+    const asset = assets.get(["/account", "/task-execution", "/account/exec", "/account/exec/"].includes(url.pathname) ? "/index.html" : url.pathname);
     if (!asset) return route.fulfill({ status: 404 });
     if (asset.type === "chunk") { bundleRequests++; requestedScripts.add(asset); }
     return asset.type === "chunk"
@@ -250,7 +251,7 @@ try {
       : route.fulfill({ contentType: asset.fileName.endsWith(".css") ? "text/css" : "text/html", body: asset.source });
   });
   const button = name => page.getByRole("button", { name, exact: true });
-  const refresh = button("刷新当前任务");
+  const resume = doc => doc.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
   const originalTask = task;
   task = null;
   await page.goto(`${origin}/account?code=synthetic&state=${state}`);
@@ -280,7 +281,7 @@ try {
   await page.evaluate(() => { globalThis.accountDocument = true; });
   const open = button("打开任务会话：林晓（执行 701）");
   const sidebar = await browserContext.newPage();
-  await sidebar.goto(`${origin}/account/exec/?code=synthetic&state=${state}`);
+  await sidebar.goto(`${origin}/account/exec?code=synthetic&state=${state}`);
   await expect(sidebar.getByRole("heading", { name: "账号管理" })).toBeVisible();
   assert.deepEqual(executionPages, ["/account", "/account/exec/"]);
   task = originalTask;
@@ -416,7 +417,7 @@ try {
     assert.equal(authorizations.length, before + 1);
   }
   task = { ...task, ...contact, stage: "preparing", step: "none" };
-  await refresh.click();
+  await resume(page);
   await expect(page.getByRole("status").filter({ hasText: "本轮打开会话入口暂不可用" })).toBeVisible();
   await expect(fill).toHaveCount(0);
   assert.equal(launches.length, 1);
@@ -445,7 +446,7 @@ try {
   await expect(page.getByRole("status").filter({ hasText: "当前单聊与任务客户不一致。" })).toBeVisible();
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), []);
   assert.equal(confirmations.length, 1);
-  await refresh.click();
+  await resume(page);
   await expect(fill).toHaveCount(0);
   await expect(page.locator("[data-anchor]")).toHaveCount(0);
   const manual = page.getByRole("button", { name: "填入聊天输入框", exact: true });
@@ -470,20 +471,20 @@ try {
   ]);
   assert.equal(executionPages.length, readyReads + 1, "confirmation refreshes the next task");
   assert.deepEqual(await page.evaluate(() => globalThis.sdkWrites), [task.text]);
-  await refresh.click();
+  await resume(page);
   await expect(nextFill).toHaveCount(0);
   await expect(completed).toBeVisible();
   await expect(manual).toHaveCount(0);
   await expect(page.locator("[data-anchor]")).toHaveCount(0);
   assert.equal(confirmations.length, 2);
   status = 503;
-  await refresh.click();
+  await resume(page);
   await expect(page.getByRole("alert")).toHaveText("暂时无法核实当前任务。");
   await expect(page.getByRole("heading", { name: "账号管理" })).toHaveCount(0);
   await expect(page.locator(".mobile-task")).toHaveCount(0);
   status = 200;
   task = null;
-  await refresh.click();
+  await resume(page);
   await expect(page.getByRole("heading", { name: "账号管理" })).toBeVisible();
   await expect(page.locator(".mobile-task")).toHaveCount(0);
   await page.goto(origin + "/account/exec/");
@@ -514,7 +515,7 @@ try {
   await expect.poll(() => confirmations.length).toBe(3);
   assert.equal(launches.filter(l=>l.executionId==="702").length,1);
   assert.equal(confirmations.at(-1).step, "open_chat");
-  await refresh.click();
+  await resume(page);
   await expect(sidebarOpen).toHaveCount(0);
   assert.equal(launches.length, 4);
   assert.equal(page.url(), sidebarURL);
@@ -523,7 +524,7 @@ try {
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), []);
   task = { ...task, ...message, viewRevision: task.viewRevision + 1, stage: "running", step: "sidebar_draft" };
   await page.evaluate(() => { globalThis.customer = "customer-a"; });
-  await refresh.click();
+  await resume(page);
   await button("填入聊天输入框（执行 702）").click();
   await expect.poll(() => confirmations.length).toBe(4);
   await expect(completed).toBeVisible();
@@ -536,11 +537,11 @@ try {
   // A host refusal after dispatch must not trigger a second open or an acknowledgement.
   task = { ...task, ...contact, executionId: "705", stage: "preparing", step: "open_chat" };
   await page.evaluate(() => { globalThis.rejectOpen = true; });
-  await refresh.click();
+  await resume(page);
   const denied = button("打开任务会话：周宁（执行 705）");
   await denied.click();
   await expect(page.getByRole("status").filter({ hasText: "本次操作结果待核实" })).toBeVisible();
-  await refresh.click();
+  await resume(page);
   await expect(denied).toHaveCount(0);
   assert.equal(launches.filter(l => l.executionId === "705").length, 1);
   assert.equal(confirmations.length, 4);
@@ -564,7 +565,7 @@ try {
   status = 403;
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
   await expect(page.getByRole("alert")).toContainText("企微认证已失效");
-  await expect(refresh).toHaveCount(0);
+  await expect(button("刷新当前任务")).toHaveCount(0);
   assert.equal(await page.evaluate(key => sessionStorage.getItem(key), sessionKey), null);
   reported = false;
   const expiredCount = authorizations.length;
@@ -689,16 +690,24 @@ try {
   async function contactOnly(doc, who, id) {
     const card = doc.getByRole("article", {name:"客户跟进记录"});
     await expect(openContact(doc, who, id)).toBeEnabled({timeout: 9000});
-    await expect(card.getByRole("button")).toHaveCount(1);
+    await expect(card.getByRole("button").filter({visible:true}).and(doc.locator(":enabled"))).toHaveCount(1);
     await expect(card).toContainText(/本轮计划.*填写回访.*打开客户会话.*核对进度.*执行中/s);
     await expect(card).not.toContainText(/任务示例|执行账号|当前客户|自动填写|本人填写/);
-    await expect(card.getByRole("textbox")).toHaveCount(0);
-    await expect(card.getByRole("checkbox")).toHaveCount(0);
+    if (doc === peer) {
+      await expect(card.getByRole("textbox")).toBeDisabled();
+      await expect(card.getByRole("textbox")).toHaveValue("");
+      await expect(card.getByRole("checkbox")).toBeDisabled();
+      await expect(peerButton("保存草稿")).toBeDisabled();
+      await expect(peerButton("提交并完成")).toBeDisabled();
+    } else {
+      await expect(card.getByRole("textbox")).toHaveCount(0);
+      await expect(card.getByRole("checkbox")).toHaveCount(0);
+    }
     await expect(card).not.toContainText("您好，方便聊两句吗？");
   }
   async function showSidebar(customer) {
     await peer.evaluate(value => { globalThis.customer = value; }, customer);
-    await peerButton("刷新当前任务").click();
+    await resume(peer);
   }
   // Both the workbench and unrelated chat C may open A, without receiving A's record.
   for (const doc of docs) {
@@ -742,7 +751,7 @@ try {
   assert.equal(formCalls.at(-1).values.notes.value, "更新回访时间");
   assert.equal(new Set(formCalls.map(call => call.requestId)).size, 2);
 
-  // A's sidebar must offer only contact B until the chat switches to B.
+  // The next form stays blank and locked until the chat matches B.
   rendered.clear();
   currentForm = automaticForm;
   for (const doc of docs) await contactOnly(doc, "客户乙", "903");
@@ -787,7 +796,7 @@ try {
   currentForm = {...automaticForm, mode:"manual", executionId:"904",
     components: automaticForm.components.filter(c => ["target", "message", "submit"].includes(c.id)),
     buttons:[{button:"submit",sources:[],completes:true}]};
-  await peerButton("刷新当前任务").click();
+  await resume(peer);
   await peerButton("提交并完成").click();
   await expect(idle(peer)).toBeVisible({timeout:6500});
   assert.equal(formCalls.at(-1).executionId, "904");
