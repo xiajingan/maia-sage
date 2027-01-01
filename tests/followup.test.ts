@@ -198,6 +198,65 @@ const form: Form = {
     completes: button === "submit",
   })),
 };
+test("完成只取已确认回执，旧轮询不恢复 A，收到 B 直接转准备中", async () => {
+  const { page, state, invoke, read } = setup();
+  const currentForm: Form = {
+    ...form,
+    components: [
+      ...form.components.map(c => c.id === "save" ? {...c, phases: ["running"] as ["running"]} : c),
+      { id:"early", type:"info", version:1, label:"请选择联系人", field:"execution_phase", phases:["preparing"] },
+      { id:"live", type:"info", version:1, label:"填写阶段", field:"execution_phase" },
+      { id:"done", type:"info", version:1, label:"回执确认", field:"execution_phase", phases:["completed"] },
+    ],
+  };
+  const view = { account, currentTask:null, currentForm };
+  read.mockResolvedValue(view);
+  await page.refresh();
+  const render = () => renderToString(h(TaskExecutionPage,{page}));
+  expect(await render()).toContain("填写阶段");
+  state.fields.value.set("notes","A 的文字");
+  invoke.mockResolvedValueOnce({ recordRevision:1, receipt:"followup.submitted" });
+  await state.submit("submit");
+  await page.refresh();
+  const done = await render();
+  expect(done).toContain("回执确认");
+  expect(done).not.toMatch(/填写阶段|textarea|提交并完成|A 的文字/);
+  read.mockResolvedValue({...view,currentForm:{...currentForm,executionId:"102",recipient:"客户B",recipientRef:"b",enabled:false,buttons:[],waitingReason:"wrong_host"}});
+  await page.refresh();
+  const waiting = await render();
+  expect(waiting).toContain("请选择联系人");
+  expect(waiting).toContain("准备中");
+  expect(waiting).not.toMatch(/A 的文字|填写阶段|回执确认|保存草稿/);
+  expect(waiting).toContain("textarea");
+  read.mockResolvedValue({account,currentTask:null});
+  await page.refresh();
+  expect(page.phase.value).toBe("idle");
+  expect(state.form.value).toBeUndefined();
+  page.dispose();
+});
+test("侧栏核对新客户期间立即展示无授权的准备中视图", async () => {
+  const {page, state, read, inspect} = setup(true);
+  const view = {account, currentTask:null, currentForm:form, hostConfig:config};
+  read.mockResolvedValue(view);
+  await page.refresh();
+  state.fields.value.set("notes","客户 A 的输入");
+  let release!: (host: string) => void;
+  const inspection = new Promise<string>(resolve => { release = resolve; });
+  inspect.mockReturnValueOnce(inspection);
+  read.mockResolvedValue({...view, currentForm:{...form, executionId:"102", recipient:"客户B", recipientRef:"b",
+    values:{notes:{value:"已保存的 B 内容"}}}});
+  const update = page.refresh();
+  await vi.waitFor(() => expect(state.form.value?.executionId).toBe("102"));
+  const html = await renderToString(h(TaskExecutionPage,{page}));
+  expect(html).toContain("客户B");
+  expect(html).not.toMatch(/客户 A 的输入|已保存的 B 内容/);
+  expect(state.form.value).toMatchObject({enabled:false,buttons:[],values:{},csrfToken:""});
+  expect(state.locked.value).toBe(true);
+  release("sidebar");
+  await update;
+  expect(state.fields.value.get("notes")).toBe("已保存的 B 内容");
+  page.dispose();
+});
 function setup(sidebar = false) {
   vi.useFakeTimers();
   const read = vi

@@ -207,6 +207,15 @@ export function createTaskExecutionPage(
         if (followup.form.value && !sameForm(followup.form.value, currentForm))
           followup.clear();
         if (adapter.sidebar) {
+          // Mount only the new target while the host and the scoped read are pending.
+          if (!followup.form.value) {
+            followup.receive({
+              ...currentForm, enabled: false, values: {}, buttons: [], csrfToken: "",
+              components: currentForm.components.map(item => ({ ...item, content: undefined })),
+              waitingReason: "wrong_host",
+            });
+            phase.value = "form";
+          }
           const config = view.hostConfig;
           const host =
             config &&
@@ -282,6 +291,10 @@ export function createTaskExecutionPage(
         adapter.inspect
       ) {
         ready.value = false;
+        if (!task.value) {
+          task.value = { ...first, step: "none", text: "" };
+          phase.value = "active";
+        }
         const host = await adapter.inspect(
           view.hostConfig,
           signal,

@@ -2,12 +2,14 @@
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
 import { computed, ref } from "vue";
-import { submissionButton } from "./followup";
+import { inPhase, type ExecutionPhase } from "./execution-phase";
+import ExecutionStatePicker from "./ExecutionStatePicker.vue";
+import TemplateInfo from "./TemplateInfo.vue";
+import FollowupPreview from "./FollowupPreview.vue";
 import TemplateDevice from "./TemplateDevice.vue";
 import { pageComponents } from "./template-pages";
 import { isBindingTemplate } from "./definition";
 import BindingCodeForm from "../terminals/BindingCodeForm.vue";
-import AutomaticFollowup from "./AutomaticFollowup.vue";
 import TemplateFields from "./TemplateFields.vue";
 import TemplateSample from "./TemplateSample.vue";
 import Dialog from "../../ui/Dialog.vue";
@@ -32,78 +34,40 @@ const sidebar = computed(() =>
 const workbench = computed(() =>
   pageComponents(props.template.components, props.template.workbenchOrder),
 );
-const items = computed(() =>
-  scenario.value === "工作台" ? workbench.value :
-    scenario.value === "客户不符" ? sidebar.value.filter(c => !props.template.targetOnly?.includes(c.id)) : sidebar.value,
-);
-const automaticInput = computed(
-  () =>
-    props.template.bindings
-      ?.find((b) => b.button === submissionButton(props.template))
-      ?.inputs.notes.split(".")[0],
-);
-const output = ref("");
-const index = ref(0);
-function resetFollowup(value: string) {
-  scenario.value = value;
-  index.value = 0;
-  output.value = "";
-  run.value++;
-}
-function simulate(button: string, values: Map<string, string | boolean>) {
-  const binding = props.template.bindings?.find((b) => b.button === button);
-  if (!binding) return;
-  const [id, key] = binding.inputs.notes.split(".");
-  const item = props.template.components.find((c) => c.id === id);
-  const value =
-    key === "label"
-      ? item?.label
-      : key === "content"
-        ? item?.content
-        : (values.get(id!) ?? "");
-  const done = submissionButton(props.template) === button;
-  const checked =
-    !!binding.inputs.needsFollowUp &&
-    values.get(binding.inputs.needsFollowUp.split(".")[0]!) === true;
-  if (typeof value !== "string" || (done && !value.trim())) {
-    output.value = "请填写跟进内容。";
-    return;
-  }
-  output.value =
-    (done
-      ? "模拟提交成功 · followup.submitted"
-      : "模拟保存成功 · followup.saved") +
-    " · " +
-    (done ? value.trim() : value || "空白草稿") +
-    " · 需要后续跟进 " +
-    checked;
-  if (done) {
-    index.value++;
-    if (index.value < 2) scenario.value = "客户不符";
-  }
-}
+const state = ref<ExecutionPhase | "idle">("preparing");
 const actor = ref("本人");
 const phase = ref<"contact" | "text" | "report" | "timeout">("contact");
 const results = ref<string[]>([]);
-const inactive = computed(() =>
-  phase.value === "contact" ? "text" : "contact",
-);
+const previewHost = computed(() => phase.value === "contact" ? "工作台" : "侧边栏");
+const canFill = computed(() => phase.value === "text" && state.value === "running");
 const target = computed(() => (results.value.length ? "B" : "A"));
-const component = computed(() =>
-  props.template.components.find((c) => c.type === phase.value),
-);
+const visibleItems = computed(() => {
+  const value = state.value;
+  if (value === "idle") return [];
+  const hostItems = phase.value === "text" ? sidebar.value : workbench.value;
+  return hostItems.filter(c => inPhase(c, value) && (c.type !== "text" || value === "running"));
+});
+function changeState(next: typeof state.value) {
+  state.value = next;
+  run.value++;
+}
 function start(mode: string) {
   run.value++;
   actor.value = mode;
+  state.value = "preparing";
   phase.value = "contact";
   results.value = [];
 }
 function settle(result: string) {
   results.value.push(result);
+  state.value = "preparing";
   phase.value = "contact";
 }
 function advance() {
-  if (phase.value === "contact") phase.value = "text";
+  if (!canFill.value) {
+    phase.value = "text";
+    changeState("running");
+  }
   else if (actor.value === "Celt") phase.value = "report";
   else settle("未知");
 }
@@ -163,100 +127,19 @@ function advance() {
             :key="run"
             v-model="code"
             :busy="false"
-            :components="items"
+            :components="scenario === '工作台' ? workbench : sidebar"
             :relogin="bindingMode === '重新核验'"
             @submit="confirmed = true"
           />
         </TemplateDevice>
       </section>
     </div>
-    <section
+    <FollowupPreview
       v-else-if="template.purpose === 'customer_followup'"
-      class="asset-panel"
-    >
-      <small>仅使用示例客户。不会写入真实记录。</small>
-      <div class="actions">
-        <button
-          v-for="mode in ['工作台', '侧边栏', '客户不符', '失去权限', ...(template.mainAction ? ['Celt'] : [])]"
-          :key="mode"
-          :aria-pressed="scenario === mode"
-          @click="resetFollowup(mode)"
-        >
-          {{ mode }}
-        </button>
-        <button @click="resetFollowup(scenario)">
-          重新开始
-        </button>
-      </div>
-      <h2>{{ template.name }} · 已提交 {{ index }} / 2</h2>
-      <div class="asset-panel preview">
-        <TemplateDevice
-          :name="template.name"
-          :host="scenario"
-        >
-          <p v-if="scenario === '失去权限'">
-            请重新验证账号权限。
-          </p>
-          <AutomaticFollowup
-            v-else-if="scenario === 'Celt' && template.mainAction"
-            model-value="【自动测试】示例跟进"
-            :items="sidebar"
-            :input="automaticInput"
-            :completion="submissionButton(template)"
-            disabled
-          />
-          <p v-else-if="scenario === 'Celt'">
-            仅允许本人填写，不能自动提交。
-          </p>
-          <p v-else-if="index === 2">
-            所有客户已提交。
-          </p>
-          <template v-else>
-            <TemplateFields
-              :key="run + '-' + index"
-              :items="items"
-              manual
-              :completion="submissionButton(template)"
-              :require-filled="template.requireFilled"
-              :disabled="scenario === '客户不符'"
-              @invoke="simulate"
-            >
-              <template #contact="{ item }">
-                <button
-                  type="button"
-                  class="mobile-target"
-                  :disabled="scenario === '侧边栏'"
-                  @click="scenario = '侧边栏'; output = '已进入目标会话'"
-                >
-                  <strong>{{ index ? "周宁" : "林晓" }}</strong><span>{{ item.label }}</span>
-                </button>
-              </template>
-              <template #text="{ item }">
-                <p class="mobile-message">
-                  {{ scenario === "客户不符" ? "" : item.content }}
-                </p>
-                <button
-                  type="button"
-                  class="mobile-target"
-                  :disabled="scenario !== '侧边栏'"
-                  @click="output = '模拟填入聊天输入框，不发送消息'"
-                >
-                  {{ item.label }}
-                </button>
-                <small class="mobile-label">{{
-                  scenario === "侧边栏"
-                    ? "仅填入，不发送。"
-                    : "请到目标客户侧边栏填入。"
-                }}</small>
-              </template>
-            </TemplateFields>
-          </template>
-        </TemplateDevice>
-      </div>
-      <p role="status">
-        {{ output }}
-      </p>
-    </section>
+      :template="template"
+      :workbench="workbench"
+      :sidebar="sidebar"
+    />
     <div
       v-else
       class="asset-panel"
@@ -299,42 +182,71 @@ function advance() {
           </div>
         </template>
         <template v-else>
-          <small>{{ phase === "contact" ? "工作台" : "侧边栏" }} · 模拟目标
-            {{ target }}</small>
+          <ExecutionStatePicker
+            :model-value="state"
+            :sidebar="phase === 'text'"
+            @update:model-value="changeState"
+          />
+          <small v-if="state !== 'idle'">{{ previewHost }} · 模拟目标 {{ target }}</small>
           <TemplateDevice
             :name="template.name"
-            :host="phase === 'contact' ? '工作台' : '侧边栏'"
+            :host="previewHost"
           >
+            <p v-if="state === 'idle'">
+              暂无执行项
+            </p>
+            <p v-else-if="state === 'completed' && !visibleItems.length">
+              已完成
+            </p>
             <TemplateFields
+              v-else
               :key="run + target + phase"
-              :items="phase === 'text' ? sidebar : workbench"
+              :items="visibleItems"
+              :disabled="phase === 'text' && !canFill"
             >
-              <template #[inactive]>
+              <template #info="{ item }">
+                <TemplateInfo
+                  :phase="state"
+                  :item="item"
+                  :value="item.field === 'customer' ? (target === 'B' ? '周宁' : '林晓') : undefined"
+                />
+              </template>
+              <template #contact="{ item }">
                 <p
-                  v-if="phase === 'contact'"
-                  class="mobile-label"
-                >
-                  待发送正文 · 进入目标客户的侧边栏后可填入。
-                </p>
-                <p
-                  v-else
+                  v-if="canFill"
                   class="mobile-target"
                 >
                   <strong>{{ target === "B" ? "周宁" : "林晓" }}</strong>
                 </p>
-              </template>
-              <template #[phase]>
                 <TemplateSample
-                  v-if="component"
-                  :item="component"
+                  v-else
+                  :item="item"
                   :target="target"
                   simulated
                   @click="advance"
                 />
               </template>
+              <template #text="{ item }">
+                <TemplateSample
+                  v-if="canFill"
+                  :item="item"
+                  :target="target"
+                  simulated
+                  @click="advance"
+                />
+                <p
+                  v-else
+                  class="mobile-label"
+                >
+                  进入目标客户的侧栏后可填入。
+                </p>
+              </template>
             </TemplateFields>
           </TemplateDevice>
-          <button @click="phase = 'timeout'">
+          <button
+            v-if="state !== 'idle' && state !== 'completed'"
+            @click="phase = 'timeout'"
+          >
             模拟超时
           </button>
         </template>

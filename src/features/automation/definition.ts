@@ -1,4 +1,5 @@
-import { pageComponents } from "./template-pages";
+import { membership, pageComponents } from "./template-pages";
+import { inPhase, phaseNames, type ExecutionPhase } from "./execution-phase";
 import { followupIssue } from "./followup";
 import type {
   Asset,
@@ -49,6 +50,32 @@ export function publicationLabel(asset: Asset) {
   return "已发布";
 }
 
+type Item = Template["components"][number];
+
+export function canConfigurePhases(template: Template, item: Item) {
+  return !isBindingTemplate(template) && (
+    item.type === "info" ||
+    (template.purpose === "customer_followup" && item.type !== "contact")
+  );
+}
+
+function phaseIssue(template: Template, item: Item, phases: ExecutionPhase[]) {
+  if (!canConfigurePhases(template, item)) return "此组件不能设置显示阶段。";
+  if (!phases.length || phases.some(key => !Object.hasOwn(phaseNames, key)))
+    return "请至少选择一个有效的显示阶段。";
+  if (new Set(phases).size !== phases.length) return "显示阶段不能重复。";
+  if (item.type !== "info" && (phases.at(-1) !== "running" || phases.includes("completed")))
+    return "跟进表单必须在执行中显示，已完成时不可显示。";
+  return "";
+}
+
+export function setDisplayPhases(template: Template, item: Item, phases: ExecutionPhase[]) {
+  if (phaseIssue(template, item, phases)) return;
+  if (template.targetOnly?.includes(item.id))
+    membership(template, "targetOnly", item.id, false);
+  item.phases = phases;
+}
+
 export function templateIssue(
   template: Template,
   compatible: boolean,
@@ -64,6 +91,13 @@ export function templateIssue(
   )
     return "组件标识不能重复。";
   if (template.components.some(c => (c.type === "info") !== !!c.field)) return "请选择要展示的信息。";
+  for (const item of template.components) {
+    if (!item.phases) continue;
+    if (template.targetOnly?.includes(item.id))
+      return "显示阶段与原会话匹配条件冲突，请重新选择显示阶段。";
+    const issue = phaseIssue(template, item, item.phases);
+    if (issue) return issue;
+  }
   const sidebar = pageComponents(template.components, template.sidebarOrder);
   const workbench = pageComponents(template.components, template.workbenchOrder);
   if (template.sidebarOrder && (sidebar === template.components || !sidebar.length))
@@ -72,6 +106,9 @@ export function templateIssue(
     return "请检查工作台的组件和顺序。";
   if (new Set([...workbench, ...sidebar]).size !== template.components.length)
     return "请将每个组件放入工作台或侧边栏。";
+  if (workbench.some(item => item.type === "info" && !sidebar.includes(item) &&
+      !inPhase(item, "preparing", template.targetOnly)))
+    return "仅在工作台展示的信息，请勾选准备中。";
   if (template.purpose === "customer_followup") {
     if (!workbench.some(c => c.type === "contact") || workbench.some(c => c.type !== "info" && c.type !== "contact") ||
         template.components.filter(c => c.type === "contact").length !== 1 ||

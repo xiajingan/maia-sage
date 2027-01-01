@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
-import { computed, ref, nextTick, useTemplateRef, onScopeDispose } from "vue";
+import { computed, ref, watch, nextTick, useTemplateRef, onScopeDispose } from "vue";
 import Dialog from "../../ui/Dialog.vue";
 import ButtonBinding from "./ButtonBinding.vue";
 import {
@@ -26,7 +26,8 @@ import TemplateDevice from "./TemplateDevice.vue";
 import TemplateSample from "./TemplateSample.vue";
 import TemplateIcon from "./TemplateIcon.vue";
 import TemplatePreview from "./TemplatePreview.vue";
-import { isBindingTemplate, templateIssue } from "./definition";
+import { canConfigurePhases, isBindingTemplate, setDisplayPhases, templateIssue } from "./definition";
+import { inPhase, phaseNames, type ExecutionPhase } from "./execution-phase";
 
 const model = defineModel<Template>({ required: true });
 const selection = defineModel<string>("selection", { required: true });
@@ -55,15 +56,17 @@ const binding = computed(() => isBindingTemplate(model.value));
 const followup = computed(() => model.value.purpose === "customer_followup");
 const infoFields = {
   task_name: "任务名称",
+  execution_phase: "执行阶段",
   task_status: "任务状态",
   account: "执行账号",
   customer: "当前客户",
 };
 function changeField(item: Item, value: NonNullable<Item["field"]>) {
   if (props.readOnly || item.type !== "info") return;
-  if (!item.label.trim() || (item.field && item.label === infoFields[item.field]))
+  if (!item.field || !item.label.trim() || item.label === infoFields[item.field])
     item.label = infoFields[value];
   item.field = value;
+  reveal(item);
 }
 function switchPurpose() {
   if (!props.canChoosePurpose || props.readOnly || binding.value) return;
@@ -85,6 +88,7 @@ function switchPurpose() {
   model.value = next;
   selection.value = next.components[0]?.id ?? "";
   host.value = "全部组件";
+  phase.value = "running";
 }
 const library = computed(() =>
   props.components.filter((c) => c.environment === model.value.environment),
@@ -96,6 +100,8 @@ const added = (type: Kind) =>
 function blocked(type: Kind) {
   if (binding.value && type === "info") return "需要客户任务";
   if (binding.value && defaults[type].hook) return "需要客户任务";
+  if (!binding.value && phase.value === "completed" && type !== "info")
+    return "已完成时仅显示信息";
   if (props.readOnly)
     return model.value.components.some((c) => c.type === type) ? "" : "只读";
   return atLimit.value && !added(type) ? "组件已满" : "";
@@ -104,8 +110,35 @@ const tabs = ["全部组件", "工作台", "侧边栏"];
 const host = ref("全部组件");
 const relogin = ref(false);
 const visible = computed(() => model.value.components);
-const samples = computed(() => pageComponents(visible.value, host.value === "工作台"
+const phaseKeys = Object.keys(phaseNames) as ExecutionPhase[];
+const phase = ref<ExecutionPhase>("running");
+const hostItems = computed(() => pageComponents(visible.value, host.value === "工作台"
   ? model.value.workbenchOrder : host.value === "侧边栏" ? model.value.sidebarOrder : undefined));
+function shown(item: Item, key: ExecutionPhase) {
+  if (!followup.value && item.type === "text") return key === "running";
+  return binding.value || inPhase(item, key, model.value.targetOnly);
+}
+function phasesFor(item: Item) {
+  return phaseKeys.filter(key => shown(item, key));
+}
+function phaseSummary(item: Item) {
+  return phasesFor(item).map(key => phaseNames[key]).join("、");
+}
+const samples = computed(() => hostItems.value.filter(item => shown(item, phase.value)));
+function filter(nextHost: string, nextPhase: ExecutionPhase) {
+  host.value = nextHost;
+  phase.value = !binding.value && nextHost === "工作台" && nextPhase !== "preparing"
+    ? "preparing" : nextPhase;
+  if (!samples.value.some(item => item.id === selection.value))
+    selection.value = samples.value[0]?.id ?? "";
+}
+function reveal(item: Item) {
+  if (!shown(item, phase.value))
+    phase.value = phasesFor(item)[0] ?? "running";
+  if (!hostItems.value.some(c => c.id === item.id) ||
+      (!binding.value && host.value === "工作台" && phase.value !== "preparing"))
+    host.value = "全部组件";
+}
 const location = computed({
   get: () => model.value.workbenchOrder && !model.value.workbenchOrder.includes(selection.value)
     ? "侧边栏" : model.value.sidebarOrder && !model.value.sidebarOrder.includes(selection.value) ? "工作台" : "两端",
@@ -119,6 +152,15 @@ const location = computed({
 const active = computed(() =>
   visible.value.find((c) => c.id === selection.value),
 );
+watch(active, item => { if (item) reveal(item); }, { immediate: true });
+const displayPhases = computed({
+  get: () => active.value ? phasesFor(active.value) : [],
+  set: (selected: ExecutionPhase[]) => {
+    if (props.readOnly || !active.value) return;
+    setDisplayPhases(model.value, active.value, phaseKeys.filter(key => selected.includes(key)));
+    reveal(active.value);
+  },
+});
 const meta = computed(() =>
   library.value.find((c) => c.type === active.value?.type),
 );
@@ -187,9 +229,14 @@ function choose(type: Kind) {
     id = type + i;
   const item: Item = { id, type, label: defaults[type].label };
   if (type === "info") {
-    const field = (Object.keys(infoFields) as Array<keyof typeof infoFields>)
-      .find(value => !visible.value.some(part => part.field === value)) ?? "task_name";
-    changeField(item, field);
+    if (phase.value !== "running") {
+      item.field = "execution_phase";
+      item.phases = [phase.value];
+    } else {
+      item.field = (Object.keys(infoFields) as Array<keyof typeof infoFields>)
+        .find(value => !visible.value.some(part => part.field === value)) ?? "task_name";
+    }
+    item.label = infoFields[item.field];
   }
   if (type === "button") item.action = "validate";
   if (type === "input") item.placeholder = "请输入备注";
@@ -202,7 +249,7 @@ function choose(type: Kind) {
   select(item);
 }
 function select(item: Item) {
-  if (!samples.value.includes(item)) host.value = "全部组件";
+  reveal(item);
   selection.value = item.id;
   if (narrow.value) drawer.value = true;
 }
@@ -252,7 +299,7 @@ function remove() {
   model.value.components = visible.value.filter(c => c.id !== id);
   for (const key of ["workbenchOrder","sidebarOrder","requireFilled","targetOnly"] as const)
     membership(model.value, key, id, false);
-  selection.value = visible.value[0]?.id ?? "";
+  selection.value = samples.value[0]?.id ?? "";
   drawer.value = false;
 }
 defineExpose({
@@ -423,7 +470,13 @@ defineExpose({
               :aria-pressed="active?.id === item.id"
               @click="select(item)"
             >
-              <small>{{ index + 1 }}</small><TemplateIcon :name="item.type" />{{ item.label || item.id }}
+              <small>{{ index + 1 }}</small><TemplateIcon :name="item.type" />
+              <span>
+                {{ item.label || item.id }}
+                <small v-if="item.phases || item.field === 'execution_phase' || model.targetOnly?.includes(item.id)">
+                  {{ phaseSummary(item) }}
+                </small>
+              </span>
             </button>
           </RecordItem>
         </RecordList>
@@ -434,12 +487,16 @@ defineExpose({
       class="stage panel asset-panel"
       aria-label="H5 页面布局"
     >
-      <div class="actions segments">
+      <div
+        class="actions segments"
+        role="group"
+        aria-label="预览位置"
+      >
         <button
           v-for="tab in tabs"
           :key="tab"
           :aria-pressed="host === tab"
-          @click="host = tab; selection = samples[0]?.id ?? ''"
+          @click="filter(tab, phase)"
         >
           {{ tab }}
         </button>
@@ -461,6 +518,23 @@ defineExpose({
           重新核验
         </button>
       </div>
+      <div
+        v-else
+        class="actions segments"
+        role="group"
+        aria-label="预览阶段"
+      >
+        <button
+          v-for="(label, key) in phaseNames"
+          :key="key"
+          :aria-pressed="phase === key"
+          :disabled="host === '工作台' && key !== 'preparing'"
+          :title="host === '工作台' && key !== 'preparing' ? '工作台仅展示准备中' : undefined"
+          @click="filter(host, key)"
+        >
+          {{ label }}
+        </button>
+      </div>
       <TemplateDevice
         :binding="binding"
         :name="model.name"
@@ -470,6 +544,7 @@ defineExpose({
           v-for="c in samples"
           :key="c.id"
           :item="c"
+          :phase="phase"
           :multiline="followup"
           :fixed-text="followup"
           :primary="submissionButton(model) === c.id"
@@ -487,13 +562,13 @@ defineExpose({
           "
         />
         <button
-          v-if="host === '全部组件' && !followup && !readOnly && missing && !atLimit"
+          v-if="phase === 'running' && host === '全部组件' && !followup && !readOnly && missing && !atLimit"
           class="empty"
           @click="choose(missing.type)"
         >
           ＋ 添加{{ missing.name }}
         </button>
-        <small v-else-if="!visible.length">此处尚无组件。</small>
+        <small v-else-if="!samples.length">此处尚无组件。</small>
       </TemplateDevice>
     </section>
     <aside
@@ -571,20 +646,32 @@ defineExpose({
               <option>侧边栏</option>
             </select>
           </label>
-          <label
-            v-if="followup && location === '侧边栏'"
-            class="field"
+          <div
+            v-if="canConfigurePhases(model, active)"
+            class="field phase-settings"
+            role="group"
+            aria-label="显示阶段"
           >
-            显示条件
-            <select
-              :value="model.targetOnly?.includes(active.id) ? 'target' : 'always'"
-              :disabled="readOnly"
-              @change="membership(model, 'targetOnly', active.id, ($event.target as HTMLSelectElement).value === 'target')"
-            >
-              <option value="always">始终显示</option>
-              <option value="target">当前会话匹配客户</option>
-            </select>
-          </label>
+            显示阶段
+            <div class="actions">
+              <label
+                v-for="(label, key) in phaseNames"
+                :key="key"
+              >
+                <input
+                  v-model="displayPhases"
+                  type="checkbox"
+                  :value="key"
+                  :disabled="readOnly || (active.type !== 'info' && key !== 'preparing') ||
+                    (displayPhases.length === 1 && displayPhases[0] === key)"
+                >
+                {{ label }}
+              </label>
+            </div>
+            <small v-if="active.type !== 'info'">表单在执行中始终显示，完成后隐藏。</small>
+            <small v-else-if="location === '工作台'">工作台仅显示准备中。</small>
+          </div>
+          <small v-else-if="!binding">显示阶段 · {{ phaseSummary(active) }}</small>
           <label
             v-if="followup && active.action === 'invoke'"
             class="field"
@@ -775,7 +862,8 @@ button.component-choice {
   border-radius: var(--radius-panel);
   color: var(--color-ink);
 }
-.component-choice small {
+.component-choice small,
+.order-button small {
   display: block;
 }
 .component-icon {
@@ -862,8 +950,23 @@ button.order-button {
   color: var(--color-ink);
   font-weight: var(--weight-medium);
 }
-.field input {
+.field input:not([type="checkbox"]) {
   width: 100%;
+}
+.phase-settings .actions {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.phase-settings label {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--touch-target);
+  gap: var(--space-1);
+  font-size: var(--text-small);
+}
+.phase-settings input {
+  margin: 0;
+  accent-color: var(--color-action);
 }
 .field code,
 .field small {

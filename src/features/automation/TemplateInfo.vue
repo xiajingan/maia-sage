@@ -1,14 +1,21 @@
 <script setup lang="ts">
+import type { Template } from "../../api/automation";
+import { phaseNames, type ExecutionPhase } from "./execution-phase";
+
+const props = defineProps<{
+  item: Pick<Template["components"][number], "label" | "field">;
+  value?: string;
+  phase?: ExecutionPhase;
+}>();
 const examples = {
   task_name: "任务示例",
   task_status: "进行中",
   account: "陈晨",
   customer: "林晓",
+  get execution_phase() {
+    return phaseNames[props.phase ?? "running"];
+  },
 };
-defineProps<{
-  item: { label: string; field?: keyof typeof examples };
-  value?: string;
-}>();
 </script>
 
 <template>

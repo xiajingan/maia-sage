@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inPhase, type ExecutionPhase } from "../automation/execution-phase";
 import { computed } from "vue";
 import type { GetWecomAccountProfileResponse } from "maia-mud-client";
 import AutomaticFollowup from "../automation/AutomaticFollowup.vue";
@@ -26,6 +27,18 @@ function latest(id: string) {
   return "value" in value ? value.value : value.checked ? "已勾选" : "未勾选";
 }
 const task = computed(() => props.page.task.value);
+const executionPhase = computed<ExecutionPhase>(() => {
+  if (form.value) {
+    if (followup.value.done.value) return "completed";
+    return form.value.enabled ? "running" : "preparing";
+  }
+  if (props.page.draftConfirmed.value) return "completed";
+  return task.value?.stage === "running" && task.value.text ? "running" : "preparing";
+});
+const formItems = computed(() => form.value?.components.filter(c => inPhase(c, executionPhase.value)) ?? []);
+const taskItems = computed(() => task.value?.components?.filter(c =>
+  inPhase(c, executionPhase.value) && (c.type !== "text" || executionPhase.value === "running"),
+));
 const action = computed(() => props.page.action.value);
 const anchor = computed(() => taskAnchor(action.value));
 const guidance = computed(() => {
@@ -65,8 +78,24 @@ const guidance = computed(() => {
         class="mobile-card mobile-task"
         aria-label="客户跟进记录"
       >
+        <template v-if="executionPhase === 'completed'">
+          <TaskInfo
+            v-for="item in formItems"
+            :key="item.id"
+            :phase="executionPhase"
+            :item="item"
+            :source="form"
+            :grant="name"
+          />
+          <p
+            v-if="!formItems.length"
+            role="status"
+          >
+            {{ followup.message.value }}
+          </p>
+        </template>
         <p
-          v-if="followup.paused.value"
+          v-else-if="followup.paused.value"
           role="status"
         >
           正在核对当前客户…
@@ -74,12 +103,13 @@ const guidance = computed(() => {
         <template v-else-if="!form.enabled">
           <TemplateFields
             :key="form.executionId"
-            :items="form.components"
+            :items="formItems"
             disabled
             manual
           >
             <template #info="{ item }">
               <TaskInfo
+                :phase="executionPhase"
                 :item="item"
                 :source="form"
                 :grant="name"
@@ -128,7 +158,7 @@ const guidance = computed(() => {
           >
             <AutomaticFollowup
               v-model="followup.automaticNotes.value"
-              :items="form.components"
+              :items="formItems"
               :input="followup.automaticInput.value"
               :completion="followup.completion.value"
               :disabled="followup.locked.value"
@@ -136,6 +166,7 @@ const guidance = computed(() => {
             >
               <template #info="{ item }">
                 <TaskInfo
+                  :phase="executionPhase"
                   :item="item"
                   :source="form"
                   :grant="name"
@@ -160,7 +191,7 @@ const guidance = computed(() => {
             :key="form.taskId + '/' + form.executionId"
             v-model="followup.fields.value"
             manual
-            :items="form.components"
+            :items="formItems"
             :completion="followup.completion.value"
             :require-filled="form.buttons.filter(button => button.requireFilled).map(button => button.button)"
             :disabled="followup.locked.value"
@@ -169,6 +200,7 @@ const guidance = computed(() => {
           >
             <template #info="{ item }">
               <TaskInfo
+                :phase="executionPhase"
                 :item="item"
                 :source="form"
                 :grant="name"
@@ -219,7 +251,7 @@ const guidance = computed(() => {
           <template v-if="!automatic && followup.conflict.value">
             <h3>最新草稿</h3>
             <template
-              v-for="item in form.components"
+              v-for="item in formItems"
               :key="item.id"
             >
               <p
@@ -260,12 +292,13 @@ const guidance = computed(() => {
         aria-label="当前执行"
       >
         <TemplateFields
-          :key="task.taskId + '/' + task.executionId"
-          :items="task.components ?? legacyLayout"
+          :key="task.taskId + '/' + task.executionId + (executionPhase === 'completed' ? '/done' : '')"
+          :items="taskItems ?? (executionPhase === 'completed' ? [] : legacyLayout)"
           :disabled="page.busy.value"
         >
           <template #info="{ item }">
             <TaskInfo
+              :phase="executionPhase"
               :item="item"
               :source="task"
               :grant="name"

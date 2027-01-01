@@ -307,7 +307,8 @@ try {
   await expect(page.getByText("发送客户消息", {exact:true})).toHaveCount(1);
   await expect(page.getByText("未开始", {exact:true})).toHaveCount(1);
   await expect(page.getByText("负责人", {exact:true})).toBeVisible();
-  await expect(page.getByText("进入目标客户的聊天侧栏后可填入。")).toBeVisible();
+  await expect(page.getByText("待发送正文",{exact:true})).toHaveCount(0);
+  await expect(page.locator('[data-anchor="sidebar_draft"]')).toHaveCount(0);
   assert.deepEqual(executionPages.slice(2).sort(), ["/account", "/account/exec/"]);
   task = null;
   await sidebar.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
@@ -663,6 +664,9 @@ try {
       {id:"title",type:"info",version:1,field:"task_name",label:"本轮计划"},
       {id:"target",type:"contact",version:1,label:"打开客户会话"},
       {id:"progress",type:"info",version:1,field:"task_status",label:"核对进度"},
+      {id:"prep",type:"info",version:1,field:"execution_phase",label:"先打开目标会话",phases:["preparing"]},
+      {id:"live",type:"info",version:1,field:"execution_phase",label:"可以填写",phases:["running"]},
+      {id:"success",type:"info",version:1,field:"execution_phase",label:"已确认完成",phases:["completed"]},
       {id:"message",type:"text",version:1,label:"填入问候",content:"您好，方便聊两句吗？"},
       {id:"notes",type:"input",version:1,label:"跟进内容",required:true},
       {id:"follow",type:"checkbox",version:1,label:"后续跟进"},
@@ -692,6 +696,8 @@ try {
     await expect(openContact(doc, who, id)).toBeEnabled({timeout: 9000});
     await expect(card.getByRole("button").filter({visible:true}).and(doc.locator(":enabled"))).toHaveCount(1);
     await expect(card).toContainText(/本轮计划.*填写回访.*打开客户会话.*核对进度.*执行中/s);
+    await expect(card).toContainText(/先打开目标会话.*准备中/s);
+    await expect(card).not.toContainText(/可以填写|已确认完成/);
     await expect(card).not.toContainText(/任务示例|执行账号|当前客户|自动填写|本人填写/);
     if (doc === peer) {
       await expect(card.getByRole("textbox")).toBeDisabled();
@@ -718,6 +724,8 @@ try {
   }
   assert.equal(formCalls.length, 0);
   await showSidebar("customer-a");
+  await expect(peer.getByText("可以填写",{exact:true})).toBeVisible();
+  await expect(peer.getByText("先打开目标会话",{exact:true})).toHaveCount(0);
   await expect(peer.getByText("您好，方便聊两句吗？")).toBeVisible();
   await expect(peer.getByRole("article", {name:"客户跟进记录"})).toContainText(/核对进度.*执行中.*本轮计划.*填写回访/s);
   await expect(peer.locator("article[aria-label='客户跟进记录'] button").first()).toHaveText("提交并完成");

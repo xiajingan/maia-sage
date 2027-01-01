@@ -140,6 +140,8 @@ export function followupPage(
   function receive(next: Form, hostConfig?: View["hostConfig"]) {
     paused.value = false;
     const previous = form.value;
+    // A stale read of a submitted item must never restore its fields or grants.
+    if (previous && done.value && sameForm(previous, next)) return;
     // A contact-only view is disabled for form writes. Polling it while
     // the SDK is opening a chat must not abort that same navigation.
     if (
@@ -392,6 +394,7 @@ export function followupPage(
   }
   return {
     sameSidebar,
+    done,
     navigation,
     contact,
     form,

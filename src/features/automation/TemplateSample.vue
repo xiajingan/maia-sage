@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { Template } from "../../api/automation";
+import type { ExecutionPhase } from "./execution-phase";
 import TemplateInfo from "./TemplateInfo.vue";
 import TemplateIcon from "./TemplateIcon.vue";
 defineProps<{
   item: Template["components"][number];
+  phase?: ExecutionPhase;
   target?: string;
   active?: boolean;
   simulated?: boolean;
@@ -29,6 +31,7 @@ defineProps<{
     <TemplateInfo
       v-if="item.type === 'info'"
       :item="item"
+      :phase="phase"
     />
     <template v-else-if="item.type === 'input'">
       <span>{{ relogin && item.reloginLabel ? item.reloginLabel : item.label
