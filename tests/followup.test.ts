@@ -96,7 +96,10 @@ test("TC-SAGE-017 按 ID 引用已授权的接口，保存与提交共享同一�
   expect(check()).toContain("一个提交");
   template.bindings![0]!.operation.id = "mint.followup.submit";
   expect(submissionButton(template)).toBe("save");
+  expect(check()).toContain("完成");
+  template.focusPages![1]!.advance[0]!.componentId="save";
   expect(check()).toBe("");
+  template.focusPages![1]!.advance[0]!.componentId="submit";
   template.bindings![0]!.operation.id = "mint.followup.save";
   template.bindings![1]!.operation.id = "mint.followup.submit";
   template.bindings![1]!.inputs.notes = "follow.checked";
@@ -120,6 +123,7 @@ test("未关联草稿可映射固定内容、组件名和不映射选填参数�
     { id: "text2", type: "text", label: "通知", content: "请查收" },
   );
   const check = () => templateIssue(template, true, operations, components);
+  template.focusPages![1]!.componentIds.push("text","text2");
   for (const b of template.bindings!) {
     b.inputs.notes = "text2.content";
     delete b.inputs.needsFollowUp;
@@ -141,16 +145,18 @@ test("未关联草稿可映射固定内容、组件名和不映射选填参数�
 });
 
 // TC-SAGE-017
-test("信息仅按阶段显示，不改变提交按钮及可写参数", () => {
+test("信息仅按所在页显示，不改变提交按钮及可写参数", () => {
   const template = followupTemplate("回访");
   template.mainAction = { id: "35" };
   const check = () => templateIssue(template, true, operations, components);
   const before = sources(template, "string", components);
-  template.components.push({ id: "info", type: "info", field: "task_name", label: "回访主题", phases: ["completed"] });
+  template.components.push({ id: "info", type: "info", field: "task_name", label: "回访主题" });
+  template.focusPages![2]!.componentIds.push("info");
   expect(check()).toBe("");
   expect(sources(template, "string", components)).toEqual(before);
   expect(submissionButton(template)).toBe("submit");
   template.components = template.components.filter(c => c.type !== "contact");
+  template.focusPages!.shift();
   expect(check()).toContain("联系人");
 });
 

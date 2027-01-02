@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import type { Trigger } from "./focus-pages";
 import TemplateInfo from "./TemplateInfo.vue";
 import type { Template } from "../../api/automation";
 const props = defineProps<{
@@ -9,6 +10,7 @@ const props = defineProps<{
   passive?: boolean;
   manual?: boolean;
   completion?: string;
+  advance?: readonly Trigger[];
   requireFilled?: readonly string[];
 }>();
 const emit = defineEmits<{
@@ -26,41 +28,39 @@ function change(id: string, value: string | boolean) {
   values.value.set(id, value);
   emit("edit");
 }
-function waiting(button: string) {
-  return props.requireFilled?.includes(button) && props.items.some(item => {
-    if (!item.required) return false;
-    const value = values.value.get(item.id);
-    return item.type === "checkbox" ? value !== true : typeof value !== "string" || !value.trim();
-  });
+function unfilled(item: Template["components"][number]) {
+  if (!item.required) return false;
+  const value = values.value.get(item.id);
+  return item.type === "input"
+    ? typeof value !== "string" || !value.trim()
+    : item.type === "checkbox" && value !== true;
 }
-function validate(button?: string) {
-  if (props.disabled || (button && waiting(button))) return;
-  if (props.manual && button && button !== props.completion) {
-    missing.value = [];
-    feedback.value = "";
-    emit("invoke", button, values.value);
+function waiting(button: string) {
+  return props.requireFilled?.includes(button) && props.items.some(unfilled);
+}
+function validate(button: string) {
+  const item = props.items.find((c) => c.id === button);
+  if (!item || props.disabled || waiting(button)) return;
+  const advances = props.advance?.some((t) => t.componentId === button);
+  const local = item.action === "reset" || item.action === "validate";
+  const check =
+    advances ||
+    item.action === "validate" ||
+    item.action === "next" ||
+    item.action === "fill" ||
+    button === props.completion;
+  missing.value = check ? props.items.filter(unfilled).map((c) => c.id) : [];
+  feedback.value = "";
+  if (missing.value.length) {
+    feedback.value = "请补全标记的必填项。";
     return;
   }
-  missing.value = props.items
-    .filter((item) => {
-      if (!item.required) return false;
-      const value = values.value.get(item.id);
-      return item.type === "input"
-        ? typeof value !== "string" || !value.trim()
-        : item.type === "checkbox" && value !== true;
-    })
-    .map((item) => item.id);
-  if (button && !missing.value.length) {
-    feedback.value = "";
-    emit("invoke", button, values.value);
-    return;
-  }
-  feedback.value = missing.value.length
-    ? "请补全标记的必填项。"
-    : "本页填写已通过检查。";
+  if (item.action === "reset") reset();
+  if (item.action === "validate") feedback.value = "本页填写已通过检查。";
+  if (!local || advances) emit("invoke", button, values.value);
 }
 function reset() {
-  values.value.clear();
+  for (const item of props.items) values.value.delete(item.id);
   emit("edit");
   missing.value = [];
   feedback.value = props.manual
@@ -83,13 +83,36 @@ function reset() {
     <slot
       v-else-if="item.type === 'contact'"
       name="contact"
+      :invoke="() => validate(item.id)"
       :item="item"
     />
     <slot
       v-else-if="item.type === 'text'"
       name="text"
       :item="item"
-    />
+    >
+      <p class="mobile-label">
+        {{ item.label }}
+      </p>
+      <p class="mobile-message">
+        {{ item.content }}
+      </p>
+    </slot>
+    <slot
+      v-else-if="item.type === 'button' && item.action === 'fill'"
+      name="fill"
+      :item="item"
+      :invoke="() => validate(item.id)"
+    >
+      <button
+        type="button"
+        class="local-action primary mobile-primary"
+        :disabled="disabled"
+        @click="validate(item.id)"
+      >
+        {{ item.label }}
+      </button>
+    </slot>
     <label
       v-else-if="item.type === 'input' || item.type === 'checkbox'"
       class="local-field"
@@ -140,7 +163,10 @@ function reset() {
       }}</small>
     </label>
     <button
-      v-else-if="manual && item.type === 'button' && item.action === 'invoke'"
+      v-else-if="
+        item.type === 'button' &&
+          ((manual && item.action === 'invoke') || item.action === 'next')
+      "
       type="button"
       class="local-action"
       :class="{ 'primary mobile-primary': item.id === completion }"
@@ -159,7 +185,7 @@ function reset() {
       :aria-label="binding || passive ? '本地操作 · ' + item.label : undefined"
       class="local-action"
       :disabled="disabled"
-      @click="item.action === 'validate' ? validate() : reset()"
+      @click="validate(item.id)"
     >
       {{ item.label }}
     </button>

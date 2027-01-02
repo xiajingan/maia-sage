@@ -3,14 +3,29 @@ import type { Template } from "../../api/automation";
 import TemplateFields from "./TemplateFields.vue";
 import TemplateInfo from "./TemplateInfo.vue";
 
-defineProps<{
+const props = defineProps<{
   items: Readonly<Template["components"]>;
   input?: string;
   completion?: string;
   disabled?: boolean;
 }>();
-defineEmits<{ submit: [] }>();
+const emit = defineEmits<{
+  submit: [];
+  invoke: [button: string, values: Map<string, string | boolean>];
+}>();
 const notes = defineModel<string>({ default: "" });
+function invoke(id: string) {
+  if (props.disabled) return;
+  const values = new Map<string, string | boolean>();
+  if (props.input) values.set(props.input, notes.value);
+  if (
+    props.items.some(
+      (c) => c.required && (c.id !== props.input || !notes.value.trim()),
+    )
+  )
+    return;
+  emit("invoke", id, values);
+}
 </script>
 <template>
   <template
@@ -34,11 +49,20 @@ const notes = defineModel<string>({ default: "" });
       >
     </label>
     <button
-      v-else-if="item.id === completion && item.type === 'button' && item.action === 'invoke'"
+      v-else-if="
+        item.id === completion &&
+          item.type === 'button' &&
+          item.action === 'invoke'
+      "
       class="local-action primary mobile-primary"
       type="button"
       aria-label="自动提交跟进记录"
-      :disabled="disabled || !input || !notes.startsWith('【自动测试】') || items.some(c => c.required && c.id !== input)"
+      :disabled="
+        disabled ||
+          !input ||
+          !notes.startsWith('【自动测试】') ||
+          items.some((c) => c.required && c.id !== input)
+      "
       @click="$emit('submit')"
     >
       {{ item.label }}
@@ -53,6 +77,7 @@ const notes = defineModel<string>({ default: "" });
     <slot
       v-else-if="item.type === 'contact'"
       name="contact"
+      :invoke="() => invoke(item.id)"
       :item="item"
     >
       <p class="mobile-label">
@@ -64,13 +89,36 @@ const notes = defineModel<string>({ default: "" });
       name="text"
       :item="item"
     >
-      <p class="mobile-message">
-        {{ item.content }}
-      </p>
       <p class="mobile-label">
         {{ item.label }}
       </p>
+      <p class="mobile-message">
+        {{ item.content }}
+      </p>
     </slot>
+    <slot
+      v-else-if="item.action === 'fill'"
+      name="fill"
+      :item="item"
+      :invoke="() => invoke(item.id)"
+    >
+      <button
+        type="button"
+        disabled
+        class="local-action"
+      >
+        {{ item.label }}
+      </button>
+    </slot>
+    <button
+      v-else-if="item.action === 'next'"
+      type="button"
+      class="local-action"
+      :disabled="disabled"
+      @click="invoke(item.id)"
+    >
+      {{ item.label }}
+    </button>
     <!-- Prefix passive controls so duplicate labels cannot impersonate Celt anchors. -->
     <TemplateFields
       v-else

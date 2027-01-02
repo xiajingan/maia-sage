@@ -22,8 +22,8 @@ export const components: TemplateComponent[] = [
   },
   {
     type: "text",
-    name: "内容输入",
-    description: "在侧边栏填入文本。",
+    name: "文本展示",
+    description: "展示任务正文或固定文案。",
     environment: "wecom",
     outputs: [
       label,

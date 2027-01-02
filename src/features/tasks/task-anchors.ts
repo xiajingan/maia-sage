@@ -1,3 +1,4 @@
+import { TaskSdkFailure } from "./task-sdk-failure";
 import type { TaskExecutionApi } from "../../api/mud";
 
 type Handoff = Pick<TaskExecutionApi, "launchWecomTaskStep" | "confirmWecomTaskStep">;
@@ -76,17 +77,26 @@ export async function executeTaskAnchor(api: Handoff, context: string, current: 
   if (step === "sidebar_draft" && (!launch.text || launch.text !== current.text))
     throw new Error("待发送正文已变更");
   let dispatched = false;
-  await apply(launch, signal, step, launch.text ?? "", () => {
+  const callback = { ...execution, handoffReceipt: launch.handoffReceipt,
+    invocationId: launch.invocationId, attemptId: launch.attemptId };
+  try {
+    await apply(launch, signal, step, launch.text ?? "", () => {
     signal.throwIfAborted();
     if (launch.expiresAt <= Date.now()) throw new Error("当前待办已过期");
     if (dispatched) throw new Error("本次交接已调用");
     dispatched = true;
     onDispatch();
-  });
-  signal.throwIfAborted();
-  if (!dispatched) throw new Error("未调用宿主能力");
-  const callback = { ...execution, handoffReceipt: launch.handoffReceipt,
-    invocationId: launch.invocationId, attemptId: launch.attemptId };
+    });
+    signal.throwIfAborted();
+    if (!dispatched) throw new Error("未调用宿主能力");
+  } catch (error) {
+    if(current.focusPages && !signal.aborted) {
+      const definite = !dispatched || (error instanceof TaskSdkFailure && error.definite);
+      await api.confirmWecomTaskStep({...callback,result:definite ? "failed" : "unknown"},signal);
+      if(definite) throw new TaskSdkFailure("企微操作失败，可手动重试。",true);
+    }
+    throw error;
+  }
   try {
     await api.confirmWecomTaskStep(callback, signal);
   } catch (error) {

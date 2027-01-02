@@ -11,7 +11,6 @@ defineProps<{
   simulated?: boolean;
   relogin?: boolean;
   multiline?: boolean;
-  fixedText?: boolean;
   primary?: boolean;
 }>();
 </script>
@@ -26,7 +25,7 @@ defineProps<{
       v-if="item.type === 'contact' || item.type === 'text'"
       class="sample-label"
     ><TemplateIcon :name="item.type" />{{
-      item.type === "contact" ? "目标联系人" : fixedText ? "固定文本" : "待发送正文"
+      item.type === "contact" ? "目标联系人" : item.label
     }}</span>
     <TemplateInfo
       v-if="item.type === 'info'"
@@ -68,8 +67,7 @@ defineProps<{
       <span>{{ item.label || "请设置按钮名称" }} ›</span>
     </span>
     <template v-else>
-      <span class="mobile-message">{{ fixedText ? (item.content?.trim() ? item.content : "请配置固定文本") : "你好，祝你今天工作顺利！" }}</span>
-      <span class="mobile-primary">{{ item.label || "请设置按钮名称" }}</span>
+      <span class="mobile-message">{{ !item.source ? (item.content?.trim() ? item.content : "请配置固定文本") : "你好，祝你今天工作顺利！" }}</span>
     </template>
   </button>
 </template>

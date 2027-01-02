@@ -35,7 +35,6 @@ import {
   published,
   references,
   publicationLabel,
-  syncTemplateProjection,
 } from "./definition";
 import { actionBindings, followupOperations } from "./template-bindings";
 import { outline } from "../actions/flow-branches";
@@ -45,7 +44,7 @@ import WorkResourceEditor from "../actions/WorkResourceEditor.vue";
 import { fragmentRefs } from "../actions/pinned-resources";
 import { moveDependencies } from "../actions/work-move";
 import TemplateCanvas from "./TemplateCanvas.vue";
-import { applyDefaultRules } from "./phase-rules";
+import { prepareLayout } from "./edit-layout";
 import "../actions/action-editor.css";
 const props = defineProps<{
   workspaceId: string;
@@ -76,7 +75,7 @@ const people = useWorkspaceRead<
 const record = shallowRef(props.initial);
 function editableCopy(source: Definition) {
   const copy = globalThis.structuredClone(source);
-  if ("components" in copy) syncTemplateProjection(copy);
+  if ("components" in copy) prepareLayout(copy);
   return copy;
 }
 const draft = ref<Definition>(
@@ -112,7 +111,7 @@ const canvas = useTemplateRef("canvas"),
     "resourceEditor",
   );
 const selection = ref(
-  props.selection ?? template.value?.components[0]?.id ?? "",
+  props.selection ?? template.value?.focusPages?.[0]?.componentIds[0] ?? template.value?.components[0]?.id ?? "",
 );
 const directory = computed(() => references(props.items));
 const createdActions = ref<Asset[]>([]);
@@ -420,11 +419,6 @@ async function save(automatic = false) {
   const item = record.value;
   const snapshot = serialized.value;
   const definition = JSON.parse(snapshot) as Definition;
-  if ("components" in definition) {
-    syncTemplateProjection(definition);
-    if (!isBindingTemplate(definition) && catalog.result.value)
-      applyDefaultRules(definition, catalog.result.value);
-  }
   const response = await send((token) =>
     assets.save(
       token,
@@ -544,7 +538,7 @@ async function restoreDefault() {
       ? "默认配置已存为草稿。确认发布前仍使用原个人配置。"
       : "草稿已删除，继续使用系统默认。",
   );
-  if (template.value) selection.value = template.value.components[0]?.id ?? "";
+  if (template.value) selection.value = template.value.focusPages?.[0]?.componentIds[0] ?? template.value.components[0]?.id ?? "";
   if (flow.value) void actionEditor.value?.select("");
   emit("refresh");
 }
@@ -810,8 +804,8 @@ function restore() {
       :can-choose-purpose="!record"
       :components="catalog.result.value?.components ?? []"
       :operations="catalog.result.value?.operations ?? []"
-      :phase-conditions="catalog.result.value?.phaseConditions ?? []"
-      :completion-receipts="catalog.result.value?.completionReceipts ?? []"
+      :focus-events="catalog.result.value?.focusEvents ?? []"
+      :component-actions="catalog.result.value?.componentActions ?? []"
       :loading="catalog.busy.value"
       :failed="!!catalog.failure.value"
       :read-only="!editable || locked"

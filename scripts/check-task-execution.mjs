@@ -185,6 +185,7 @@ try {
             status:409, json:{code:currentError,requestId:"request",message:"technical detail",recovery:"internal"},
           });
           if (currentForm) {
+            if(currentForm.focusPages) return route.fulfill({json:{account,currentTask:null,hostConfig,currentForm}});
             const sidebar = executionPages.at(-1) === "/account/exec/";
             const needsOpen = currentForm.executionId === "902" && confirmedOpen !== currentForm.executionId;
             const verified = !needsOpen && sidebar && body.sidebarRecipient === currentForm.recipientRef;
@@ -218,6 +219,13 @@ try {
           return route.fulfill({ status, headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "b".repeat(64) }, json: { account, currentTask: task } });
         }
         case "execution/interaction": {
+          if(body.executionId==="905") {
+            assert.equal(route.request().headers()["x-maia-csrf"],currentForm.focusToken);
+            assert.deepEqual(body,{context,executionId:"905",viewRevision:1,componentId:"target",fromPageId:"p1",result:"success",values:{}});
+            assert.equal(currentForm.focusPageId,"p1");
+            currentForm.focusPageId="p2";
+            return route.fulfill({json:{accepted:true}});
+          }
           assert.equal(route.request().headers()["x-maia-csrf"],"b".repeat(64));
           assert.deepEqual(body,{context,executionId:"902",viewRevision:1,componentId:"target",result:"contact.opened"});
           confirmedOpen=body.executionId;
@@ -229,8 +237,13 @@ try {
           assert.equal(body.context,context);
           assert.equal(body.executionId,currentForm.executionId);
           assert.equal(body.recordRevision,currentForm.recordRevision);
-          assert.equal(headers["x-maia-wecom-page"], "/account/exec/");
-          assert.equal(body.sidebarRecipient, currentForm.recipientRef);
+          if(currentForm.focusPages) {
+            assert.equal(headers["x-maia-wecom-page"],body.buttonId==="save"?"/account":"/account/exec/");
+            assert.equal(body.sidebarRecipient,body.buttonId==="save"?undefined:currentForm.recipientRef);
+          } else {
+            assert.equal(headers["x-maia-wecom-page"], "/account/exec/");
+            assert.equal(body.sidebarRecipient, currentForm.recipientRef);
+          }
           assert.equal(body.operation,undefined);
           if(currentForm.executionId==="904")assert.deepEqual(body.values,{});
           else assert.equal(body.values.follow.checked,false);
@@ -828,6 +841,29 @@ try {
   assert.equal(formCalls.at(-1).executionId, "904");
   assert.deepEqual(formCalls.at(-1).values, {});
   assert.deepEqual(await sdkWrites(page), ["customer-a"]);
+  // One cursor across hosts. Opening must succeed. Save on the workbench,
+  // observe the saved record and submit on the sidebar without navigation.
+  currentForm = {...automaticForm, mode:"manual", executionId:"905",recordRevision:0,values:{},recipient:"客户丙", recipientRef:"customer-c",
+    components:automaticForm.components.filter(c=>["target","notes","follow","save","submit"].includes(c.id)),
+    focusPageId:"p1",focusToken:"e".repeat(64),focusValues:{},focusPages:[
+      {id:"p1",componentIds:["target"],advance:[{componentId:"target",on:"success"}]},
+      {id:"p2",componentIds:["notes","follow","save","submit"],advance:[]}
+    ]};
+  await resume(page);
+  const focusContact=page.locator('[data-focus-page="p1"] [data-anchor="open_chat"]');
+  await expect(focusContact).toBeEnabled({timeout:8000});
+  await page.evaluate(()=>{globalThis.rejectOpen=false;});
+  await focusContact.click();
+  const workNotes=page.getByRole("textbox",{name:/跟进内容/});
+  await expect(workNotes).toBeEnabled({timeout:8000});
+  await workNotes.fill("两端共享已保存记录");
+  await page.getByRole("button",{name:"保存草稿"}).click();
+  await expect.poll(()=>currentForm.recordRevision,{timeout:8000}).toBe(1);
+  await resume(peer);
+  await expect(notes).toHaveValue("两端共享已保存记录",{timeout:8000});
+  await peerButton("提交并完成").click();
+  for(const doc of docs) await expect(idle(doc)).toBeVisible({timeout:8000});
+  assert.equal(bundleRequests,scriptCount);
   // Both hosts complete distinct, simultaneous provider round trips.
   returnedPaths.clear();
   const initial = authorizations.length;

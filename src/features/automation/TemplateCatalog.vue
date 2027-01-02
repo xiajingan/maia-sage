@@ -19,6 +19,7 @@ const rows = computed(() => {
     ? props.catalog.components.map(item => ({
         key: item.type, name: item.name, scope: "企业微信",
         effect: item.description, parameters: item.outputs,
+        actions: (props.catalog.componentActions??[]).filter(action=>action.componentType===item.type),
       }))
     : props.catalog.operations.map(item => ({
         key: item.id, name: item.name,
@@ -74,6 +75,14 @@ const rows = computed(() => {
         </template>
         <template #effect>
           {{ row.effect }}
+          <template v-if="'actions' in row">
+            <small
+              v-for="action in row.actions"
+              :key="action.action"
+            >
+              {{ action.name }} · {{ catalog.focusEvents?.filter(e=>action.events.includes(e.on)).map(e=>e.name).join("、") }}
+            </small>
+          </template>
         </template>
         <template #fields>
           <div

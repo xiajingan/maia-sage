@@ -125,7 +125,7 @@ export function controlLabels(flow: Flow): Record<string, string> {
   if (flow.environment !== "wecom" || flow.builtin === "exit" || flow.builtin === "exit_preview") return native;
   if (flow.builtin === "bind") return { ...native, code: "输入框 · 绑定码" };
   return { ...native, chat: "联系人 · 打开会话", sidebar_chat: "联系人 · 打开会话",
-    fill: "文本 · 填入聊天", followup_notes: "输入框 · 跟进内容",
+    fill: "按钮 · 填入聊天框", followup_notes: "输入框 · 跟进内容",
     followup_submit: "按钮 · 正式提交", sidebar_app: "企微侧栏 · 智能待办应用入口" };
 }
 function nativeControls(flow: Flow) {

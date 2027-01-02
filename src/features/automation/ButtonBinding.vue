@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import {
+  fillSources,
+  setAdvance,
+  type FocusCatalog,
+  type Page,
+} from "./focus-pages";
 import { computed } from "vue";
 import type {
   Operation,
@@ -18,6 +24,8 @@ const props = defineProps<{
   operations: Operation[];
   components: TemplateComponent[];
   readOnly: boolean;
+  actions: NonNullable<FocusCatalog["componentActions"]>;
+  page?: Page;
 }>();
 const emit = defineEmits<{ locate: [id: string] }>();
 const binding = computed(() =>
@@ -29,6 +37,15 @@ const operation = computed(() =>
     ? props.operations.find((op) => op.purpose === "account_binding")
     : binding.value && resolveOperation(binding.value, props.operations),
 );
+const localActions = computed(() =>
+  props.actions.filter(
+    (a) =>
+      a.componentType === "button" &&
+      a.action !== "invoke" &&
+      (props.page || a.action === "validate" || a.action === "reset"),
+  ),
+);
+const choices = computed(() => fillSources(props.template, props.item.id));
 const selected = computed(() =>
   props.item.action === "invoke" || fixed.value
     ? (operation.value?.id ?? "")
@@ -42,6 +59,7 @@ const inputs = computed(() =>
       props.template,
       input.type,
       props.components,
+      props.item.id,
     ).filter((s) => !fixed.value || s.path === "code.value");
     return {
       ...input,
@@ -57,16 +75,27 @@ function changeAction(select: globalThis.HTMLSelectElement) {
   if (props.readOnly || fixed.value) return;
   const item = props.item;
   const template = props.template;
-  if (value === "validate" || value === "reset") {
+  const local = localActions.value.find((a) => a.action === value);
+  if (local && local.action !== "open") {
     if (
       binding.value &&
-      !globalThis.confirm(
-        "切换为本地操作将解除接口映射。确定切换？",
-      )
+      !globalThis.confirm("切换操作将解除接口映射。确定切换？")
     )
       return;
     if (item.action === "invoke") unbind(template, item.id);
-    item.action = value;
+    if (
+      item.label === "检查填写" ||
+      localActions.value.some((a) => a.name === item.label)
+    )
+      item.label = local.name;
+    if (local.action === "fill" && template.purpose !== "customer_followup")
+      item.source = "task.text";
+    else delete item.source;
+    if (props.page) {
+      if (local.action === "next") setAdvance(props.page, item.id, "click");
+      else if (item.action === "next") setAdvance(props.page, item.id);
+    }
+    item.action = local.action;
     return;
   }
   const op = props.operations.find((o) => o.id === value);
@@ -81,18 +110,33 @@ function changeAction(select: globalThis.HTMLSelectElement) {
     template.bindings?.[0]?.inputs ?? { notes: "" };
   if (
     binding.value &&
-    !globalThis.confirm(
-      "改为「" + op.name + "」？仅保留同类型的映射。",
-    )
+    !globalThis.confirm("改为「" + op.name + "」？仅保留同类型的映射。")
   )
     return;
-  template.bindings = template.bindings?.filter(b => b.button !== item.id) ?? [];
+  template.bindings =
+    template.bindings?.filter((b) => b.button !== item.id) ?? [];
+  if (item.action === "next" && props.page) setAdvance(props.page, item.id);
+  if (
+    item.label === "检查填写" ||
+    localActions.value.some((a) => a.name === item.label)
+  )
+    item.label = op.name;
+  delete item.source;
   item.action = "invoke";
   template.bindings?.push({
     button: item.id,
     operation: { id: op.id },
     inputs: { ...inputs },
   });
+}
+function selectSource(value: string) {
+  const item = props.item;
+  if (
+    !props.readOnly &&
+    item.action === "fill" &&
+    choices.value.some((c) => c.path === value)
+  )
+    item.source = value;
 }
 function map(key: string, value: string) {
   if (!binding.value || props.readOnly || fixed.value) return;
@@ -118,10 +162,16 @@ function map(key: string, value: string) {
       >请选择接口</option>
       <optgroup
         v-if="!fixed"
-        label="本页操作"
+        label="组件操作"
       >
-        <option value="validate">检查必填项</option>
-        <option value="reset">清空本页字段</option>
+        <option
+          v-for="entry in localActions"
+          :key="entry.action"
+          :value="entry.action"
+          :title="entry.description"
+        >
+          {{ entry.name }}
+        </option>
       </optgroup>
       <optgroup label="表单提交接口">
         <option
@@ -144,7 +194,40 @@ function map(key: string, value: string) {
       v-else-if="item.action === 'invoke' || fixed"
       class="warning"
     >当前接口不可用，请刷新目录。</small>
-    <small v-else-if="template.purpose !== 'customer_followup'">当前模板仅可使用本页操作。业务接口需匹配任务用途。</small>
+    <small v-else>{{
+      localActions.find((a) => a.action === item.action)?.description
+    }}</small>
+  </label>
+  <label
+    v-if="item.action === 'fill'"
+    class="mapping"
+  >
+    填入来源
+    <select
+      aria-label="填入来源"
+      :disabled="readOnly"
+      :value="item.source ?? ''"
+      @change="selectSource(($event.target as HTMLSelectElement).value)"
+    >
+      <option
+        value=""
+        disabled
+      >选择本页或前页的文本</option>
+      <option
+        v-if="item.source && !choices.some((s) => s.path === item.source)"
+        :value="item.source"
+        disabled
+      >
+        来源不可用，请重新选择
+      </option>
+      <option
+        v-for="s in choices"
+        :key="s.path"
+        :value="s.path"
+      >
+        {{ s.label }}
+      </option>
+    </select>
   </label>
   <template v-if="operation">
     <h3>参数映射</h3>
@@ -179,7 +262,14 @@ function map(key: string, value: string) {
             :value="option.path"
             :title="option.description"
           >
-            {{ option.label }} · {{ option.name }}{{ template.components.some(c => c.label === option.label && c.id !== option.id) ? "（" + option.id + "）" : "" }}
+            {{ option.label }} · {{ option.name
+            }}{{
+              template.components.some(
+                (c) => c.label === option.label && c.id !== option.id,
+              )
+                ? "（" + option.id + "）"
+                : ""
+            }}
           </option>
         </select>
       </label>

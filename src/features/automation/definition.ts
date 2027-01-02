@@ -1,6 +1,12 @@
 import { pageComponents } from "./template-pages";
-import { inPhase, phaseNames, type ExecutionPhase } from "./execution-phase";
-import { followupIssue } from "./followup";
+import {
+  layoutIssue,
+  fillSources,
+  pathIssue,
+  limit,
+  type FocusCatalog,
+} from "./focus-pages";
+import { followupIssue, submissionButton } from "./followup";
 import type {
   Asset,
   Definition,
@@ -50,77 +56,100 @@ export function publicationLabel(asset: Asset) {
   return "已发布";
 }
 
-type Item = Template["components"][number];
-
-export function canConfigurePhases(template: Template, item: Item) {
-  return !isBindingTemplate(template) && item.type === "info";
-}
-
-// Only the transport needs a restricted list for the navigation endpoint.
-// It is derived from the single authored component order and never edited.
-export function syncTemplateProjection(template: Template) {
-  if (isBindingTemplate(template)) return;
-  delete template.targetOnly;
-  delete template.sidebarOrder;
-  for (const item of template.components) {
-    if (item.type !== "info") delete item.phases;
-  }
-  const ids = template.components.filter(c => inPhase(c, "preparing")).map(c => c.id);
-  if (ids.length) template.workbenchOrder = ids;
-  else delete template.workbenchOrder;
-}
-
-function phaseIssue(template: Template, item: Item, phases: ExecutionPhase[]) {
-  if (!canConfigurePhases(template, item)) return "此组件不能设置显示阶段。";
-  if (!phases.length || phases.some(key => !Object.hasOwn(phaseNames, key)))
-    return "请至少选择一个有效的显示阶段。";
-  if (new Set(phases).size !== phases.length) return "显示阶段不能重复。";
-  return "";
-}
-
-export function setDisplayPhases(template: Template, item: Item, phases: ExecutionPhase[]) {
-  if (phaseIssue(template, item, phases)) return;
-  item.phases = phases;
-  syncTemplateProjection(template);
-}
-
 export function templateIssue(
   template: Template,
   compatible: boolean,
   operations: Operation[] = [],
   catalog: TemplateComponent[] = [],
+  focusCatalog?: FocusCatalog,
 ) {
   if (!template.name.trim()) return "请填写模板名称。";
   if (!template.mainAction) return "发布前请选择主动作。";
-  if (template.components.length > 12) return "每页最多添加 12 个组件。";
+  if (template.components.length > limit) return "每个模板最多添加 12 个组件。";
   if (
     new Set(template.components.map((c) => c.id)).size !==
     template.components.length
   )
     return "组件标识不能重复。";
-  if (template.components.some(c => (c.type === "info") !== !!c.field)) return "请选择要展示的信息。";
-  for (const item of template.components) {
-    if (!item.phases) continue;
-    const issue = phaseIssue(template, item, item.phases);
-    if (issue) return issue;
-  }
-  if (template.purpose === "customer_followup") {
-    if (template.components.filter(c => c.type === "contact").length !== 1)
-      return "准备中需保留一个目标联系人。";
-    return followupIssue(template, operations, compatible, catalog);
-  }
+  if (template.components.some((c) => (c.type === "info") !== !!c.field))
+    return "请选择要展示的信息。";
   const binding = isBindingTemplate(template);
-  if (binding && template.phaseRules) return "绑定页面不能配置执行阶段。";
-  if (binding && template.components.some(c => c.type === "info")) return "绑定页面无法展示任务信息。";
-  for (const item of template.components) {
-    if (item.type === "contact" || item.type === "text") {
-      if (binding) return "绑定页面不能使用任务组件。";
-      continue;
+  if (
+    binding &&
+    (template.phaseRules ||
+      template.focusPages ||
+      template.components.some((c) => c.phases))
+  )
+    return "绑定页面不能设置执行阶段或焦点页面。";
+  if (binding && template.components.some((c) => c.type === "info"))
+    return "绑定页面无法展示任务信息。";
+  if (!binding) {
+    const issue = layoutIssue(template, focusCatalog);
+    if (issue) return issue;
+    const followup = template.purpose === "customer_followup";
+    if (!followup && (template.bindings || template.requireFilled))
+      return "单聊模板不能使用跟进接口。";
+    if (
+      template.requireFilled?.some(
+        (id) => !template.bindings?.some((b) => b.button === id),
+      )
+    )
+      return "启用条件引用了不可用的接口按钮。";
+    for (const item of template.components) {
+      if (
+        (item.type === "button") !== !!item.action ||
+        (item.type !== "text" && item.content !== undefined) ||
+        (item.type !== "text" &&
+          item.action !== "fill" &&
+          item.source !== undefined)
+      )
+        return item.label + " · 组件类型与配置不匹配。";
+      if (!item.label.trim()) return "请填写组件标题或按钮名称。";
+      if (item.type === "text") {
+        if (
+          item.source
+            ? item.source !== "task.text" || followup || !!item.content
+            : !item.content?.trim()
+        )
+          return item.label + " · 请核对文本来源或填写固定文本。";
+      } else if (item.type === "button") {
+        if (item.action === "fill") {
+          if (
+            !fillSources(template, item.id).some((s) => s.path === item.source)
+          )
+            return item.label + " · 请从本页或前页重新选择填入来源。";
+        } else if (
+          item.source ||
+          (!["validate", "reset", "next"].includes(item.action ?? "") &&
+            !(followup && item.action === "invoke"))
+        )
+          return item.label + " · 请选择有效的按钮操作。";
+        if (
+          focusCatalog &&
+          !focusCatalog.componentActions?.some(
+            (a) => a.componentType === "button" && a.action === item.action,
+          )
+        )
+          return item.label + " · 按钮操作不可用，请刷新目录。";
+      }
     }
+    if (followup)
+      return (
+        followupIssue(template, operations, compatible, catalog) ||
+        pathIssue(template, submissionButton(template)!)
+      );
+    if (!compatible)
+      return "当前主动作缺少所需锚点，请选择支持打开会话和填入正文的企微动作。";
+    const fills = template.components.filter((c) => c.action === "fill");
+    if (fills.length !== 1) return "请配置一个填入聊天框按钮。";
+    return pathIssue(template, fills[0]!.id);
+  }
+  for (const item of template.components) {
+    if (item.type === "contact" || item.type === "text")
+      return "绑定页面不能使用任务组件。";
     if (!item.label.trim()) return "请填写组件标题。";
-    if (binding && (item.id === "code" || item.id === "submit")) continue;
-    if (binding && item.required)
-      return "附加字段必须为选填，避免阻塞终端核验。";
+    if (item.id === "code" || item.id === "submit") continue;
+    if (item.required) return "附加字段必须为选填，避免阻塞终端核验。";
     if (
       item.type === "button" &&
       item.action !== "validate" &&
@@ -128,39 +157,33 @@ export function templateIssue(
     )
       return "请选择本地按钮操作。";
   }
-  if (binding) {
-    const sidebar = pageComponents(template.components, template.sidebarOrder);
-    const workbench = pageComponents(template.components, template.workbenchOrder);
-    if (template.sidebarOrder && (sidebar === template.components || sidebar.length !== template.components.length))
-      return "请检查绑定侧边栏的组件和顺序。";
-    const first = template.components[0],
-      last = template.components.at(-1);
-    if (
-      workbench[0]?.id !== "code" ||
-      workbench.at(-1)?.id !== "submit" ||
-      sidebar[0]?.id !== "code" ||
-      sidebar.at(-1)?.id !== "submit" ||
-      first?.id !== "code" ||
-      first.type !== "input" ||
-      !first.required ||
-      last?.id !== "submit" ||
-      last.type !== "button" ||
-      last.action !== "bind"
-    )
-      return "请保留首位绑定码和末位提交按钮。";
-    return first.reloginLabel?.trim() ? "" : "请填写重新核验时的标题。";
-  }
-  if (template.mainAction && !compatible)
-    return "当前主动作缺少所需锚点，请选择支持打开会话和填入正文的企微动作。";
-  for (const [kind, label] of [
-    ["contact", "联系人"],
-    ["text", "文本内容"],
-  ] as const) {
-    const items = template.components.filter((c) => c.type === kind);
-    if (items.length !== 1) return "应有一个" + label + "组件。";
-    if (!items[0]!.label.trim()) return "请填写" + label + "的按钮名称。";
-  }
-  return "";
+  const sidebar = pageComponents(template.components, template.sidebarOrder);
+  const workbench = pageComponents(
+    template.components,
+    template.workbenchOrder,
+  );
+  if (
+    template.sidebarOrder &&
+    (sidebar === template.components ||
+      sidebar.length !== template.components.length)
+  )
+    return "请检查绑定侧边栏的组件和顺序。";
+  const first = template.components[0],
+    last = template.components.at(-1);
+  if (
+    workbench[0]?.id !== "code" ||
+    workbench.at(-1)?.id !== "submit" ||
+    sidebar[0]?.id !== "code" ||
+    sidebar.at(-1)?.id !== "submit" ||
+    first?.id !== "code" ||
+    first.type !== "input" ||
+    !first.required ||
+    last?.id !== "submit" ||
+    last.type !== "button" ||
+    last.action !== "bind"
+  )
+    return "请保留首位绑定码和末位提交按钮。";
+  return first.reloginLabel?.trim() ? "" : "请填写重新核验时的标题。";
 }
 export function newDefinition(
   kind: AssetKind,
@@ -168,7 +191,13 @@ export function newDefinition(
   environment: "wecom" | "windows" = "wecom",
 ): Definition {
   if (kind === "template")
-    return { name: "", environment: "wecom", mainAction: null, components: [] };
+    return {
+      name: "",
+      environment: "wecom",
+      mainAction: null,
+      components: [],
+      focusPages: [{ id: "p1", componentIds: [], advance: [] }],
+    };
   if (kind === "action")
     return {
       name: "",

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { inPhase, type ExecutionPhase } from "../automation/execution-phase";
+import { currentPage, focusedItems, nextPage } from "./page-focus";
+import FocusContact from "./FocusContact.vue";
 import { computed } from "vue";
 import type { GetWecomAccountProfileResponse } from "maia-mud-client";
 import AutomaticFollowup from "../automation/AutomaticFollowup.vue";
@@ -36,10 +38,25 @@ const executionPhase = computed<ExecutionPhase>(() => {
   return task.value?.stage === "running" && task.value.text ? "running" : "preparing";
 });
 const source = computed(() => form.value ?? task.value);
-const items = computed(() =>
-  (source.value?.components ?? legacyLayout).filter(item => inPhase(item, executionPhase.value)),
-);
+const items = computed(() => {
+  const view = source.value;
+  if (view?.focusPages) {
+    const displayed = "step" in view && props.page.draftConfirmed.value ? nextPage(view,view.componentId) : view;
+    // A terminal operation without a successor has no result page.
+    if (executionPhase.value === "completed" && currentPage(displayed)?.componentIds.includes(
+      "step" in view ? view.componentId : followup.value.completion.value ?? "")) return [];
+    const focused = focusedItems(displayed);
+    return executionPhase.value==="completed" ? focused.filter(c=>c.type==="info" || c.type==="text") : focused;
+  }
+  return (view?.components ?? legacyLayout).filter(item => inPhase(item, executionPhase.value));
+});
 const action = computed(() => props.page.action.value);
+const retryPriorClick = computed(() => {
+  const view = task.value;
+  if (!view?.focusPages) return false;
+  const index = view.focusPages.findIndex(p => p.id === view.focusPageId);
+  return view.focusPages[index - 1]?.advance.some(t => t.componentId === view.componentId && t.on === "click");
+});
 const anchor = computed(() => taskAnchor(action.value));
 const guidance = computed(() => {
   if (!task.value || props.page.busy.value || props.page.message.value)
@@ -78,18 +95,29 @@ const guidance = computed(() => {
           class="mobile-card mobile-task"
           :aria-label="form ? '客户跟进记录' : '当前执行'"
         >
-          <TaskInfo
+          <template
             v-for="item in items"
             :key="item.id"
-            :phase="executionPhase"
-            :item="item"
-            :source="source"
-            :grant="name"
-          />
+          >
+            <p
+              v-if="item.type==='text'"
+              class="mobile-message"
+            >
+              {{ "content" in item ? item.content : "" }}
+            </p>
+            <TaskInfo
+              v-else
+              :phase="executionPhase"
+              :item="item"
+              :source="source"
+              :grant="name"
+            />
+          </template>
         </article>
       </template>
       <article
         v-else-if="form"
+        :data-focus-page="form.focusPageId"
         :data-followup-mode="form.mode"
         class="mobile-card mobile-task"
         aria-label="客户跟进记录"
@@ -100,7 +128,13 @@ const guidance = computed(() => {
         >
           正在核对当前客户…
         </p>
-        <template v-else-if="executionPhase === 'preparing'">
+        <p
+          v-else-if="form.focusPages && !form.enabled"
+          role="status"
+        >
+          当前操作暂不可用，正在核对执行权。
+        </p>
+        <template v-else-if="!form.focusPages && executionPhase === 'preparing'">
           <TemplateFields
             :key="form.executionId"
             :items="items"
@@ -153,7 +187,8 @@ const guidance = computed(() => {
               :input="followup.automaticInput.value"
               :completion="followup.completion.value"
               :disabled="followup.locked.value"
-              @submit="followup.submit(followup.completion.value)"
+              @invoke="followup.activate($event)"
+              @submit="form.focusPages ? followup.activate(followup.completion.value) : followup.submit(followup.completion.value)"
             >
               <template #info="{ item }">
                 <TaskInfo
@@ -163,19 +198,30 @@ const guidance = computed(() => {
                   :grant="name"
                 />
               </template>
+              <template #contact="{ item, invoke }">
+                <FocusContact
+                  :id="item.id"
+                  :label="item.label"
+                  :execution="form.executionId"
+                  :recipient="form.recipient"
+                  :disabled="followup.locked.value || !!followup.guidance(item.id)"
+                  @open="invoke()"
+                />
+              </template>
             </AutomaticFollowup>
           </div>
           <TemplateFields
             v-else-if="!automatic"
-            :key="form.taskId + '/' + form.executionId"
+            :key="form.taskId + '/' + form.executionId + '/' + form.focusPageId"
             v-model="followup.fields.value"
+            :advance="currentPage(form)?.advance"
             manual
             :items="items"
             :completion="followup.completion.value"
             :require-filled="form.buttons.filter(button => button.requireFilled).map(button => button.button)"
             :disabled="followup.locked.value"
             @edit="followup.edit"
-            @invoke="followup.submit($event)"
+            @invoke="form.focusPages ? followup.activate($event) : followup.submit($event)"
           >
             <template #info="{ item }">
               <TaskInfo
@@ -185,11 +231,33 @@ const guidance = computed(() => {
                 :grant="name"
               />
             </template>
+            <template #contact="{ item, invoke }">
+              <FocusContact
+                :id="item.id"
+                :label="item.label"
+                :execution="form.executionId"
+                :recipient="form.recipient"
+                :disabled="followup.locked.value || !!followup.guidance(item.id)"
+                @open="invoke()"
+              />
+            </template>
+            <template #fill="{item,invoke}">
+              <button
+                type="button"
+                class="mobile-target"
+                :disabled="followup.locked.value || !!followup.guidance(item.id)"
+                @click="invoke()"
+              >
+                {{ item.label }}
+              </button>
+              <small v-if="followup.guidance(item.id)">{{ followup.guidance(item.id) }}</small>
+            </template>
             <template #text="{ item }">
               <p class="mobile-message">
                 {{ item.content }}
               </p>
               <button
+                v-if="!form.focusPages"
                 type="button"
                 class="mobile-target"
                 :disabled="followup.locked.value || !!followup.guidance(item.id)"
@@ -197,7 +265,10 @@ const guidance = computed(() => {
               >
                 {{ item.label }}
               </button>
-              <small class="mobile-label">
+              <small
+                v-if="!form.focusPages"
+                class="mobile-label"
+              >
                 {{ followup.guidance(item.id) || "仅填入聊天框，发送由你确认。" }}
               </small>
             </template>
@@ -247,16 +318,27 @@ const guidance = computed(() => {
             核对原请求
           </button>
         </template>
+        <button
+          v-if="followup.retry.value"
+          type="button"
+          :disabled="followup.busy.value"
+          @click="followup.retry.value.run()"
+        >
+          重试原操作
+        </button>
       </article>
       <article
         v-else-if="task"
+        :data-focus-page="task.focusPageId"
         class="mobile-card mobile-task"
         aria-label="当前执行"
       >
         <TemplateFields
-          :key="task.taskId + '/' + task.executionId"
+          :key="task.taskId + '/' + task.executionId + '/' + task.focusPageId"
+          :advance="currentPage(task)?.advance"
           :items="items"
           :disabled="page.busy.value"
+          @invoke="page.navigate"
         >
           <template #info="{ item }">
             <TaskInfo
@@ -266,7 +348,7 @@ const guidance = computed(() => {
               :grant="name"
             />
           </template>
-          <template #contact>
+          <template #contact="{ invoke }">
             <button
               v-if="action === 'open_chat'"
               :key="task.componentId"
@@ -275,7 +357,7 @@ const guidance = computed(() => {
               :data-component-id="task.componentId"
               :data-anchor="action"
               :aria-label="anchor?.label(task)"
-              @click="page.perform()"
+              @click="task.focusPages ? invoke() : page.perform()"
             >
               <strong>{{ task.recipient }}</strong><span>{{ task.buttonLabel }} ›</span>
             </button>
@@ -286,27 +368,57 @@ const guidance = computed(() => {
               <strong>{{ task.recipient }}</strong>
             </p>
           </template>
-          <template #text>
-            <p class="mobile-label mobile-field-title">
-              待发送正文
-            </p>
-            <p class="mobile-message">
-              {{ task.text }}
-            </p>
+          <template #fill="{ item, invoke }">
             <button
-              v-if="action === 'sidebar_draft'"
-              :key="task.componentId"
               type="button"
               class="mobile-primary primary"
-              :data-component-id="task.componentId"
+              :data-component-id="item.id"
               :data-anchor="action"
-              :aria-label="anchor?.label(task)"
-              @click="page.fillDraft()"
+              :disabled="action!=='sidebar_draft'"
+              :aria-label="action==='sidebar_draft' ? anchor?.label(task) : undefined"
+              @click="invoke()"
             >
-              {{ task.buttonLabel }}
+              {{ item.label }}
             </button>
           </template>
+          <template #text="{item}">
+            <template v-if="task.focusPages">
+              <p class="mobile-label mobile-field-title">
+                {{ item.label }}
+              </p><p class="mobile-message">
+                {{ item.source==="task.text" ? task.text : item.content }}
+              </p>
+            </template>
+            <template v-else>
+              <p class="mobile-label mobile-field-title">
+                待发送正文
+              </p>
+              <p class="mobile-message">
+                {{ task.text }}
+              </p>
+              <button
+                v-if="action === 'sidebar_draft'"
+                :key="task.componentId"
+                type="button"
+                class="mobile-primary primary"
+                :data-component-id="task.componentId"
+                :data-anchor="action"
+                :aria-label="anchor?.label(task)"
+                @click="page.fillDraft()"
+              >
+                {{ task.buttonLabel }}
+              </button>
+            </template>
+          </template>
         </TemplateFields>
+        <button
+          v-if="action && retryPriorClick"
+          type="button"
+          class="mobile-target"
+          @click="action==='open_chat'?page.perform():page.fillDraft()"
+        >
+          重试{{ task.buttonLabel }}
+        </button>
         <p
           v-if="guidance || page.message.value || page.busy.value"
           role="status"

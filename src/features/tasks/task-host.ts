@@ -5,7 +5,8 @@ type Signature = Parameters<typeof configureTaskSdk>[1];
 type SignedCall = Awaited<ReturnType<typeof configureTaskSdk>>;
 export type { TaskHost } from "./task-anchors";
 
-export class TaskSdkFailure extends Error {}
+import { TaskSdkFailure } from "./task-sdk-failure";
+export { TaskSdkFailure };
 
 async function invoke(wx: Wx, step: SignedCall, method: string, data: object, dispatch?: () => void) {
   let result: Record<string, unknown> = {};
@@ -28,7 +29,7 @@ async function invoke(wx: Wx, step: SignedCall, method: string, data: object, di
     const detail = /without context/i.test(rejection) ? "当前企微入口不支持此操作"
       : /no permission|permission denied/i.test(rejection) ? "请核对应用签名和客户基础信息权限"
       : error instanceof Error && error.message === "timeout" ? "企微响应超时" : "企微未确认操作";
-    throw new TaskSdkFailure(`${method}：${detail}。`);
+    throw new TaskSdkFailure(`${method}：${detail}。`, !!rejection && !/timeout/i.test(rejection));
   }
   return result;
 }
@@ -70,10 +71,15 @@ type Invocation = {
 const methods = {
   async openEnterpriseChat({ wx, step, recipient, kind, onDispatch }: Invocation) {
     if (!wx.openEnterpriseChat) throw new TaskSdkFailure("当前企微入口不支持打开会话。");
+    let rejected = false;
     await step(callbacks => {
       onDispatch?.();
       const target = kind === "internal" ? { userIds: recipient } : { externalUserIds: recipient };
-      wx.openEnterpriseChat!({ ...callbacks, cancel: callbacks.fail, ...target });
+      const fail = () => { rejected = true; callbacks.fail(); };
+      wx.openEnterpriseChat!({ ...callbacks, fail, cancel: fail, ...target });
+    }).catch(error => {
+      if(rejected) throw new TaskSdkFailure("企微未打开会话，请重试。",true);
+      throw error;
     });
   },
   async sendChatMessage({ wx, step, text, onDispatch }: Invocation) {

@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef } from "vue";
 import type { TaskExecutionApi } from "../../api/mud";
 import type { ApplyAnchor } from "./task-anchors";
+import { advance, applyCarried, currentPage, nextPage, trigger } from "./page-focus";
 import { TaskSdkFailure } from "./task-host";
 import { ApiFailure } from "../../auth/session";
 type View = Awaited<ReturnType<TaskExecutionApi["getWecomTaskExecution"]>>;
@@ -75,6 +76,9 @@ export function followupPage(
   const message = ref("");
   const pending = shallowRef<Command>();
   const paused = ref(false);
+  const retry = shallowRef<{id:string; run:()=>Promise<void>}>();
+  const forward = (view:Form, id:string, signal:AbortSignal) =>
+    advance(context,confirmInteraction,view,id,fields.value,signal);
   const done = ref(false);
   const locked = computed(
     () =>
@@ -130,6 +134,7 @@ export function followupPage(
     signature.value = undefined;
     chatBusy.value = false;
     form.value = undefined;
+    retry.value = undefined;
     fields.value.clear();
     dirty = false;
     conflict.value = false;
@@ -141,6 +146,20 @@ export function followupPage(
   function receive(next: Form, hostConfig?: View["hostConfig"]) {
     paused.value = false;
     const previous = form.value;
+    if(previous?.focusPages && sameForm(previous,next)) {
+      const index = (v:Form) => v.focusPages?.findIndex(p=>p.id===v.focusPageId) ?? -1;
+      if(index(next) < index(previous) || next.viewRevision < previous.viewRevision) return;
+      if (index(next)>index(previous)) {
+        if (retry.value && !trigger(previous,retry.value.id)) retry.value=undefined;
+        // Only committed values and declared references cross page boundaries.
+        // A newer save from the other document is authoritative on this page.
+        if (!busy.value && !pending.value) {
+          dirty = false;
+          conflict.value = false;
+          fields.value = restore(next);
+        }
+      }
+    }
     // A stale read of a submitted item must never restore its fields or grants.
     if (previous && done.value && sameForm(previous, next)) return;
     // A contact-only view is disabled for form writes. Polling it while
@@ -186,12 +205,14 @@ export function followupPage(
         message.value = "记录已更新，请核对后继续。";
       } else fields.value = restore(next);
     }
+    applyCarried(next,fields.value);
     signature.value = hostConfig;
     form.value = next;
   }
   function resolve(keep: boolean) {
     if (!conflict.value || !form.value || busy.value) return;
     if (!keep) fields.value = restore(form.value);
+    applyCarried(form.value,fields.value);
     dirty = keep;
     conflict.value = false;
     message.value = keep
@@ -205,7 +226,9 @@ export function followupPage(
   // These helpers never call the send-task handoff or complete a form.
   const contact = computed(() => form.value?.components.find(c => c.type === "contact"));
   const navigation = computed(() => !!contact.value && !!signature.value &&
-    form.value?.waitingReason === "wrong_host" && !form.value.enabled);
+    (form.value?.focusPages
+      ? form.value.enabled && !!currentPage(form.value)?.componentIds.includes(contact.value.id)
+      : form.value?.waitingReason === "wrong_host" && !form.value.enabled));
   function guidance(id: string) {
     const current = form.value;
     const item = current?.components.find((c) => c.id === id);
@@ -213,21 +236,49 @@ export function followupPage(
       return "此项仅供本人填写时使用。";
     if (item.type === "contact" && !navigation.value)
       return "当前无法打开会话。";
-    if (item.type === "text") {
-      if (!item.content?.trim()) return "此模板缺少聊天内容。";
+    if (item.type === "text" || item.action === "fill") {
+      if (!chatContent(current,item)?.trim()) return "此模板缺少聊天内容。";
       if (!adapter.sidebar) return "在当前客户的聊天侧栏中可填入。";
     } else if (item.type !== "contact") return "此组件不支持打开会话。";
     if (!signature.value || signature.value.expiresAt <= Date.now())
       return "暂时无法使用企微能力，请刷新后再试。";
     return "";
   }
-  async function useChat(id: string) {
-    const current = form.value;
-    const config = signature.value;
+  function chatContent(current:Form, item:Form["components"][number]){
+    if(item.action!=="fill") return item.content;
+    return current.components.find(c=>c.type==="text" && item.source===c.id+".content")?.content;
+  }
+  async function activate(id:string) {
+    const current=form.value;
+    const item=current?.components.find(c=>c.id===id);
+    if(!current || !item || locked.value || !currentPage(current)?.componentIds.includes(id)) return;
+    if(item.type==="contact" || item.action==="fill") return useChat(id);
+    if(item.action==="invoke") return submit(id);
+    if(!trigger(current,id)) return;
+    busy.value=true;
+    const request=new AbortController();
+    write=request;
+    try {
+      await forward(current,id,request.signal);
+      message.value="";
+    } catch(error) {
+      if(error instanceof ApiFailure && [401,403].includes(error.status)) return deny();
+      if(!request.signal.aborted) message.value="无法切换页面，正在核对当前任务。";
+    } finally {
+      if(write===request){write=undefined;busy.value=false;refresh();}
+    }
+  }
+  async function useChat(id: string, original?: Form, signed?: View["hostConfig"]):Promise<void> {
+    const current = original ?? form.value;
+    const config = signed ?? signature.value;
     const item = current?.components.find((c) => c.id === id);
     const navigating = item?.type === "contact" && navigation.value;
-    if (!current || !config || !item || (navigating ? busy.value || paused.value : locked.value) || guidance(id)) return;
-    const draft = item.type === "text";
+    if (!current || !config || !item || (navigating ? busy.value || paused.value : locked.value) || (!original && guidance(id))) return;
+    if(original && (!form.value || !sameForm(current,form.value))) return;
+    const draft = item.type === "text" || item.action === "fill";
+    const on=trigger(current,id);
+    let moved=!!original;
+    retry.value=undefined;
     const request = new AbortController();
     write = request;
     busy.value = true;
@@ -235,6 +286,11 @@ export function followupPage(
     message.value = "";
     let dispatched = false;
     try {
+      if(!original && on==="click") {
+        await forward(current,id,request.signal);
+        moved=true;
+        refresh();
+      }
       await adapter.apply(
         {
           ...config,
@@ -243,7 +299,7 @@ export function followupPage(
         },
         request.signal,
         draft ? "sidebar_draft" : "open_chat",
-        draft ? (item.content ?? "") : "",
+        draft ? (chatContent(current,item) ?? "") : "",
         () => {
           request.signal.throwIfAborted();
           const latest = form.value;
@@ -259,6 +315,11 @@ export function followupPage(
           dispatched = true;
         },
       );
+      if(dispatched && !request.signal.aborted && on==="success" && form.value &&
+          sameForm(form.value,current) && form.value.focusPageId===current.focusPageId) {
+        await forward(current,id,request.signal);
+        if(!request.signal.aborted) refresh();
+      }
       if (dispatched && !request.signal.aborted && navigating && current.interactionToken) {
         const latest = form.value;
         if (!latest || !sameForm(current, latest) || current.viewRevision !== latest.viewRevision ||
@@ -276,12 +337,15 @@ export function followupPage(
           : "已打开客户会话。";
     } catch (error) {
       if (request.signal.aborted) return;
-      message.value = dispatched
+      if(error instanceof ApiFailure && [401,403].includes(error.status)) return deny();
+      const failed = error instanceof TaskSdkFailure && error.definite;
+      if(moved && (!dispatched || failed)) retry.value={id,run:()=>useChat(id,current,config)};
+      message.value = dispatched && !failed
         ? "操作结果待核对，请先查看聊天窗口。"
         : error instanceof TaskSdkFailure
           ? error.message
           : "企微暂时不可用，请稍后再试。";
-      if (adapter.sidebar && !dispatched) {
+      if (adapter.sidebar && !dispatched && !current.focusPages) {
         paused.value = true;
         refresh();
       }
@@ -293,8 +357,9 @@ export function followupPage(
       }
     }
   }
-  async function submit(buttonId: string, recover = false) {
-    const current = form.value;
+  async function submit(buttonId: string, recover = false, original?:Form):Promise<void> {
+    const current = original ?? form.value;
+    if (original && (!form.value || !sameForm(original,form.value))) return;
     if (
       !current?.enabled ||
       !invoke ||
@@ -326,8 +391,15 @@ export function followupPage(
     write = request;
     const { signal } = request;
     let sent = false;
+    let moved=!!original;
+    retry.value=undefined;
     try {
-      if (adapter.sidebar) {
+      if (!recover && !original && trigger(current,buttonId)==="click") {
+        await forward(current,buttonId,signal);
+        moved=true;
+        refresh();
+      }
+      if (adapter.sidebar && !current.focusPages) {
         const host =
           signature.value &&
           (await adapter.inspect?.(
@@ -365,6 +437,7 @@ export function followupPage(
       dirty = false;
       conflict.value = false;
       if (expected) {
+        if(current.focusPages) form.value=nextPage(current,buttonId);
         done.value = true;
         fields.value.clear();
         message.value = "";
@@ -393,6 +466,7 @@ export function followupPage(
             : "当前记录或任务已变化，请核对最新内容。";
       } else if (status === 400 || status === 422) {
         forgetRequest();
+        if(moved) retry.value={id:buttonId,run:()=>submit(buttonId,false,current)};
         message.value = "跟进内容未通过检查，请核对后再试。";
       } else {
         pendingToken ??= current.csrfToken;
@@ -408,6 +482,8 @@ export function followupPage(
     }
   }
   return {
+    activate,
+    retry,
     sameSidebar,
     done,
     navigation,

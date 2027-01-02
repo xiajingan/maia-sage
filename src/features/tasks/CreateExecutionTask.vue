@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { submissionButton } from "../automation/followup";
 import AutomaticFollowup from "../automation/AutomaticFollowup.vue";
-import { inPhase, phaseNames, type ExecutionPhase } from "../automation/execution-phase";
+import { prepareLayout } from "../automation/edit-layout";
+import { navigationWarning, pageItems } from "../automation/focus-pages";
 import TemplateInfo from "../automation/TemplateInfo.vue";
 import TemplateFields from "../automation/TemplateFields.vue";
 import RecordList from "../../ui/RecordList.vue";
@@ -9,6 +10,7 @@ import RecordItem from "../../ui/RecordItem.vue";
 import {
   ref,
   shallowRef,
+  toRaw,
   computed,
   onMounted,
   onScopeDispose,
@@ -78,11 +80,18 @@ const asset = computed(() =>
   options.value.find((item) => item.id === selectedId.value),
 );
 const definition = computed(() => asset.value && published(asset.value));
-const template = computed(() =>
-  definition.value && "components" in definition.value
-    ? definition.value
-    : undefined,
-);
+const template = computed(() => {
+  const current = definition.value;
+  const source = asset.value;
+  if (!current || !("components" in current)) return;
+  if (source?.system && source.preset && !source.preset.customized &&
+      (source.id === "25" || source.id === "34") && !current.focusPages) {
+    // Mint resolves these built-ins at admission without changing the signed publication.
+    const copy = globalThis.structuredClone(toRaw(current));
+    if (prepareLayout(copy)) return copy;
+  }
+  return current;
+});
 const mainName = computed(() => {
   const id = template.value?.mainAction?.id;
   if (!id) return "";
@@ -97,13 +106,11 @@ const followup = computed(
 const previewPages = computed(() => {
   const item = template.value;
   if (!item) return [];
-  return (Object.keys(phaseNames) as ExecutionPhase[])
-    .map(phase => ({
-      phase,
-      name: phaseNames[phase],
-      items: item.components.filter(c => inPhase(c, phase)),
-    }))
-    .filter(part => part.items.length);
+  return item.focusPages?.map((p,i)=>({
+    id:p.id,name:"P"+(i+1),items:pageItems(item,p),
+    form:p.componentIds.some(id=>id===submissionButton(item)),
+  }))??[];
+
 });
 const selectedAccount = computed(() =>
   accountList.value.find((a) => a.accountId === accountId.value),
@@ -113,6 +120,11 @@ const automatic = computed(
     !!selectedAccount.value?.hasTerminal &&
     !!template.value?.mainAction,
 );
+const pathIssue=computed(()=>{
+  if(!template.value)return "";
+  if(!template.value.focusPages?.length)return "此模板需要重新编排焦点页面后发布。";
+  return automatic.value?navigationWarning(template.value):"";
+});
 const guidance = computed(() => {
   if (!selectedAccount.value) return "选定执行账号后，可核对处理方式。";
   if (followup.value)
@@ -176,7 +188,7 @@ function markPending(id: string) {
   }
 }
 const ready = computed(() => {
-  if (!asset.value?.published || !taskAvailable(asset.value) || locked.value)
+  if (!asset.value?.published || !taskAvailable(asset.value) || locked.value || pathIssue.value)
     return false;
   return (
     (followup.value
@@ -447,7 +459,14 @@ onMounted(() => {
                 由本人执行
               </template>
             </p>
-            <small>{{ guidance }}</small>
+            <p
+              v-if="pathIssue"
+              class="warning"
+              role="alert"
+            >
+              {{ pathIssue }}
+            </p>
+            <small v-else>{{ guidance }}</small>
             <p
               v-if="automatic && asset?.delivery === 'failed'"
               class="warning"
@@ -533,13 +552,13 @@ onMounted(() => {
           <small>首位客户预览</small>
           <template
             v-for="part in previewPages"
-            :key="part.name"
+            :key="part.id"
           >
             <h3 v-if="part.name">
               {{ part.name }}
             </h3>
             <AutomaticFollowup
-              v-if="followup && automatic && part.phase === 'running'"
+              v-if="followup && automatic && part.form"
               :items="part.items"
               :input="
                 template.bindings
@@ -550,10 +569,15 @@ onMounted(() => {
               model-value="【自动测试】示例跟进"
               disabled
             >
+              <template #contact="{ item }">
+                <p class="message">
+                  {{ recipients[0]?.label }}
+                </p>
+                <small>{{ item.label }}</small>
+              </template>
               <template #info="{ item }">
                 <TemplateInfo
                   :item="item"
-                  :phase="part.phase"
                   :value="item.field === 'customer' ? recipients[0]?.label : undefined"
                 />
               </template>
@@ -568,7 +592,6 @@ onMounted(() => {
               <template #info="{ item }">
                 <TemplateInfo
                   :item="item"
-                  :phase="part.phase"
                   :value="item.field === 'customer' ? recipients[0]?.label : undefined"
                 />
               </template>
@@ -580,7 +603,7 @@ onMounted(() => {
               </template>
               <template #text="{ item }">
                 <p class="message">
-                  {{ followup ? item.content : preview.text }}
+                  {{ item.source==="task.text" ? preview.text : item.content }}
                 </p>
                 <small>{{ item.label }}</small>
               </template>

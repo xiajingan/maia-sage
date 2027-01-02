@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef } from "vue";
 import type { TaskExecutionApi } from "../../api/mud";
+import { advance, trigger } from "./page-focus";
 import { ApiFailure } from "../../auth/session";
 import { followupPage, sameForm } from "./followup-page";
 import { TaskSdkFailure } from "./task-host";
@@ -90,6 +91,7 @@ export function createTaskExecutionPage(
     return (
       a.taskId === b.taskId &&
       a.executionId === b.executionId &&
+      a.focusPageId === b.focusPageId &&
       a.stage === b.stage &&
       a.viewRevision === b.viewRevision &&
       a.actionType === b.actionType &&
@@ -136,6 +138,7 @@ export function createTaskExecutionPage(
   }
   function pollInterval() {
     if (failures) return 2000 * 2 ** (failures - 1);
+    if (followup.form.value?.focusPages || task.value?.focusPages) return 1500;
     if (phase.value === "form" && followup.form.value?.enabled && followup.form.value.mode === "manual") return 6000;
     if (binding.value || (task.value?.step === "none" && !busy.value)) return 1000;
     return task.value ? 4000 : 2000;
@@ -207,7 +210,7 @@ export function createTaskExecutionPage(
         account.value = view.account;
         if (followup.form.value && !sameForm(followup.form.value, currentForm))
           followup.clear();
-        if (adapter.sidebar) {
+        if (adapter.sidebar && !currentForm.focusPages) {
           // Mount only the new target while the host and the scoped read are pending.
           if (!followup.form.value) {
             followup.receive({
@@ -381,7 +384,7 @@ export function createTaskExecutionPage(
       if (canKeepView && transientFailure && keepSnapshot()) {
         if (!adapter.sidebar || binding.value || (!followup.form.value?.enabled && !task.value?.text))
           return;
-        const matched = await followup.sameSidebar(signal);
+        const matched = followup.form.value?.focusPages || await followup.sameSidebar(signal);
         if (signal.aborted || matched) return;
       }
       unavailable(incompatibleTemplateNotice(error));
@@ -454,6 +457,12 @@ export function createTaskExecutionPage(
       if (signal.aborted) return;
       if (error instanceof ApiFailure && [401, 403, 410].includes(error.status))
         return deny();
+      if(current.focusPages && error instanceof TaskSdkFailure && error.definite) {
+        ready.value=false;
+        consumed.value=undefined;
+        message.value=error.message;
+        return;
+      }
       const detail =
         error instanceof TaskSdkFailure
           ? error.message
@@ -474,6 +483,27 @@ export function createTaskExecutionPage(
         busy.value = false;
         dispatched = false;
         schedule();
+      }
+    }
+  }
+  async function navigate(componentId: string, fields: Map<string,string|boolean>) {
+    const current = task.value;
+    if (!current || busy.value || !current.focusToken) return;
+    if (current.componentId===componentId) return perform(current.step==="sidebar_draft");
+    if (!trigger(current,componentId)) return;
+    busy.value = true;
+    const request = new AbortController();
+    operation = request;
+    try {
+      await advance(context,api.confirmComponentInteraction,current,componentId,fields,request.signal);
+    } catch (error) {
+      if (error instanceof ApiFailure && [401,403].includes(error.status)) return deny();
+      if (!request.signal.aborted) message.value="无法切换页面，正在核对当前任务。";
+    } finally {
+      if (operation===request) {
+        operation=undefined;
+        busy.value=false;
+        if (foreground && !stopped) void refresh();
       }
     }
   }
@@ -513,6 +543,7 @@ export function createTaskExecutionPage(
     refresh,
     perform: () => perform(),
     fillDraft: () => perform(true),
+    navigate,
     suspend,
     resume,
     dispose,

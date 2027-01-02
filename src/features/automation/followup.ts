@@ -1,3 +1,4 @@
+import { availableAt } from "./focus-pages";
 import type {
   Binding,
   Operation,
@@ -11,7 +12,19 @@ export function followupTemplate(name: string): Template {
     environment: "wecom",
     mainAction: null,
     purpose: "customer_followup",
-    workbenchOrder: ["contact"],
+    focusPages: [
+      {
+        id: "p1",
+        componentIds: ["contact"],
+        advance: [{ componentId: "contact", on: "success" }],
+      },
+      {
+        id: "p2",
+        componentIds: ["notes", "follow", "save", "submit"],
+        advance: [{ componentId: "submit", on: "success" }],
+      },
+      { id: "p3", componentIds: ["done"], advance: [] },
+    ],
     requireFilled: ["submit"],
     components: [
       { id: "contact", type: "contact", label: "打开会话" },
@@ -34,6 +47,12 @@ export function followupTemplate(name: string): Template {
         type: "button",
         label: "提交并完成",
         action: "invoke",
+      },
+      {
+        id: "done",
+        type: "info",
+        field: "execution_phase",
+        label: "本次跟进已提交",
       },
     ],
     bindings: [
@@ -74,29 +93,36 @@ export function sources(
   template: Template,
   type: string,
   catalog: TemplateComponent[],
+  button?: string,
 ) {
-  return template.components.flatMap((c) => {
-    const meta = catalog.find(
-      (entry) =>
-        entry.type === c.type && entry.environment === template.environment,
+  return template.components
+    .flatMap((c) => {
+      if (button && !availableAt(template, c.id, button)) return [];
+      const meta = catalog.find(
+        (entry) =>
+          entry.type === c.type && entry.environment === template.environment,
+      );
+      return (meta?.outputs ?? [])
+        .filter(
+          (output) =>
+            output.type === type &&
+            (output.key !== "content" || !!c.content?.trim()) &&
+            (!template.mainAction ||
+              output.key === "value" ||
+              output.key === "checked"),
+        )
+        .map((output) => ({
+          id: c.id,
+          label: c.label,
+          name: output.name,
+          description: output.description,
+          path: c.id + "." + output.key,
+        }));
+    })
+    .sort(
+      (a, b) =>
+        Number(a.path.endsWith(".label")) - Number(b.path.endsWith(".label")),
     );
-    return (meta?.outputs ?? [])
-      .filter(
-        (output) =>
-          output.type === type &&
-          (output.key !== "content" || !!c.content?.trim()) &&
-          (!template.mainAction ||
-            output.key === "value" ||
-            output.key === "checked"),
-      )
-      .map((output) => ({
-        id: c.id,
-        label: c.label,
-        name: output.name,
-        description: output.description,
-        path: c.id + "." + output.key,
-      }));
-  }).sort((a,b) => Number(a.path.endsWith(".label")) - Number(b.path.endsWith(".label")));
 }
 
 export function required(template: Template, input: Input) {
@@ -137,7 +163,7 @@ export function followupIssue(
     for (const input of op.inputs) {
       if (input.key === "code") return "绑定码仅用于账号绑定。";
       const path = binding.inputs[input.key];
-      const list = sources(template, input.type, catalog);
+      const list = sources(template, input.type, catalog, item.id);
       if (
         (path || required(template, input)) &&
         !list.some((i) => i.path === path)
@@ -170,13 +196,19 @@ export function followupIssue(
   if (bindings.length !== buttons.length)
     return "存在未关联按钮的接口，请重新选择。";
   if (submit.length !== 1) return "需且仅需一个提交并完成按钮。";
-  const notes = bindings.find(b => b.button === submit[0])?.inputs.notes;
-  if (template.mainAction && template.components.some(c => c.required && c.id + ".value" !== notes))
+  const inputs = bindings.find((b) => b.button === submit[0])?.inputs;
+  const notes = inputs?.notes;
+  if (
+    template.mainAction &&
+    template.components.some((c) => c.required && c.id + ".value" !== notes)
+  )
     return "当前主动作只能填写跟进内容，请将其他字段设为选填。";
   return "";
 }
 export function submissionButton(template: Template) {
-  return template.bindings?.find(b => b.operation.id === "mint.followup.submit")?.button;
+  return template.bindings?.find(
+    (b) => b.operation.id === "mint.followup.submit",
+  )?.button;
 }
 export function referencesTo(template: Template, id: string) {
   const affected =
@@ -185,20 +217,28 @@ export function referencesTo(template: Template, id: string) {
         b.button === id ||
         Object.values(b.inputs).some((path) => path.startsWith(id + ".")),
     ) ?? [];
-  return affected.map(
-    (b) =>
-      template.components.find((c) => c.id === b.button)?.label ?? b.button,
-  );
+  return template.components
+    .filter((c) => c.source === id + ".content")
+    .map((c) => c.label)
+    .concat(
+      affected.map(
+        (b) =>
+          template.components.find((c) => c.id === b.button)?.label ?? b.button,
+      ),
+    );
 }
 export function unbind(template: Template, id: string) {
   if (template.requireFilled) {
-    template.requireFilled = template.requireFilled.filter(key => key !== id);
+    template.requireFilled = template.requireFilled.filter((key) => key !== id);
     if (!template.requireFilled.length) delete template.requireFilled;
   }
-  template.bindings = template.bindings?.filter((b) => b.button !== id) ?? [];
+  if (template.bindings)
+    template.bindings = template.bindings.filter((b) => b.button !== id);
 }
 export function removeReferences(template: Template, id: string) {
   unbind(template, id);
+  for (const c of template.components)
+    if (c.source === id + ".content") delete c.source;
   for (const b of template.bindings ?? []) {
     if (b.inputs.notes.startsWith(id + ".")) b.inputs.notes = "";
     if (b.inputs.needsFollowUp === id + ".checked")

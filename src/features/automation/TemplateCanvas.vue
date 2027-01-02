@@ -1,19 +1,11 @@
 <script setup lang="ts">
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
-import { computed, ref, watch, nextTick, useTemplateRef, onScopeDispose } from "vue";
+import { computed, ref, nextTick, useTemplateRef, onScopeDispose } from "vue";
 import Dialog from "../../ui/Dialog.vue";
 import ButtonBinding from "./ButtonBinding.vue";
-import {
-  followupTemplate,
-  referencesTo,
-  removeReferences,
-  submissionButton,
-} from "./followup";
-import {
-  moveComponent,
-  membership,
-} from "./template-pages";
+import { referencesTo, submissionButton } from "./followup";
+import { moveComponent, membership } from "./template-pages";
 import type {
   Template,
   TemplateComponent,
@@ -21,15 +13,21 @@ import type {
 } from "../../api/automation";
 import { acceptsTemplate } from "./template-bindings";
 import type { Action } from "../actions/action-flow";
-import ExecutionStatePicker from "./ExecutionStatePicker.vue";
+import FocusTabs from "./FocusTabs.vue";
+import { useFocusEditor } from "./use-focus-editor";
+import {
+  eventOptions,
+  limit,
+  navigationWarning,
+  type FocusCatalog,
+  type Trigger,
+} from "./focus-pages";
+import { unusedId } from "./edit-layout";
 import TemplateDevice from "./TemplateDevice.vue";
 import TemplateSample from "./TemplateSample.vue";
 import TemplateIcon from "./TemplateIcon.vue";
 import TemplatePreview from "./TemplatePreview.vue";
-import { canConfigurePhases, isBindingTemplate, setDisplayPhases, syncTemplateProjection, templateIssue } from "./definition";
-import { inPhase, phaseNames, type ExecutionPhase } from "./execution-phase";
-import PhaseRuleEditor from "./PhaseRuleEditor.vue";
-import { effectiveRules, phaseChoices, phaseSummary as ruleSummary, phaseRuleIssue, type PhaseCatalog, type PhaseRules } from "./phase-rules";
+import { isBindingTemplate, templateIssue } from "./definition";
 
 const model = defineModel<Template>({ required: true });
 const selection = defineModel<string>("selection", { required: true });
@@ -37,20 +35,24 @@ const props = defineProps<{
   components: TemplateComponent[];
   actions: Action[];
   operations: Operation[];
-  phaseConditions: PhaseCatalog["phaseConditions"];
-  completionReceipts: PhaseCatalog["completionReceipts"];
+  focusEvents: NonNullable<FocusCatalog["focusEvents"]>;
+  componentActions: NonNullable<FocusCatalog["componentActions"]>;
   loading: boolean;
   failed: boolean;
   canChoosePurpose: boolean;
   readOnly: boolean;
   canOpen: boolean;
 }>();
-const emit = defineEmits<{ reload: []; open: [id: string]; create: [source?: string] }>();
+const emit = defineEmits<{
+  reload: [];
+  open: [id: string];
+  create: [source?: string];
+}>();
 type Kind = Template["components"][number]["type"];
 const defaults = {
   info: { label: "任务名称", hook: "" },
   contact: { label: "打开会话", hook: "open_chat" },
-  text: { label: "填入聊天输入框", hook: "sidebar_draft" },
+  text: { label: "待发送正文", hook: "" },
   input: { label: "备注", hook: "" },
   checkbox: { label: "我已核对以上信息", hook: "" },
   button: { label: "检查填写", hook: "" },
@@ -67,10 +69,13 @@ const infoFields = {
 };
 function changeField(item: Item, value: NonNullable<Item["field"]>) {
   if (props.readOnly || item.type !== "info") return;
-  if (!item.field || !item.label.trim() || item.label === infoFields[item.field])
+  if (
+    !item.field ||
+    !item.label.trim() ||
+    item.label === infoFields[item.field]
+  )
     item.label = infoFields[value];
   item.field = value;
-  reveal(item);
 }
 function switchPurpose() {
   if (!props.canChoosePurpose || props.readOnly || binding.value) return;
@@ -81,74 +86,77 @@ function switchPurpose() {
     )
   )
     return;
-  const next: Template = followup.value
-    ? {
-        name: model.value.name,
-        environment: "wecom",
-        mainAction: null,
-        components: [],
-      }
-    : followupTemplate(model.value.name);
-  syncTemplateProjection(next);
-  model.value = next;
-  selection.value = next.components[0]?.id ?? "";
-  phase.value = "preparing";
+  model.value = {
+    name: model.value.name,
+    environment: "wecom",
+    mainAction: null,
+    ...(!followup.value && { purpose: "customer_followup" as const }),
+    components: [],
+    focusPages: [{ id: "p1", componentIds: [], advance: [] }],
+  };
+  selectPage(0);
 }
 const library = computed(() =>
   props.components.filter((c) => c.environment === model.value.environment),
 );
-const atLimit = computed(() => model.value.components.length >= 12);
+const atLimit = computed(() => model.value.components.length >= limit);
 const added = (type: Kind) =>
-  (type === "contact" || (type === "text" && !followup.value) || props.readOnly) &&
+  (type === "contact" || props.readOnly) &&
   model.value.components.some((c) => c.type === type);
 function blocked(type: Kind) {
-  if (binding.value && (type === "info" || defaults[type].hook)) return "需要客户任务";
+  if (
+    binding.value &&
+    (type === "info" || type === "text" || defaults[type].hook)
+  )
+    return "需要客户任务";
   if (props.readOnly)
     return model.value.components.some((c) => c.type === type) ? "" : "只读";
   return atLimit.value && !added(type) ? "组件已满" : "";
 }
 const relogin = ref(false);
-const visible = computed(() => model.value.components);
-const phaseKeys = Object.keys(phaseNames) as ExecutionPhase[];
-const phase = ref<ExecutionPhase>("preparing");
-const editingRule = ref(false);
-const choices = computed(() => phaseChoices(model.value, props));
-const rules = computed(() => effectiveRules(model.value, choices.value));
-function applyRules(next: PhaseRules) {
-  if (props.readOnly || binding.value || phaseRuleIssue(next, choices.value)) return;
-  model.value.phaseRules = next;
-  editingRule.value = false;
-}
-function phasesFor(item: Item) {
-  return phaseKeys.filter(key => inPhase(item, key));
-}
-function phaseSummary(item: Item) {
-  return phasesFor(item).map(key => phaseNames[key]).join("、");
-}
-const samples = computed(() => binding.value
-  ? visible.value
-  : visible.value.filter(item => inPhase(item, phase.value)));
-function changePhase(next: ExecutionPhase) {
-  phase.value = next;
-  if (!samples.value.some(item => item.id === selection.value))
-    selection.value = samples.value[0]?.id ?? "";
-}
-function reveal(item: Item) {
-  if (!binding.value && !inPhase(item, phase.value))
-    phase.value = phasesFor(item)[0] ?? "running";
-}
+const {
+  pages,
+  page,
+  index: pageNumber,
+  items: visible,
+  selectPage,
+  reveal,
+  addPage,
+  movePage,
+  changePage,
+  advance,
+  changeAdvance,
+  remove: removeItems,
+  recompose,
+} = useFocusEditor(model, selection, () => props.readOnly);
 const active = computed(() =>
   visible.value.find((c) => c.id === selection.value),
 );
-watch(active, item => { if (item) reveal(item); }, { immediate: true });
-const displayPhases = computed({
-  get: () => active.value ? phasesFor(active.value) : [],
-  set: (selected: ExecutionPhase[]) => {
-    if (props.readOnly || !active.value) return;
-    setDisplayPhases(model.value, active.value, phaseKeys.filter(key => selected.includes(key)));
-    reveal(active.value);
-  },
-});
+const events = computed(() =>
+  active.value ? eventOptions(active.value, props) : [],
+);
+const last = computed(() => pageNumber.value === pages.value.length - 1);
+const hook = computed(() =>
+  active.value?.action === "fill"
+    ? "sidebar_draft"
+    : active.value
+      ? defaults[active.value.type].hook
+      : "",
+);
+function changeTextSource(item: Item, select: globalThis.HTMLSelectElement) {
+  const source = select.value;
+  select.value = item.source ?? "";
+  if (props.readOnly) return;
+  if (source === "task.text") {
+    if (
+      item.content &&
+      !globalThis.confirm("更改为任务正文会清除固定文本，确定继续？")
+    )
+      return;
+    delete item.content;
+    item.source = source;
+  } else delete item.source;
+}
 const meta = computed(() =>
   library.value.find((c) => c.type === active.value?.type),
 );
@@ -156,22 +164,23 @@ const activeIndex = computed(() =>
   visible.value.findIndex((c) => c.id === selection.value),
 );
 const fixed = (item: Item) =>
-  (binding.value && (item.id === "code" || item.id === "submit")) ||
-  (followup.value && item.type === "contact");
-const missing = computed(() =>
-  library.value.find(
-    (c) => c.type === (phase.value === "preparing" ? "contact" : "text") && !added(c.type) && !blocked(c.type),
-  ),
-);
+  binding.value && (item.id === "code" || item.id === "submit");
 const candidates = computed(() =>
   props.actions.filter((a) => acceptsTemplate(model.value, a.definition)),
 );
-const source = computed(() => (main.value?.published ? main.value : candidates.value.find(a => a.published))?.id);
+const source = computed(
+  () =>
+    (main.value?.published
+      ? main.value
+      : candidates.value.find((a) => a.published)
+    )?.id,
+);
 const main = computed(() =>
   candidates.value.find((a) => a.id === model.value.mainAction?.id),
 );
 const compatible = computed(() => {
-  if (followup.value) return !!main.value;
+  if (followup.value)
+    return !!main.value || (!!model.value.mainAction && props.readOnly);
   return main.value
     ? main.value.definition.builtin === "send"
     : !!model.value.mainAction;
@@ -185,7 +194,13 @@ const problem = computed(() => {
     return "主动作与当前模板不兼容，请重新选择。";
   if (main.value && !main.value.published)
     return "请先保存模板草稿并发布关联的执行动作，再发布模板。";
-  if (props.failed || (!props.loading && !library.value.length))
+  if (
+    props.failed ||
+    (!props.loading &&
+      (!library.value.length ||
+        (!binding.value &&
+          (!props.focusEvents.length || !props.componentActions.length))))
+  )
     return "组件和接口目录不可用，请重新读取。";
   if (props.loading) return "正在读取组件和接口…";
   return templateIssue(
@@ -193,8 +208,14 @@ const problem = computed(() => {
     compatible.value,
     props.operations,
     props.components,
-  ) || (binding.value ? "" : phaseRuleIssue(rules.value, choices.value));
+    props,
+  );
 });
+const warning = computed(() =>
+  model.value.mainAction && !problem.value
+    ? navigationWarning(model.value)
+    : "",
+);
 const preview = ref(false);
 const screen = globalThis.matchMedia?.("(max-width: 68rem)");
 const narrow = ref(!!screen?.matches);
@@ -212,30 +233,31 @@ function choose(type: Kind) {
     return select(current);
   }
   if (props.readOnly || atLimit.value) return;
-  let id: string = type;
-  for (let i = 2; model.value.components.some((c) => c.id === id); i++)
-    id = type + i;
+  const id = unusedId(type, model.value.components);
   const item: Item = { id, type, label: defaults[type].label };
   if (type === "info") {
-    if (phase.value !== "running") {
-      item.field = "execution_phase";
-      item.phases = [phase.value];
-    } else {
-      item.field = (Object.keys(infoFields) as Array<keyof typeof infoFields>)
-        .find(value => !visible.value.some(part => part.field === value)) ?? "task_name";
-    }
+    item.field =
+      (Object.keys(infoFields) as Array<keyof typeof infoFields>).find(
+        (field) => !visible.value.some((c) => c.field === field),
+      ) ?? "task_name";
     item.label = infoFields[item.field];
+  }
+  if (type === "text") {
+    if (followup.value) item.label = "固定文案";
+    else item.source = "task.text";
   }
   if (type === "button") item.action = "validate";
   if (type === "input") item.placeholder = "请输入备注";
-  const items = model.value.components;
-  const index = items.length - (binding.value ? 1 : 0);
-  items.splice(index, 0, item);
-  syncTemplateProjection(model.value);
+  if (binding.value)
+    model.value.components.splice(model.value.components.length - 1, 0, item);
+  else if (page.value) {
+    model.value.components.push(item);
+    page.value.componentIds.push(id);
+  }
   select(item);
 }
 function select(item: Item) {
-  reveal(item);
+  reveal(item.id);
   selection.value = item.id;
   if (narrow.value) drawer.value = true;
 }
@@ -258,8 +280,10 @@ function move(id: string, to: number) {
   const items = visible.value;
   const from = items.findIndex((c) => c.id === id);
   if (!movable(from) || !movable(to) || from === to) return;
-  moveComponent(model.value, from, to);
-  syncTemplateProjection(model.value);
+  if (page.value) {
+    page.value.componentIds.splice(from, 1);
+    page.value.componentIds.splice(to, 0, id);
+  } else moveComponent(model.value, from, to);
   selection.value = id;
 }
 function setOptionalText(key: "content" | "placeholder", value: string) {
@@ -269,25 +293,7 @@ function setOptionalText(key: "content" | "placeholder", value: string) {
 }
 function remove() {
   if (!movable(activeIndex.value) || fixed(active.value!)) return;
-  if (followup.value) {
-    const refs = referencesTo(model.value, selection.value);
-    if (
-      refs.length &&
-      !globalThis.confirm(
-        "移除后将解除「" +
-          refs.join("、") +
-          "」的相关映射。确定移除？",
-      )
-    )
-      return;
-    removeReferences(model.value, selection.value);
-  }
-  const id = selection.value;
-  model.value.components = visible.value.filter(c => c.id !== id);
-  membership(model.value, "requireFilled", id, false);
-  syncTemplateProjection(model.value);
-  selection.value = samples.value[0]?.id ?? "";
-  drawer.value = false;
+  if (removeItems()) drawer.value = false;
 }
 defineExpose({
   problem,
@@ -297,7 +303,25 @@ defineExpose({
 });
 </script>
 <template>
-  <div class="template-grid">
+  <section
+    v-if="!binding && !pages.length"
+    class="panel asset-panel"
+  >
+    <h2>请重新编排焦点页面</h2>
+    <p>
+      旧模板的阶段、来源或页面顺序无法无损转换。请核对现有组件并配置每页的前进条件。
+    </p>
+    <button
+      v-if="!readOnly"
+      @click="recompose"
+    >
+      重新编排
+    </button>
+  </section>
+  <div
+    v-else
+    class="template-grid"
+  >
     <section
       class="template-summary panel asset-panel"
       aria-label="模板配置"
@@ -345,8 +369,7 @@ defineExpose({
               :key="a.id"
               :value="{ id: a.id }"
             >
-              {{ a.definition.name }}{{ !a.published ? "（草稿）" : ""
-              }}
+              {{ a.definition.name }}{{ !a.published ? "（草稿）" : "" }}
             </option>
           </select>
           <div
@@ -376,6 +399,13 @@ defineExpose({
           role="status"
         >
           {{ problem }}
+        </p>
+        <p
+          v-else-if="warning"
+          class="warning"
+          role="status"
+        >
+          仅可人工执行。{{ warning }}
         </p>
       </div>
     </section>
@@ -427,8 +457,11 @@ defineExpose({
               <strong>{{ entry.name }}</strong>
               <small>{{
                 blocked(entry.type) ||
-                  (binding ? "通用组件" : entry.type === "info" ? "可选显示阶段" :
-                    entry.type === "contact" ? phaseNames.preparing : phaseNames.running)
+                  (added(entry.type)
+                    ? "定位已有组件"
+                    : binding
+                      ? "通用组件"
+                      : "添加到 P" + (pageNumber + 1))
               }}</small>
             </span>
             <TemplateIcon
@@ -457,8 +490,16 @@ defineExpose({
               <small>{{ index + 1 }}</small><TemplateIcon :name="item.type" />
               <span>
                 {{ item.label || item.id }}
-                <small v-if="!binding">
-                  {{ phaseSummary(item) }}
+                <small
+                  v-if="page?.advance.some((t) => t.componentId === item.id)"
+                >
+                  {{
+                    page.advance.find((t) => t.componentId === item.id)?.on ===
+                      "click"
+                      ? "点击时"
+                      : "成功时"
+                  }}
+                  → {{ last ? "缺少下一页" : "P" + (pageNumber + 2) }}
                 </small>
               </span>
             </button>
@@ -488,46 +529,30 @@ defineExpose({
           重新核验
         </button>
       </div>
-      <template v-else>
-        <ExecutionStatePicker
-          label="预览阶段"
-          :model-value="phase"
-          @update:model-value="changePhase"
-        />
-        <button
-          type="button"
-          class="rule-summary"
-          aria-haspopup="dialog"
-          :disabled="loading || failed"
-          @click="editingRule = true"
-        >
-          <small aria-live="polite">
-            <strong>进入条件</strong> · {{ ruleSummary(phase, rules, choices) }}
-          </small>
-          <span>{{ readOnly || phase === "preparing" ? "查看" : "配置" }}</span>
-        </button>
-        <PhaseRuleEditor
-          v-if="editingRule"
-          :phase="phase"
-          :rules="rules"
-          :choices="choices"
-          :read-only="readOnly"
-          @close="editingRule = false"
-          @apply="applyRules"
-        />
-      </template>
+      <FocusTabs
+        v-else
+        :pages="pages"
+        :index="pageNumber"
+        :read-only="readOnly"
+        @select="selectPage"
+        @move="movePage"
+        @add="addPage"
+        @remove="removeItems(true)"
+      />
       <TemplateDevice
+        :key="page?.id"
         :binding="binding"
         :name="model.name"
       >
         <TemplateSample
-          v-for="c in samples"
+          v-for="c in visible"
           :key="c.id"
           :item="c"
-          :phase="phase"
           :multiline="followup"
-          :fixed-text="followup"
-          :primary="submissionButton(model) === c.id"
+          :primary="
+            submissionButton(model) === c.id ||
+              (!followup && c.action === 'fill')
+          "
           :relogin="binding && relogin"
           :active="active?.id === c.id"
           :draggable="!readOnly && (!binding || !fixed(c))"
@@ -541,14 +566,9 @@ defineExpose({
               move($event.dataTransfer.getData('text/plain'), visible.indexOf(c))
           "
         />
-        <button
-          v-if="phase !== 'completed' && !followup && !readOnly && missing && !atLimit"
-          class="empty"
-          @click="choose(missing.type)"
-        >
-          ＋ 添加{{ missing.name }}
-        </button>
-        <small v-else-if="!samples.length">{{ phase === "completed" ? "已完成" : "此处尚无组件。" }}</small>
+        <small v-if="!visible.length">{{
+          readOnly ? "此页尚无组件。" : "请从组件库添加本页的第一个组件。"
+        }}</small>
       </TemplateDevice>
     </section>
     <aside
@@ -595,17 +615,28 @@ defineExpose({
             <select
               :value="active.field"
               :disabled="readOnly"
-              @change="changeField(active, ($event.target as HTMLSelectElement).value as keyof typeof infoFields)"
+              @change="
+                changeField(
+                  active,
+                  ($event.target as HTMLSelectElement)
+                    .value as keyof typeof infoFields,
+                )
+              "
             >
               <option
                 v-for="(label, field) in infoFields"
                 :key="field"
                 :value="field"
-              >{{ label }}</option>
+              >
+                {{ label }}
+              </option>
             </select>
           </label>
           <label class="field">{{
-            active.type === "info" || active.type === "input" || active.type === "checkbox"
+            active.type === "text" ||
+              active.type === "info" ||
+              active.type === "input" ||
+              active.type === "checkbox"
               ? fixed(active)
                 ? "首次绑定时的标题"
                 : "组件标题"
@@ -615,45 +646,66 @@ defineExpose({
             :readonly="readOnly"
             maxlength="128"
           ></label>
-          <div
-            v-if="canConfigurePhases(model, active)"
-            class="field phase-settings"
-            role="group"
-            aria-label="显示阶段"
+          <label
+            v-if="page && pages.length > 1"
+            class="field"
           >
-            显示阶段
-            <div class="actions">
-              <label
-                v-for="(label, key) in phaseNames"
-                :key="key"
+            所在页面
+            <select
+              :value="page.id"
+              :disabled="readOnly"
+              @change="changePage(($event.target as HTMLSelectElement).value)"
+            >
+              <option
+                v-for="(target, i) in pages"
+                :key="target.id"
+                :value="target.id"
               >
-                <input
-                  v-model="displayPhases"
-                  type="checkbox"
-                  :value="key"
-                  :disabled="readOnly || (displayPhases.length === 1 && displayPhases[0] === key)"
-                >
-                {{ label }}
-              </label>
-            </div>
-          </div>
-          <small v-else-if="!binding">显示阶段 · {{ phaseSummary(active) }}</small>
+                P{{ i + 1 }}
+              </option>
+            </select>
+          </label>
+          <label
+            v-if="!followup && active.type === 'text'"
+            class="field"
+          >
+            文本来源
+            <select
+              :value="active.source ?? ''"
+              :disabled="readOnly"
+              @change="
+                changeTextSource(active, $event.target as HTMLSelectElement)
+              "
+            >
+              <option value="task.text">任务正文</option>
+              <option value="">固定文本</option>
+            </select>
+          </label>
           <label
             v-if="followup && active.action === 'invoke'"
             class="field"
           >
             启用条件
             <select
-              :value="model.requireFilled?.includes(active.id) ? 'filled' : 'ready'"
+              :value="
+                model.requireFilled?.includes(active.id) ? 'filled' : 'ready'
+              "
               :disabled="readOnly"
-              @change="membership(model, 'requireFilled', active.id, ($event.target as HTMLSelectElement).value === 'filled')"
+              @change="
+                membership(
+                  model,
+                  'requireFilled',
+                  active.id,
+                  ($event.target as HTMLSelectElement).value === 'filled',
+                )
+              "
             >
               <option value="ready">当前客户可填写</option>
               <option value="filled">当前客户必填项已填</option>
             </select>
           </label>
           <label
-            v-if="followup && active.type === 'text'"
+            v-if="active.type === 'text' && !active.source"
             class="field"
           >
             固定文本
@@ -662,8 +714,13 @@ defineExpose({
               maxlength="1000"
               rows="4"
               :readonly="readOnly"
-              placeholder="填写要放入客户聊天输入框的文字"
-              @input="setOptionalText('content', ($event.target as HTMLTextAreaElement).value)"
+              placeholder="填写要展示的文字"
+              @input="
+                setOptionalText(
+                  'content',
+                  ($event.target as HTMLTextAreaElement).value,
+                )
+              "
             />
           </label>
           <label
@@ -682,7 +739,10 @@ defineExpose({
             :readonly="readOnly"
             maxlength="128"
             @input="
-              setOptionalText('placeholder', ($event.target as HTMLInputElement).value)
+              setOptionalText(
+                'placeholder',
+                ($event.target as HTMLInputElement).value,
+              )
             "
           ></label>
           <label v-if="active.type === 'input' || active.type === 'checkbox'">
@@ -699,15 +759,53 @@ defineExpose({
             :item="active"
             :template="model"
             :operations="operations"
+            :actions="componentActions"
+            :page="page"
             :components="components"
             :read-only="readOnly"
             @locate="locate"
           />
-          <div
-            v-if="(!followup && defaults[active.type].hook) || (binding && fixed(active))"
+          <label
+            v-if="page && (events.length || advance)"
             class="field"
           >
-            锚点标识<code>{{ defaults[active.type].hook || active.id }}</code>
+            前进条件
+            <select
+              :disabled="readOnly || (last && !advance)"
+              :value="advance ?? ''"
+              @change="
+                changeAdvance(
+                  ($event.target as HTMLSelectElement).value as
+                    Trigger['on'] | '',
+                )
+              "
+            >
+              <option value="">{{ last ? "末页 · 停留" : "停留" }}</option>
+              <option
+                v-if="advance && !events.some((e) => e.on === advance)"
+                :value="advance"
+                disabled
+              >
+                事件不可用，请重新选择
+              </option>
+              <option
+                v-for="e in events"
+                :key="e.on"
+                :value="e.on"
+                :disabled="last"
+                :title="e.description"
+              >
+                {{ e.name }} →
+                {{ last ? "缺少下一页" : "P" + (pageNumber + 2) }}
+              </option>
+            </select>
+            <small v-if="advance === 'click' && active.action !== 'next'">通过校验后立即前进。操作失败时保留新页面，可重试原操作。</small>
+          </label>
+          <div
+            v-if="(!followup && hook) || (binding && fixed(active))"
+            class="field"
+          >
+            锚点标识<code>{{ hook || active.id }}</code>
           </div>
           <small v-else-if="binding && active.type !== 'button'">附加字段仅供本页使用，保持选填。</small>
           <small v-else-if="followup && active.type !== 'button'">
@@ -754,8 +852,6 @@ defineExpose({
   <TemplatePreview
     v-if="preview"
     :template="model"
-    :choices="choices"
-    :rules="rules"
     @close="preview = false"
   />
 </template>
@@ -892,21 +988,6 @@ button.order-button {
   background: var(--color-action);
   color: var(--color-surface);
 }
-button.rule-summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  text-align: start;
-  white-space: normal;
-  min-inline-size: 0;
-  max-inline-size: 100%;
-  overflow-wrap: anywhere;
-}
-.rule-summary span {
-  flex-shrink: 0;
-  font-size: var(--text-small);
-  color: var(--color-action);
-}
 .pair {
   display: flex;
   align-items: center;
@@ -925,21 +1006,6 @@ button.rule-summary {
 }
 .field input:not([type="checkbox"]) {
   width: 100%;
-}
-.phase-settings .actions {
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.phase-settings label {
-  display: flex;
-  align-items: center;
-  min-block-size: var(--touch-target);
-  gap: var(--space-1);
-  font-size: var(--text-small);
-}
-.phase-settings input {
-  margin: 0;
-  accent-color: var(--color-action);
 }
 .field code,
 .field small {

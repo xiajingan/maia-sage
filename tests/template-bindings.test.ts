@@ -217,7 +217,7 @@ test("共享打开会话区分模板实际页面和企微原生入口，未授�
     { label: "模板控件", items: [
       { value: "chat", label: "工作台 · 联系人 · 打开会话" },
       { value: "sidebar_chat", label: "侧栏 · 联系人 · 打开会话" },
-      { value: "fill", label: "侧栏 · 文本 · 填入聊天" },
+      { value: "fill", label: "侧栏 · 按钮 · 填入聊天框" },
       { value: "followup_notes", label: "侧栏 · 输入框 · 跟进内容" },
     ] },
     { label: "应用原生控件", items: [

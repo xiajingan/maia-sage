@@ -21,7 +21,7 @@ function knownStatus(status?: string): status is keyof typeof phaseTones {
 }
 const value = computed(() => {
   const { source, item } = props;
-  if (item.field === "execution_phase") return phaseNames[props.phase];
+  if (item.field === "execution_phase") return source.focusPages ? "" : phaseNames[props.phase];
   if (item.field === "task_name") return source.name;
   if (item.field === "customer") return source.recipient;
   if (item.field === "task_status" && knownStatus(source.taskStatus))
