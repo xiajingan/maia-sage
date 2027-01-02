@@ -77,10 +77,19 @@ export function templateIssue(
   if (
     binding &&
     (template.phaseRules ||
-      template.focusPages ||
+      (template.focusPages &&
+        (template.focusPages.length !== 1 ||
+          template.focusPages[0]?.id !== "p1" ||
+          template.focusPages[0].advance.length ||
+          template.workbenchOrder ||
+          template.sidebarOrder ||
+          template.focusPages[0].componentIds.length !== template.components.length ||
+          template.components.some(
+            (c, i) => c.id !== template.focusPages![0]!.componentIds[i],
+          ))) ||
       template.components.some((c) => c.phases))
   )
-    return "绑定页面不能设置执行阶段或焦点页面。";
+    return "绑定和核验共用 P1，不能设置执行阶段、拆分表单或翻页。";
   if (binding && template.components.some((c) => c.type === "info"))
     return "绑定页面无法展示任务信息。";
   if (!binding) {

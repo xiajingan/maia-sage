@@ -212,7 +212,7 @@ const problem = computed(() => {
   );
 });
 const warning = computed(() =>
-  model.value.mainAction && !problem.value
+  !binding.value && model.value.mainAction && !problem.value
     ? navigationWarning(model.value)
     : "",
 );
@@ -248,9 +248,11 @@ function choose(type: Kind) {
   }
   if (type === "button") item.action = "validate";
   if (type === "input") item.placeholder = "请输入备注";
-  if (binding.value)
-    model.value.components.splice(model.value.components.length - 1, 0, item);
-  else if (page.value) {
+  if (binding.value) {
+    const position = model.value.components.length - 1;
+    model.value.components.splice(position, 0, item);
+    page.value?.componentIds.splice(position, 0, id);
+  } else if (page.value) {
     model.value.components.push(item);
     page.value.componentIds.push(id);
   }
@@ -280,10 +282,11 @@ function move(id: string, to: number) {
   const items = visible.value;
   const from = items.findIndex((c) => c.id === id);
   if (!movable(from) || !movable(to) || from === to) return;
+  if (binding.value || !page.value) moveComponent(model.value, from, to);
   if (page.value) {
     page.value.componentIds.splice(from, 1);
     page.value.componentIds.splice(to, 0, id);
-  } else moveComponent(model.value, from, to);
+  }
   selection.value = id;
 }
 function setOptionalText(key: "content" | "placeholder", value: string) {
@@ -516,6 +519,7 @@ defineExpose({
         v-if="binding"
         class="actions segments"
       >
+        <strong>P1</strong>
         <button
           :aria-pressed="!relogin"
           @click="relogin = false"
@@ -766,7 +770,7 @@ defineExpose({
             @locate="locate"
           />
           <label
-            v-if="page && (events.length || advance)"
+            v-if="!binding && page && (events.length || advance)"
             class="field"
           >
             前进条件

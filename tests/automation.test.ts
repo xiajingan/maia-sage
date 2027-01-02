@@ -217,6 +217,11 @@ test("绑定模板保留首尾锚点和两种标题，只能附加本地选填�
     ],
   };
   expect(templateIssue(template, false)).toBe("");
+  template.focusPages = [{ id: "p1", componentIds: ["code", "extra", "submit"], advance: [] }];
+  expect(templateIssue(template, false)).toBe("");
+  template.focusPages[0]!.advance.push({ componentId: "submit", on: "success" });
+  expect(templateIssue(template, false)).toContain("P1");
+  delete template.focusPages;
   template.components.splice(1, 0, {
     id: "extra-task-info",
     type: "info",
