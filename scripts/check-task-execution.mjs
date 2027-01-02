@@ -68,7 +68,11 @@ try {
   let bundleRequests = 0;
   const bindingTemplate = {templateId:"33", templateVersion:2, components:[
     {id:"code",type:"input",version:1,label:"绑定码",reloginLabel:"核验当前账号",required:true},
-    {id:"submit",type:"button",version:1,label:"确认核验",action:"bind"}
+    {id:"submit",type:"button",version:1,label:"确认核验",action:"bind",source:"code.value"},
+    {id:"result",type:"text",version:1,label:"核验反馈",content:"本次核验完成"}
+  ],focusPages:[
+    {id:"p1",componentIds:["submit","code"],advance:[{componentId:"submit",on:"success"}]},
+    {id:"result",componentIds:["result"],advance:[]}
   ]};
   let profileReads = 0;
   let profileAvailable = true;
@@ -676,6 +680,7 @@ try {
       await expect(view.locator("[data-verification-stage=ready_for_member]")).toBeVisible();
       await expect(view.locator(".mobile-binding button")).toHaveCount(1);
       await expect(view.locator(".mobile-binding p")).toHaveCount(0);
+      await expect(view.locator(".binding-code-form > :first-child button[type=submit]")).toHaveCount(1);
       assert.deepEqual(await field.boundingBox(), beforeStage);
     }
     for (const path of paths) await expect.poll(() => rendered.has(path + ":form.ready_for_member")).toBe(true);

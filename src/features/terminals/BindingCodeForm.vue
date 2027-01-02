@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { pageItems } from "../automation/focus-pages";
+import { computed, ref, watch } from "vue";
 import type { Template } from "../../api/automation";
 import TemplateFields from "../automation/TemplateFields.vue";
 const code = defineModel<string>({ required: true });
@@ -7,53 +8,79 @@ const props = defineProps<{
   busy: boolean;
   components?: Template["components"];
   relogin?: boolean;
+  confirmed?: boolean;
+  focusPages?: Template["focusPages"];
 }>();
-const field = computed(() => props.components?.[0]);
-const extra = computed(() => props.components?.slice(1, -1) ?? []);
-defineEmits<{ submit: [] }>();
+const emit = defineEmits<{ submit: [] }>();
+const standalone: Template["components"] = [
+  { id: "code", type: "input", label: "绑定码", required: true },
+  { id: "submit", type: "button", label: "提交", action: "bind", source: "code.value" },
+];
+const cursor = ref(0);
+const page = computed(() => props.focusPages?.[cursor.value]);
+const items = computed(() => {
+  const components = props.components ?? standalone;
+  return page.value ? pageItems({ components }, page.value) : components;
+});
+const canSubmit = computed(() => !props.busy && !props.confirmed &&
+  items.value.some(c => c.id === "code" && c.type === "input") &&
+  items.value.some(c => c.id === "submit" && c.action === "bind" && (c.source ?? "code.value") === "code.value"));
+function advance(id: string) {
+  if (!props.focusPages?.[cursor.value + 1]) return;
+  if (!page.value?.advance.some(t => t.componentId === id && (id !== "submit" || t.on === "success"))) return;
+  cursor.value++;
+}
+watch(() => props.confirmed, (success) => {
+  if (success) advance("submit");
+}, { immediate: true });
 </script>
 
 <template>
   <form
     class="binding-code-form"
-    @submit.prevent="$emit('submit')"
+    @submit.prevent="canSubmit && emit('submit')"
   >
-    <label
-      id="binding-code-title"
-      for="binding-code"
-    >{{
-      components ? (relogin ? field?.reloginLabel : field?.label) : "绑定码"
-    }}</label>
-    <input
-      id="binding-code"
-      v-model="code"
-      aria-label="绑定码"
-      aria-describedby="binding-code-title"
-      :placeholder="field?.placeholder"
-      required
-      autocomplete="off"
-      autocapitalize="off"
-      enterkeyhint="done"
-      :spellcheck="false"
-      :disabled="busy"
-    >
     <TemplateFields
-      v-if="extra.length"
-      :items="extra"
+      :key="cursor"
+      :items="items"
+      :advance="page?.advance ?? []"
       binding
-      :disabled="busy"
-    />
-    <div class="binding-actions">
-      <button
-        type="submit"
-        aria-label="提交"
-        :aria-description="components?.at(-1)?.label"
-        :disabled="busy"
-        class="primary"
-      >
-        {{ components ? components.at(-1)?.label : "提交" }}
-      </button>
-    </div>
+      :disabled="busy && !confirmed"
+      @invoke="advance"
+    >
+      <template #code="{ item }">
+        <label
+          id="binding-code-title"
+          for="binding-code"
+        >{{ relogin ? item.reloginLabel : item.label }}</label>
+        <input
+          id="binding-code"
+          v-model="code"
+          aria-label="绑定码"
+          aria-describedby="binding-code-title"
+          :placeholder="item.placeholder"
+          required
+          autocomplete="off"
+          autocapitalize="off"
+          enterkeyhint="done"
+          :spellcheck="false"
+          :disabled="!canSubmit"
+        >
+      </template>
+      <template #submit="{ item }">
+        <div class="binding-actions">
+          <button
+            type="submit"
+            aria-label="提交"
+            :aria-description="item.label"
+            :disabled="!canSubmit"
+            class="primary"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+      </template>
+    </TemplateFields>
   </form>
 </template>
 

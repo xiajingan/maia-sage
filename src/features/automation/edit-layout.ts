@@ -12,14 +12,17 @@ export function unusedId(prefix: string, items: { id: string }[]) {
 // Called on the detached copy before the editor captures its clean baseline.
 // Keep the single-chat fill anchor (the old text control) and every mapping ID.
 export function prepareLayout(template: Template, recompose = false) {
-  if (template.focusPages) return true;
   if (isBindingTemplate(template)) {
+    const submit = template.components.find((c) => c.action === "bind");
+    if (submit) submit.source ??= "code.value";
+    if (template.focusPages) return true;
     if (!template.workbenchOrder && !template.sidebarOrder)
       template.focusPages = [
         { id: "p1", componentIds: template.components.map((c) => c.id), advance: [] },
       ];
     return true;
   }
+  if (template.focusPages) return true;
   const old = template.components;
   const followup = template.purpose === "customer_followup";
   const contact = old.find((c) => c.type === "contact");

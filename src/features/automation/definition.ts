@@ -1,4 +1,3 @@
-import { pageComponents } from "./template-pages";
 import {
   layoutIssue,
   fillSources,
@@ -74,22 +73,17 @@ export function templateIssue(
   if (template.components.some((c) => (c.type === "info") !== !!c.field))
     return "请选择要展示的信息。";
   const binding = isBindingTemplate(template);
-  if (
-    binding &&
-    (template.phaseRules ||
-      (template.focusPages &&
-        (template.focusPages.length !== 1 ||
-          template.focusPages[0]?.id !== "p1" ||
-          template.focusPages[0].advance.length ||
-          template.workbenchOrder ||
-          template.sidebarOrder ||
-          template.focusPages[0].componentIds.length !== template.components.length ||
-          template.components.some(
-            (c, i) => c.id !== template.focusPages![0]!.componentIds[i],
-          ))) ||
-      template.components.some((c) => c.phases))
-  )
-    return "绑定和核验共用 P1，不能设置执行阶段、拆分表单或翻页。";
+  if (binding && (template.phaseRules || template.components.some((c) => c.phases)))
+    return "绑定页面不能设置执行阶段。";
+  if (binding && template.focusPages) {
+    const problem = layoutIssue(template, focusCatalog);
+    if (problem) return problem;
+    const form = template.focusPages[0];
+    if (!form?.componentIds.includes("code") || !form.componentIds.includes("submit"))
+      return "当前绑定动作在 P1 填写并提交，请将绑定码和提交按钮移至 P1。";
+    if (form.advance.some((a) => a.componentId !== "submit" || a.on !== "success"))
+      return "P1 只能由提交按钮操作成功后前进。";
+  }
   if (binding && template.components.some((c) => c.type === "info"))
     return "绑定页面无法展示任务信息。";
   if (!binding) {
@@ -154,45 +148,30 @@ export function templateIssue(
     return pathIssue(template, fills[0]!.id);
   }
   for (const item of template.components) {
-    if (item.type === "contact" || item.type === "text")
+    if (item.type === "contact")
       return "绑定页面不能使用任务组件。";
     if (!item.label.trim()) return "请填写组件标题。";
+    if (item.type === "text" && (!item.content?.trim() || item.source))
+      return "绑定页面只能展示固定文本。";
     if (item.id === "code" || item.id === "submit") continue;
     if (item.required) return "附加字段必须为选填，避免阻塞终端核验。";
     if (
       item.type === "button" &&
+      item.action !== "next" &&
       item.action !== "validate" &&
       item.action !== "reset"
     )
       return "请选择本地按钮操作。";
   }
-  const sidebar = pageComponents(template.components, template.sidebarOrder);
-  const workbench = pageComponents(
-    template.components,
-    template.workbenchOrder,
-  );
-  if (
-    template.sidebarOrder &&
-    (sidebar === template.components ||
-      sidebar.length !== template.components.length)
-  )
-    return "请检查绑定侧边栏的组件和顺序。";
-  const first = template.components[0],
-    last = template.components.at(-1);
-  if (
-    workbench[0]?.id !== "code" ||
-    workbench.at(-1)?.id !== "submit" ||
-    sidebar[0]?.id !== "code" ||
-    sidebar.at(-1)?.id !== "submit" ||
-    first?.id !== "code" ||
-    first.type !== "input" ||
-    !first.required ||
-    last?.id !== "submit" ||
-    last.type !== "button" ||
-    last.action !== "bind"
-  )
-    return "请保留首位绑定码和末位提交按钮。";
-  return first.reloginLabel?.trim() ? "" : "请填写重新核验时的标题。";
+  if (!template.focusPages) return "请为绑定模板配置焦点页。";
+  const code = template.components.find((c) => c.id === "code");
+  const submit = template.components.find((c) => c.id === "submit");
+  if (!code?.reloginLabel?.trim()) return "请填写重新核验时的标题。";
+  if (code.type !== "input" || !code.required ||
+      submit?.type !== "button" || submit.action !== "bind" ||
+      submit.source !== "code.value")
+    return "请保留绑定码输入框和本轮提交接口。";
+  return "";
 }
 export function newDefinition(
   kind: AssetKind,

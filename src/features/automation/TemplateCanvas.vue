@@ -106,7 +106,7 @@ const added = (type: Kind) =>
 function blocked(type: Kind) {
   if (
     binding.value &&
-    (type === "info" || type === "text" || defaults[type].hook)
+    (type === "info" || defaults[type].hook)
   )
     return "需要客户任务";
   if (props.readOnly)
@@ -243,16 +243,12 @@ function choose(type: Kind) {
     item.label = infoFields[item.field];
   }
   if (type === "text") {
-    if (followup.value) item.label = "固定文案";
+    if (binding.value || followup.value) item.label = "固定文案";
     else item.source = "task.text";
   }
   if (type === "button") item.action = "validate";
   if (type === "input") item.placeholder = "请输入备注";
-  if (binding.value) {
-    const position = model.value.components.length - 1;
-    model.value.components.splice(position, 0, item);
-    page.value?.componentIds.splice(position, 0, id);
-  } else if (page.value) {
+  if (page.value) {
     model.value.components.push(item);
     page.value.componentIds.push(id);
   }
@@ -276,13 +272,13 @@ async function locate(id: string) {
 }
 function movable(index: number) {
   const item = visible.value[index];
-  return !props.readOnly && !!item && (!binding.value || !fixed(item));
+  return !props.readOnly && !!item;
 }
 function move(id: string, to: number) {
   const items = visible.value;
   const from = items.findIndex((c) => c.id === id);
   if (!movable(from) || !movable(to) || from === to) return;
-  if (binding.value || !page.value) moveComponent(model.value, from, to);
+  if (!page.value) moveComponent(model.value, from, to);
   if (page.value) {
     page.value.componentIds.splice(from, 1);
     page.value.componentIds.splice(to, 0, id);
@@ -462,9 +458,7 @@ defineExpose({
                 blocked(entry.type) ||
                   (added(entry.type)
                     ? "定位已有组件"
-                    : binding
-                      ? "通用组件"
-                      : "添加到 P" + (pageNumber + 1))
+                    : "添加到 P" + (pageNumber + 1))
               }}</small>
             </span>
             <TemplateIcon
@@ -519,7 +513,6 @@ defineExpose({
         v-if="binding"
         class="actions segments"
       >
-        <strong>P1</strong>
         <button
           :aria-pressed="!relogin"
           @click="relogin = false"
@@ -534,7 +527,6 @@ defineExpose({
         </button>
       </div>
       <FocusTabs
-        v-else
         :pages="pages"
         :index="pageNumber"
         :read-only="readOnly"
@@ -554,12 +546,12 @@ defineExpose({
           :item="c"
           :multiline="followup"
           :primary="
-            submissionButton(model) === c.id ||
+            c.action === 'bind' || submissionButton(model) === c.id ||
               (!followup && c.action === 'fill')
           "
           :relogin="binding && relogin"
           :active="active?.id === c.id"
-          :draggable="!readOnly && (!binding || !fixed(c))"
+          :draggable="!readOnly"
           @click="select(c)"
           @dragstart="$event.dataTransfer?.setData('text/plain', c.id)"
           @dragover.prevent
@@ -670,7 +662,7 @@ defineExpose({
             </select>
           </label>
           <label
-            v-if="!followup && active.type === 'text'"
+            v-if="!binding && !followup && active.type === 'text'"
             class="field"
           >
             文本来源
@@ -770,7 +762,7 @@ defineExpose({
             @locate="locate"
           />
           <label
-            v-if="!binding && page && (events.length || advance)"
+            v-if="page && (events.length || advance)"
             class="field"
           >
             前进条件
@@ -811,7 +803,7 @@ defineExpose({
           >
             锚点标识<code>{{ hook || active.id }}</code>
           </div>
-          <small v-else-if="binding && active.type !== 'button'">附加字段仅供本页使用，保持选填。</small>
+          <small v-else-if="binding && (active.type === 'input' || active.type === 'checkbox')">附加字段仅供本页使用，保持选填。</small>
           <small v-else-if="followup && active.type !== 'button'">
             组件标识 · {{ active.id }}
             <template v-if="referencesTo(model, active.id).length">
@@ -819,7 +811,7 @@ defineExpose({
             </template>
           </small>
           <div
-            v-if="!readOnly && (!binding || !fixed(active))"
+            v-if="!readOnly"
             class="actions"
           >
             <button

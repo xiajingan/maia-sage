@@ -89,10 +89,15 @@ export function useFocusEditor(
   function remove(wholePage = false) {
     if (readonly() || (wholePage && pages.value.length <= 1)) return false;
     const ids = wholePage ? [...page.value!.componentIds] : [selection.value];
-    const impact = removalImpact(model.value, ids);
+    const protectedIds: string[] = model.value.components.some((c) => c.action === "bind")
+      ? ids.filter((id) => id === "code" || id === "submit")
+      : [];
+    const removed = ids.filter((id) => !protectedIds.includes(id));
+    const impact = removalImpact(model.value, removed);
     if (wholePage || impact.length) {
       const title = wholePage
-        ? "删除 P" + (index.value + 1) + " 和本页 " + ids.length + " 个组件"
+        ? "删除 P" + (index.value + 1) + " 和本页 " + removed.length + " 个组件" +
+          (protectedIds.length ? "，保留绑定控件并移入相邻页" : "")
         : "移除组件";
       const details = impact.length
         ? "将影响以下映射和动作，请重新核对。\n" + impact.join("、") + "\n"
@@ -100,11 +105,12 @@ export function useFocusEditor(
       if (!globalThis.confirm(title + "？\n" + details + "确定继续？"))
         return false;
     }
-    removeFromLayout(model.value, ids);
+    removeFromLayout(model.value, removed);
     if (wholePage) {
       const old = index.value;
       pages.value.splice(old, 1);
       selectPage(Math.min(old, pages.value.length - 1));
+      page.value?.componentIds.push(...protectedIds);
     } else selection.value = items.value[0]?.id ?? "";
     return true;
   }

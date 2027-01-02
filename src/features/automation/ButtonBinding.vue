@@ -42,6 +42,7 @@ const localActions = computed(() =>
     (a) =>
       a.componentType === "button" &&
       a.action !== "invoke" &&
+      (a.action !== "fill" || !props.template.components.some((c) => c.action === "bind")) &&
       (props.page || a.action === "validate" || a.action === "reset"),
   ),
 );
@@ -54,7 +55,7 @@ const selected = computed(() =>
 const inputs = computed(() =>
   operation.value?.inputs.map((input) => {
     const path =
-      input.key === "code" ? "code.value" : binding.value?.inputs[input.key];
+      input.key === "code" ? props.item.source ?? "code.value" : binding.value?.inputs[input.key];
     const options = sources(
       props.template,
       input.type,

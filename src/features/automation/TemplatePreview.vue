@@ -53,7 +53,7 @@ function changeMode(value: string) {
           binding
         >
           <p
-            v-if="confirmed"
+            v-if="confirmed && !template.focusPages?.[0]?.advance.length"
             role="status"
           >
             模拟提交完成，未发起真实绑定。
@@ -64,8 +64,10 @@ function changeMode(value: string) {
             v-model="code"
             :busy="false"
             :components="template.components"
+            :confirmed="confirmed"
+            :focus-pages="template.focusPages"
             :relogin="bindingMode === '重新核验'"
-            @submit="confirmed = true"
+            @submit="code = ''; confirmed = true"
           />
         </TemplateDevice>
       </section>

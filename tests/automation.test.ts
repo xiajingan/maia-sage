@@ -1,9 +1,5 @@
 import { renderToString } from "vue/server-renderer";
 import { h } from "vue";
-import {
-  moveComponent,
-  pageComponents,
-} from "../src/features/automation/template-pages";
 import TemplateCanvas from "../src/features/automation/TemplateCanvas.vue";
 
 import { followupTemplate } from "../src/features/automation/followup";
@@ -107,47 +103,29 @@ test("单聊正文显示与填入独立，锚点按按钮用途校验", () => {
   t.components[1]!.content = "固定";
   expect(templateIssue(t, true)).toContain("来源");
 });
-test("两端共用完整顺序，不能缺少、重复、增加绑定组件", () => {
+test("绑定模板按焦点页定位，同页顺序与组件登记顺序无关", () => {
   const template: Template = {
-    name: "账号绑定",
+    name: "绑定企微账号",
     environment: "wecom",
     mainAction: { id: "2" },
     components: [
-      {
-        id: "code",
-        type: "input",
-        label: "绑定码",
-        reloginLabel: "核验码",
-        required: true,
-      },
-      { id: "x", type: "input", label: "附加1" },
-      { id: "y", type: "input", label: "附加2" },
-      { id: "submit", type: "button", label: "提交", action: "bind" },
+      { id: "done", type: "text", label: "反馈", content: "本次核验完成" },
+      { id: "code", type: "input", label: "绑定码", reloginLabel: "核验码", required: true },
+      { id: "submit", type: "button", label: "提交", action: "bind", source: "code.value" },
+    ],
+    focusPages: [
+      { id: "form", componentIds: ["submit", "code"], advance: [{ componentId: "submit", on: "success" }] },
+      { id: "result", componentIds: ["done"], advance: [] },
     ],
   };
-  const check = () => templateIssue(template, true);
-  moveComponent(template, 1, 2);
-  expect(template.components.map((c) => c.id)).toEqual([
-    "code",
-    "y",
-    "x",
-    "submit",
-  ]);
+  const check = () => templateIssue(template, true, operations, components, focusCatalog);
   expect(check()).toBe("");
-  const sorted = pageComponents(template.components, template.sidebarOrder);
-  expect(sorted[1]).toBe(template.components[1]);
-  moveComponent(template, 2, 1);
-  expect(template.sidebarOrder).toBeUndefined();
-  for (const ids of [
-    ["code", "submit"],
-    ["code", "y", "y", "submit"],
-    ["code", "x", "z", "submit"],
-  ]) {
-    template.sidebarOrder = ids;
-    expect(check()).toContain("侧边栏");
-  }
-  template.sidebarOrder = ["x", "code", "y", "submit"];
-  expect(check()).toBe("");
+  const first = template.focusPages![0]!;
+  first.advance[0]!.on = "click";
+  expect(check()).toContain("P1");
+  first.advance[0]!.on = "success";
+  template.components[2]!.source = "done.content";
+  expect(check()).toContain("绑定");
 });
 
 // TC-SAGE-017
@@ -194,7 +172,7 @@ test.each(["component", "api", "operation"])(
   },
 );
 
-test("绑定模板保留首尾锚点和两种标题，只能附加本地选填组件", () => {
+test("绑定模板保留受控组件和两种标题，只能附加本地选填组件", () => {
   const template: Template = {
     name: "绑定企微账号",
     environment: "wecom",
@@ -212,16 +190,17 @@ test("绑定模板保留首尾锚点和两种标题，只能附加本地选填�
         id: "submit",
         type: "button",
         label: "提交",
-        action: "bind",
+        action: "bind", source: "code.value",
       },
     ],
   };
-  expect(templateIssue(template, false)).toBe("");
+  expect(templateIssue(template, false)).toContain("焦点页");
   template.focusPages = [{ id: "p1", componentIds: ["code", "extra", "submit"], advance: [] }];
   expect(templateIssue(template, false)).toBe("");
   template.focusPages[0]!.advance.push({ componentId: "submit", on: "success" });
   expect(templateIssue(template, false)).toContain("P1");
-  delete template.focusPages;
+  template.focusPages[0]!.advance = [];
+  template.focusPages[0]!.componentIds.push("extra-task-info");
   template.components.splice(1, 0, {
     id: "extra-task-info",
     type: "info",
@@ -230,11 +209,12 @@ test("绑定模板保留首尾锚点和两种标题，只能附加本地选填�
   });
   expect(templateIssue(template, false)).toContain("绑定");
   template.components.splice(1, 1);
+  template.focusPages[0]!.componentIds.pop();
   template.components[1]!.required = true;
   expect(templateIssue(template, false)).toContain("选填");
   delete template.components[1]!.required;
   template.components.reverse();
-  expect(templateIssue(template, false)).toContain("首位");
+  expect(templateIssue(template, false)).toBe("");
   template.components.reverse();
   template.components[0]!.reloginLabel = " ";
   expect(templateIssue(template, false)).toContain("重新核验");

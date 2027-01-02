@@ -29,7 +29,7 @@ function change(id: string, value: string | boolean) {
   emit("edit");
 }
 function unfilled(item: Template["components"][number]) {
-  if (!item.required) return false;
+  if (!item.required || (props.binding && item.id === "code")) return false;
   const value = values.value.get(item.id);
   return item.type === "input"
     ? typeof value !== "string" || !value.trim()
@@ -113,6 +113,16 @@ function reset() {
         {{ item.label }}
       </button>
     </slot>
+    <slot
+      v-else-if="binding && item.id === 'code' && item.type === 'input'"
+      name="code"
+      :item="item"
+    />
+    <slot
+      v-else-if="binding && item.id === 'submit' && item.action === 'bind'"
+      name="submit"
+      :item="item"
+    />
     <label
       v-else-if="item.type === 'input' || item.type === 'checkbox'"
       class="local-field"

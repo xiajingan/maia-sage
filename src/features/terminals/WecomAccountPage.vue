@@ -42,6 +42,7 @@ const pending = ref(false);
 const message = ref("");
 const accessDenied = ref(false);
 const bindingCode = ref("");
+const confirmedRound = ref<string>();
 const submittedRound = ref<string>();
 const reloginReturn = ref(false);
 const bindingMismatch = ref(false);
@@ -89,7 +90,10 @@ const canSubmit = computed(() => showCodeForm.value && !reauthorizing.value && !
   (!relogin.value || (formReady.value && !submitted.value)));
 type PublishedForm = NonNullable<NonNullable<typeof profile.value>["bindingTemplate"]>;
 const personalForm = shallowRef<PublishedForm>();
-const bindingForm = computed(() => verification.value?.template ?? personalForm.value ?? profile.value?.bindingTemplate);
+// Keep only the submitted layout while the account status catches up.
+// The credential stays in the input model and is cleared on acknowledgement.
+const acceptedLayout = shallowRef<PublishedForm>();
+const bindingForm = computed(() => verification.value?.template ?? acceptedLayout.value ?? personalForm.value ?? profile.value?.bindingTemplate);
 
 watch(() => verification.value?.operationId, (id, previous) => {
   authorizationRejected.value = false;
@@ -198,6 +202,7 @@ function loseAccountSession() {
   account.value = undefined;
   context = undefined;
   pending.value = false;
+  acceptedLayout.value = undefined;
   bindingCode.value = "";
   bindingMismatch.value = false;
   clearNotice();
@@ -365,15 +370,23 @@ async function submit() {
     await templateLoad;
     if (lifetime.signal.aborted || input.context !== context || !canSubmit.value || operation !== round.value ||
         input.bindingCode !== bindingCode.value.trim()) return;
+    const submittedLayout = bindingForm.value;
     const result = await props.api.bindWecomAccount(input.context, input.bindingCode, lifetime.signal);
     if (lifetime.signal.aborted || input.context !== context || (round.value && operation !== round.value)) return;
     bindingCode.value = "";
     if (verifyingRelogin) {
+      if (result.phase === "completed") confirmedRound.value = operation;
       finishRelogin(operation, result.phase === "completed" ? lastSubmission : "已提交核验，请在 Sage 查看本轮重新登录结果。");
       return;
     }
+    if (result.phase === "completed" && submittedLayout?.focusPages?.[0]?.advance.length)
+      acceptedLayout.value = submittedLayout;
     pending.value = true;
-    await readStatus(5);
+    try {
+      await readStatus(5);
+    } finally {
+      acceptedLayout.value = undefined;
+    }
   } catch (error) {
     if (lifetime.signal.aborted || input.context !== context || (round.value && operation !== round.value)) return;
     if (error instanceof ApiFailure && [400, 403, 404, 409, 410].includes(error.status)) {
@@ -495,7 +508,7 @@ onBeforeUnmount(() => {
           </button>
         </template>
       </section>
-      <template v-else-if="showCodeForm">
+      <template v-else-if="showCodeForm || acceptedLayout">
         <section
           v-if="bindingForm"
           class="mobile-card mobile-binding"
@@ -506,6 +519,8 @@ onBeforeUnmount(() => {
             :key="round"
             v-model="bindingCode"
             :components="bindingForm.components"
+            :focus-pages="bindingForm.focusPages"
+            :confirmed="round ? confirmedRound === round : !!acceptedLayout"
             :relogin="relogin"
             :busy="busy || !canSubmit"
             @submit="submit"
@@ -518,13 +533,13 @@ onBeforeUnmount(() => {
           {{ message }}
         </p>
         <p
-          v-if="submitted"
+          v-if="submitted && (confirmedRound !== round || !bindingForm?.focusPages?.[0]?.advance.length)"
           role="status"
         >
           {{ reloginNotice || "已提交，正在等待核验结果。" }}
         </p>
         <aside
-          v-else-if="needsAuthentication"
+          v-else-if="!submitted && !acceptedLayout && needsAuthentication"
           class="mobile-feedback"
         >
           <p v-if="!message">

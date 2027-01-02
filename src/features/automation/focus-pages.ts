@@ -15,7 +15,7 @@ export function pageIndex(template: Template, id: string) {
     -1
   );
 }
-export function pageItems(template: Template, page: Page) {
+export function pageItems(template: Pick<Template, "components">, page: Page) {
   return page.componentIds.flatMap(
     (id) => template.components.find((c) => c.id === id) ?? [],
   );
@@ -52,6 +52,8 @@ export function fillSources(template: Template, button: string) {
 }
 export function eventOptions(item: Item, catalog: FocusCatalog) {
   const action = item.type === "contact" ? "open" : item.action;
+  if (item.action === "bind")
+    return catalog.focusEvents?.filter((e) => e.on === "success") ?? [];
   const entry = catalog.componentActions?.find(
     (a) => a.componentType === item.type && a.action === action,
   );
