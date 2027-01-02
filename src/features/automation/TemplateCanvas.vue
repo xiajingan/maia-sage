@@ -12,7 +12,6 @@ import {
 } from "./followup";
 import {
   moveComponent,
-  pageComponents,
   membership,
 } from "./template-pages";
 import type {
@@ -22,12 +21,13 @@ import type {
 } from "../../api/automation";
 import { acceptsTemplate } from "./template-bindings";
 import type { Action } from "../actions/action-flow";
+import ExecutionStatePicker from "./ExecutionStatePicker.vue";
 import TemplateDevice from "./TemplateDevice.vue";
 import TemplateSample from "./TemplateSample.vue";
 import TemplateIcon from "./TemplateIcon.vue";
 import TemplatePreview from "./TemplatePreview.vue";
-import { canConfigurePhases, isBindingTemplate, setDisplayPhases, templateIssue } from "./definition";
-import { inPhase, phaseNames, type ExecutionPhase } from "./execution-phase";
+import { canConfigurePhases, isBindingTemplate, setDisplayPhases, syncTemplateProjection, templateIssue } from "./definition";
+import { inPhase, phaseNames, phaseRule, type ExecutionPhase } from "./execution-phase";
 
 const model = defineModel<Template>({ required: true });
 const selection = defineModel<string>("selection", { required: true });
@@ -85,10 +85,10 @@ function switchPurpose() {
         components: [],
       }
     : followupTemplate(model.value.name);
+  syncTemplateProjection(next);
   model.value = next;
   selection.value = next.components[0]?.id ?? "";
-  host.value = "全部组件";
-  phase.value = "running";
+  phase.value = "preparing";
 }
 const library = computed(() =>
   props.components.filter((c) => c.environment === model.value.environment),
@@ -98,57 +98,33 @@ const added = (type: Kind) =>
   (type === "contact" || (type === "text" && !followup.value) || props.readOnly) &&
   model.value.components.some((c) => c.type === type);
 function blocked(type: Kind) {
-  if (binding.value && type === "info") return "需要客户任务";
-  if (binding.value && defaults[type].hook) return "需要客户任务";
-  if (!binding.value && phase.value === "completed" && type !== "info")
-    return "已完成时仅显示信息";
+  if (binding.value && (type === "info" || defaults[type].hook)) return "需要客户任务";
   if (props.readOnly)
     return model.value.components.some((c) => c.type === type) ? "" : "只读";
   return atLimit.value && !added(type) ? "组件已满" : "";
 }
-const tabs = ["全部组件", "工作台", "侧边栏"];
-const host = ref("全部组件");
 const relogin = ref(false);
 const visible = computed(() => model.value.components);
 const phaseKeys = Object.keys(phaseNames) as ExecutionPhase[];
-const phase = ref<ExecutionPhase>("running");
-const hostItems = computed(() => pageComponents(visible.value, host.value === "工作台"
-  ? model.value.workbenchOrder : host.value === "侧边栏" ? model.value.sidebarOrder : undefined));
-function shown(item: Item, key: ExecutionPhase) {
-  if (!followup.value && item.type === "text") return key === "running";
-  return binding.value || inPhase(item, key, model.value.targetOnly);
-}
+const phase = ref<ExecutionPhase>("preparing");
 function phasesFor(item: Item) {
-  return phaseKeys.filter(key => shown(item, key));
+  return phaseKeys.filter(key => inPhase(item, key));
 }
 function phaseSummary(item: Item) {
   return phasesFor(item).map(key => phaseNames[key]).join("、");
 }
-const samples = computed(() => hostItems.value.filter(item => shown(item, phase.value)));
-function filter(nextHost: string, nextPhase: ExecutionPhase) {
-  host.value = nextHost;
-  phase.value = !binding.value && nextHost === "工作台" && nextPhase !== "preparing"
-    ? "preparing" : nextPhase;
+const samples = computed(() => binding.value
+  ? visible.value
+  : visible.value.filter(item => inPhase(item, phase.value)));
+function changePhase(next: ExecutionPhase) {
+  phase.value = next;
   if (!samples.value.some(item => item.id === selection.value))
     selection.value = samples.value[0]?.id ?? "";
 }
 function reveal(item: Item) {
-  if (!shown(item, phase.value))
+  if (!binding.value && !inPhase(item, phase.value))
     phase.value = phasesFor(item)[0] ?? "running";
-  if (!hostItems.value.some(c => c.id === item.id) ||
-      (!binding.value && host.value === "工作台" && phase.value !== "preparing"))
-    host.value = "全部组件";
 }
-const location = computed({
-  get: () => model.value.workbenchOrder && !model.value.workbenchOrder.includes(selection.value)
-    ? "侧边栏" : model.value.sidebarOrder && !model.value.sidebarOrder.includes(selection.value) ? "工作台" : "两端",
-  set: (value: string) => {
-    membership(model.value, "workbenchOrder", selection.value, value !== "侧边栏");
-    membership(model.value, "sidebarOrder", selection.value, value !== "工作台");
-    if (value !== "侧边栏") membership(model.value, "targetOnly", selection.value, false);
-    host.value = "全部组件";
-  },
-});
 const active = computed(() =>
   visible.value.find((c) => c.id === selection.value),
 );
@@ -172,7 +148,7 @@ const fixed = (item: Item) =>
   (followup.value && item.type === "contact");
 const missing = computed(() =>
   library.value.find(
-    (c) => defaults[c.type].hook && !added(c.type) && !blocked(c.type),
+    (c) => c.type === (phase.value === "preparing" ? "contact" : "text") && !added(c.type) && !blocked(c.type),
   ),
 );
 const candidates = computed(() =>
@@ -243,9 +219,7 @@ function choose(type: Kind) {
   const items = model.value.components;
   const index = items.length - (binding.value ? 1 : 0);
   items.splice(index, 0, item);
-  const sidebarOnly = (followup.value && type !== "info" && type !== "contact") || type === "text";
-  membership(model.value, "workbenchOrder", id, !sidebarOnly);
-  membership(model.value, "sidebarOrder", id, true);
+  syncTemplateProjection(model.value);
   select(item);
 }
 function select(item: Item) {
@@ -273,6 +247,7 @@ function move(id: string, to: number) {
   const from = items.findIndex((c) => c.id === id);
   if (!movable(from) || !movable(to) || from === to) return;
   moveComponent(model.value, from, to);
+  syncTemplateProjection(model.value);
   selection.value = id;
 }
 function setOptionalText(key: "content" | "placeholder", value: string) {
@@ -297,8 +272,8 @@ function remove() {
   }
   const id = selection.value;
   model.value.components = visible.value.filter(c => c.id !== id);
-  for (const key of ["workbenchOrder","sidebarOrder","requireFilled","targetOnly"] as const)
-    membership(model.value, key, id, false);
+  membership(model.value, "requireFilled", id, false);
+  syncTemplateProjection(model.value);
   selection.value = samples.value[0]?.id ?? "";
   drawer.value = false;
 }
@@ -411,7 +386,7 @@ defineExpose({
       >读取失败，请刷新目录。</small>
       <small v-else-if="atLimit">已达到 12 个组件的上限。</small>
       <small v-else>{{
-        readOnly ? "当前为只读模式" : "企业微信 · 两端共用组件"
+        readOnly ? "当前为只读模式" : "选择组件即可添加或定位"
       }}</small>
       <RecordList
         spaced
@@ -440,11 +415,8 @@ defineExpose({
               <strong>{{ entry.name }}</strong>
               <small>{{
                 blocked(entry.type) ||
-                  (entry.type === "contact"
-                    ? "打开客户会话"
-                    : entry.type === "text"
-                      ? "填入聊天输入框"
-                      : "通用组件")
+                  (binding ? "通用组件" : entry.type === "info" ? "可选显示阶段" :
+                    entry.type === "contact" ? phaseNames.preparing : phaseNames.running)
               }}</small>
             </span>
             <TemplateIcon
@@ -473,7 +445,7 @@ defineExpose({
               <small>{{ index + 1 }}</small><TemplateIcon :name="item.type" />
               <span>
                 {{ item.label || item.id }}
-                <small v-if="item.phases || item.field === 'execution_phase' || model.targetOnly?.includes(item.id)">
+                <small v-if="!binding">
                   {{ phaseSummary(item) }}
                 </small>
               </span>
@@ -487,20 +459,6 @@ defineExpose({
       class="stage panel asset-panel"
       aria-label="H5 页面布局"
     >
-      <div
-        class="actions segments"
-        role="group"
-        aria-label="预览位置"
-      >
-        <button
-          v-for="tab in tabs"
-          :key="tab"
-          :aria-pressed="host === tab"
-          @click="filter(tab, phase)"
-        >
-          {{ tab }}
-        </button>
-      </div>
       <div
         v-if="binding"
         class="actions segments"
@@ -518,27 +476,19 @@ defineExpose({
           重新核验
         </button>
       </div>
-      <div
-        v-else
-        class="actions segments"
-        role="group"
-        aria-label="预览阶段"
-      >
-        <button
-          v-for="(label, key) in phaseNames"
-          :key="key"
-          :aria-pressed="phase === key"
-          :disabled="host === '工作台' && key !== 'preparing'"
-          :title="host === '工作台' && key !== 'preparing' ? '工作台仅展示准备中' : undefined"
-          @click="filter(host, key)"
-        >
-          {{ label }}
-        </button>
-      </div>
+      <template v-else>
+        <ExecutionStatePicker
+          label="预览阶段"
+          :model-value="phase"
+          @update:model-value="changePhase"
+        />
+        <small aria-live="polite">
+          <strong>进入条件</strong> · {{ phaseRule(phase, followup) }}
+        </small>
+      </template>
       <TemplateDevice
         :binding="binding"
         :name="model.name"
-        :host="host"
       >
         <TemplateSample
           v-for="c in samples"
@@ -562,13 +512,13 @@ defineExpose({
           "
         />
         <button
-          v-if="phase === 'running' && host === '全部组件' && !followup && !readOnly && missing && !atLimit"
+          v-if="phase !== 'completed' && !followup && !readOnly && missing && !atLimit"
           class="empty"
           @click="choose(missing.type)"
         >
           ＋ 添加{{ missing.name }}
         </button>
-        <small v-else-if="!samples.length">此处尚无组件。</small>
+        <small v-else-if="!samples.length">{{ phase === "completed" ? "已完成" : "此处尚无组件。" }}</small>
       </TemplateDevice>
     </section>
     <aside
@@ -635,17 +585,6 @@ defineExpose({
             :readonly="readOnly"
             maxlength="128"
           ></label>
-          <label class="field">
-            显示位置
-            <select
-              v-model="location"
-              :disabled="readOnly || binding || fixed(active) || (followup && active.type !== 'info') || active.type === 'text' || active.type === 'contact'"
-            >
-              <option>两端</option>
-              <option>工作台</option>
-              <option>侧边栏</option>
-            </select>
-          </label>
           <div
             v-if="canConfigurePhases(model, active)"
             class="field phase-settings"
@@ -662,14 +601,11 @@ defineExpose({
                   v-model="displayPhases"
                   type="checkbox"
                   :value="key"
-                  :disabled="readOnly || (active.type !== 'info' && key !== 'preparing') ||
-                    (displayPhases.length === 1 && displayPhases[0] === key)"
+                  :disabled="readOnly || (displayPhases.length === 1 && displayPhases[0] === key)"
                 >
                 {{ label }}
               </label>
             </div>
-            <small v-if="active.type !== 'info'">表单在执行中始终显示，完成后隐藏。</small>
-            <small v-else-if="location === '工作台'">工作台仅显示准备中。</small>
           </div>
           <small v-else-if="!binding">显示阶段 · {{ phaseSummary(active) }}</small>
           <label
@@ -821,12 +757,6 @@ defineExpose({
 }
 .properties .segments button {
   min-block-size: var(--control-height);
-}
-.stage-hint {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 .template-grid {
   display: grid;
@@ -1010,8 +940,9 @@ button.empty {
     grid-template-rows: auto;
     grid-template-columns: minmax(0, 1fr);
   }
-  .order {
-    display: none;
+  .order .component-list {
+    max-block-size: 12rem;
+    overflow-y: auto;
   }
   .component-list {
     grid-template-columns: 1fr 1fr;

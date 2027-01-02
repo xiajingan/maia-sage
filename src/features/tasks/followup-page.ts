@@ -210,8 +210,8 @@ export function followupPage(
     const item = current?.components.find((c) => c.id === id);
     if (!current || !item || (current.mode !== "manual" && item.type !== "contact"))
       return "此项仅供本人填写时使用。";
-    if (item.type === "contact" && adapter.sidebar && current.mode === "manual" && !navigation.value)
-      return "已打开当前客户会话。";
+    if (item.type === "contact" && !navigation.value)
+      return "当前无法打开会话。";
     if (item.type === "text") {
       if (!item.content?.trim()) return "此模板缺少聊天内容。";
       if (!adapter.sidebar) return "在当前客户的聊天侧栏中可填入。";
@@ -352,7 +352,7 @@ export function followupPage(
       if (result.receipt === "followup.submitted") {
         done.value = true;
         fields.value.clear();
-        message.value = "已提交，正在核对下一项。";
+        message.value = "";
       } else {
         form.value = {
           ...form.value,

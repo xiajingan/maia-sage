@@ -35,10 +35,10 @@ const executionPhase = computed<ExecutionPhase>(() => {
   if (props.page.draftConfirmed.value) return "completed";
   return task.value?.stage === "running" && task.value.text ? "running" : "preparing";
 });
-const formItems = computed(() => form.value?.components.filter(c => inPhase(c, executionPhase.value)) ?? []);
-const taskItems = computed(() => task.value?.components?.filter(c =>
-  inPhase(c, executionPhase.value) && (c.type !== "text" || executionPhase.value === "running"),
-));
+const source = computed(() => form.value ?? task.value);
+const items = computed(() =>
+  (source.value?.components ?? legacyLayout).filter(item => inPhase(item, executionPhase.value)),
+);
 const action = computed(() => props.page.action.value);
 const anchor = computed(() => taskAnchor(action.value));
 const guidance = computed(() => {
@@ -72,40 +72,39 @@ const guidance = computed(() => {
       tabindex="-1"
       class="wecom-mobile-main"
     >
+      <template v-if="executionPhase === 'completed'">
+        <article
+          v-if="source && items.length"
+          class="mobile-card mobile-task"
+          :aria-label="form ? '客户跟进记录' : '当前执行'"
+        >
+          <TaskInfo
+            v-for="item in items"
+            :key="item.id"
+            :phase="executionPhase"
+            :item="item"
+            :source="source"
+            :grant="name"
+          />
+        </article>
+      </template>
       <article
-        v-if="form"
+        v-else-if="form"
         :data-followup-mode="form.mode"
         class="mobile-card mobile-task"
         aria-label="客户跟进记录"
       >
-        <template v-if="executionPhase === 'completed'">
-          <TaskInfo
-            v-for="item in formItems"
-            :key="item.id"
-            :phase="executionPhase"
-            :item="item"
-            :source="form"
-            :grant="name"
-          />
-          <p
-            v-if="!formItems.length"
-            role="status"
-          >
-            {{ followup.message.value }}
-          </p>
-        </template>
         <p
-          v-else-if="followup.paused.value"
+          v-if="followup.paused.value"
           role="status"
         >
           正在核对当前客户…
         </p>
-        <template v-else-if="!form.enabled">
+        <template v-else-if="executionPhase === 'preparing'">
           <TemplateFields
             :key="form.executionId"
-            :items="formItems"
+            :items="items"
             disabled
-            manual
           >
             <template #info="{ item }">
               <TaskInfo
@@ -114,14 +113,6 @@ const guidance = computed(() => {
                 :source="form"
                 :grant="name"
               />
-            </template>
-            <template #text="{ item }">
-              <button
-                disabled
-                class="mobile-target"
-              >
-                {{ item.label }}
-              </button>
             </template>
             <template #contact="{ item }">
               <button
@@ -158,7 +149,7 @@ const guidance = computed(() => {
           >
             <AutomaticFollowup
               v-model="followup.automaticNotes.value"
-              :items="formItems"
+              :items="items"
               :input="followup.automaticInput.value"
               :completion="followup.completion.value"
               :disabled="followup.locked.value"
@@ -172,18 +163,6 @@ const guidance = computed(() => {
                   :grant="name"
                 />
               </template>
-              <template #contact="{ item }">
-                <button
-                  type="button"
-                  class="mobile-target"
-                  data-anchor="open_chat"
-                  :aria-label="'打开任务会话：' + form.recipient + '（执行 ' + form.executionId + '）'"
-                  :disabled="followup.locked.value"
-                  @click="followup.useChat(item.id)"
-                >
-                  <strong>{{ form.recipient }}</strong><span>{{ item.label }} ›</span>
-                </button>
-              </template>
             </AutomaticFollowup>
           </div>
           <TemplateFields
@@ -191,7 +170,7 @@ const guidance = computed(() => {
             :key="form.taskId + '/' + form.executionId"
             v-model="followup.fields.value"
             manual
-            :items="formItems"
+            :items="items"
             :completion="followup.completion.value"
             :require-filled="form.buttons.filter(button => button.requireFilled).map(button => button.button)"
             :disabled="followup.locked.value"
@@ -205,23 +184,6 @@ const guidance = computed(() => {
                 :source="form"
                 :grant="name"
               />
-            </template>
-            <template #contact="{ item }">
-              <button
-                type="button"
-                class="mobile-target"
-                :disabled="followup.locked.value || !!followup.guidance(item.id)"
-                @click="followup.useChat(item.id)"
-              >
-                <strong>{{ form.recipient }}</strong>
-                <span class="followup-label">{{ item.label }}</span>
-              </button>
-              <small
-                v-if="followup.guidance(item.id)"
-                class="mobile-label"
-              >
-                {{ followup.guidance(item.id) }}
-              </small>
             </template>
             <template #text="{ item }">
               <p class="mobile-message">
@@ -251,7 +213,7 @@ const guidance = computed(() => {
           <template v-if="!automatic && followup.conflict.value">
             <h3>最新草稿</h3>
             <template
-              v-for="item in formItems"
+              v-for="item in items"
               :key="item.id"
             >
               <p
@@ -292,8 +254,8 @@ const guidance = computed(() => {
         aria-label="当前执行"
       >
         <TemplateFields
-          :key="task.taskId + '/' + task.executionId + (executionPhase === 'completed' ? '/done' : '')"
-          :items="taskItems ?? (executionPhase === 'completed' ? [] : legacyLayout)"
+          :key="task.taskId + '/' + task.executionId"
+          :items="items"
           :disabled="page.busy.value"
         >
           <template #info="{ item }">
@@ -328,31 +290,21 @@ const guidance = computed(() => {
             <p class="mobile-label mobile-field-title">
               待发送正文
             </p>
-            <p
-              v-if="task.stage !== 'running' || !task.text"
-              class="mobile-label"
-            >
-              进入目标客户的聊天侧栏后可填入。
+            <p class="mobile-message">
+              {{ task.text }}
             </p>
-            <template v-else>
-              <p class="mobile-message">
-                {{ task.text }}
-              </p>
-              <button
-                v-if="action === 'sidebar_draft'"
-                :key="task.componentId"
-                type="button"
-                class="mobile-primary primary"
-                :data-component-id="task.componentId"
-                :data-anchor="action === 'sidebar_draft' ? action : undefined"
-                :aria-label="
-                  action === 'sidebar_draft' ? anchor?.label(task) : undefined
-                "
-                @click="page.fillDraft()"
-              >
-                {{ task.buttonLabel }}
-              </button>
-            </template>
+            <button
+              v-if="action === 'sidebar_draft'"
+              :key="task.componentId"
+              type="button"
+              class="mobile-primary primary"
+              :data-component-id="task.componentId"
+              :data-anchor="action"
+              :aria-label="anchor?.label(task)"
+              @click="page.fillDraft()"
+            >
+              {{ task.buttonLabel }}
+            </button>
           </template>
         </TemplateFields>
         <p
@@ -372,9 +324,3 @@ const guidance = computed(() => {
     </main>
   </div>
 </template>
-<style scoped>
-.mobile-task button.mobile-target .followup-label {
-  flex-shrink: 1;
-  overflow-wrap: anywhere;
-}
-</style>

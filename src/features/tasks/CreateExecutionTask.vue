@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { submissionButton } from "../automation/followup";
 import AutomaticFollowup from "../automation/AutomaticFollowup.vue";
-import { pageComponents } from "../automation/template-pages";
+import { inPhase, phaseNames, type ExecutionPhase } from "../automation/execution-phase";
+import TemplateInfo from "../automation/TemplateInfo.vue";
 import TemplateFields from "../automation/TemplateFields.vue";
 import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
@@ -96,19 +97,13 @@ const followup = computed(
 const previewPages = computed(() => {
   const item = template.value;
   if (!item) return [];
-  const { components, workbenchOrder, sidebarOrder } = item;
-  if (!followup.value && !workbenchOrder && !sidebarOrder)
-    return [{ name: "", items: components }];
-  const workbench = pageComponents(components, workbenchOrder);
-  return [
-    {
-      name: "工作台",
-      items: followup.value
-        ? workbench.filter((c) => c.type === "contact" || c.type === "info")
-        : workbench,
-    },
-    { name: "客户侧栏", items: pageComponents(components, sidebarOrder) },
-  ];
+  return (Object.keys(phaseNames) as ExecutionPhase[])
+    .map(phase => ({
+      phase,
+      name: phaseNames[phase],
+      items: item.components.filter(c => inPhase(c, phase)),
+    }))
+    .filter(part => part.items.length);
 });
 const selectedAccount = computed(() =>
   accountList.value.find((a) => a.accountId === accountId.value),
@@ -536,9 +531,6 @@ onMounted(() => {
           aria-label="首位客户预览"
         >
           <small>首位客户预览</small>
-          <p v-if="followup">
-            当前客户 · {{ recipients[0]?.label }}
-          </p>
           <template
             v-for="part in previewPages"
             :key="part.name"
@@ -547,7 +539,7 @@ onMounted(() => {
               {{ part.name }}
             </h3>
             <AutomaticFollowup
-              v-if="followup && automatic && part.name === '客户侧栏'"
+              v-if="followup && automatic && part.phase === 'running'"
               :items="part.items"
               :input="
                 template.bindings
@@ -557,7 +549,15 @@ onMounted(() => {
               :completion="submissionButton(template)"
               model-value="【自动测试】示例跟进"
               disabled
-            />
+            >
+              <template #info="{ item }">
+                <TemplateInfo
+                  :item="item"
+                  :phase="part.phase"
+                  :value="item.field === 'customer' ? recipients[0]?.label : undefined"
+                />
+              </template>
+            </AutomaticFollowup>
             <TemplateFields
               v-else
               :items="part.items"
@@ -565,6 +565,13 @@ onMounted(() => {
               :completion="submissionButton(template)"
               disabled
             >
+              <template #info="{ item }">
+                <TemplateInfo
+                  :item="item"
+                  :phase="part.phase"
+                  :value="item.field === 'customer' ? recipients[0]?.label : undefined"
+                />
+              </template>
               <template #contact="{ item }">
                 <p class="message">
                   {{ recipients[0]?.label }}

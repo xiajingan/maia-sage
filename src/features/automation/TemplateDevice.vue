@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import "../../styles/wecom-mobile.css";
-import { computed } from "vue";
-const props = defineProps<{ name: string; host: string; binding?: boolean }>();
-const binding = computed(() => !!props.binding);
+defineProps<{ name: string; binding?: boolean }>();
 </script>
 <template>
   <div class="phone">
@@ -40,8 +38,8 @@ const binding = computed(() => !!props.binding);
         />
       </svg>
     </div>
-    <div class="host">
-      <span aria-hidden="true">‹</span><strong>{{ host }}</strong><span aria-hidden="true">•••</span>
+    <div class="device-header">
+      <span aria-hidden="true">‹</span><strong>{{ name }}</strong><span aria-hidden="true">•••</span>
     </div>
     <div
       class="screen"
@@ -77,7 +75,7 @@ const binding = computed(() => !!props.binding);
   text-align: start;
 }
 .system,
-.host {
+.device-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -101,14 +99,20 @@ const binding = computed(() => !!props.binding);
 .system svg {
   inline-size: var(--header-height);
 }
-.host {
+.device-header {
   padding: var(--space-1) var(--space-4) var(--space-2);
   border-block-end: var(--line-thin) solid var(--color-line);
 }
-.host span {
+.device-header strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.device-header span {
+  flex: none;
   inline-size: var(--space-5);
 }
-.host span:first-child {
+.device-header span:first-child {
   font-size: var(--text-title);
   line-height: 1;
 }

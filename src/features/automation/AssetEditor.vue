@@ -35,6 +35,7 @@ import {
   published,
   references,
   publicationLabel,
+  syncTemplateProjection,
 } from "./definition";
 import { actionBindings, followupOperations } from "./template-bindings";
 import { outline } from "../actions/flow-branches";
@@ -72,8 +73,13 @@ const people = useWorkspaceRead<
   Awaited<ReturnType<AutomationCatalogApi["users"]>>
 >(session, workspaceId);
 const record = shallowRef(props.initial);
+function editableCopy(source: Definition) {
+  const copy = globalThis.structuredClone(source);
+  if ("components" in copy) syncTemplateProjection(copy);
+  return copy;
+}
 const draft = ref<Definition>(
-  globalThis.structuredClone(
+  editableCopy(
     props.initial?.definition ??
       newDefinition(kind, props.image, props.environment),
   ),
@@ -379,7 +385,7 @@ async function send<T>(run: (token: string) => Promise<T>, write = true) {
 }
 function accept(asset: Asset, message: string) {
   record.value = asset;
-  draft.value = globalThis.structuredClone(asset.definition);
+  draft.value = editableCopy(asset.definition);
   baseline.value = JSON.stringify(draft.value);
   dialog.value = undefined;
   note.value = message;
@@ -412,6 +418,8 @@ async function save(automatic = false) {
   }
   const item = record.value;
   const snapshot = serialized.value;
+  const definition = JSON.parse(snapshot) as Definition;
+  if ("components" in definition) syncTemplateProjection(definition);
   const response = await send((token) =>
     assets.save(
       token,
@@ -420,7 +428,7 @@ async function save(automatic = false) {
         kind,
         ...(item && { id: item.id }),
         editRevision: item?.editRevision ?? 0,
-        definition: JSON.parse(snapshot) as Definition,
+        definition,
       },
       signal,
     ),

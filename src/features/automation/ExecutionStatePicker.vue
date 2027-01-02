@@ -1,36 +1,44 @@
 <script setup lang="ts">
 import { phaseNames, type ExecutionPhase } from "./execution-phase";
-defineProps<{ sidebar: boolean }>();
-const state = defineModel<ExecutionPhase | "idle">({ required: true });
+defineProps<{ label?: string }>();
+const state = defineModel<ExecutionPhase>({ required: true });
 </script>
 
 <template>
-  <label class="field">
-    模拟阶段
-    <select
-      v-model="state"
-      aria-label="模拟阶段"
+  <div
+    class="actions phase-picker"
+    role="group"
+    :aria-label="label ?? '模拟阶段'"
+  >
+    <button
+      v-for="(name, key) in phaseNames"
+      :key="key"
+      type="button"
+      :aria-pressed="state === key"
+      @click="state = key"
     >
-      <option
-        v-for="(label, key) in phaseNames"
-        :key="key"
-        :value="key"
-        :disabled="key !== 'preparing' && !sidebar"
-      >
-        {{ label }}
-      </option>
-      <option value="idle">无当前执行</option>
-    </select>
-  </label>
+      {{ name }}
+    </button>
+  </div>
 </template>
 
 <style scoped>
-.field {
-  display: grid;
-  min-inline-size: 0;
-  gap: var(--space-1);
+.phase-picker {
+  justify-content: center;
+  background: var(--color-surface);
+  border: var(--line-thin) solid var(--color-line);
+  border-radius: var(--radius-panel);
+  padding: var(--space-1);
+  gap: 0;
+}
+.phase-picker button {
+  padding-inline: var(--space-2);
+  border-color: transparent;
   color: var(--color-muted);
   font-size: var(--text-small);
 }
-select { width: 100%; color: var(--color-ink); }
+.phase-picker button[aria-pressed="true"] {
+  background: var(--color-action);
+  color: var(--color-surface);
+}
 </style>

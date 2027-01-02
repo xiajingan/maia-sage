@@ -73,6 +73,7 @@ test.each(["manual", "automatic"] as const)(
   async (mode) => {
     const components = [
       ...info,
+      { id: "target", type: "contact", label: "打开会话", version: 1 },
       { id: "notes", type: "input", label: "核对内容", version: 1 },
       {
         id: "submit",
@@ -107,7 +108,7 @@ test.each(["manual", "automatic"] as const)(
       );
       expect(html.match(/华东客户/g)).toHaveLength(1);
       expect(html.match(/售后回访/g)).toHaveLength(1);
-      expect(html).not.toMatch(/陈晨|林晓|任务示例|secret/);
+      expect(html).not.toMatch(/陈晨|林晓|任务示例|secret|打开会话|open_chat/);
       for (const taskStatus of [undefined, "unknown_external_value"]) {
         read.mockResolvedValue({
           account,
@@ -140,9 +141,9 @@ test.each(["manual", "automatic"] as const)(
       page.followup.receive({ ...followup, mode, executionId: "99", recipientRef: "B",
         components: components.slice(4), enabled: false, waitingReason: "wrong_host", buttons: [], values: {} });
       const next = await renderToString(h(TaskExecutionPage, { page }));
-      expect(next).not.toContain("A 的私有草稿");
-      expect(next).toMatch(/核对内容.*textarea[^>]*disabled.*button[^>]*disabled.*完成填写/s);
-      expect(next).not.toContain("刷新当前任务");
+      expect(next).toContain("打开会话");
+      expect(next).toContain("open_chat");
+      expect(next).not.toMatch(/A 的私有草稿|核对内容|textarea|input|完成填写|刷新当前任务/);
     } finally {
       page.dispose();
     }

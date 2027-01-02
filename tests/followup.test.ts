@@ -141,23 +141,16 @@ test("未关联草稿可映射固定内容、组件名和不映射选填参数�
 });
 
 // TC-SAGE-017
-test("信息可按页放置，没有输入值，不改变提交按钮及可写参数", () => {
+test("信息仅按阶段显示，不改变提交按钮及可写参数", () => {
   const template = followupTemplate("回访");
   template.mainAction = { id: "35" };
   const check = () => templateIssue(template, true, operations, components);
   const before = sources(template, "string", components);
-  template.sidebarOrder = template.components.map(c => c.id);
-  template.components.push({ id: "info", type: "info", field: "task_name", label: "回访主题" });
-  expect(check()).toContain("每个组件");
-  template.workbenchOrder!.unshift("info");
+  template.components.push({ id: "info", type: "info", field: "task_name", label: "回访主题", phases: ["completed"] });
   expect(check()).toBe("");
   expect(sources(template, "string", components)).toEqual(before);
   expect(submissionButton(template)).toBe("submit");
-  template.sidebarOrder.push("info");
-  expect(check()).toBe("");
-  template.workbenchOrder!.push("notes");
-  expect(check()).toContain("侧边栏");
-  template.workbenchOrder = ["info"];
+  template.components = template.components.filter(c => c.type !== "contact");
   expect(check()).toContain("联系人");
 });
 
@@ -213,21 +206,23 @@ test("完成只取已确认回执，旧轮询不恢复 A，收到 B 直接转准
   read.mockResolvedValue(view);
   await page.refresh();
   const render = () => renderToString(h(TaskExecutionPage,{page}));
-  expect(await render()).toContain("填写阶段");
+  const running = await render();
+  expect(running).toContain("填写阶段");
+  expect(running).not.toMatch(/打开会话|请选择联系人|回执确认|客户A/);
   state.fields.value.set("notes","A 的文字");
   invoke.mockResolvedValueOnce({ recordRevision:1, receipt:"followup.submitted" });
   await state.submit("submit");
   await page.refresh();
   const done = await render();
   expect(done).toContain("回执确认");
-  expect(done).not.toMatch(/填写阶段|textarea|提交并完成|A 的文字/);
+  expect(done).not.toMatch(/填写阶段|textarea|button|打开会话|客户A|提交并完成|A 的文字/);
   read.mockResolvedValue({...view,currentForm:{...currentForm,executionId:"102",recipient:"客户B",recipientRef:"b",enabled:false,buttons:[],waitingReason:"wrong_host"}});
   await page.refresh();
   const waiting = await render();
   expect(waiting).toContain("请选择联系人");
   expect(waiting).toContain("准备中");
-  expect(waiting).not.toMatch(/A 的文字|填写阶段|回执确认|保存草稿/);
-  expect(waiting).toContain("textarea");
+  expect(waiting).toMatch(/客户B.*打开会话/s);
+  expect(waiting).not.toMatch(/A 的文字|填写阶段|回执确认|保存草稿|textarea|checkbox|提交并完成/);
   read.mockResolvedValue({account,currentTask:null});
   await page.refresh();
   expect(page.phase.value).toBe("idle");
@@ -249,7 +244,7 @@ test("侧栏核对新客户期间立即展示无授权的准备中视图", async
   await vi.waitFor(() => expect(state.form.value?.executionId).toBe("102"));
   const html = await renderToString(h(TaskExecutionPage,{page}));
   expect(html).toContain("客户B");
-  expect(html).not.toMatch(/客户 A 的输入|已保存的 B 内容/);
+  expect(html).not.toMatch(/客户 A 的输入|已保存的 B 内容|textarea|checkbox|提交并完成/);
   expect(state.form.value).toMatchObject({enabled:false,buttons:[],values:{},csrfToken:""});
   expect(state.locked.value).toBe(true);
   release("sidebar");
@@ -418,6 +413,8 @@ test("自动跟进在匹配侧栏提交示例内容，不能暂存、接管或�
   expect(state.fields.value.size).toBe(0);
   const html = await renderToString(h(TaskExecutionPage, { page }));
   expect(html).toContain('aria-label="自动跟进执行 101"');
+  expect(html).not.toMatch(/打开会话|open_chat|客户A/);
+  expect(state.navigation.value).toBe(false);
   state.fields.value.set("notes", "普通备注");
   await state.submit("submit");
   state.fields.value.set("notes", "【自动测试】模拟记录");
@@ -426,6 +423,8 @@ test("自动跟进在匹配侧栏提交示例内容，不能暂存、接管或�
   invoke.mockResolvedValue({ receipt: "followup.submitted", recordRevision: 1 });
   await state.submit("submit");
   expect(invoke).toHaveBeenCalledTimes(1);
+  const completed = await renderToString(h(TaskExecutionPage, { page }));
+  expect(completed).not.toMatch(/article|客户A|已提交|模拟记录|button|input/);
   expect(invoke.mock.calls[0]![0].values).toEqual({
     notes: { value: "【自动测试】模拟记录" }, follow: { checked: false },
   });

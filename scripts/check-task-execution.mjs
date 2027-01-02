@@ -23,6 +23,7 @@ let task = { ...contact, components: [
   {id:"name", type:"info", field:"task_name", label:"工作内容", version:1},
   {id:"status", type:"info", field:"task_status", label:"处理进度", version:1},
   {id:"member", type:"info", field:"account", label:"负责人", version:1},
+  {id:"result", type:"info", field:"execution_phase", label:"交接结果", phases:["completed"], version:1},
   {id:"contact", type:"contact", label:contact.buttonLabel, version:1},
   {id:"draft", type:"text", label:message.buttonLabel, version:1},
   {id:"note", type:"input", required:true, label:"本地备注", placeholder:"填写备注", version:1},
@@ -59,6 +60,7 @@ try {
   let verificationReads = 0;
   const formCalls=[];
   let currentForm=null;
+  let nextForm=null;
   let currentError;
   let interruptSidebar = false;
   const submissions = [];
@@ -185,11 +187,10 @@ try {
             const sidebar = executionPages.at(-1) === "/account/exec/";
             const verified = sidebar && body.sidebarRecipient === currentForm.recipientRef;
             const scoped = verified
-              ? { ...currentForm, components: currentForm.components.toReversed() }
+              ? currentForm
               : {
                   ...currentForm, enabled: false, waitingReason: "wrong_host",
-                  components: sidebar ? currentForm.components.map(item => ({ ...item, content:undefined }))
-                    : currentForm.components.filter(c => c.type === "contact" || c.type === "info"),
+                  components: currentForm.components.map(item => ({ ...item, content:undefined })),
                   buttons: [], recordRevision: 0, values: {},
                 };
             if (scoped.executionId === "903") await new Promise(resolve => globalThis.setTimeout(resolve, 1850));
@@ -227,8 +228,12 @@ try {
           formCalls.push(body);
           const recordRevision=++currentForm.recordRevision;
           currentForm.values=body.values;
-          if(body.buttonId==="submit")currentForm=null;
-          return route.fulfill({json:{receipt:currentForm?"followup.saved":"followup.submitted",recordRevision}});
+          const submitted = body.buttonId === "submit";
+          if (submitted) {
+            currentForm = nextForm;
+            nextForm = null;
+          }
+          return route.fulfill({json:{receipt:submitted?"followup.submitted":"followup.saved",recordRevision}});
         }
         case "execution/step":
           assert.equal(body.viewRevision, task.viewRevision);
@@ -286,7 +291,8 @@ try {
   assert.deepEqual(executionPages, ["/account", "/account/exec/"]);
   task = originalTask;
   await expect(open).toBeVisible({ timeout: 9000 });
-  await expect(sidebar.getByPlaceholder("填写备注")).toBeVisible({ timeout: 9000 });
+  await expect(sidebar.getByRole("button", { name: "打开任务会话：林晓（执行 701）" })).toBeVisible({ timeout: 9000 });
+  await expect(sidebar.getByPlaceholder("填写备注")).toHaveCount(0);
   await expect(sidebar).toHaveTitle("任务执行");
   await expect(sidebar).toHaveURL(origin + "/account/exec/");
   await expect(sidebar.getByRole("heading", { name: "账号管理" })).toHaveCount(0);
@@ -304,9 +310,7 @@ try {
   await expect(open).toHaveAttribute("data-component-id", contact.componentId);
   assert.equal(await page.evaluate(() => typeof globalThis.wx), "undefined", "open button precedes JSSDK");
   await expect(open).toBeInViewport();
-  await expect(page.getByText("发送客户消息", {exact:true})).toHaveCount(1);
-  await expect(page.getByText("未开始", {exact:true})).toHaveCount(1);
-  await expect(page.getByText("负责人", {exact:true})).toBeVisible();
+  await expect(page.locator(".mobile-task")).not.toContainText(/发送客户消息|未开始|负责人|检查填写|本地备注|交接结果/);
   await expect(page.getByText("待发送正文",{exact:true})).toHaveCount(0);
   await expect(page.locator('[data-anchor="sidebar_draft"]')).toHaveCount(0);
   assert.deepEqual(executionPages.slice(2).sort(), ["/account", "/account/exec/"]);
@@ -317,13 +321,6 @@ try {
   await expect(sidebar).toHaveTitle("企微账号");
   await sidebar.close();
   task = originalTask;
-  await expect(page.getByText("林禾", { exact: true })).toBeVisible();
-  await button("检查填写").click();
-  await expect(page.getByText("请补全标记的必填项。")).toBeVisible();
-  await page.getByPlaceholder("填写备注").fill("不进入任务");
-  await button("检查填写").click();
-  await expect(page.getByText("本页填写已通过检查。")).toBeVisible();
-  assert.equal(launches.length, 0);
   const focus = () => page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("focus")));
   const previousReads = reads;
   task = { ...task, stage: "running", taskStatus: "running", step: "none", text: "", viewRevision: 2 };
@@ -331,13 +328,14 @@ try {
     globalThis.document.dispatchEvent(new globalThis.Event("visibilitychange"));
     globalThis.dispatchEvent(new globalThis.Event("focus"));
   });
-  await expect(page.getByText("执行中", { exact: true })).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await expect(page.locator(".mobile-task")).toContainText("林晓");
+  await expect(page.locator(".mobile-task")).not.toContainText(/执行中|检查填写|本地备注|待发送正文/);
   assert.equal(reads, previousReads + 1);
-  await expect(page.getByPlaceholder("填写备注")).toHaveValue("不进入任务");
   task = { ...originalTask, executionId: "799" };
   await focus();
   await expect(button("打开任务会话：林晓（执行 799）")).toBeVisible();
-  await expect(page.getByPlaceholder("填写备注")).toHaveValue("");
+  await expect(page.getByPlaceholder("填写备注")).toHaveCount(0);
   task = null;
   fresh = true;
   reloginPending = true;
@@ -377,6 +375,15 @@ try {
   const fill = button("填入聊天输入框（执行 701）");
   await expect(fill).toBeVisible();
   await expect(fill).toHaveAttribute("data-anchor", "sidebar_draft");
+  await expect(page.locator(".mobile-task")).not.toContainText(/林晓|打开会话|交接结果/);
+  await expect(page.getByText("发送客户消息", {exact:true})).toHaveCount(1);
+  await expect(page.getByText("负责人", {exact:true})).toBeVisible();
+  await button("检查填写").click();
+  await expect(page.getByText("请补全标记的必填项。")).toBeVisible();
+  await page.getByPlaceholder("填写备注").fill("不进入任务");
+  await button("检查填写").click();
+  await expect(page.getByText("本页填写已通过检查。")).toBeVisible();
+  assert.equal(launches.length, 1);
   await expect(fill).toHaveAttribute("data-component-id", message.componentId);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), []);
   assert.equal(authorizations.at(-1), "/task-execution");
@@ -462,9 +469,10 @@ try {
   const readyReads = executionPages.length;
   await nextFill.evaluate(button => { button.click(); button.click(); });
   await expect.poll(() => confirmations.length).toBe(2);
-  const completed = page.getByRole("status").filter({ hasText: "待办已完成" });
+  const completed = page.getByText("交接结果", {exact:true});
   await expect(completed).toBeVisible();
-  await expect(completed).not.toContainText(/已发送|发送成功|已送达/);
+  await expect(page.locator(".mobile-task")).toHaveText(/交接结果\s*已完成/);
+  await expect(page.locator(".mobile-task")).not.toContainText(/待办已完成|已发送|发送成功|已送达|林晓|待发送正文|本地备注|检查填写|负责人/);
   await expect(manual).toHaveCount(0);
   assert.equal(launches.length, 3);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), [
@@ -526,9 +534,12 @@ try {
   task = { ...task, ...message, viewRevision: task.viewRevision + 1, stage: "running", step: "sidebar_draft" };
   await page.evaluate(() => { globalThis.customer = "customer-a"; });
   await resume(page);
-  await button("填入聊天输入框（执行 702）").click();
+  const legacyFill = button("填入聊天输入框（执行 702）");
+  await expect(legacyFill).toBeVisible();
+  await expect(page.locator(".mobile-task")).not.toContainText(/周宁|打开会话/);
+  await legacyFill.click();
   await expect.poll(() => confirmations.length).toBe(4);
-  await expect(completed).toBeVisible();
+  await expect(page.locator(".mobile-task")).toHaveCount(0);
   assert.equal(confirmations.at(-1).step, "sidebar_draft");
   assert.equal(launches.filter(l=>l.executionId==="702").length,2);
   assert.deepEqual(await page.evaluate(() => globalThis.sdkReads), ["getContext", "getCurExternalContact",
@@ -694,21 +705,12 @@ try {
   async function contactOnly(doc, who, id) {
     const card = doc.getByRole("article", {name:"客户跟进记录"});
     await expect(openContact(doc, who, id)).toBeEnabled({timeout: 9000});
-    await expect(card.getByRole("button").filter({visible:true}).and(doc.locator(":enabled"))).toHaveCount(1);
-    await expect(card).toContainText(/本轮计划.*填写回访.*打开客户会话.*核对进度.*执行中/s);
-    await expect(card).toContainText(/先打开目标会话.*准备中/s);
-    await expect(card).not.toContainText(/可以填写|已确认完成/);
+    await expect(card.getByRole("button")).toHaveCount(1);
+    await expect(card).toContainText(/打开客户会话.*先打开目标会话.*准备中/s);
+    await expect(card).not.toContainText(/本轮计划|核对进度|可以填写|已确认完成|保存草稿|提交并完成|填入问候/);
     await expect(card).not.toContainText(/任务示例|执行账号|当前客户|自动填写|本人填写/);
-    if (doc === peer) {
-      await expect(card.getByRole("textbox")).toBeDisabled();
-      await expect(card.getByRole("textbox")).toHaveValue("");
-      await expect(card.getByRole("checkbox")).toBeDisabled();
-      await expect(peerButton("保存草稿")).toBeDisabled();
-      await expect(peerButton("提交并完成")).toBeDisabled();
-    } else {
-      await expect(card.getByRole("textbox")).toHaveCount(0);
-      await expect(card.getByRole("checkbox")).toHaveCount(0);
-    }
+    await expect(card.getByRole("textbox")).toHaveCount(0);
+    await expect(card.getByRole("checkbox")).toHaveCount(0);
     await expect(card).not.toContainText("您好，方便聊两句吗？");
   }
   async function showSidebar(customer) {
@@ -727,9 +729,11 @@ try {
   await expect(peer.getByText("可以填写",{exact:true})).toBeVisible();
   await expect(peer.getByText("先打开目标会话",{exact:true})).toHaveCount(0);
   await expect(peer.getByText("您好，方便聊两句吗？")).toBeVisible();
-  await expect(peer.getByRole("article", {name:"客户跟进记录"})).toContainText(/核对进度.*执行中.*本轮计划.*填写回访/s);
-  await expect(peer.locator("article[aria-label='客户跟进记录'] button").first()).toHaveText("提交并完成");
-  await expect(peer.getByRole("button",{name:/打开客户会话/})).toBeDisabled();
+  const followupCard = peer.getByRole("article", {name:"客户跟进记录"});
+  await expect(followupCard).toContainText(/本轮计划.*填写回访.*核对进度.*执行中/s);
+  await expect(followupCard.getByRole("button").first()).toHaveText("填入问候");
+  await expect(followupCard).not.toContainText(/打开客户会话|客户甲/);
+  await expect(peer.locator("[data-anchor='open_chat']")).toHaveCount(0);
   await notes.fill("下周回访");
   await peerButton("保存草稿").click();
   await expect(peer.getByRole("status")).toContainText("草稿已保存");
@@ -753,15 +757,17 @@ try {
   await expect(notes).toHaveValue("尚未保存");
   await peerButton("使用最新草稿").click();
   await expect(notes).toHaveValue("更新回访时间");
+  rendered.clear();
+  nextForm = automaticForm;
   await peerButton("提交并完成").click();
-  for (const doc of docs) await expect(idle(doc)).toBeVisible({timeout: 6500});
+  await expect(followupCard).toContainText(/已确认完成.*已完成/s);
+  await expect(followupCard.locator("button, textarea, input")).toHaveCount(0);
+  await expect(followupCard).not.toContainText(/可以填写|先打开目标会话|客户甲|您好|更新回访时间/);
   assert.deepEqual(formCalls.map(call => call.buttonId), ["save", "submit"]);
   assert.equal(formCalls.at(-1).values.notes.value, "更新回访时间");
   assert.equal(new Set(formCalls.map(call => call.requestId)).size, 2);
 
-  // The next form stays blank and locked until the chat matches B.
-  rendered.clear();
-  currentForm = automaticForm;
+  // A's receipt refreshes directly to B. No form mounts until its scoped read succeeds.
   for (const doc of docs) await contactOnly(doc, "客户乙", "903");
   await openContact(peer, "客户乙", "903").click();
   await expect.poll(() => sdkWrites(peer)).toEqual(["customer-a", "您好，方便聊两句吗？", "customer-b"]);
@@ -772,7 +778,9 @@ try {
   await expect(automaticGroup.getByRole("button", {name:/保存草稿/})).toBeDisabled();
   await expect(peer.getByRole("checkbox")).toBeDisabled();
   await expect(automaticGroup.getByText("您好，方便聊两句吗？")).toBeVisible();
-  await expect(automaticGroup.locator("button:enabled:not([data-anchor='open_chat'])")).toHaveCount(0);
+  await expect(automaticGroup.locator("button:enabled")).toHaveCount(0);
+  await expect(automaticGroup).not.toContainText(/打开客户会话|客户乙|先打开目标会话/);
+  await expect(peer.locator("[data-anchor='open_chat']")).toHaveCount(0);
   await contactOnly(page, "客户乙", "903");
   const field = automaticGroup.getByRole("textbox", {name: "自动跟进内容", exact:true});
   await field.fill("【自动测试】客户乙示例");

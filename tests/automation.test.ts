@@ -9,6 +9,7 @@ import { expect, test } from "vitest";
 import {
   templateIssue,
   copyIssue,
+  syncTemplateProjection,
   setDisplayPhases,
 } from "../src/features/automation/definition";
 import type { Template } from "../src/api/automation";
@@ -52,7 +53,7 @@ test("同页多个执行阶段信息独立显示，切回选中组件所在的�
   }
 });
 
-test("所有信息字段都能独立指定阶段，拒绝空、重复、冲突或仅在工作台执行中显示", () => {
+test("所有信息字段都能独立指定阶段，拒绝空、重复并按阶段派生投影", () => {
   const template = phaseTemplate();
   const info = template.components[2]!;
   const check = () => templateIssue(template, true);
@@ -60,7 +61,7 @@ test("所有信息字段都能独立指定阶段，拒绝空、重复、冲突�
     info.field = field;
     delete info.phases;
     expect(inPhase(info, "running")).toBe(true);
-    expect(inPhase(info, "preparing")).toBe(field !== "execution_phase");
+    expect(inPhase(info, "preparing")).toBe(false);
     expect(inPhase(info, "completed")).toBe(false);
     info.phases = ["preparing", "completed"];
     expect(check()).toBe("");
@@ -73,13 +74,13 @@ test("所有信息字段都能独立指定阶段，拒绝空、重复、冲突�
   expect(check()).toContain("重复");
   info.phases = ["running"];
   template.targetOnly = [info.id];
-  expect(check()).toContain("冲突");
-  delete template.targetOnly;
   template.sidebarOrder = ["who", "text", "end"];
-  expect(check()).toContain("工作台");
-  info.phases = ["completed"];
-  expect(check()).toContain("工作台");
-  info.phases = ["preparing"];
+  syncTemplateProjection(template);
+  expect(template.targetOnly).toBeUndefined();
+  expect(template.sidebarOrder).toBeUndefined();
+  expect(template.workbenchOrder).toEqual(["who"]);
+  setDisplayPhases(template, info, ["preparing"]);
+  expect(template.workbenchOrder).toEqual(["who", "start"]);
   expect(check()).toBe("");
   for (const item of template.components.slice(0, 2)) {
     item.phases = ["running"];
@@ -88,42 +89,21 @@ test("所有信息字段都能独立指定阶段，拒绝空、重复、冲突�
   }
 });
 
-test("跟进表单保留旧会话限制，逐项改阶段后仅清理对应限制，执行中始终可见", async () => {
+test("跟进仅凭阶段切换，准备中只显示联系人，执行中只显示表单", async () => {
   const template = followupTemplate("客户跟进");
   template.mainAction = { id: "35" };
-  template.components.push({ id: "message", type: "text", label: "填入问候", content: "您好" });
-  template.targetOnly = ["notes", "save"];
-  const check = () => templateIssue(template, true, operations, components);
-  expect(check()).toBe("");
+  const ids = (phase: "preparing" | "running" | "completed") =>
+    template.components.filter(c => inPhase(c, phase)).map(c => c.id);
+  expect(ids("preparing")).toEqual(["contact"]);
+  expect(ids("running")).toEqual(["notes", "follow", "save", "submit"]);
+  expect(ids("completed")).toEqual([]);
+  const html = await renderCanvas(template, "notes");
+  expect(html).not.toMatch(/显示位置|预览位置|全部组件|aria-label="显示阶段"/);
+  expect(html).toContain("进入条件");
   const notes = template.components[1]!;
-  expect(inPhase(notes, "preparing", template.targetOnly)).toBe(false);
-  expect(inPhase(notes, "running", template.targetOnly)).toBe(true);
-  const html = await renderCanvas(template, notes.id);
-  expect(html).toContain('aria-label="显示阶段"');
-  expect(html).not.toContain("显示条件");
-  setDisplayPhases(template, notes, ["completed"]);
-  expect(template.targetOnly).toEqual(["notes", "save"]);
-  expect(notes.phases).toBeUndefined();
   setDisplayPhases(template, notes, ["preparing", "running"]);
-  expect(check()).toBe("");
-  expect(template.targetOnly).toEqual(["save"]);
-  expect(inPhase(notes, "preparing", template.targetOnly)).toBe(true);
-  for (const item of template.components.slice(1)) {
-    setDisplayPhases(template, item, ["running"]);
-    expect(inPhase(item, "preparing", template.targetOnly)).toBe(false);
-    item.phases = ["preparing"];
-    expect(check()).toContain("执行中");
-    item.phases = ["running", "completed"];
-    expect(check()).toContain("已完成");
-    item.phases = ["running"];
-  }
-  expect(template.targetOnly).toBeUndefined();
-  expect(check()).toBe("");
-  const contact = template.components[0]!;
-  expect(inPhase(contact, "preparing")).toBe(true);
-  expect(inPhase(contact, "running")).toBe(true);
-  contact.phases = ["running"];
-  expect(check()).toContain("不能设置");
+  expect(notes.phases).toBeUndefined();
+  expect(templateIssue(template, true, operations, components)).toBe("");
 });
 
 test("绑定页面保留原有切换，不能指定执行阶段", async () => {

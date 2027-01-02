@@ -7,7 +7,6 @@ import ExecutionStatePicker from "./ExecutionStatePicker.vue";
 import TemplateInfo from "./TemplateInfo.vue";
 import FollowupPreview from "./FollowupPreview.vue";
 import TemplateDevice from "./TemplateDevice.vue";
-import { pageComponents } from "./template-pages";
 import { isBindingTemplate } from "./definition";
 import BindingCodeForm from "../terminals/BindingCodeForm.vue";
 import TemplateFields from "./TemplateFields.vue";
@@ -27,48 +26,29 @@ function changeMode(value: string) {
   code.value = "";
   confirmed.value = false;
 }
-const scenario = ref("工作台");
-const sidebar = computed(() =>
-  pageComponents(props.template.components, props.template.sidebarOrder),
-);
-const workbench = computed(() =>
-  pageComponents(props.template.components, props.template.workbenchOrder),
-);
-const state = ref<ExecutionPhase | "idle">("preparing");
+const state = ref<ExecutionPhase>("preparing");
 const actor = ref("本人");
-const phase = ref<"contact" | "text" | "report" | "timeout">("contact");
+const pending = ref<"report" | "timeout">();
 const results = ref<string[]>([]);
-const previewHost = computed(() => phase.value === "contact" ? "工作台" : "侧边栏");
-const canFill = computed(() => phase.value === "text" && state.value === "running");
 const target = computed(() => (results.value.length ? "B" : "A"));
-const visibleItems = computed(() => {
-  const value = state.value;
-  if (value === "idle") return [];
-  const hostItems = phase.value === "text" ? sidebar.value : workbench.value;
-  return hostItems.filter(c => inPhase(c, value) && (c.type !== "text" || value === "running"));
-});
-function changeState(next: typeof state.value) {
+const visibleItems = computed(() => props.template.components.filter(c => inPhase(c, state.value)));
+function changeState(next: ExecutionPhase) {
   state.value = next;
   run.value++;
 }
 function start(mode: string) {
-  run.value++;
   actor.value = mode;
-  state.value = "preparing";
-  phase.value = "contact";
+  pending.value = undefined;
   results.value = [];
+  changeState("preparing");
 }
 function settle(result: string) {
   results.value.push(result);
-  state.value = "preparing";
-  phase.value = "contact";
+  pending.value = undefined;
+  changeState("preparing");
 }
-function advance() {
-  if (!canFill.value) {
-    phase.value = "text";
-    changeState("running");
-  }
-  else if (actor.value === "Celt") phase.value = "report";
+function handoff() {
+  if (actor.value === "Celt") pending.value = "report";
   else settle("未知");
 }
 </script>
@@ -95,17 +75,6 @@ function advance() {
         >
           {{ label }}
         </button>
-        <button
-          v-for="label in ['工作台', '侧边栏']"
-          :key="label"
-          :aria-pressed="scenario === label"
-          @click="
-            scenario = label;
-            changeMode(bindingMode);
-          "
-        >
-          {{ label }}
-        </button>
         <button @click="changeMode(bindingMode)">
           重新开始
         </button>
@@ -113,7 +82,6 @@ function advance() {
       <section class="asset-panel preview">
         <TemplateDevice
           :name="template.name"
-          :host="scenario"
           binding
         >
           <p
@@ -127,7 +95,7 @@ function advance() {
             :key="run"
             v-model="code"
             :busy="false"
-            :components="scenario === '工作台' ? workbench : sidebar"
+            :components="template.components"
             :relogin="bindingMode === '重新核验'"
             @submit="confirmed = true"
           />
@@ -137,8 +105,6 @@ function advance() {
     <FollowupPreview
       v-else-if="template.purpose === 'customer_followup'"
       :template="template"
-      :workbench="workbench"
-      :sidebar="sidebar"
     />
     <div
       v-else
@@ -159,17 +125,17 @@ function advance() {
       </div>
       <h2>
         {{ template.name }} · 已交接
-        {{ results.length + (phase === "report" ? 1 : 0) }} / 2
+        {{ results.length + (pending === "report" ? 1 : 0) }} / 2
       </h2>
       <section
         class="asset-panel preview"
         aria-live="polite"
       >
         <strong v-if="results.length === 2">所有目标已交接</strong>
-        <p v-else-if="phase === 'timeout'">
+        <p v-else-if="pending === 'timeout'">
           调用超时，结果未知。请核对原调用，暂停后续操作。
         </p>
-        <template v-else-if="phase === 'report'">
+        <template v-else-if="pending === 'report'">
           <p>模拟目标 {{ target }} 已交接，等待 Celt 回报。</p>
           <div class="actions">
             <button
@@ -184,25 +150,17 @@ function advance() {
         <template v-else>
           <ExecutionStatePicker
             :model-value="state"
-            :sidebar="phase === 'text'"
             @update:model-value="changeState"
           />
-          <small v-if="state !== 'idle'">{{ previewHost }} · 模拟目标 {{ target }}</small>
-          <TemplateDevice
-            :name="template.name"
-            :host="previewHost"
-          >
-            <p v-if="state === 'idle'">
-              暂无执行项
-            </p>
-            <p v-else-if="state === 'completed' && !visibleItems.length">
+          <small>模拟目标 {{ target }}</small>
+          <TemplateDevice :name="template.name">
+            <p v-if="state === 'completed' && !visibleItems.length">
               已完成
             </p>
             <TemplateFields
               v-else
-              :key="run + target + phase"
+              :key="run"
               :items="visibleItems"
-              :disabled="phase === 'text' && !canFill"
             >
               <template #info="{ item }">
                 <TemplateInfo
@@ -212,40 +170,26 @@ function advance() {
                 />
               </template>
               <template #contact="{ item }">
-                <p
-                  v-if="canFill"
-                  class="mobile-target"
-                >
-                  <strong>{{ target === "B" ? "周宁" : "林晓" }}</strong>
-                </p>
                 <TemplateSample
-                  v-else
                   :item="item"
                   :target="target"
                   simulated
-                  @click="advance"
+                  @click="changeState('running')"
                 />
               </template>
               <template #text="{ item }">
                 <TemplateSample
-                  v-if="canFill"
                   :item="item"
                   :target="target"
                   simulated
-                  @click="advance"
+                  @click="handoff"
                 />
-                <p
-                  v-else
-                  class="mobile-label"
-                >
-                  进入目标客户的侧栏后可填入。
-                </p>
               </template>
             </TemplateFields>
           </TemplateDevice>
           <button
-            v-if="state !== 'idle' && state !== 'completed'"
-            @click="phase = 'timeout'"
+            v-if="state !== 'completed'"
+            @click="pending = 'timeout'"
           >
             模拟超时
           </button>
