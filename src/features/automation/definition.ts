@@ -110,6 +110,7 @@ export function templateIssue(
     return followupIssue(template, operations, compatible, catalog);
   }
   const binding = isBindingTemplate(template);
+  if (binding && template.phaseRules) return "绑定页面不能配置执行阶段。";
   if (binding && template.components.some(c => c.type === "info")) return "绑定页面无法展示任务信息。";
   for (const item of template.components) {
     if (item.type === "contact" || item.type === "text") {

@@ -45,6 +45,7 @@ import WorkResourceEditor from "../actions/WorkResourceEditor.vue";
 import { fragmentRefs } from "../actions/pinned-resources";
 import { moveDependencies } from "../actions/work-move";
 import TemplateCanvas from "./TemplateCanvas.vue";
+import { applyDefaultRules } from "./phase-rules";
 import "../actions/action-editor.css";
 const props = defineProps<{
   workspaceId: string;
@@ -419,7 +420,11 @@ async function save(automatic = false) {
   const item = record.value;
   const snapshot = serialized.value;
   const definition = JSON.parse(snapshot) as Definition;
-  if ("components" in definition) syncTemplateProjection(definition);
+  if ("components" in definition) {
+    syncTemplateProjection(definition);
+    if (!isBindingTemplate(definition) && catalog.result.value)
+      applyDefaultRules(definition, catalog.result.value);
+  }
   const response = await send((token) =>
     assets.save(
       token,
@@ -804,7 +809,9 @@ function restore() {
       :model-value="template"
       :can-choose-purpose="!record"
       :components="catalog.result.value?.components ?? []"
-      :operations="catalog.result.value?.operations??[]"
+      :operations="catalog.result.value?.operations ?? []"
+      :phase-conditions="catalog.result.value?.phaseConditions ?? []"
+      :completion-receipts="catalog.result.value?.completionReceipts ?? []"
       :loading="catalog.busy.value"
       :failed="!!catalog.failure.value"
       :read-only="!editable || locked"

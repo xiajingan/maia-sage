@@ -83,6 +83,9 @@ import {
   startWecomAccountAuthorization,
   completeWecomAccountAuthorization,
   getWecomAccountStatus,
+  confirmComponentInteraction,
+  type ConfirmComponentInteractionData,
+  type ConfirmComponentInteractionResponse,
   invokeTemplateOperation,
   listTemplateOperations,
   type InvokeTemplateOperationData,
@@ -152,6 +155,7 @@ import {
   WecomAccountCompleteViewSchema,
   WecomAccountStatusViewSchema,
   CatalogSchema,
+  ComponentInteractionResultSchema,
   InvocationResultSchema,
   WecomTaskExecutionViewSchema,
   WecomAccountProfileViewSchema,
@@ -460,6 +464,7 @@ export interface AccountResourceApi {
   ): Promise<GetWorkAccountNameConfigResponses[200]>;
 }
 export interface TaskExecutionApi extends Pick<WecomAccountApi, "startWecomAccountAuthorization" | "completeWecomAccountAuthorization" | "getWecomAccountProfile"> {
+  confirmComponentInteraction(body:ConfirmComponentInteractionData["body"],csrfToken:string,signal:AbortSignal):Promise<ConfirmComponentInteractionResponse>;
   invokeTemplateOperation(body:InvokeTemplateOperationData["body"],csrfToken:string,signal:AbortSignal):Promise<InvokeTemplateOperationResponse>;
   getWecomTaskExecution(body: GetWecomTaskExecutionData["body"], signal: AbortSignal): Promise<GetWecomTaskExecutionResponse>;
   launchWecomTaskStep(body: LaunchWecomTaskStepData["body"], signal: AbortSignal): Promise<LaunchWecomTaskStepResponse>;
@@ -1093,6 +1098,11 @@ export function createMudApi(
         }),
         BindingPageCompleteViewSchema,
       );
+    },
+    async confirmComponentInteraction(body,csrfToken,signal){
+      return read<ConfirmComponentInteractionResponse>(await confirmComponentInteraction({
+        client,body,headers:{...wecomPageHeader().headers,"X-Maia-CSRF":csrfToken},credentials:"include",cache:"no-store",signal:requestSignal(signal),
+      }),ComponentInteractionResultSchema);
     },
     async invokeTemplateOperation(body,csrfToken,signal){
       return read<InvokeTemplateOperationResponse>(await invokeTemplateOperation({

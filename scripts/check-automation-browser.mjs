@@ -1,4 +1,5 @@
 import { components, operations } from "../tests/fixtures/template-catalog.ts";
+import { phaseCatalog } from "../tests/automation-catalog.ts";
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -197,7 +198,7 @@ try {
 
   const catalog = process.env.SAGE_TEMPLATE_CATALOG
     ? JSON.parse(await readFile(process.env.SAGE_TEMPLATE_CATALOG, "utf8"))
-    : { components, operations };
+    : { components, operations, ...phaseCatalog };
   let cancelled=false, draftCount=0;
   let shared = false;
   const submitted = [];
@@ -506,6 +507,18 @@ try {
   const rule = layout.locator("small").filter({hasText:"进入条件"});
   await expect(rule).toBeVisible();
   const runningRule = await rule.innerText();
+  const ruleDialog = page.getByRole("dialog", { name: "进入条件" });
+  const ruleButton = layout.getByRole("button", { name: /进入条件/ });
+  const configurePhase = name => ruleDialog.getByRole("button", { name, exact: true });
+  const factName = fact => catalog.phaseConditions.find(entry => entry.fact === fact).name;
+  await ruleButton.click();
+  await expect(ruleDialog.getByRole("checkbox", { name: /不适用于当前模板用途/ })).toBeDisabled();
+  await ruleDialog.getByLabel("匹配方式").selectOption("any");
+  await ruleDialog.getByRole("checkbox", { name: /组件交互/ }).check();
+  await configurePhase("已完成").click();
+  await expect(ruleDialog.getByRole("radio", { name: /chat.handoff/ })).toBeChecked();
+  await ruleDialog.getByRole("button", { name: "取消" }).click();
+  await expect(rule).toHaveText(runningRule);
   await expect(layout).toContainText("祝你今天工作顺利");
   await expect(layout).toContainText("填入祝福");
   await capture("template");
@@ -552,12 +565,12 @@ try {
   await previewDialog.getByRole("button",{name:"检查填写"}).click();
   await expect(previewDialog).toContainText("请补全标记的必填项");
   await previewDialog.getByPlaceholder("请输入备注").fill("仅本次使用");
-  await previewDialog.getByRole("checkbox").check();
+  await previewDialog.locator(".phone").getByRole("checkbox").check();
   await previewDialog.getByRole("button",{name:"检查填写"}).click();
   await expect(previewDialog).toContainText("本页填写已通过检查");
   await previewDialog.getByRole("button",{name:"清空填写"}).click();
   await expect(previewDialog.getByPlaceholder("请输入备注")).toHaveValue("");
-  await expect(previewDialog.getByRole("checkbox")).not.toBeChecked();
+  await expect(previewDialog.locator(".phone").getByRole("checkbox")).not.toBeChecked();
   await simulatePhase("已完成").click();
   await expect(previewDialog.locator(".phone")).toContainText("已完成");
   await expect(previewDialog.locator(".phone button, .phone input")).toHaveCount(0);
@@ -571,6 +584,10 @@ try {
   await page.keyboard.press("Escape");
   await button("保存草稿").click();
   await expect(page).toHaveURL(initial + "/21");
+  assert.deepEqual(assets.find(item => item.id === "21").definition.phaseRules, {
+    running: {match:"all", conditions:[{fact:"content.ready"}]},
+    completed: {componentId:"text", receipt:"chat.handoff"},
+  });
   await button("发布模板").click();
 
   await button("确认发布").click();
@@ -589,6 +606,11 @@ try {
   await page.reload();
   await expect(button("修改模板名称")).toHaveCount(0);
   await expect(button("保存草稿")).toHaveCount(0);
+  await phaseButton("执行中").click();
+  await ruleButton.click();
+  await expect(ruleDialog.getByLabel("匹配方式")).toBeDisabled();
+  await expect(ruleDialog.getByRole("button", { name: "应用条件" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await button("创建任务").click();
 
   await expect(page).toHaveURL(origin + "/workspaces/1/tasks/create/21");
@@ -665,6 +687,13 @@ try {
   await page.goto(initial + "/25");
   await expect(button("修改模板名称")).toHaveCount(0);
   await expect(button("共享模板")).toHaveCount(0);
+  await ruleButton.click();
+  await expect(ruleDialog).toContainText("自动显示准备中");
+  await configurePhase("执行中").click();
+  await expect(ruleDialog.getByRole("checkbox", { name: /组件交互/ })).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  assert.equal(writes.length, 0);
+  assert.equal(presetTemplate.definition.phaseRules, undefined);
   const label = page.getByLabel("按钮名称");
   let release;
   slowSave = new Promise(resolve => { release = resolve; });
@@ -675,6 +704,7 @@ try {
   slowSave = undefined;
   await expect.poll(() => writes.length).toBe(2);
   await expect(label).toHaveValue("进入新会话");
+  assert.equal(presetTemplate.definition.phaseRules.completed.componentId, "body");
   await expect(button("发布个人配置")).toBeEnabled();
   await button("恢复默认").click();
   await button("删除草稿").click();
@@ -1043,6 +1073,30 @@ try {
   await expect(layout.locator(".sample")).toContainText("打开会话");
   await phaseButton("执行中").click();
   await expect(layout).not.toContainText("打开会话");
+  await ruleButton.click();
+  const applyRules = ruleDialog.getByRole("button", { name: "应用条件" });
+  const formReady = ruleDialog.getByRole("checkbox", { name: factName("form.ready") });
+  await expect(formReady).toBeChecked();
+  await formReady.uncheck();
+  await expect(applyRules).toBeDisabled();
+  await formReady.check();
+  await ruleDialog.getByRole("checkbox", { name: /组件交互/ }).check();
+  await ruleDialog.getByLabel("匹配方式").selectOption("any");
+  await applyRules.click();
+  await expect(rule).toContainText(" 或 ");
+  await ruleButton.click();
+  await ruleDialog.getByLabel("匹配方式").selectOption("all");
+  await capture("phase-conditions");
+  await configurePhase("已完成").click();
+  await expect(ruleDialog.getByRole("radio", { name: /^保存草稿/ })).toBeDisabled();
+  await expect(ruleDialog.getByRole("radio", { name: /followup.submitted/ })).toBeChecked();
+  await capture("phase-receipts");
+  const originalSize = page.viewportSize();
+  await page.setViewportSize({width:320, height:812});
+  assert.ok(await ruleDialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.setViewportSize(originalSize);
+  await applyRules.click();
+  await expect(rule).toContainText(" 且 ");
   await layout.locator(".sample").filter({hasText:"提交并完成"}).click();
   await expect(page.getByLabel("主动作",{exact:true})).toBeEnabled();
   await expect(page.getByText("完成条件",{exact:true})).toHaveCount(0);
@@ -1086,6 +1140,21 @@ try {
   await expect(previewDialog.getByRole("textbox")).toHaveCount(0);
   await expect(picker.getByRole("button")).toHaveText(phaseLabels);
   await expect(previewDialog).not.toContainText(/全部组件|工作台|侧边栏/);
+  const inputs = previewDialog.getByRole("group", { name: "模拟条件" });
+  const simulateReady = inputs.getByRole("checkbox", { name: factName("form.ready"), exact: true });
+  const simulateContact = inputs.getByRole("checkbox", { name: /打开会话/ });
+  await simulateReady.check();
+  await expect(simulatePhase("准备中")).toHaveAttribute("aria-pressed","true");
+  await expect(previewDialog).toContainText("尚缺 " + factName("contact.opened"));
+  await capture("phase-simulation");
+  await simulateContact.check();
+  await expect(simulatePhase("执行中")).toHaveAttribute("aria-pressed","true");
+  await simulateReady.uncheck();
+  await expect(simulatePhase("准备中")).toHaveAttribute("aria-pressed","true");
+  await expect(previewDialog).toContainText("尚缺 " + factName("form.ready"));
+  await inputs.getByRole("checkbox", { name: /提交并完成/ }).check();
+  await expect(simulatePhase("已完成")).toHaveAttribute("aria-pressed","true");
+  await simulatePhase("准备中").click();
   await previewDialog.getByRole("button",{name:/林晓/}).click();
   await expect(simulatePhase("执行中")).toHaveAttribute("aria-pressed","true");
   await expect(previewDialog.locator(".phone")).not.toContainText("林晓");
@@ -1128,6 +1197,10 @@ try {
   await page.keyboard.press("Escape");
   await page.locator("header").getByRole("button",{name:"保存草稿",exact:true}).click();
   await expect(page).toHaveURL(initial+"/71");
+  assert.deepEqual(assets.find(item => item.id === "71").definition.phaseRules, {
+    running: {match:"all", conditions:[{fact:"form.ready"}, {fact:"contact.opened",componentId:"contact"}]},
+    completed: {componentId:"submit", receipt:"followup.submitted"},
+  });
   await button("发布模板").click();
   await button("确认发布").click();
   await button("创建任务").click();

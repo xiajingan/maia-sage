@@ -66,6 +66,7 @@ export function followupPage(
   adapter: { inspect?: HostCheck; apply: ApplyAnchor; sidebar?: boolean },
   refresh: () => void,
   deny: () => void,
+  confirmInteraction?: TaskExecutionApi["confirmComponentInteraction"],
 ) {
   const form = shallowRef<Form>();
   const fields = ref<Fields>(new Map());
@@ -258,6 +259,17 @@ export function followupPage(
           dispatched = true;
         },
       );
+      if (dispatched && !request.signal.aborted && navigating && current.interactionToken) {
+        const latest = form.value;
+        if (!latest || !sameForm(current, latest) || current.viewRevision !== latest.viewRevision ||
+            latest.interactionToken !== current.interactionToken) return;
+        if (!confirmInteraction) throw new TaskSdkFailure("无法确认本次交互。");
+        await confirmInteraction({
+          context, executionId: current.executionId, viewRevision: current.viewRevision,
+          componentId: item.id, result: "contact.opened",
+        }, current.interactionToken, request.signal);
+        if (!request.signal.aborted) refresh();
+      }
       if (dispatched && !request.signal.aborted)
         message.value = draft
           ? "已填入聊天框，请自行确认发送。"
@@ -345,11 +357,14 @@ export function followupPage(
       );
       if (signal.aborted || !form.value || !sameForm(current, form.value))
         return;
+      const expected = current.buttons.find(b => b.button === body.buttonId)?.completes;
+      if (expected === undefined || result.receipt !== (expected ? "followup.submitted" : "followup.saved"))
+        throw new Error("unexpected business receipt");
       forgetRequest();
       if (form.value.recordRevision > result.recordRevision) return;
       dirty = false;
       conflict.value = false;
-      if (result.receipt === "followup.submitted") {
+      if (expected) {
         done.value = true;
         fields.value.clear();
         message.value = "";

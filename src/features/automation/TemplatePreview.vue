@@ -3,7 +3,8 @@ import RecordList from "../../ui/RecordList.vue";
 import RecordItem from "../../ui/RecordItem.vue";
 import { computed, ref } from "vue";
 import { inPhase, type ExecutionPhase } from "./execution-phase";
-import ExecutionStatePicker from "./ExecutionStatePicker.vue";
+import PhaseSimulation from "./PhaseSimulation.vue";
+import { sampleInputs, simulatePhase, type PhaseChoices, type PhaseRules, type SimulatedInputs } from "./phase-rules";
 import TemplateInfo from "./TemplateInfo.vue";
 import FollowupPreview from "./FollowupPreview.vue";
 import TemplateDevice from "./TemplateDevice.vue";
@@ -13,7 +14,7 @@ import TemplateFields from "./TemplateFields.vue";
 import TemplateSample from "./TemplateSample.vue";
 import Dialog from "../../ui/Dialog.vue";
 import type { Template } from "../../api/automation";
-const props = defineProps<{ template: Template }>();
+const props = defineProps<{ template: Template; rules: PhaseRules; choices: PhaseChoices }>();
 defineEmits<{ close: [] }>();
 const binding = computed(() => isBindingTemplate(props.template));
 const bindingMode = ref("首次绑定");
@@ -26,14 +27,15 @@ function changeMode(value: string) {
   code.value = "";
   confirmed.value = false;
 }
-const state = ref<ExecutionPhase>("preparing");
+const inputs = ref<SimulatedInputs>({ facts: [] });
+const state = computed(() => simulatePhase(props.template, props.rules, inputs.value).phase);
 const actor = ref("本人");
 const pending = ref<"report" | "timeout">();
 const results = ref<string[]>([]);
 const target = computed(() => (results.value.length ? "B" : "A"));
 const visibleItems = computed(() => props.template.components.filter(c => inPhase(c, state.value)));
 function changeState(next: ExecutionPhase) {
-  state.value = next;
+  inputs.value = sampleInputs(props.template, props.rules, next);
   run.value++;
 }
 function start(mode: string) {
@@ -47,7 +49,9 @@ function settle(result: string) {
   pending.value = undefined;
   changeState("preparing");
 }
-function handoff() {
+function handoff(componentId: string) {
+  inputs.value = { facts: [], receipt: { componentId, receipt: "chat.handoff" } };
+  if (state.value !== "completed") return;
   if (actor.value === "Celt") pending.value = "report";
   else settle("未知");
 }
@@ -105,6 +109,8 @@ function handoff() {
     <FollowupPreview
       v-else-if="template.purpose === 'customer_followup'"
       :template="template"
+      :choices="choices"
+      :rules="rules"
     />
     <div
       v-else
@@ -148,9 +154,11 @@ function handoff() {
           </div>
         </template>
         <template v-else>
-          <ExecutionStatePicker
-            :model-value="state"
-            @update:model-value="changeState"
+          <PhaseSimulation
+            v-model="inputs"
+            :template="template"
+            :choices="choices"
+            :rules="rules"
           />
           <small>模拟目标 {{ target }}</small>
           <TemplateDevice :name="template.name">
@@ -159,7 +167,7 @@ function handoff() {
             </p>
             <TemplateFields
               v-else
-              :key="run"
+              :key="run + state"
               :items="visibleItems"
             >
               <template #info="{ item }">
@@ -182,7 +190,7 @@ function handoff() {
                   :item="item"
                   :target="target"
                   simulated
-                  @click="handoff"
+                  @click="handoff(item.id)"
                 />
               </template>
             </TemplateFields>

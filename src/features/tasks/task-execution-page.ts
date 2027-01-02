@@ -13,7 +13,7 @@ type Api = Pick<
   TaskExecutionApi,
   "getWecomTaskExecution" | "launchWecomTaskStep" | "confirmWecomTaskStep"
 > &
-  Partial<Pick<TaskExecutionApi, "invokeTemplateOperation">>;
+  Partial<Pick<TaskExecutionApi, "invokeTemplateOperation" | "confirmComponentInteraction">>;
 type View = Awaited<ReturnType<Api["getWecomTaskExecution"]>>;
 type Task = NonNullable<View["currentTask"]>;
 // Bounds visual continuity only. Mutations still require live server authorization.
@@ -63,6 +63,7 @@ export function createTaskExecutionPage(
       if (foreground && !stopped) void refresh();
     },
     deny,
+    api.confirmComponentInteraction,
   );
   const ready = ref(false);
   const message = ref("");

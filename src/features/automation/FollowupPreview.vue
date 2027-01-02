@@ -1,24 +1,26 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type { Template } from "../../api/automation";
 import AutomaticFollowup from "./AutomaticFollowup.vue";
 import { inPhase, type ExecutionPhase } from "./execution-phase";
-import ExecutionStatePicker from "./ExecutionStatePicker.vue";
+import PhaseSimulation from "./PhaseSimulation.vue";
+import { sampleInputs, simulatePhase, type PhaseChoices, type PhaseRules, type SimulatedInputs } from "./phase-rules";
 import TemplateDevice from "./TemplateDevice.vue";
 import TemplateFields from "./TemplateFields.vue";
 import TemplateInfo from "./TemplateInfo.vue";
-import { submissionButton } from "./followup";
 
-const props = defineProps<{ template: Template }>();
+const props = defineProps<{ template: Template; rules: PhaseRules; choices: PhaseChoices }>();
 type Mode = "本人" | "失去权限" | "Celt";
 const mode = ref<Mode>("本人");
-const state = ref<ExecutionPhase>("preparing");
+const inputs = ref<SimulatedInputs>({ facts: [] });
+const state = computed(() => simulatePhase(props.template, props.rules, inputs.value).phase);
 const submitted = ref(0);
 const run = ref(0);
 const output = ref("");
 const customer = computed(() => submitted.value === 0 ? "林晓" : "周宁");
 const items = computed(() => props.template.components.filter(item => inPhase(item, state.value)));
-const completion = computed(() => submissionButton(props.template));
+const completion = computed(() => props.rules.completed.componentId);
+watch(state, () => { output.value = ""; }, { flush: "sync" });
 const automaticInput = computed(
   () =>
     props.template.bindings
@@ -27,7 +29,7 @@ const automaticInput = computed(
 );
 
 function showState(next: ExecutionPhase, feedback = "") {
-  state.value = next;
+  inputs.value = sampleInputs(props.template, props.rules, next);
   output.value = feedback;
   run.value++;
 }
@@ -47,7 +49,10 @@ function simulate(button: string, values: Map<string, string | boolean>) {
       : key === "content"
         ? item?.content
         : (values.get(id!) ?? "");
-  const done = completion.value === button;
+  const done = binding.operation.id === "mint.followup.submit" &&
+    simulatePhase(props.template, props.rules, {
+      facts: [], receipt: { componentId: button, receipt: "followup.submitted" },
+    }).phase === "completed";
   if (typeof value !== "string" || (done && !value.trim())) {
     output.value = "请填写跟进内容。";
     return;
@@ -79,10 +84,12 @@ function simulate(button: string, values: Map<string, string | boolean>) {
         <span v-if="mode === '本人'"> · 已提交 {{ submitted }} / 2</span>
       </h2>
       <small>仅使用示例客户。不会写入真实记录。</small>
-      <ExecutionStatePicker
+      <PhaseSimulation
         v-if="mode === '本人' && submitted < 2"
-        :model-value="state"
-        @update:model-value="showState"
+        v-model="inputs"
+        :template="template"
+        :choices="choices"
+        :rules="rules"
       />
       <div class="actions">
         <button
@@ -122,7 +129,7 @@ function simulate(button: string, values: Map<string, string | boolean>) {
     </p>
     <TemplateDevice
       v-else
-      :key="run"
+      :key="run + state"
       :name="template.name"
     >
       <p v-if="mode === '失去权限'">

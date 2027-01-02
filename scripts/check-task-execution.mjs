@@ -60,6 +60,7 @@ try {
   let verificationReads = 0;
   const formCalls=[];
   let currentForm=null;
+  let confirmedOpen;
   let nextForm=null;
   let currentError;
   let interruptSidebar = false;
@@ -185,10 +186,12 @@ try {
           });
           if (currentForm) {
             const sidebar = executionPages.at(-1) === "/account/exec/";
-            const verified = sidebar && body.sidebarRecipient === currentForm.recipientRef;
+            const needsOpen = currentForm.executionId === "902" && confirmedOpen !== currentForm.executionId;
+            const verified = !needsOpen && sidebar && body.sidebarRecipient === currentForm.recipientRef;
             const scoped = verified
               ? currentForm
               : {
+                  ...(needsOpen && {interactionToken:"b".repeat(64)}),
                   ...currentForm, enabled: false, waitingReason: "wrong_host",
                   components: currentForm.components.map(item => ({ ...item, content:undefined })),
                   buttons: [], recordRevision: 0, values: {},
@@ -213,6 +216,12 @@ try {
           }
           if (body.sidebarRecipient) assert.equal(body.sidebarRecipient, task.recipientRef);
           return route.fulfill({ status, headers: { "X-Maia-Workbench-Context": "task." + (Date.now()+30000) + "." + "b".repeat(64) }, json: { account, currentTask: task } });
+        }
+        case "execution/interaction": {
+          assert.equal(route.request().headers()["x-maia-csrf"],"b".repeat(64));
+          assert.deepEqual(body,{context,executionId:"902",viewRevision:1,componentId:"target",result:"contact.opened"});
+          confirmedOpen=body.executionId;
+          return route.fulfill({json:{accepted:true}});
         }
         case "execution/invoke": {
           const headers=route.request().headers();
@@ -723,6 +732,7 @@ try {
     assert.deepEqual(await sdkWrites(doc), []);
     await openContact(doc, "客户甲", "902").click();
     await expect.poll(() => sdkWrites(doc)).toEqual(["customer-a"]);
+    await expect.poll(() => confirmedOpen).toBe("902");
   }
   assert.equal(formCalls.length, 0);
   await showSidebar("customer-a");

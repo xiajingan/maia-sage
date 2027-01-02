@@ -14,6 +14,7 @@ import {
 } from "../src/features/automation/definition";
 import type { Template } from "../src/api/automation";
 import { components, operations } from "./fixtures/template-catalog";
+import { phaseCatalog } from "./automation-catalog";
 
 function phaseTemplate(): Template {
   return {
@@ -31,7 +32,7 @@ function phaseTemplate(): Template {
 
 function renderCanvas(modelValue: Template, selection: string) {
   return renderToString(h(TemplateCanvas, {
-    modelValue, selection, components, actions: [], operations, loading: false,
+    modelValue, selection, ...phaseCatalog, components, actions: [], operations, loading: false,
     failed: false, canChoosePurpose: false, readOnly: false, canOpen: false,
   }));
 }
@@ -185,7 +186,7 @@ test("模板编辑器按稳定名称显示锚点标识", async () => {
   };
   for (const [selection, hook] of [["who", "open_chat"], ["body", "sidebar_draft"]] as const) {
     const html = await renderToString(h(TemplateCanvas, {
-      modelValue, selection, components: [], actions: [], operations: [], loading: false,
+      modelValue, selection, ...phaseCatalog, components: [], actions: [], operations: [], loading: false,
       failed: false, canChoosePurpose: false, readOnly: true, canOpen: false,
     }));
     expect(html).toContain(">" + hook + "</code>");

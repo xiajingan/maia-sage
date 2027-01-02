@@ -27,7 +27,9 @@ import TemplateSample from "./TemplateSample.vue";
 import TemplateIcon from "./TemplateIcon.vue";
 import TemplatePreview from "./TemplatePreview.vue";
 import { canConfigurePhases, isBindingTemplate, setDisplayPhases, syncTemplateProjection, templateIssue } from "./definition";
-import { inPhase, phaseNames, phaseRule, type ExecutionPhase } from "./execution-phase";
+import { inPhase, phaseNames, type ExecutionPhase } from "./execution-phase";
+import PhaseRuleEditor from "./PhaseRuleEditor.vue";
+import { effectiveRules, phaseChoices, phaseSummary as ruleSummary, phaseRuleIssue, type PhaseCatalog, type PhaseRules } from "./phase-rules";
 
 const model = defineModel<Template>({ required: true });
 const selection = defineModel<string>("selection", { required: true });
@@ -35,6 +37,8 @@ const props = defineProps<{
   components: TemplateComponent[];
   actions: Action[];
   operations: Operation[];
+  phaseConditions: PhaseCatalog["phaseConditions"];
+  completionReceipts: PhaseCatalog["completionReceipts"];
   loading: boolean;
   failed: boolean;
   canChoosePurpose: boolean;
@@ -107,6 +111,14 @@ const relogin = ref(false);
 const visible = computed(() => model.value.components);
 const phaseKeys = Object.keys(phaseNames) as ExecutionPhase[];
 const phase = ref<ExecutionPhase>("preparing");
+const editingRule = ref(false);
+const choices = computed(() => phaseChoices(model.value, props));
+const rules = computed(() => effectiveRules(model.value, choices.value));
+function applyRules(next: PhaseRules) {
+  if (props.readOnly || binding.value || phaseRuleIssue(next, choices.value)) return;
+  model.value.phaseRules = next;
+  editingRule.value = false;
+}
 function phasesFor(item: Item) {
   return phaseKeys.filter(key => inPhase(item, key));
 }
@@ -181,7 +193,7 @@ const problem = computed(() => {
     compatible.value,
     props.operations,
     props.components,
-  );
+  ) || (binding.value ? "" : phaseRuleIssue(rules.value, choices.value));
 });
 const preview = ref(false);
 const screen = globalThis.matchMedia?.("(max-width: 68rem)");
@@ -482,9 +494,27 @@ defineExpose({
           :model-value="phase"
           @update:model-value="changePhase"
         />
-        <small aria-live="polite">
-          <strong>进入条件</strong> · {{ phaseRule(phase, followup) }}
-        </small>
+        <button
+          type="button"
+          class="rule-summary"
+          aria-haspopup="dialog"
+          :disabled="loading || failed"
+          @click="editingRule = true"
+        >
+          <small aria-live="polite">
+            <strong>进入条件</strong> · {{ ruleSummary(phase, rules, choices) }}
+          </small>
+          <span>{{ readOnly || phase === "preparing" ? "查看" : "配置" }}</span>
+        </button>
+        <PhaseRuleEditor
+          v-if="editingRule"
+          :phase="phase"
+          :rules="rules"
+          :choices="choices"
+          :read-only="readOnly"
+          @close="editingRule = false"
+          @apply="applyRules"
+        />
       </template>
       <TemplateDevice
         :binding="binding"
@@ -724,6 +754,8 @@ defineExpose({
   <TemplatePreview
     v-if="preview"
     :template="model"
+    :choices="choices"
+    :rules="rules"
     @close="preview = false"
   />
 </template>
@@ -860,9 +892,20 @@ button.order-button {
   background: var(--color-action);
   color: var(--color-surface);
 }
-.stage > small {
-  background: var(--color-surface-muted);
-  text-align: center;
+button.rule-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: start;
+  white-space: normal;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.rule-summary span {
+  flex-shrink: 0;
+  font-size: var(--text-small);
+  color: var(--color-action);
 }
 .pair {
   display: flex;
