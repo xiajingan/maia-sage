@@ -68,7 +68,7 @@ test("当前页按独立顺序显示，组件选择还原所在页，旧阶段�
   expect(contact).toContain("林晓");
   expect(contact).not.toContain("需要后续跟进");
 });
-test("绑定页面保留原有切换，不能指定执行阶段", async () => {
+test("绑定模板只有一份页面和标题，不能指定执行阶段", async () => {
   const template: Template = {
     name: "账号绑定",
     environment: "wecom",
@@ -78,15 +78,14 @@ test("绑定页面保留原有切换，不能指定执行阶段", async () => {
         id: "code",
         type: "input",
         label: "绑定码",
-        reloginLabel: "核验码",
         required: true,
       },
       { id: "submit", type: "button", label: "提交", action: "bind" },
     ],
   };
   const html = await renderCanvas(template, "code");
-  expect(html).toContain("首次绑定");
-  expect(html).toContain("重新核验");
+  expect(html).not.toMatch(/首次绑定|重新核验/);
+  expect(html).toContain("绑定码");
   expect(html).not.toMatch(/预览阶段|显示阶段/);
   template.components[0]!.phases = ["running"];
   expect(templateIssue(template, true)).toContain("不能设置");
@@ -110,7 +109,7 @@ test("绑定模板按焦点页定位，同页顺序与组件登记顺序无关",
     mainAction: { id: "2" },
     components: [
       { id: "done", type: "text", label: "反馈", content: "本次核验完成" },
-      { id: "code", type: "input", label: "绑定码", reloginLabel: "核验码", required: true },
+      { id: "code", type: "input", label: "绑定码", required: true },
       { id: "submit", type: "button", label: "提交", action: "bind", source: "code.value" },
     ],
     focusPages: [
@@ -172,7 +171,7 @@ test.each(["component", "api", "operation"])(
   },
 );
 
-test("绑定模板保留受控组件和两种标题，只能附加本地选填组件", () => {
+test("绑定模板保留受控组件和统一标题，只能附加本地选填组件", () => {
   const template: Template = {
     name: "绑定企微账号",
     environment: "wecom",
@@ -182,7 +181,6 @@ test("绑定模板保留受控组件和两种标题，只能附加本地选填�
         id: "code",
         type: "input",
         label: "绑定码",
-        reloginLabel: "重新核验绑定码",
         required: true,
       },
       { id: "extra", type: "checkbox", label: "已核对" },
@@ -216,8 +214,8 @@ test("绑定模板保留受控组件和两种标题，只能附加本地选填�
   template.components.reverse();
   expect(templateIssue(template, false)).toBe("");
   template.components.reverse();
-  template.components[0]!.reloginLabel = " ";
-  expect(templateIssue(template, false)).toContain("重新核验");
+  template.components[0]!.label = " ";
+  expect(templateIssue(template, false)).toContain("标题");
 });
 
 test("信息项必须明确字段，拒绝重复标识和超过 12 项", () => {

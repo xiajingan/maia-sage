@@ -67,7 +67,7 @@ try {
   const submissions = [];
   let bundleRequests = 0;
   const bindingTemplate = {templateId:"33", templateVersion:2, components:[
-    {id:"code",type:"input",version:1,label:"绑定码",reloginLabel:"核验当前账号",required:true},
+    {id:"code",type:"input",version:1,label:"绑定码",required:true},
     {id:"submit",type:"button",version:1,label:"确认核验",action:"bind",source:"code.value"},
     {id:"result",type:"text",version:1,label:"核验反馈",content:"本次核验完成"}
   ],focusPages:[
@@ -655,7 +655,7 @@ try {
     for (const view of docs) {
       await expect(code(view)).toBeVisible({timeout:6500});
       await expect(view.locator(".mobile-binding h2, .verification-progress")).toHaveCount(0);
-      await expect(view.getByText("核验当前账号", {exact:true})).toBeVisible();
+      await expect(view.getByText("绑定码", {exact:true})).toBeVisible();
       await expect(idle(view)).toHaveCount(0);
       await expect(view.getByRole("heading", {name:"已绑定",exact:true})).toHaveCount(0);
       await expect(code(view)).toBeDisabled();

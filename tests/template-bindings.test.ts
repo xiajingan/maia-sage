@@ -46,7 +46,6 @@ const bind: Template = {
       type: "input",
       label: "我的绑定码",
       required: true,
-      reloginLabel: "重新核验绑定码",
     },
     { id: "extra", type: "input", label: "备注" },
     { id: "submit", type: "button", action: "bind", label: "确认" },

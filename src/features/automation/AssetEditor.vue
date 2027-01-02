@@ -132,7 +132,8 @@ const templateAction = computed(() => bindings.value.mainActions.find(
 
 const formal = computed(() => record.value && published(record.value));
 const preset = computed(() =>
-  record.value?.system ? record.value.preset : undefined,
+  record.value?.system && !(template.value && isBindingTemplate(template.value))
+    ? record.value.preset : undefined,
 );
 const searchClick = computed(
   () =>
@@ -932,7 +933,7 @@ function restore() {
           </p>
           <p v-if="template?.mainAction">
             主动作 {{ templateAction?.definition.name ?? "已由模板关联" }}，{{ template.components.length }}
-            个组件。{{ template.purpose === "customer_followup" ? "" : systemOnly ? "首次绑定与重新核验使用同一页面。" : "确认正文交接后完成当前项。" }}
+            个组件。{{ template.purpose === "customer_followup" ? "" : systemOnly ? "" : "确认正文交接后完成当前项。" }}
           </p>
           <p v-if="actionDependencies.length">
             引用 {{ actionDependencies.join("、") }}

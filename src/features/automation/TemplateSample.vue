@@ -9,7 +9,6 @@ defineProps<{
   target?: string;
   active?: boolean;
   simulated?: boolean;
-  relogin?: boolean;
   multiline?: boolean;
   primary?: boolean;
 }>();
@@ -33,8 +32,7 @@ defineProps<{
       :phase="phase"
     />
     <template v-else-if="item.type === 'input'">
-      <span>{{ relogin && item.reloginLabel ? item.reloginLabel : item.label
-      }}{{ item.required && !item.reloginLabel ? "（必填）" : "" }}</span>
+      <span>{{ item.label }}{{ item.required ? "（必填）" : "" }}</span>
       <span
         class="field-preview"
         :class="{ multiline }"

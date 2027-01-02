@@ -144,7 +144,7 @@ try {
   const bindingTemplate = {
     ...presetTemplate, id: "33", name: "绑定企微账号", preset: {...presetTemplate.preset},
     definition: {name:"绑定企微账号", environment:"wecom",mainAction:{id:"2"},components:[
-      {id:"code",type:"input",label:"绑定码",reloginLabel:"重新核验绑定码",required:true,placeholder:"请输入本轮绑定码"},
+      {id:"code",type:"input",label:"绑定码",required:true,placeholder:"请输入本轮绑定码"},
       {id:"submit",type:"button",label:"提交",action:"bind",source:"code.value"},
     ],focusPages:[{id:"p1",componentIds:["code","submit"],advance:[]}]},
   };
@@ -765,44 +765,24 @@ try {
   await expect(layout).not.toContainText(/全部组件|工作台|侧边栏|进入条件/);
   await expect(page.getByLabel("绑定码来源",{exact:true})).toHaveValue("code.value");
   await layout.locator(".sample").first().click();
-  await page.getByLabel("重新核验时的标题").fill("本轮重新登录绑定码");
-  await page.getByLabel("输入提示").fill("请输入有效绑定码");
-  await button("重新核验").click();
-  await expect(layout).toContainText("本轮重新登录绑定码");
-  await button("复选框 · 添加").click();
-  await expect(page.getByLabel("必填", {exact:true})).toBeDisabled();
-  await button("上移").click();
-  await button("新增页面").click();
-  await button("文本展示 · 添加").click();
-  await page.getByLabel("固定文本").fill("核验提交成功");
-  await button("新增页面").click();
-  await button("页面前移").click();
-  await expect(tab("P2")).toHaveAttribute("aria-pressed","true");
-  page.once("dialog", d => d.accept());
-  await button("删除本页").click();
-  await expect(layout).toContainText("核验提交成功");
-  await tab("P1").click();
-  await layout.locator(".sample").last().click();
-  await advance.selectOption("success");
+  await expect(page.locator(".asset-heading")).toContainText("系统专用 · 只读");
+  await expect(page.getByLabel("组件标题")).not.toBeEditable();
+  await expect(page.getByLabel("输入提示")).not.toBeEditable();
+  for (const label of ["首次绑定", "重新核验", "新增页面", "发布个人配置", "恢复默认"])
+    await expect(button(label)).toHaveCount(0);
+  await expect(layout.locator(".sample")).toHaveCount(2);
   await capture("template-binding");
   await checkPhone(page, layout);
   await button("预览").click();
   await expect(previewDialog).toContainText("绑定码");
-
-  await expect(previewDialog).not.toContainText(/全部组件|工作台|侧边栏/);
-  await previewDialog.getByRole("button", {name:"重新核验"}).click();
-  await expect(previewDialog).toContainText("本轮重新登录绑定码");
-  await expect(previewDialog.locator(".mobile-binding .mobile-between, .mobile-binding .mobile-label")).toHaveCount(0);
+  await expect(previewDialog).not.toContainText(/首次绑定|重新核验|工作台|侧边栏/);
   await expect(previewDialog.locator(".mobile-binding button")).toHaveCount(1);
-  await previewDialog.getByPlaceholder("请输入有效绑定码").fill("模拟");
+  await previewDialog.getByPlaceholder("请输入本轮绑定码").fill("模拟");
   await capture("preview-binding");
   await previewDialog.getByRole("button", {name:"提交",exact:true}).click();
-  await expect(previewDialog).toContainText("核验提交成功");
+  await expect(previewDialog).toContainText("模拟提交完成");
   await page.keyboard.press("Escape");
-  await button("发布个人配置").click();
-  await button("确认发布").click();
-  await expect(page.locator(".asset-heading")).toContainText("个人配置");
-  assert.deepEqual(bindingTemplate.definition.focusPages[0].componentIds, ["code","checkbox","submit"]);
+  assert.deepEqual(bindingTemplate.definition.focusPages[0].componentIds, ["code","submit"]);
   shared = true;
   await page.goto(initial + "/21");
   await button("另存为我的模板").click();

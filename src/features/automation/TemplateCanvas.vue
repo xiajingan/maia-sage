@@ -113,7 +113,6 @@ function blocked(type: Kind) {
     return model.value.components.some((c) => c.type === type) ? "" : "只读";
   return atLimit.value && !added(type) ? "组件已满" : "";
 }
-const relogin = ref(false);
 const {
   pages,
   page,
@@ -509,23 +508,6 @@ defineExpose({
       class="stage panel asset-panel"
       aria-label="H5 页面布局"
     >
-      <div
-        v-if="binding"
-        class="actions segments"
-      >
-        <button
-          :aria-pressed="!relogin"
-          @click="relogin = false"
-        >
-          首次绑定
-        </button>
-        <button
-          :aria-pressed="relogin"
-          @click="relogin = true"
-        >
-          重新核验
-        </button>
-      </div>
       <FocusTabs
         :pages="pages"
         :index="pageNumber"
@@ -549,7 +531,6 @@ defineExpose({
             c.action === 'bind' || submissionButton(model) === c.id ||
               (!followup && c.action === 'fill')
           "
-          :relogin="binding && relogin"
           :active="active?.id === c.id"
           :draggable="!readOnly"
           @click="select(c)"
@@ -633,9 +614,7 @@ defineExpose({
               active.type === "info" ||
               active.type === "input" ||
               active.type === "checkbox"
-              ? fixed(active)
-                ? "首次绑定时的标题"
-                : "组件标题"
+              ? "组件标题"
               : "按钮名称"
           }}<input
             v-model="active.label"
@@ -719,14 +698,6 @@ defineExpose({
               "
             />
           </label>
-          <label
-            v-if="fixed(active) && active.type === 'input'"
-            class="field"
-          >重新核验时的标题<input
-            v-model="active.reloginLabel"
-            maxlength="128"
-            :readonly="readOnly"
-          ></label>
           <label
             v-if="active.type === 'input'"
             class="field"

@@ -89,11 +89,10 @@ const showCodeForm = computed(() => verificationActive.value ||
 const canSubmit = computed(() => showCodeForm.value && !reauthorizing.value && !authorizationRejected.value &&
   (!relogin.value || (formReady.value && !submitted.value)));
 type PublishedForm = NonNullable<NonNullable<typeof profile.value>["bindingTemplate"]>;
-const personalForm = shallowRef<PublishedForm>();
 // Keep only the submitted layout while the account status catches up.
 // The credential stays in the input model and is cleared on acknowledgement.
 const acceptedLayout = shallowRef<PublishedForm>();
-const bindingForm = computed(() => verification.value?.template ?? acceptedLayout.value ?? personalForm.value ?? profile.value?.bindingTemplate);
+const bindingForm = computed(() => verification.value?.template ?? acceptedLayout.value ?? profile.value?.bindingTemplate);
 
 watch(() => verification.value?.operationId, (id, previous) => {
   authorizationRejected.value = false;
@@ -104,26 +103,6 @@ watch(() => verification.value?.operationId, (id, previous) => {
   }
   else if (previous && phase.value === "idle" && !busy.value && !reloginNotice.value) showNotice(roundEnded);
 });
-let templateLoad: Promise<void> | undefined;
-// Only a valid first-binding code identifies the owner's published template.
-// This optional read must never replace the bind command's identity checks.
-watch([bindingCode, showCodeForm], ([value, visible], _, onCleanup) => {
-  personalForm.value = undefined;
-  templateLoad = undefined;
-  const code = value.trim();
-  if (!visible || relogin.value || !props.api || !context ||
-      !Check(WecomAccountBindInputSchema, { context, bindingCode: code })) return;
-  const controller = new globalThis.AbortController();
-  onCleanup(() => controller.abort());
-  const signal = globalThis.AbortSignal.any([controller.signal, lifetime.signal]);
-  templateLoad = props.api.getWecomAccountProfile(
-    { context, includeBindingTemplate: true, bindingCode: code }, signal,
-  ).then(result => {
-    if (!signal.aborted) personalForm.value = result.bindingTemplate;
-  }).catch(() => {
-    // Preserve the authorized system form and let bind report the business result.
-  });
-}, { flush: "sync" });
 const bindingMarker = computed(() => {
   if (!account.value || busy.value || pending.value || accessDenied.value || message.value) return;
   return relogin.value && canSubmit.value && !bindingCode.value ? formMarker.value : undefined;
@@ -367,7 +346,6 @@ async function submit() {
   busy.value = true;
   message.value = "";
   try {
-    await templateLoad;
     if (lifetime.signal.aborted || input.context !== context || !canSubmit.value || operation !== round.value ||
         input.bindingCode !== bindingCode.value.trim()) return;
     const submittedLayout = bindingForm.value;
@@ -512,7 +490,7 @@ onBeforeUnmount(() => {
         <section
           v-if="bindingForm"
           class="mobile-card mobile-binding"
-          :aria-label="relogin ? '账号核验' : '账号绑定'"
+          aria-label="账号绑定"
           :data-verification-stage="verification?.stage"
         >
           <BindingCodeForm
@@ -521,7 +499,6 @@ onBeforeUnmount(() => {
             :components="bindingForm.components"
             :focus-pages="bindingForm.focusPages"
             :confirmed="round ? confirmedRound === round : !!acceptedLayout"
-            :relogin="relogin"
             :busy="busy || !canSubmit"
             @submit="submit"
           />

@@ -9,12 +9,10 @@ import type { Template } from "../../api/automation";
 const props = defineProps<{ template: Template }>();
 defineEmits<{ close: [] }>();
 const binding = computed(() => isBindingTemplate(props.template));
-const bindingMode = ref("首次绑定");
 const code = ref("");
 const confirmed = ref(false);
 const run = ref(0);
-function changeMode(value: string) {
-  bindingMode.value = value;
+function restart() {
   run.value++;
   code.value = "";
   confirmed.value = false;
@@ -35,15 +33,7 @@ function changeMode(value: string) {
     >
       <small>仅模拟填写和提交，请使用示例数据。不会发起真实绑定。</small>
       <div class="actions">
-        <button
-          v-for="label in ['首次绑定', '重新核验']"
-          :key="label"
-          :aria-pressed="bindingMode === label"
-          @click="changeMode(label)"
-        >
-          {{ label }}
-        </button>
-        <button @click="changeMode(bindingMode)">
+        <button @click="restart">
           重新开始
         </button>
       </div>
@@ -66,7 +56,6 @@ function changeMode(value: string) {
             :components="template.components"
             :confirmed="confirmed"
             :focus-pages="template.focusPages"
-            :relogin="bindingMode === '重新核验'"
             @submit="code = ''; confirmed = true"
           />
         </TemplateDevice>

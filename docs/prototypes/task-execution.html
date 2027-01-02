@@ -1211,7 +1211,7 @@ function navigate() {
   byId('feedback').reset();
   byId('recipient').textContent='当前客户 · 林晓';
   byId('hint').textContent='';
-  byId('code-title').textContent = location.hash === '#relogin' ? '重新核验绑定码' : '绑定码';
+  byId('code-title').textContent = '绑定码';
   const automatic = location.hash === '#automatic';
   byId('automatic').hidden = !automatic;
   byId('feedback').hidden = automatic;

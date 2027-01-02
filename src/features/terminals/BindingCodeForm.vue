@@ -7,7 +7,6 @@ const code = defineModel<string>({ required: true });
 const props = defineProps<{
   busy: boolean;
   components?: Template["components"];
-  relogin?: boolean;
   confirmed?: boolean;
   focusPages?: Template["focusPages"];
 }>();
@@ -52,7 +51,7 @@ watch(() => props.confirmed, (success) => {
         <label
           id="binding-code-title"
           for="binding-code"
-        >{{ relogin ? item.reloginLabel : item.label }}</label>
+        >{{ item.label }}</label>
         <input
           id="binding-code"
           v-model="code"

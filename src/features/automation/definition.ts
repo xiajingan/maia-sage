@@ -33,7 +33,7 @@ export function presetPurpose(asset: Asset) {
     asset.kind === "template" &&
     asset.id === bindingTemplateId
   )
-    return "首次绑定与重新核验共用的企微页面";
+    return "系统专用 · 只读";
   if (!asset.system || !("steps" in asset.definition)) return "";
   switch (asset.definition.builtin) {
     case "bind":
@@ -166,8 +166,7 @@ export function templateIssue(
   if (!template.focusPages) return "请为绑定模板配置焦点页。";
   const code = template.components.find((c) => c.id === "code");
   const submit = template.components.find((c) => c.id === "submit");
-  if (!code?.reloginLabel?.trim()) return "请填写重新核验时的标题。";
-  if (code.type !== "input" || !code.required ||
+  if (code?.type !== "input" || !code.required ||
       submit?.type !== "button" || submit.action !== "bind" ||
       submit.source !== "code.value")
     return "请保留绑定码输入框和本轮提交接口。";
